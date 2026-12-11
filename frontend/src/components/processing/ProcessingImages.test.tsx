@@ -72,6 +72,47 @@ test('Images exposes saved output inspection and Capture link without choosing a
   expect(client.upload).not.toHaveBeenCalled()
 })
 
+test('each file is a card that opens the viewer on the version the card shows', async () => {
+  const user = userEvent.setup()
+  const original = saved.evidence[0].versions[0]
+  const crop = {
+    ...original,
+    id: 'crop',
+    kind: 'derived' as const,
+    pages: [{ page: 1, width: 600, height: 800, preview_id: 'crop-preview' }],
+  }
+  const withCrop = {
+    ...saved,
+    evidence: [{ ...saved.evidence[0], versions: [original, crop] }],
+  }
+  const client = {
+    snapshot: vi.fn(async () => withCrop),
+    removalImpact: vi.fn(),
+    upload: vi.fn(),
+    edit: vi.fn(),
+  }
+  render(<ProcessingImages batchId="batch" client={client} />)
+  const open = await screen.findByRole('button', { name: 'Open Saved packet' })
+  // A portrait crop is shown whole on the 4:3 stage, never cropped to fill it.
+  expect(open.querySelector('[data-photo-stage]')).toHaveAttribute('data-photo-stage', 'contain')
+  expect(screen.queryByRole('region', { name: 'Retained evidence viewer' })).toBeNull()
+  // A preview that fails to load leaves the file's name on the stage.
+  fireEvent.error(open.querySelector('img:not([data-photo-backdrop])')!)
+  expect(open.querySelector('[data-photo-stage]')).toHaveTextContent('Saved packet')
+
+  expect(screen.getByRole('link', { name: 'Open exact original preview' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Open exact crop preview' })).toBeInTheDocument()
+  await user.click(open)
+  const dialog = screen.getByRole('dialog', { name: 'Saved packet' })
+  expect(within(dialog).getByRole('region', { name: 'Retained evidence viewer' })).toBeVisible()
+  expect(within(dialog).getByLabelText('Evidence source and version')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Zoom in' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('img')).toHaveAttribute(
+    'src',
+    expect.stringContaining('crop-preview'),
+  )
+})
+
 test('failed media reads report unavailable, not an empty successful gallery', async () => {
   const client = {
     snapshot: vi.fn().mockRejectedValue(new Error('offline')),

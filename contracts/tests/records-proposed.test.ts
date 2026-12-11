@@ -95,6 +95,7 @@ function captureWith(parts: object[], lots: object[]): CaptureSnapshotDto {
     },
     parts,
     lots,
+    notes: [],
     observations,
   } as unknown as CaptureSnapshotDto
 }

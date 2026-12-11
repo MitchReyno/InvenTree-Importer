@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import { batchHref } from '#/navigation/batch-route'
-import type { ProposedLot, ProposedLotState } from '#/processing/proposed-lots'
+import { GLANCE_THUMB, type ProposedLot, type ProposedLotState } from '#/processing/proposed-lots'
+import { tileFit } from '#/media/photo-frame'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   AiMark,
@@ -9,6 +10,7 @@ import {
   Spinner,
   Count,
   Pill,
+  PhotoStage,
   type PillTone,
   linkTouchArea,
   raisedOnField,
@@ -90,7 +92,12 @@ export function ProposedLotsGlance({
               <Row key={lot.id} aria-label={lot.label}>
                 <Thumb>
                   {lot.crops?.[0] ? (
-                    <img {...lot.crops[0]} loading="lazy" decoding="async" alt={lot.label} />
+                    <PhotoStage
+                      image={lot.crops[0]}
+                      alt={lot.label}
+                      fit={tileFit(lot.crops[0], GLANCE_THUMB)}
+                      fallback={<span aria-hidden="true">▧</span>}
+                    />
                   ) : (
                     <span aria-hidden="true">▧</span>
                   )}
@@ -114,7 +121,7 @@ export function ProposedLotsGlance({
           })}
           {leadRunning && (
             <Row aria-hidden="true">
-              <Skeleton width="44px" height="34px" />
+              <Skeleton width={`${GLANCE_THUMB.width}px`} height={`${GLANCE_THUMB.height}px`} />
               <Body>
                 <Skeleton width="70%" height="10px" />
               </Body>
@@ -205,7 +212,7 @@ const List = styled.ul`
 const Row = styled.li`
   position: relative;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: ${GLANCE_THUMB.width}px minmax(0, 1fr) auto;
   gap: ${space[5]};
   align-items: center;
   padding: ${space[5]} ${space[8]};
@@ -215,20 +222,13 @@ const Row = styled.li`
 const Thumb = styled.span`
   display: grid;
   place-items: center;
-  /* literal-allowed: the canvas's 4:3 row thumbnail; no thumbnail size token */
-  width: 44px;
-  height: 34px;
+  width: ${GLANCE_THUMB.width}px;
+  height: ${GLANCE_THUMB.height}px;
   overflow: hidden;
   border: 1px solid ${color.line};
   border-radius: ${radius.thumb};
   background: ${color.photoStage};
   color: ${color.photoFg};
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
 `
 
 const Body = styled.div`

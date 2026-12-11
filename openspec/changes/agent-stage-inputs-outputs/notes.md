@@ -8,7 +8,7 @@ Departures from the plan, surprises and decisions the design left open, recorded
 
 - The switch is `INTAKE_TEST_STAGE_INPUTS=local`, read into `ProcessingConfig.stageInputs`. It is accepted only with `INTAKE_PROCESSING_PROFILE=synthetic-session/1`; any other value or profile refuses to start (`unsupported_processing_profile`). (PR-G2a later admitted it with `shared-vm-agent/4` too; see its decisions below.)
 - No configuration sets it. The development launcher's environment allowlist (`tooling/dev/environment.cjs`) doesn't carry it, so neither `pnpm dev` nor an environment file can turn it on; only tests that start their own processes pass it.
-- A session worker paired to the VM bridge refuses to start with the switch on, so the bridge route keeps sealing `/6`. A worker refusing a retained `/7` input on the bridge route is task 11's, with the route setting that replaces the switch.
+- A session worker paired to the VM bridge refuses to start with the switch on, so the bridge route keeps sealing `/6`. A worker refusing a retained `/7` input on the bridge route is task 11's, with the route setting that replaces the switch. (Owner after the 2026-12-11 split: still task 11, PR-G2c.)
 
 ### Brief revision and views
 
@@ -40,7 +40,7 @@ Departures from the plan, surprises and decisions the design left open, recorded
 
 - Every queueing entry point (Start, stable-identity successors, replacement and the Start-fresh check) seals the lead's version, read from the lead job's current input, or the configuration's when the batch has no lead. A new lead seals the configuration's version.
 - Under `/7`, Start pins the lot's stable identity (the lead's latest identity proposal relying on the lot's current observation set that isn't stale), as stable-identity queueing does; an operator-entered lot has none. Earlier versions keep Start's empty pins.
-- Under `/7`, Start offers Research and Images only: an Inventory stage in the request is left out, and a request for Inventory alone is refused as `unsupported_processing_stage`. Waiting for a `/7` lead is PR-G2's; Match for operator-entered lots is PR-C's.
+- Under `/7`, Start offers Research and Images only: an Inventory stage in the request is left out, and a request for Inventory alone is refused as `unsupported_processing_stage`. Waiting for a `/7` lead is PR-G2's; Match for operator-entered lots is PR-C's. (Owner after the 2026-12-11 split: waiting for a `/7` lead is task 19's, PR-G2c4.)
 - Only a configuration that seals `/7` writes one, checked before any provider setting is read (at Start, replacement, the Start-fresh check and stable-identity queueing), since no setting can make another configuration seal it. Under any other configuration a batch with a `/7` lead gets no new `/7` input: its lead's stable identity stands and queues nothing (as with no provider on), and Start, replacement and the Start-fresh check refuse as `unsupported_processing_profile`.
 - A batch with a `/7` lead under a configured profile that can't run it (no stage packs, or no sessions at all) is refused at Start, replacement and the Start-fresh check as `unsupported_processing_profile` (422), an existing Start-fresh refusal, rather than sealing a `/6` attempt or a legacy stage for it.
 
@@ -224,8 +224,8 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Competing lots' bindings:** another batch's lot is quoted from its latest request, so one moved to another draft is quoted under its old identifiers until its own drift search runs (should-fix from review round 8; it can ask a needless question, never start stale work).
 - **Competing lots' identities** are skipped when stale-marked, but not by the identity-basis backstop (should-fix from review round 4).
 - **Cancel after a claim** (should-fix from review round 1): a cancel sent for an unclaimed job after a claim took it is refused as `stale_attempt`; the client reads again and cancels the lot's membership with its attempt.
-- **A declined delivery** (should-fix from review round 1): a turn's live steering acknowledges each lineage only through the prefix the provider accepted, but still offers that lineage's later items in the same turn; they are delivered again on the next turn. The VM relay reports only the last accepted item, which matters once `/7` runs on the VM (PR-G2).
-- **The VM relay's accepted prefix is PR-G2's** (blocker 4 of review round 2, deferred as round 12's send-point check was): `/7` doesn't run on the VM before PR-G2, and the relay reports only the last accepted delivery, so a group turn on the VM would acknowledge too little, never too much. Task 11 makes the relay report each accepted item.
+- **A declined delivery** (should-fix from review round 1): a turn's live steering acknowledges each lineage only through the prefix the provider accepted, but still offers that lineage's later items in the same turn; they are delivered again on the next turn. The VM relay reports only the last accepted item, which matters once `/7` runs on the VM (PR-G2). (Task 14.5, PR-G2a #510, made the relay report each accepted item.)
+- **The VM relay's accepted prefix is PR-G2's** (blocker 4 of review round 2, deferred as round 12's send-point check was): `/7` doesn't run on the VM before PR-G2, and the relay reports only the last accepted delivery, so a group turn on the VM would acknowledge too little, never too much. Task 11 makes the relay report each accepted item. (Now task 14.5, delivered by PR-G2a, #510.)
 - **Brief page tokens** (should-fix from review round 2): a current-view token of a lot that has left the group still pages that view, since tokens are bound to the attempt; it reads a brief the session already had.
 - **Membership batch** (should-fix from review round 2): the memberships' foreign keys don't themselves prove the attempt's and the job's batches agree; only the claim writes memberships, from one batch's jobs.
 - **Should-fix from review round 3:** evidence routing picks a lot by sealed versions, so a photo noticed after the claim is fetched as the first lot that may (the lot's own notices still decide what it may cite); a claim reserves its candidates' media one lot at a time, so two claims in different batches sharing blobs can deadlock, which PostgreSQL breaks and the next pass retries.
@@ -268,7 +268,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Mitch's decisions (2026-11-30), after review round 12.**
   1. **Research note keys expire** when the lot's identity revision or Capture binding changes: `requestSearch` drops the notes from a new identity or binding and searches its core keys alone. The gate and answers take only notes published under the lot's identity revision now (and, at the gate, a binding the outcome's work carries on under), so a decision or answer never rests on a note from another identity. This partly reverses decision 2: a note-only change still keeps the revision and the outcome, but a note no longer survives into a new identity.
   2. **Identity notices are keyed by the work's proposal**, so two amendments superseded at the same revisions each tell their session (should-fix from round 12).
-  3. **The shared-VM send point is deferred to PR-G2** (blocker 2 of round 12): a turn can pass the runner's pre-send Match check, then wait in the paired VM's startup queue while a question opens. `/7` doesn't run on the VM before PR-G2, so task 11 re-checks Match holds at the real send point, serialised against Match changes (task 11.4).
+  3. **The shared-VM send point is deferred to PR-G2** (blocker 2 of round 12): a turn can pass the runner's pre-send Match check, then wait in the paired VM's startup queue while a question opens. `/7` doesn't run on the VM before PR-G2, so task 11 re-checks Match holds at the real send point, serialised against Match changes (task 11.4; now task 14.4, delivered by PR-G2a, #510).
   The fix stayed contained (key expiry and the answer and gate checks), so PR-D is published without another review round.
 - **The synthetic driver** resolves identify mode from a delivered note scripting `MPN=`, `MAKER=` (underscores for spaces) and `ALIAS=` (a house number); without an MPN it publishes an unresolved amendment, as before. It acknowledges a `match` item before publishing in its mode.
 - **Tests that start after Examine.** Most earlier `/7` tests expect Examine's weak-key lots to clear at once. `formedBatch` now settles the lead's searches as remote searches that found nothing (`settleClear`), so those lots clear at once as before, unless a test asks for `identify: true`.
@@ -292,9 +292,9 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Identity notices carry field names, not values** (should-fix from review round 3): the `identity` change names the fields an amendment changed and the identity revisions, and the brief revision is the capture revision before any relabel; the values are in the Match read and the brief's identity entries.
 - **Queue scans don't check Research proposals' currentness** (should-fix from review round 4): a session whose lot's amendment or noted proposal went stale is held at its claim but still counted in the wake and slot scans' bounded lists.
 - **A stale unresolved amendment stays in the identity** (should-fix from review round 5): Check again keeps it merged, so the new question still can't be answered until Examine or the operator gives a new identity; no stale successor starts.
-- **Attempts sealed before migration `0051`** have no identity revision, so their first amendment is refused until a new attempt is sealed (should-fix from review round 6); no configuration wrote `/7` before PR-G2, so only test data has them.
+- **Attempts sealed before migration `0051`** have no identity revision, so their first amendment is refused until a new attempt is sealed (should-fix from review round 6); no configuration wrote `/7` before PR-G2, so only test data has them. (After the 2026-12-11 split, the first configured `/7` write is task 11's, PR-G2c.)
 - **An invalidated unresolved question can be kept** (should-fix from review round 7): after a rebind with the same identifiers, a drift search covering the same empty result keeps the amendment's unresolved question through the generic question reuse, so answers stay refused (`match_waiting`) until Examine or the operator gives a new identity.
-- **Searches requested before migration `0051`** have no key digest, so an outcome settled from one is never in force; the lot waits until Check again or an identity change requests a search (should-fix from review round 8). No configuration wrote `/7` before PR-G2.
+- **Searches requested before migration `0051`** have no key digest, so an outcome settled from one is never in force; the lot waits until Check again or an identity change requests a search (should-fix from review round 8). No configuration wrote `/7` before PR-G2. (After the 2026-12-11 split, the first configured `/7` write is task 11's, PR-G2c.)
 - **A match note after Fill what's missing can drop the operator's keys** (should-fix from review round 9): once a decision binds an operator lot to an existing Part, the writer re-derives the operator's keys from the draft, which it no longer has, so a later note search can lose the lot's strong key and ask `target_lost`.
 - **Check again on a bound operator lot treats note keys as the operator's** (should-fix from review round 10): once a decision binds an operator lot to an existing Part, Check again takes the previous request's full keys as the operator's, so a note's keys enter the core digest and the decision is asked again.
 - **Obsolete `match` items are delivered as sent** (should-fix from review round 2): an item a newer search or decision overtook still names its mode when read; acknowledging it applies nothing and the claim gate holds the session, but the item isn't marked obsolete for the agent.
@@ -455,9 +455,9 @@ Moved out of PR-F on 2026-12-01 (Mitch's decision after review round 7 kept find
 - **Review of the integrated branch (2026-12-06).** Six findings, each with a regression written first except the import cycle. (1) Retained dev setup now reapplies the manual runner and apply roles' grants, so a runner provisioned before 0065 reads the cutover tables; the upgrade test failed on the missing grant. (2) The claim-location bind takes the gate from the earlier runner's own retained configuration (`bindManualClaimLocation`), not a free path; a directory holding a copy of the earlier activation was accepted before. (3) The fence refuses a `/3` deployment on another inventory listener than the target's earlier deployments (`cutover_inventory_mismatch`). (4) The switch takes a share lock on the target's manual dispatches, and an ordinary runner that reaches a queued verification after the switch leaves it for the verify-only runner; both orderings failed first (the switch missed a dispatch being marked running, and the earlier runner interrupted the verification). (5) See the decision on legacy unknowns below. (6) The rules shared by the writer, approval and recovery moved to `cutover-policy.ts`, removing the `authority.ts`–`cutover.ts` import cycle.
 - **Review round 2 of the integrated branch (2026-12-06).** Four fixes, each regression written first and failing. (1) A verification the earlier runner picked up after the switch was left queued, but its DBOS workflow completed and nothing would deliver it again; either runner of the earlier deployment now runs a switched verification read-only in process, chosen under the dispatch row's lock. (4) A run whose unknown has one record but which also has an untouched write or a repairable attachment now blocks the switch: verification would offer that write only after the fence refused it. (5) The origin trigger refuses `http://127.0.0.1:80`, which no runner can name. (6) A trailing blank line. Findings 2 and 3 concern the trusted operator's inputs and went to Mitch (decisions below).
 - **Legacy bind needs the sent creates' witnesses (Mitch's decision, 2026-12-06).** A private copy of the earlier runner's configuration could name a second gate holding a copied `activation.json`, so the switch would check the copy for the claim while a pre-0065 child still held the real gate. The bind now also requires the gate to hold, with matching bytes, the witness the earlier writer wrote before each create whose result records a send (`response` or `transport_loss`); otherwise `earlier_gate_witness_missing`. A copied activation therefore fails once the earlier writer has sent anything. A deployment that has sent nothing has no witness to require.
-- **Inventory identity across loopback spellings is PR-G2's (Mitch's decision, 2026-12-06).** The fence compares a retained `[::1]` or `localhost` origin by the listener it names, so it treats `[::1]:<port>` and `127.0.0.1:<port>` as one inventory, though two processes could listen there. Kept, so a retained `[::1]` target can still cut over. Open item for PR-G2: before enabling `/3`, provisioning confirms that the `/3` origin reaches the same inventory as the earlier deployment's.
-- **Open item: the gate volume is a deployment constraint (2026-12-06).** Bound by path, not physical directory (round 8, Mitch's decision). PR-G2 provisioning should confirm that the earlier runner, the upgrade step and the switch mount the same gate volume.
-- **Open item: a legacy gate missing an unsent create's witness (2026-12-06).** A pre-0065 writer that stopped after journaling a create's intent and before writing its witness leaves that create without a result or a witness, so the bind refuses its real gate (`earlier_gate_witness_missing`) and the target can't switch. Settling it needs a trusted reconciliation that proves the create was never sent; PR-G2's cutover operation is where that belongs.
+- **Inventory identity across loopback spellings is PR-G2's (Mitch's decision, 2026-12-06).** The fence compares a retained `[::1]` or `localhost` origin by the listener it names, so it treats `[::1]:<port>` and `127.0.0.1:<port>` as one inventory, though two processes could listen there. Kept, so a retained `[::1]` target can still cut over. Open item for PR-G2: before enabling `/3`, provisioning confirms that the `/3` origin reaches the same inventory as the earlier deployment's. (Owner after the 2026-12-11 split: task 16, PR-G2c1, as a provisioning check.)
+- **Open item: the gate volume is a deployment constraint (2026-12-06).** Bound by path, not physical directory (round 8, Mitch's decision). PR-G2 provisioning should confirm that the earlier runner, the upgrade step and the switch mount the same gate volume. (Owner after the 2026-12-11 split: task 16, PR-G2c1, as a provisioning check.)
+- **Open item: a legacy gate missing an unsent create's witness (2026-12-06).** A pre-0065 writer that stopped after journaling a create's intent and before writing its witness leaves that create without a result or a witness, so the bind refuses its real gate (`earlier_gate_witness_missing`) and the target can't switch. Settling it needs a trusted reconciliation that proves the create was never sent; PR-G2's cutover operation is where that belongs. (Owner after the 2026-12-11 split: task 16, PR-G2c1, which fixes it only if it blocks the switch and registers it as a known issue otherwise.)
 - **Review round 3 of the integrated branch (2026-12-06).** Six fixes, each regression written first and failing. (1, critical) The legacy bind counted only creates with a sent result, but the witness is written before the send, so a create still in flight had a witness at the real gate and none in a copy; a create with no result now needs its witness too. A writer that stopped between its intent and its witness leaves none, so that target's bind fails closed (open item). (2) Under `REPEATABLE READ` the origin trigger's lookup missed a deployment another target committed after the snapshot; each listener's target is now recorded in `executor_origin_target`, whose primary key sees it. (3) An unattributable unknown beside an untouched create blocked the switch for good, though nothing behind it can ever resume; it is retired again. (4) A retained media run whose attachment verification would offer a repair now blocks the switch like an effects run. (5) Port 80's canonical origin is `http://127.0.0.1`, the runner's own spelling; `:80` and ports above 65535 are refused. (6) A verify-only runner, and the verification entry point, refuse before the switch, so one started early can't interrupt a queued write.
 - **Review round 4 of the integrated branch (2026-12-06).** Mitch asked for the loop to continue until a round is clean (the usual cap is about three rounds). (1, critical) A retained deployment's writer bound the claim location by passing any gate holding its activation, so a replacement pointed at a copied gate could register it while an older child still wrote from the real one, skipping the bind's witness check. 0065 now records the deployments that predate it in `executor_retained_deployment`; their writers refuse until the trusted bind names their gate (`claim_location_unbound`), and the switch requires that only of them. The bind no longer needs a cutover, so a retained deployment can write again after the upgrade; development setup runs it for its own retained runner and reports a refusal. (2) Mitch's decision: 0065 refuses to run (`retained_listener_shared_by_targets`, changing nothing) on a database where two targets' deployments share a listener, instead of silently picking one owner. Deployment rows are immutable, so resolving one needs a trusted repair outside the application. (3) The retained-media verification test now starts from an unknown attachment and checks a new read and receipt; with the attachment verification skipped it fails. (4) The retained-`[::1]` fake listens on `::1` and `127.0.0.1` only, not every interface.
 - **Review round 8 of the integrated branch, the last (2026-12-06).** Mitch's decisions: stop the review loop after this round, and (1, critical) treat the gate volume as a deployment constraint rather than bind a physical directory. The claim location is a path, so the earlier runner, the upgrade step and the switch must see the same gate volume there; another volume at that path would show no claim while a writer still held one. Binding device and inode would catch it, but an immutable binding would then block the switch for good after a volume restore. Recorded in the execution architecture and the deployment README; PR-G2 provisioning should check it. (2) Verification now requires the journalled create's destination and dependency PKs to be the plan's prior record or the one this run's own create was attributed to, whatever that record's state now, so a digest-valid body naming another Part is refused; a missing approved key is refused rather than thrown.
@@ -472,7 +472,7 @@ Moved out of PR-F on 2026-12-01 (Mitch's decision after review round 7 kept find
 - **Execution (review round 2):** 0056 edited in place again (origin trigger). The three regressions (both builds on one origin under different targets, a fill re-read over one page, a queued verification at the switch) were written first and failed on their assertions before the fixes.
 - **Execution (review round 1):** migration `0056` gained `executor_target_claim` in place rather than in a new migration, since it has not merged. The three regressions (two gate roots with the earlier request held open, a verify-only profile at a second fake, an incomplete fill re-read) were written first and failed on their assertions before the fixes.
 - **Execution (phase 2):** the cutover PG tests were written first and failed at import; the Part image download test failed on its assertion (`settled_complete` instead of `recovery_required`) before the change. Negative controls were run after implementation, each file restored from a backup copy.
-- **Execution:** the cutover is a trusted seam with no operator command or route yet; PR-G2's activation needs to call it and provision the activation. The verification entry point covers effects plans (`bench-effects-plan/*`) and a retained `bench-media-plan/1`'s attachment verification. A stock plan, and a media plan's stock, has no verification recovery to serve: an unknown stock create there was only ever left for manual inspection, so at the switch it neither blocks (one attributed PK) nor is offered anything new.
+- **Execution:** the cutover is a trusted seam with no operator command or route yet; PR-G2's activation needs to call it and provision the activation. (Owner after the 2026-12-11 split: task 16, PR-G2c1, whose operator command closes this item.) The verification entry point covers effects plans (`bench-effects-plan/*`) and a retained `bench-media-plan/1`'s attachment verification. A stock plan, and a media plan's stock, has no verification recovery to serve: an unknown stock create there was only ever left for manual inspection, so at the switch it neither blocks (one attributed PK) nor is offered anything new.
 
 ## Task 8 (PR-H): the brief on the session page
 
@@ -563,13 +563,13 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 - **2026-11-27, task 10:** the server tool tests (`tests/pg/image-tools.test.ts`) were written after the handlers, not before; a negative control (the Images-only check removed from `preview_images`) made them fail. The relay, media selection and frontend tests failed first.
 - **2026-11-27, task 10:** the worktree was installed with `pnpm install --frozen-lockfile --offline`, as in task 2, because contracts changed; the lockfile is unchanged.
 - **2026-11-27, task 10:** the fixes for the first review round (an image returned after its photo was removed, a photo moved out of the lot, a second recipe on a page left unchecked, confirmation against the review's own media revision, drafts and unresolved requests kept per lot) were written before their regressions; each regression fails on the earlier code.
-- **2026-11-27, task 10:** the relay stages the image tools' replies on the `shared-vm-agent/3` tool-worker route the coordinator has today; the packaged `/4` worker and the dispatcher in the coordinator are task 11's, as the task says.
+- **2026-11-27, task 10:** the relay stages the image tools' replies on the `shared-vm-agent/3` tool-worker route the coordinator has today; the packaged `/4` worker and the dispatcher in the coordinator are task 11's, as the task says. (Now task 14's, delivered by PR-G2a, #510.)
 
 ### Open items
 
 
 - An extra crop has no way to be attached; attaching one to the Part would need a selection role and a PR-F effect.
-- The coordinator doesn't yet refuse image tools without a dispatcher socket; that comes with mounting the socket (task 11).
+- The coordinator doesn't yet refuse image tools without a dispatcher socket; that comes with mounting the socket (task 11; now task 14.2, delivered by PR-G2a, #510).
 - The relay accepts any image type listed in a reply's `images`; the host sends only PNG or JPEG.
 - A `propose_images` whose commit acknowledgement is lost reports a tool failure, as `propose` does, rather than `outcome_uncertain`; a retried call could publish a second proposal.
 - After a confirmation, a failed read-back unlocks the review's controls with the earlier selection on screen until the next read; the controls should stay locked, the save shown as confirmed, until a read reaches the confirmed revision.
@@ -772,6 +772,83 @@ What the read found:
 - The web gates named in the plan are still the right ones after `simplify-vm-agent-web-and-setup`; `webAccess` also has readers in `main.ts`, the history read and the session runner. Several of the plan's line references have moved.
 - Since `concurrent-vm-relay-turns`, one relay carries several turns, so the release acknowledgement's bounded hold must fit concurrent turns, and 14.4's re-check runs after the coordinator acquires a peer.
 
+## 2026-12-11: PR-G2c split
+
+PR-G2c (task 11) was the last unbuilt part of the change and too large for one PR: the effects activation, the drain, the upgrade action, the lead-less transition, the route setting and the live run each carry their own retained-state risks. Claude split it on 2026-12-11, under Mitch's standing go-ahead to continue planned work, so that each part is reviewable and mergeable alone and the switch-on and the live run come last, after every part they switch on has merged.
+
+| Task | PR | Branch | What it took from task 11 |
+| --- | --- | --- | --- |
+| 16 | PR-G2c1 | `feat/agent-stage-inputs-outputs-effects-activation` | The `/3` effects activation: a trusted operator command over PR-F2's fence and switch, `pnpm dev`'s migration of its owned fake to `owned-fake-effects/3`, the provisioning checks, both refused until switch-on (split review round 1). Independent of agent profiles. |
+| 17 | PR-G2c2 | `feat/agent-stage-inputs-outputs-drain` | `INTAKE_VM_AGENT_DRAIN`, the persisted per-actor fence and its boundary checks, the completion check over `agents/held-capacity.ts`, parking unrunnable `/3` attempts, `pnpm dev`'s `/3` drain phase. Ships behind `VM_AGENT_DRAIN_ENABLED`, false; only PR-G2c enables it to write a fence. |
+| 18 | PR-G2c3 | `feat/agent-stage-inputs-outputs-upgrade` | The upgrade action (server, contract, route, session drawer), superseding successors with their inbox and questions carried over, the switched-actor refusal of Start and replacement, the resume sweep's sealed-profile check. Tested with `/4` under the test switch. |
+| 19 | PR-G2c4 | `feat/agent-stage-inputs-outputs-lead-less` | The lead-less transition at activation, Start waiting for the `/7` lead, evidence-free batches entering Match directly. Still behind the test switch; shares task 18's helpers. |
+| 11 | PR-G2c | `feat/agent-stage-inputs-outputs-activation` | The route setting replacing `INTAKE_TEST_STAGE_INPUTS`, the default profile changes, `tooling/dev` selecting `/4`, the Compose and README defaults, the effects activation's switch-on calls and README steps, the end-to-end activation test, the activated UI's checks and demo, and the live requalification. |
+
+- **Order:** PR-G2c1 needs only PR-F2 and can run beside PR-G2c2; then PR-G2c2 → PR-G2c3 → PR-G2c4 → PR-G2c, and PR-Z (task 20) syncs and archives last (split review round 1).
+- **Live run:** Mitch gave the go-ahead for the live requalification on `bench-agent-m1-local` on 2026-12-11.
+- **Keeping the 2026-12-08 decisions:** switch-on still activates the `/3` effects deployment in the same build. PR-G2c1 builds the command and `pnpm dev`'s migration, both refused while `EFFECTS_ACTIVATION_ENABLED` is false (split review round 1); PR-G2c flips it and calls them, so both retained-format boundaries stay at PR-G2c (design, "Rollout is forward-only").
+- **Correction:** the design said task 11 extends the hard-coded VM profile gates to `/4`; task 14 (PR-G2a) did that, and the design now says so.
+- **Open items re-owned** (each has an owner note where it is recorded): the bridge worker refusing a `/7` input stays task 11's; waiting for a `/7` lead is task 19's; the first configured `/7` write (the migration `0051` notes) is task 11's; the inventory identity and gate volume provisioning checks, the legacy gate missing an unsent create's witness, and the cutover's missing operator command are task 16's; `pnpm dev`'s `/3` drain phase is task 17's and its `/4` selection task 11's.
+
+### Split review round 1 (`e739de7f`, 2026-12-11)
+
+The review found eight blocking findings; each was checked against the cited lines and `origin/main` at `0cc53251` before fixing.
+
+1. **PR-G2c1 let a packaged target activate before switch-on.** Fix: task 16 builds and tests the command and the dev migration against disposable targets, and both refuse, changing nothing (no fence, no gate or dev-state write), while the build-time constant `EFFECTS_ACTIVATION_ENABLED` is false, as shipped; task 16 tests that refusal. Task 11 flips the constant in the switch-on build. A constant needs no persisted state and can't be set early by an operator; an environment setting could be, and checking the switched-on configuration would tie the guard to the test switch `INTAKE_TEST_STAGE_INPUTS`, the only way `configuredInputVersion` reports `/7` before task 11. The README's operator steps moved to task 11.
+2. **The effects wiring had no checkbox in task 11, and the dev tests missed the stock state.** `dev/state.ts:199` accepts only `owned-fake-effects/1` today, so there is no `/2` dev state. Fix: task 16 owns the migration tests, from a retained stock `/1` dev state, a fresh state, a rerun, and a `/2` dev state refused unchanged (or migrated, if the task widens the reader). Task 11 gains the call sites in scope, GREEN line 11.6, and integration tests that `pnpm dev`'s real setup and the packaged switch-on sequence reach `/3` before the API or worker accepts work.
+3. **The drain and route settings named one file for both children.** Fix: tasks 17 and 11 name the real paths: the dotenv input allowlist (`SETTINGS` in `tooling/dev/environment.cjs`), the API child's environment (`pnpm dev`'s `child('api', …)` in `tooling/dev.cjs`, and `API_SETTINGS` through `apiEnvironment` for `dev:intake`), and the worker's from `agentChildEnvironment` in `tooling/dev/stack.cjs`. Their tests assert the values at both child boundaries. Task 17 tests the `/3` drain phase; task 11 tests "Drain then switch" in full, two launches with only the drain setting changed.
+4. **The fence and carry-over had no lifecycle table.** Fix: design "State for the cutover" adds rows for the drain fence, the parked mark, the superseded mark, the upgrade link, the reissued-question link and the carried or closed mark on inbox items, and says which facts are derived. Decision: the fence is never cleared; a false setting or a restart leaves it set, and the first `/4` supervisor start after the completion check passes stamps it completed. So a drain has no abort, which is recorded as a decision for Mitch. Task 17 gains the `/4` start check.
+5. **Order-sensitive work had only scenario tests, and the drain-to-upgrade acceptance had no full test.** Fix: task 18 gets the full "Chat during the cutover drain" (items sent under task 17's fence, followed through the drain, the switch and the upgrade into `/7`, each delivered once), and task 17 keeps the fence-only regression. Tasks 17, 18 and 19 each get a seeded sequence test with its events, its mid-turn injection points (between a `/3` turn's calls in 17, Review events between the `/7` lead's tool calls in 18 and 19) and named invariants.
+6. **PR-G2c lost the switch-on demo and frontend checks.** Fix: task 11 gains the frontend checks and a demo of the activated UI on the real configuration (the Match row in the popover and a `/7` lead), without repeating task 15's or 18's tests and demos (11.7); the PR map's gates say so.
+7. **The artifacts disagreed on the schedule and owners.** Fix: the proposal's delivery paragraph and tasks' progress line give the current critical path, PR-G2c1 · PR-G2c2 → PR-G2c3 → PR-G2c4 → PR-G2c → PR-Z; waves 1 to 7, the most parallel moment and the re-carving suggestions are marked historical. Notes' owner pointers for the relay's accepted prefix, the send-point re-check and the decoder socket now name task 14 (14.4, 14.5, 14.2) and PR-G2a (#510). The index's BI-022, BI-038, BI-034 and BI-042 entries point at PR-G2a (#510) or at PR-G2c and PR-Z. Task 11's new checkboxes are numbered 11.6 and 11.7 so 11.4 and 11.5, moved to task 14, aren't reused.
+8. **No archive task or PR.** Fix: task 20 and PR-Z (`docs/agent-stage-inputs-outputs-archive`, `docs(agent-stage-inputs-outputs): sync specs and archive`), wave 9, with checkboxes for reconciliation, the two moved reconciliation items (split into 20.2 to 20.4), overlap, sync, final open items, archive and index links. The two items were moved out of "Delivery evidence and lifecycle follow-up", not copied.
+
+**Pre-review impact check.**
+- `grep -rn 'unused until switch-on\|unused by default\|without calling them'` over the change and `docs/`: one match, this section's "Keeping the 2026-12-08 decisions"; updated. The design's "Rollout is forward-only" and "Switch-on decisions" lines, matched by `PR-G2c1`, were updated too.
+- `grep -rn 'environment.cjs'` over the change: tasks 17 and 11 (fixed); `design.md:106` and notes line 10, which describe the test switch's absence from the allowlist and still hold.
+- `grep -rn '11\.4\|11\.5'` over the change: task 14's "was 11.4/11.5" and notes' send-point entry (now pointing to 14.4); no new box reuses either number.
+- `grep -rn 'PR-G2[^a-z0-9]'` over `docs/` and `openspec/changes` outside this change: the index's BI-038 and BI-034 lines (fixed); `catch-version-skew-early`, `explicit-agent-turn-state` and `prepared-vm-guests` plans and an archived change. Those are other changes' records: not rewritten. Only BI-034's index line points through its plan, whose task risk note already covers BI-022's guest change merging first.
+- `grep -rn 'owned-fake-effects/1\|/2` dev'` over the change: task 16 and 11 (fixed); task 6, notes' "Older deployments" and the spec scenarios describe effects capabilities, not dev state, and still hold.
+- Readers of the new state rows: each row names its readers; the claim, the resume sweep, Start, replacement and answer handling are each in the scope of task 17, 18 or 19.
+
+**Decision for Mitch:** the drain fence has no abort. If he wants one, it would be an explicit operator command that clears an incomplete fence, added to task 17.
+
+### Split review round 2 (`3724f406`, 2026-12-11)
+
+The review found five blocking findings. Each cited location was checked on `origin/main` at `0cc53251` before fixing.
+
+1. **The switched API could admit work before the drain check.** `tooling/dev.cjs:509-548` waits for the API's `web_ready` before it starts the worker, and the round-1 plan checked only at the `/4` supervisor and only when a fence was set. Fix: drain completion is derived from the database (retained `/3` work: a running `/3` attempt, a queued one that isn't parked, or a held lane or slot) and is the shared admission prerequisite of a switched start, run by the API before `web_ready` and by the worker under the supervisor lock before its first claim (design "Admission after the drain", task 17). A genuinely fresh actor starts as today. No stored state is added: the "State for the cutover" paragraph now names retained work as derived, and the fence row says the admission check reads the work, not the fence. Task 17 tests an absent fence with retained work (a queued attempt and, separately, a held slot), an incomplete fence and a fresh actor. The launcher spec gains "Switch before the drain completes".
+2. **The drain launch could activate the effects too early.** `tooling/dev.cjs:369-386` runs setup before any child. Fix: the dev migration and the packaged command run only in the switch phase, never in an `INTAKE_VM_AGENT_DRAIN=true` launch, after the admission check and before the switched API or worker starts (design "Effects activation at the switch"). Setup gets the drain setting through `setupEnv`. The packaged sequence runs the check, then the command, then the switched children. Task 11's two-launch test asserts the dev state is byte-identical through the drain launch and on `owned-fake-effects/3` before the second launch's API is ready; the packaged test asserts the drain step changes nothing; a third test runs the switch phase with retained work and asserts nothing activates.
+3. **The carry-over had no consistent pending state.** Fix: a durable handoff per pending item and open question, keyed to the original and its destination, with outcomes `pending`, `delivered` and `closed` (design "Carry-over through a pending handoff"; the table's "Carried or closed mark" row is replaced, so nothing calls a carried item terminal while it still waits). The supersession writes the handoffs; the lead upgrade delivers its own in the same transaction; a successor's are delivered by the claim that creates the lot's next `/7` group, or closed by the Match decision that skips the stage. **Decision:** an answer while the handoff is pending is accepted against the original, recorded once and delivered with the handoff; after delivery it is refused with a pointer to the reissued question. Refusing until a group exists would leave the operator nothing to answer, possibly for a long time; reissuing on a placeholder would invent an attempt that never runs. Task 18 adds `processing/session-answers.ts:250-257` to its scope and tests a restart after the handoffs commit but before the group exists, a Match skip before delivery and an answer racing the claim; task 19's restart test is restated the same way. The sessions spec gains "Answer to a carried question before its next session".
+4. **Task 17 missed settlement requeue branches and mid-turn Review events.** On `main`, `settle` in `session-runner.ts` requeues at 1621-1623 (`requeueUnstartedTurn`), 1624-1628 (`requeueStartupTimeout`), 1659-1663 (unread inbox) and 1666-1669 (`turnOwed`); the claim leaves an attempt queued at 1003-1018 and 1224-1225 (archived, paused), 1090-1113 (claim gate, Inventory at `claim-gate.ts:80-86`), 1045-1052 (paired profile) and 1205-1212 (slot wait); `queueSessionResume` (606-650) wakes on a new item. Fix: task 17 names each with its fenced outcome (park, settle without requeue, or stay claimable and counted) and the sequence test injects the fence and Review mutations at the claim, between real tool calls (`read_inbox` with its acknowledgement, `ask`, `reply`, the propose tools), at the send and around each settlement branch, driven through the real tool handlers.
+5. **PR-Z's lifecycle line depended on PR-Z's own merge.** Fix: BI-022 is Done once every implementation PR has merged and Mitch has accepted the live evidence; 20.1 reconciles that line before the sync, and 20.8 updates only the archive links. Task 11 says "the last implementation PR".
+
+Also fixed while checking the citations: the cutover and upgrade bullets cited `session-runner.ts:764-793`, `:497-507`, `:450-470,535-542`, `:282-305`, `session-execution.ts:112-144` and `session-answers.ts:68-75`, which have moved on `main`; they now cite the lines above.
+
+**Pre-review impact check.**
+- Readers of drain completion: `grep -n 'completion check\|supervisor'` over the change. Matches: design's state paragraph, fence row, "Admission after the drain" and "Cutover" (all now say retained work and the switched start); tasks 17 (outcome, scope, tests, 17.2, 17.3) and the delivery-map rows (titles only, still accurate). The apply-execution and sessions spec matches are the effects supervisor and capacity rules, unrelated. Applies to all the change's own matches.
+- Effects call sites: `grep -n 'dev migration\|activation command\|EFFECTS_ACTIVATION_ENABLED\|switch-on sequence'`. Task 16 (builds the functions, calls none, so the switch-phase rule doesn't apply to it); task 11 outcome, scope, tests and 11.6 (fixed); design rollout and switch-on decisions (say "at switch-on", still true). The admission check sits in task 11's wiring, not task 16's command, since task 16 doesn't depend on task 17.
+- Carry-over state: `grep -n 'carried\|reissued\|closed by the\|moving its items\|moves the pending'`. Design table rows, the upgrade bullet (now points at the handoff), tasks 18 and 19 outcome, state, tests and GREEN lines (fixed). Task 18's lead upgrade reissue (361) stays: the lead's handoffs are delivered in the upgrade's own transaction. Specs' "carries it into the `/7` attempt" lines are about the lead, unchanged.
+- Requeue branches: `grep -n 'requeue'` with `settl\|/3\|fence`. Task 17 (fixed), the design fence row (now lists each branch and the wake), and the start-before-a-lead bullet's citation (fixed); task 19's "settling turn's requeue for unread items" is the transition's own fence on `/6` sessions and uses the same branches.
+- Lifecycle: `grep -n 'last PR\|Done only\|status in the index'`. Task 11's PR line, the lifecycle line and 20.8 (fixed); the delivery map already said "the last implementation PR". The index's BI-022 entry doesn't state a Done rule.
+- Ordering moved by fix 2: setup's migration now runs after the admission check and only with the drain setting off, so a drain launch and a refused switch both leave the dev state untouched, and the API and worker still start after setup as before.
+
+### Split review round 3 (`0819f01d`, 2026-12-11)
+
+The review found five blocking findings, each a gap in how a not-yet-built task's mechanism works rather than in the split. Each cited location was checked on `origin/main` at `0cc53251`. **Decision (Claude, 2026-12-11):** three rounds have each found five such gaps, so the loop is not converging on mechanism detail. Each finding is folded into its owning task as a requirement and a named test, without designing the mechanism; the delivery PR designs it against real code.
+
+1. **The packaged activation command could bypass the drain check** once PR-G2c enables it. Task 11: the entry point runs the admission check itself and refuses in a drain launch before any mutation, or the checked sequence is its only packaged entry point; a test invokes it directly during the drain and with retained `/3` work. Design "Effects activation at the switch" says so.
+2. **A `pnpm dev` reload could activate the effects while its children keep the old profile.** `tooling/dev.cjs:209-212` and `:422` resolve the profile once; `:637-665` reruns setup on a source change and restarts the children with it. Task 11: setup and both children share one resolved launch plan (profile, route, drain phase), and a reload across the cutover is refused and needs a fresh launch; a test reloads a pre-switch `/3` launch into the switch-on build.
+3. **The drain could stall on paused or archived work that never reaches claim.** `wakePendingSessions`'s queued scan (`session-execution.ts:175-203`) skips paused and archived batches. Task 17: a restart-safe parking pass independent of normal dispatch, ordered against claims, pause, unpause and archive; a regression seeded with an already-ended workflow on a paused batch, the drain completing without unpausing it. The design's parked-mark row names the pass.
+4. **Handoff delivery was assigned to the runner's turn claim.** The group is created in `claimLotGroups`' own transaction (`processing/lot-claim.ts:68-95`, `claimGroup` at `:223-270`). Task 18 and design "Carry-over through a pending handoff" (and the handoff row) now put delivery in that transaction; task 19's state line follows. Test: a crash after the group commits but before its first turn finds the handoffs delivered.
+5. **A pending question wasn't reliably answerable, and an answered one promised a nonexistent link.** `supersede.ts:67-71` supersedes open questions, `read.ts:304-325` projects stale ones as superseded and `session-answers.ts:250-257` requires an open, current question. Task 18 takes the question's write, read and drawer state together: the original stays open and answerable while its handoff is pending, and a later answer gets one of three responses (reissued with a pointer, already answered, closed). Tests go through the read and answer APIs. The design's answer bullet and the sessions spec's "Answer to a carried question before its next session" no longer promise a pointer for an answered question; a new scenario, "Answer to a carried question after its next session", covers the reissued case.
+
+**Pre-review impact check.** `grep -n 'pointer\|claim that creates\|group claim\|reissued'` over tasks, design, proposal and specs: task 18's outcome, scope, state, tests and GREEN line, task 19's state line, design's handoff row, delivery and answer bullets, and the spec scenario were updated; the switched-actor refusal's "pointer to the upgrade action", the lead upgrade's own reissue and the earlier `group claim` mentions in design (the brief's assembly) are unrelated and unchanged. Round 2's entry above records its own decision and is not rewritten.
+
+#### Review bar for the split plan from round 4
+
+From round 4 the split plan is reviewed only for the split itself: nothing from old task 11 lost or duplicated, the dependency order, each PR mergeable alone without changing behaviour before PR-G2c, Mitch's 2026-12-08 decisions kept, and the artefacts agreeing with one another. A gap in how a task's mechanism works is recorded in that task, as a requirement and a named test, for its delivery PR's own review rounds; it is not fixed in this plan.
+
 ## PR-G2a (task 14) decisions (2026-12-08)
 
 - **Switch:** `INTAKE_TEST_STAGE_INPUTS=local` is now accepted with `synthetic-session/1` or `shared-vm-agent/4`, and `/4` without it refuses to start, since `/4` seals only `/7`. The bridge refusal of `/7` applies to the paired synthetic worker only.
@@ -780,8 +857,23 @@ What the read found:
 - **14.5:** the guest reports every accepted item as a list (`delivered: string[]`); the coordinator still accepts one string from an older guest.
 - **Image tools:** the session worker offers them only with both a decoder image and a dispatcher socket. Deployment gets `host-runner-media.compose.yaml`; `pnpm dev` starts its own dispatcher (`decoder` child) whose socket and decoder label are per state root, with the socket in the temporary directory because a state root path can exceed the socket path limit. (Superseded in review round 4: locally the tools take slots from the host's shared decoder owner instead; see that round.)
 - **Pack web lines:** the `/4` base pack (migration `0044`) already says what `/3`'s says: provider web search, `WebFetch` to find and skim pages where available, `curl` for raw pages and datasheets, URLs cited in the top-level sources. With the web gates admitting `/4`, its opening adds the per-session public-pages line (`WEB_ON`/`WEB_OFF`) and the datasheet preference. No pack replacement was needed, so the stored digests are unchanged; the wording goes to Mitch for review (14.3).
-- **Launcher:** `tooling/dev/profile.cjs` starts the session worker for `/4`, but `settings.cjs` still selects `/3` for VM agents with tools and offers no way to select `/4`. Selecting it would need the launcher to set the test-only switch, which no launcher does, and would seal `/7` attempts into real local data before PR-G2c's drain and upgrade exist. PR-G2c's route setting selects `/4`.
+- **Launcher:** `tooling/dev/profile.cjs` starts the session worker for `/4`, but `settings.cjs` still selects `/3` for VM agents with tools and offers no way to select `/4`. Selecting it would need the launcher to set the test-only switch, which no launcher does, and would seal `/7` attempts into real local data before PR-G2c's drain and upgrade exist. PR-G2c's route setting selects `/4`. (Owners after the 2026-12-11 split: `pnpm dev`'s `/3` drain phase is task 17's, PR-G2c2, and selecting `/4` when the drain setting is false is task 11's, PR-G2c.)
 - **Not changed:** `originalType` (the raw original attached for a whole JPEG or PNG) and `deferCitation` stay `/3`-only. `/4` cites through the `/7` view release, and the original-mode test for `/4` did not discriminate, so it was dropped.
+
+### Split review round 4 (2026-12-11, gpt-6.2-sol on 559d5caf)
+
+- **Blocking 1, the drain could persist a fence before PR-G2c:** task 17 now ships behind `VM_AGENT_DRAIN_ENABLED`, `false` until task 11 flips it; while false, both children refuse a true drain setting without writing a fence. Design "Cutover" and 11.6 follow.
+- **Blocking 2, verification profiles:** design "Synthetic drivers on `/7`" now names the three configurations PR-G2c2–PR-G2c4 test under the switch and build gate.
+- **Non-blocking, for task 11:** a direct server start with `INTAKE_PROCESSING_PROFILE` unset tests the fallback independently of `pnpm dev`; added to task 11's TDD list with a check that both build constants are flipped.
+- **Impact check:** searched `EFFECTS_ACTIVATION_ENABLED`, `INTAKE_VM_AGENT_DRAIN` and `PR-G2c2 to PR-G2c4` across the change and the index. The drain setting's other mentions (task 17 outcome and scope, the fence row, "Admission after the drain") describe behaviour with the constant true, which still holds in the PR-G2c build; tasks.md:15 lists PR-G2c2–PR-G2c4 under the test switch, which stays true.
+
+### Split review round 5 (2026-12-11, gpt-6.2-sol on bedf5773)
+
+- **Blocking 1, PR map and notes said the setting alone enabled PR-G2c2:** the task title, PR map row, split table and the fence row now say `VM_AGENT_DRAIN_ENABLED` ships false and only PR-G2c enables it.
+- **Blocking 2, the `/3` drain under the stage-input switch:** design and tasks.md's plan context now run the `/3` drain tests with `INTAKE_TEST_STAGE_INPUTS` unset (`config.ts:182-195` rejects it on `/3`), the drain gate enabled through the harness; the switch stays for the synthetic `/7` and switched `/4` cases.
+- **Blocking 3, design said PR-G2c1 activates the effects cutover:** design "Outputs into records and approval" now says PR-G2c1 builds and tests the gated command and migration, and PR-G2c alone enables and calls them.
+- **Non-blocking, for task 17:** the disabled-build refusal regression named in task 17's outcome.
+- **Impact check:** searched `Inert unless set`, `inert unless`, `PR-G2c2 to PR-G2c4`, `activates the cutover` and `INTAKE_TEST_STAGE_INPUTS` across the change and the index; every match now agrees with the build gates and the switch's profile limits.
 
 ### PR-G2a pre-review impact check (round 1, 2026-12-08)
 
@@ -901,7 +993,320 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **Registered — #516 (Medium):** the gate doesn't repeat the claim's Inventory prerequisite check (`successorsCurrent`), so a `/3` Inventory turn waiting for a VM peer can be sent after a photo removal made its Research input stale. `TODO(#516)` at `sendGate`.
 - **Fixed here — #517 (Medium):** the design's release paragraph overstated the bound (it is the relay's own wait for a pending release commit, not one over the acknowledgement and commit together) and described the write-failure test as failing after staging; it is a client disconnect before the reply is written. The after-staging case stays in #499.
 
+### PR-G2b review scope and bar (2026-12-10)
+
+- **Scope:** a `/7` batch's Match work in the header read (`batch_steps[].match_work`) and the attention read (`processing.match_work`), counted by `matchWork` in `processing/match/work.ts`; the popover and masthead bar giving such a batch Examine, Research and Images; the owning row's state (a running agent turn, then a match question or failed search, then searching), its pill, reason and link to Processing › Match; Research and Images queued on held lots; Examine's fraction and done state; the heading's question count. Earlier batches keep four rows and their links.
+- **Non-goals:** Processing › Match itself, the Overview's bars, M2 "Match with Examine", live capture.
+- **Bar:** blocking is a wrong state, count, link or reason a real operator sees in normal use, or a read that fails or disagrees between the two sources. Wording and style findings are non-blocking.
+
+### PR-G2b pre-review impact check (round 1)
+
+- **Readers of the new field:** `match_work` is read only by `batchStepCounts` (searched `match_work` in `frontend/src`), which feeds `ActivityPopover` and `ActivityIndicator`. The masthead bar now draws three segments for a Match batch, as the popover does.
+- **Siblings of the changed helpers:** searched `processingSegments|stageSegment|batchStepCounts|stagePillWord|stageReason|PLANNED` in `frontend/src`. `ProcessingOverview` calls `stageSegment` with no Match argument and is unchanged; `workSummary` reads `PLANNED` only for job labels, which still include Inventory for earlier batches.
+- **Ordering:** the attention projection's `processing.questions` already counts Match questions (`matchQuestionItems`); the header-only heading now adds them through `batchQuestions`, so both sources agree.
+- **Set and cleared:** `match_work` is derived on every read from the Match rows, the batch's jobs and its live lots; nothing is stored.
+- **Known limit:** the header counts at most `MAX_HEADER_BATCH_STEPS` batches; an uncounted `/7` batch falls back to retained jobs and four rows until it is counted.
+
+### PR-G2b review round 1 (Codex gpt-6.2-sol, `49594145`, 2026-12-10)
+
+- **Fixed — a recheck held queued stages without counting the hold, and Images could read Done beside a reported hold** (findings 4 and 5; one rule). `held_lots` followed the stored `waits`, while the claim gate also holds on a pending search. Match work now counts holds per stage (`held: {research, images}`), for each live lot whose job for that stage isn't ready, from the gate's main reasons: an unsettled Match holds both, identifying holds Images, and a settled lot holds what it still waits on. A stage that has finished every lot can't be held, so Done and a hold no longer disagree. Tests: a clear lot rechecked before and after its stages finish; identifying and an Images-only wait; a failed recheck after both finished.
+- **Fixed — pausing hid Match work** (finding 3). The pause stops agents, not Match, so a row's match question, failed search or search now outranks Paused. Test: a paused batch's Examine waits on its question, Research searches, and Images still pauses.
+- **Fixed — an agent's older line replaced the reason a held row links to Match** (finding 6). A row Match decides shows Match's reason. Test: an Images session's line on a held row.
+- **Fixed — the attention read could count a question the rows didn't** (finding 2). It reads Review and Match separately, and Match work filtered questions by Review's live lots. Questions now count as the Match read lists them, as the heading counts them. Test: an open question on a lot a newer Review read retired.
+- **Registered — #553** (High, finding 1): outside its batch, the header never lists a Match batch whose only work is a match choice, because held jobs have no current attempt for the activity read to find. This predates PR-G2b (the Match pipeline's held jobs), and fixing it changes how the chip and popover choose batches. Inside the batch, the rows show the Match work.
+
+### PR-G2b pre-review impact check (round 2)
+
+- **Readers of `held`:** `match_work.held` replaced `held_lots` (searched `held_lots` in `contracts`, `intake-server` and `frontend`: only the helper, its tests and `stageMatch`). `stageMatch` reads `held[stage]` for Research and Images.
+- **Siblings of the hold rule:** the claim gate (`held.ts`) stays the authority; the display mirrors its main reasons and the ready filter, and leaves out the rare ones (an unsettled amendment, a binding drift without a pending search, an attempt sealed under another outcome), which show as the lot's Match state or as the agent's own job state.
+- **Ordering in `countedState`:** a failed job, then a running agent, then Match needs-you, then searching, then the pause, then agent waiting, queued, done and Match holds. `stageReason` and `stageLinkStep` read the same state, so the reason and the link follow it.
+- **Questions:** counted from the Match read in both reads, as `processing.questions` counts them.
+
+### PR-G2b review round 2 (Codex gpt-6.2-sol, `ca1dc717`, 2026-12-10)
+
+- **Five blocking, one class** (a row's parts deciding from different facts): a searching lot counted as held for a choice; an agent wait taking a Match row's reason and link while its state came from Match; a failed group's requeue (job back to `unclaimed`) handing a lot's Match back to Examine; the attention read counting Match work from a Records snapshot and a Review snapshot taken apart, so a retired lot returned as unsettled; and an open batch with only Match work drawing no rows or bars.
+- **Non-converging, so a design change, not another patch.** Rounds 1 and 2 found the same class. The rule: each stage row has one winning cause, from one snapshot, and that cause alone sets its state, pill, reason, link and hold count. The fixes, together:
+  - `stageCause` (`frontend/src/header/workSegments.ts`) picks one cause per counted row, most pressing first; `stagePillWord`, `stageReason` and `stageLinkStep` read the step's cause, never the bare state. A seeded test checks, over 500 mixes, that a row links to Match exactly when Match is its cause and that a match question or failed search never reads as paused.
+  - `held` per stage is split into `choice` (question or Something else) and `other` (a search, a failed search, identifying, no Match yet), with reasons "N lots held for a match choice" and "N lots waiting for Match".
+  - Ownership reads durable attempt history: Research has run once the lot was claimed into an attempt (`processing_attempt_lot`, or an attempt past queued and waiting for capacity), which a requeue keeps. PG regression: a requeue after a failed recheck keeps the wait on Research's row.
+  - The attention read's Match work is built in the records reader's one REPEATABLE READ transaction, beside Records, Processing and Match.
+  - The popover lists the open batch, and the chip draws its bars, from Match work alone. Tests: the popover's rows and link, and the chip's bars (red without the change).
+  - A seeded property test of `matchWork` (500 seeds) checks: unsettled totals the live unsettled lots; searching plus unavailable within unsettled; holds within each stage's unfinished lots; choice holds only for lots waiting on a choice; ownership never goes back; questions as listed.
+
+### PR-G2b pre-review impact check (round 3)
+
+- **Readers of the step's cause:** searched `stagePillWord|stageReason|stageLinkStep|processingSegments|stageSegment` in `frontend/src`. `StageRow` passes the step; `ProcessingOverview` calls `stageSegment` without Match and reads only state and fraction, so a cause it doesn't use changes nothing there.
+- **Readers of `held`:** searched `held\.` and `match_work` in `frontend/src` and `intake-server/src`: `stageMatch`, `hasMatchWork` and the server helper. The contract and generated types are regenerated.
+- **Readers of the records reader's result:** searched `recordsReader|readRecords` in `intake-server/src` and `tests`: the attention reader (now takes `matchWork`) and the stage-counts PG test's stub (given `matchWork: undefined`). The records route reads only `records`.
+- **Ownership history:** `researchRanLots` reads attempt rows, which a requeue supersedes but never deletes; retention deletes a batch's attempts only with the batch.
+- **Ordering:** in `stageCause`, a Match hold outranks queued agent work, since the jobs it holds are themselves queued; a pause outranks agent waits and holds, but not Match's questions or searches.
+
+### PR-G2b review round 3 (Codex gpt-6.2-sol, `548b8e88`, 2026-12-10)
+
+- **Five blocking, the same rule (one winning cause, from one snapshot) at its edges.** Mitch chose to fix all five and keep running rounds until none block.
+  - **Fixed — the attention read's lot total and stage counts came from Review's snapshot while Match work came from Records'.** The records reader now returns `stageWork` (live lots and stage counts) from its transaction, and the projection uses it. Test: a projection whose Review read disagrees with the snapshot.
+  - **Fixed — a question kept through Check again still decided the row.** A stage's `questions` now count only answerable questions (lot state `question`); `open_questions` counts every open one for the heading. Tests: a retained question behind a pending and a failed search, in `matchWork` and on the rows; the property test checks both counts.
+  - **Fixed — identifying, then Check again before Research was claimed, moved the lot to Examine.** Ownership also reads the lot's `identify` outcome history (`researchOwnedLots`). PG regression: a paused batch's identifying lot, rechecked before any claim, stays Research's (red without the fix).
+  - **Fixed — a running group's line explained a failed row.** `stageStatus` takes the row's step and shows only a session whose state matches an agent cause. Test: a failed row beside a running session gives its reason, or the failed session's line.
+  - **Fixed — another batch's running job took the chip from the open batch's Match work.** `shownWork` keeps the open batch when it has Match work and no listed job. Test: an unrelated running job (red without the fix).
+
+### PR-G2b pre-review impact check (round 4)
+
+- **Readers of `questions` and `open_questions`:** searched `questions` under `match_work`/`MatchWork` in `frontend/src` and `intake-server/src`: `stageCause` (answerable, per stage), `matchReason`, `stageCountText` and `batchQuestions` (now `open_questions`). The attention heading counts `matchQuestionItems`, every open question, matching `open_questions`.
+- **Readers of ownership:** `matchOwningStage` is called only by `matchWork` and tests; `researchOwnedLots` only by `readMatchWork`, inside each read's transaction.
+- **Readers of `stageWork`:** only `projectAttention`; the fallback to Review's count remains for a source without processing.
+- **`stageStatus` callers:** searched `stageStatus(` in `frontend/src`: `StageRow` only. An uncounted row (no cause) keeps the newest line, as before.
+- **`shownWork` callers:** the chip only; the popover lists the open batch from `hasMatchWork` already.
+
+### PR-G2b review round 4 (Codex gpt-6.2-sol, `83d293c5`, 2026-12-10)
+
+- **Five blocking, the same rule at its edges.**
+  - **Fixed — the popover mixed reads:** a row took counts from a newer attention read but its pause and status lines from the header read. `batchPaused` now takes the pause from the counts' read, and an attention-counted row shows no header session line. Test: a resumed batch the header still lists as paused (red without the fix).
+  - **Fixed — a question asked of an identity that has since gone stale counted as answerable.** The answer command's checks are now `answerRefusal` (`processing/match/answers.ts`), which the answer command fails on and the work count calls read-only; such a question counts in `waiting_questions`, with the reason "N match questions wait for Match to search again". PG: the conflict question after its amendment goes stale (red without the check).
+  - **Fixed — unclaimed jobs read as not started.** `unclaimed` counts as queued, and the header counts unclaimed jobs (`unclaimedSummary`) as the attention read does. PG: both reads' steps agree before the claim (red without the fix).
+  - **Fixed — a paused Match batch outside it fell back to four rows.** The header counts the paused batches it lists, after active ones, within `MAX_HEADER_BATCH_STEPS`, and `match_batches` names every listed batch whose input version is `/7`, so an uncounted one still has three rows. PG: a paused batch read from outside it (red without the fix); popover: an uncounted Match batch.
+  - **Fixed — a completed import took the chip from the open batch's Match work.** Only a Processing job of its own keeps the chip off the open batch's Match work. Test (red without the fix).
+
+### PR-G2b pre-review impact check (round 5)
+
+- **`answerRefusal` callers:** searched `requireAnswerable\|answerRefusal` in `intake-server/src`: the answer command (through `requireAnswerable`, with the same codes and order as before) and `answerableLots` in `work.ts`, read-only, with `retired` false because the Match read lists only live lots.
+- **`batchPaused` callers:** the popover, the chip and `ResumeBatch` (which passes no counts and still reads the header's paused list).
+- **`QUEUED` readers:** `countStageWork` only; Match holds still outrank queued agent work, so a held job reads as held.
+- **Header counting order:** the open batch, then batches with active jobs, then paused ones, sorted, up to the cap. `match_batches` reads each listed batch's input version once, inside the header's transaction.
+- **`shownWork`:** imports no longer keep the chip off the open batch's Match work; another batch's work still yields to it.
+
+### PR-G2b review round 5 (Codex gpt-6.2-sol, `27c89126`, 2026-12-10)
+
+- **Two blocking, one non-blocking; the loop is converging.**
+  - **Fixed — a lot left waiting for Match after its group's turn read as waiting for the operator.** `retainHeldLotWaits` leaves such a job `waiting_for_user` with no question. `countStageWork` now takes the lots Match holds each step for (`matchHeldLots`, from the claim gate's rule) and counts a held, question-free waiting job as queued, in both reads. Tests: a unit case beside a peer's real question, and the parked-member PG test asserting the header's Research counts (red on the old counting).
+  - **Fixed — a partial import still took the chip when the batch's finished lead was listed.** With Match work, the chip chooses only among the open batch's Processing jobs, else its Match work alone. The import test now lists the ready lead (red without the fix).
+  - **Fixed (non-blocking) — `match_batches` could exceed its limit.** It is derived from the response's bounded lists: at most 100 work items, 50 sessions, 20 paused and 5 counted batches.
+
+### PR-G2b pre-review impact check (round 6)
+
+- **`countStageWork` callers:** searched `countStageWork(` in `intake-server/src`: the header's `currentJobs` and the records reader pass Match's held lots for a `/7` batch; `inboxProcessing` and other callers pass none and count as before.
+- **`matchHeldLots`:** uses `holdsStage`, the same rule `matchWork`'s hold counts use, so a job counted queued is one the successor row shows as held.
+- **`shownWork`:** with Match work the open batch's own Processing jobs decide; without it, unchanged.
+
+### PR-G2b review round 6 (Codex gpt-6.2-sol, `d0e234fc`, 2026-12-10)
+
+- **One blocking, one non-blocking.**
+  - **Fixed — a lot parked for its search still read "waiting for you" in the chip headline and batch pill.** Same class as the earlier rounds: the headline and pill read the job's stored state, not the counts' cause. `jobState(item, read)` now reads a listed `waiting_for_user` Processing job as queued when the same header read counts its stage with nothing waiting; the headline (`workSummary`), the batch pill (`batchState`) and the job's Details line use it. The stored state and lane occupancy are unchanged. Test: the header and popover with a parked Research lot (red without the fix).
+  - **Fixed (non-blocking) — the frontend and intake-server architecture docs described the pre-change header.** Both now describe the one-cause rows, Match work, `match_batches`, paused-batch counting and the held-lot rule.
+
+### PR-G2b pre-review impact check (round 7)
+
+- **`jobState` callers:** searched `jobState(` and `batchState(` in `frontend/src`: `workSummary` (`stepsIn`, `focusBatch`), the popover's batch pill and Details line take the read; `ActivityPopover`'s import rows keep the stored state (imports never wait for Match).
+- **Uncounted batches:** with no `batch_steps` entry the stored state stands, as before.
+- **Real agent waits:** a stage the read counts with a waiting job keeps every listed waiting job as waiting.
+
+### PR-G2b review round 7 (Codex gpt-6.2-sol, `c38dbf9d`, 2026-12-10)
+
+- **Three blocking, all the one-cause class again; the loop is not converging by patching.** Rounds 5–7 kept finding displays that read a job's stored state or an aggregate that only sometimes describes it. Design change: the fact moves to the job. One server helper (`jobParked`: the job waits for the operator while its attempt doesn't) marks a parked job in the Processing snapshot, its summary, the activity read and the header items; every count and display reads that, and the stage-level guesses (round 5's Match-held argument, round 6's read-based `jobState`) are gone. A counted batch's pill takes its most pressing active row's state.
+  - **Fixed — one real wait made a parked peer count as a second.** `parked` is per job. Test: a parked job beside a real wait, headline "· 1" and Details (red on `c38dbf9d`).
+  - **Fixed — after Match cleared and before the wake, a parked lot read as an operator wait** (and stayed so in a paused batch). `parked` holds until the wake queues the group. The recheck PG test reads the header between settlement and wake; both group tests are red with `jobParked` disabled.
+  - **Fixed — a question kept through Check again made the batch pill ask while Match searched.** The pill's state comes from its rows; the all-open count shows only while it asks. Tests through the header's counts and the attention read (red on `c38dbf9d`).
+
+### PR-G2b pre-review impact check (round 8)
+
+- **`jobParked` readers:** searched `parked` in `intake-server/src` and `frontend/src`: snapshot builder, `processingSummary`, `activityJob`, the header's two item builders, `countStageWork`, frontend `jobState`. `inboxProcessing` counts open questions and active jobs only, unaffected.
+- **Set and cleared:** derived on every read from the job and attempt rows; nothing stored. It clears when the wake queues the group or a claim moves the job.
+- **Batch pill:** uncounted batches keep the job-and-question path; counted ones read rows. A failed row now outranks questions in the pill, as in the headline.
+
+### PR-G2b review round 8 (Codex gpt-6.2-sol, `77424be9`, 2026-12-10)
+
+- **Four blocking; two more of the one-cause class (uncounted rows, the headline), one compatibility gap, one older classification the new pill exposed.**
+  - **Fixed — a tab open across the deploy would reject the header read.** New read level 2 (`READ_LEVEL = 2`): `forReadLevel` now takes a field-to-level table and leaves `match_work`, `match_batches` and `parked` out for an older build; the header, attention and activity routes apply it, as the Processing route already did. Tests: the header route at levels 2, 1 and none; a PG test that a level 1 build's schemas take the header, attention, Processing and activity reads unchanged apart from the new fields (both red with the gate disabled).
+  - **Fixed — an uncounted row read a parked job as waiting.** `processingSegments` reads a parked job's step as queued (red on `77424be9`).
+  - **Fixed — the headline called the batch idle while Match needed a choice.** `workSummary` takes the open batch's Match work from the bars' counts (red on `77424be9`, in `workSummary` and through the chip).
+  - **Fixed — the pill called a resumable interruption Failed.** `countStageWork` counts an interrupted job as waiting unless its session is `resume_unavailable`; the header's summary carries each interrupted job's session state. This changed two existing tests' expectations (`processing-steps`, `attention-projection`), which encoded the old rule.
+  - **Registered (out of scope, Medium) — #558:** Processing Overview still counts a parked job as waiting. `TODO(#558)` at `frontend/src/processing/source.ts`.
+
+### PR-G2b pre-review impact check (round 9)
+
+- **`forReadLevel` callers:** searched `forReadLevel(`: Processing, agents (sessions, history), header, attention, activity. Each field name in the table is unique to its field across these reads (checked against `origin/main`'s OpenAPI: none of the three existed).
+- **Interrupted classification:** searched `'interrupted'` in `intake-server/src/processing/steps.ts` and `attention/projection.ts`: `failedJobItems` still lists an interrupted attempt as a need-you item, and `processing.failed` counts it; the stage counts now say waiting, which also needs the operator.
+- **`workSummary` callers:** the chip and the popover's idle flag both pass the same counts as their bars.
+
+### PR-G2b review round 9 (Codex gpt-6.2-sol, `38a43a98`, 2026-12-10)
+
+- **Three blocking, all the one-cause class.**
+  - **Fixed — an unresumable session read "Waiting for you" in the headline, Details and an uncounted row.** The header marks it `resume_unavailable`; `jobState` and uncounted steps read it as failed. Tests: PG header read for both interrupted outcomes, inside and outside the batch; frontend unit (all red without the fix).
+  - **Fixed — the batch pill disappeared with Match as the only work and no question.** A counted active row shows it (`hasActiveRow`). Tests: searching and couldn't-search with nothing listed (red on `38a43a98`).
+  - **Fixed — an archived batch asked for a match choice the command refuses.** Match work carries `archived_batch` from the read's snapshot; the reason and headline ask for Resume archived batch. Tests: PG both reads; frontend row and headline (red without the fix).
+- The new fields are read level 2 (`archived_batch`, not `archived`, which the Processing snapshot already has).
+- **Stopping rule:** this is round 9 of a PR loop; the review-loop rule caps PR loops near three rounds and asks Mitch before continuing. Round 10 waits on his decision.
+- Mitch (2026-12-11): keep running rounds, up to five more.
+
+### PR-G2b review round 10 (Codex gpt-6.2-sol, `745e9985`, 2026-12-11)
+
+- **Two blocking, the one-cause class.**
+  - **Fixed — the headline said idle, and the popover could drop the batch, after a clear verdict queued Research and Images before any claim.** Those jobs are counted but not listed. `workSummary` takes the open batch's whole counts and names the counted stage (`countedStageWork`); the popover lists the open batch when its counts hold work (`hasCountedWork`). Tests: `workSummary` and the chip and popover (red on `745e9985`).
+  - **Fixed — an archived failed search pointed at Check again.** The row and headline ask for Resume archived batch first. Tests: row and headline (red on `745e9985`).
+
+### PR-G2b pre-review impact check (round 11)
+
+- **`workSummary` callers:** searched `workSummary(`: the chip and the popover's idle flag; both pass the open batch's counts, as their bars use.
+- **`hasMatchWork` callers:** the chip's `openMatch` (Match work alone keeps its rows) and `hasCountedWork`; the popover now lists by `hasCountedWork`.
+- No server code changed this round.
+
+### PR-G2b review round 11 (Codex gpt-6.2-sol, `5778a788`, 2026-12-11)
+
+- **Three blocking, the one-cause class.**
+  - **Fixed — after a clear verdict the chip dropped its bars, or showed an import's, beside "Research queued".** The chip picks the open batch by `hasCountedWork`, the same decision as the headline and popover. Tests: three stage bars with nothing listed and beside a finished import (red on `5778a788`).
+  - **Fixed — a paused batch's counted-only work read "queued".** `countedStageWork` takes the most pressing row as `processingSegments` resolves it, with the counts' pause. Test: chip headline says paused (red on `5778a788`).
+  - **Fixed — an archived rebound lot read "Searching InvenTree" with no search requested.** `matchWork` counts it unsettled, not searching, in an archived batch; the row and headline ask for Resume archived batch. Tests: `match-work` unit, row reason (red without the fix).
+
+### PR-G2b pre-review impact check (round 12)
+
+- **`countedStageWork` callers:** `workSummary` and `hasCountedWork` (chip, popover). Rows-based, so a Match cause, a pause and agent work resolve as the rows do.
+- **`matchWork` searching count:** read by the stage cause (`match_searching`), the headline's "Match searching" and the bar's sheen; an archived drift lot now reaches none of them and stays in `unsettled` and the successors' holds.
+
+### PR-G2b review round 12 (Codex gpt-6.2-sol, `2335a0ad`, 2026-12-11)
+
+- **Three blocking, the one-cause class.**
+  - **Fixed — listed jobs still decided the headline ahead of the rows** (a pause after a claim read "Research queued"; an answer the newer counts showed still read "waiting"). With counts, the headline is worded from the resolved rows (`countedSummary`); listed jobs decide it only for an uncounted batch. This changed one existing test's expectation (`HeaderStatus`: the counts' failed Images job now leads, as the bars show it). Tests: both sequences (red on `2335a0ad`).
+  - **Fixed — a rebound lot with no search requested counted as searching in an unarchived batch** (the sweep waits for a current identity and an unpaused Examine). `matchWork` counts searching only for a requested search, in every batch. Test: `match-work` unit (red on `2335a0ad`).
+  - **Fixed — an archived Research-owned rebound lot read the hold's reason.** New cause `match_archived` (lots still to be matched in an archived batch) on the owning row, ahead of the pause and holds. Test: Research row asks for Resume, Images keeps the hold (red on `2335a0ad`).
+
+### PR-G2b pre-review impact check (round 13)
+
+- **`workSummary`:** the counted path reads `processingSegments` with the counts' pause and the sessions, the same call the popover and chip make; the uncounted path is unchanged.
+- **`StageCause` readers:** searched `StageCause`/`stageCause` and the `match_` prefix: `matchReason`, `matchDecides` (links to Match), `stageStatus` (agent causes), `countedSummary`. `match_archived` is a Match cause, so it links to Match and shows no agent line.
+
+### PR-G2b review round 13 (Codex gpt-6.2-sol, `a57ea0f8`, 2026-12-11)
+
+- **Four blocking, the one-cause class again.** Two rounds running found cases of it, so this round tests the rule directly: inside a counted batch, the headline's state is the most pressing state among the resolved rows and listed imports, and it is idle only when none is active. A seeded property test (400 seeds of random counts, pause, Match work, archive and imports) checks it.
+  - **Fixed — a failed import read idle once the batch had counts.** Listed imports join the counted headline.
+  - **Fixed — an older read's session said an agent was working after the counts showed it done.** Sessions name agents only for a working row; the chip spins from the rows.
+  - **Fixed — a pause with a retained question led with the wait.** Waits come from row causes; one behind a pause or running turn follows as detail.
+  - **Fixed — a finished stage whose lot was rebound read Done.** `match_unsettled` comes before `done`.
+  - Tests: one regression each plus the property test, all red on `a57ea0f8`. The spinner fix has no test of its own: it reads the same segments the bars draw.
+
+### PR-G2b pre-review impact check (round 14)
+
+- **`stageCause` order:** `match_unsettled` before `done` affects every reader of row state (bars, popover pill, headline). Examine's lots still to be matched now read queued rather than done; held successors are unchanged.
+- **Chip spinner:** Processing and Match-only chips spin from segments; import chips still from the import's steps.
+
+### PR-G2b review round 14 (Codex gpt-6.2-sol, `323005c6`, 2026-12-11)
+
+- **Four blocking, open; the loop is not converging** (blocking per round from 9: 3, 2, 3, 3, 4, 4). Every case is two inputs refreshed at different times (the header read, the attention read, retained counts) feeding one display part.
+  - The chip spins from retained counts after the headline says Updating (spinner not gated on `fresh`).
+  - The popover heading's pill falls back to an older listed job when the newer counted rows are all done (`countedBatchState`).
+  - A working row lets an older read's `active` label ("Import working") name the headline.
+  - With `work_truncated`, a counted batch with no active row claims idle; the counts don't cover imports.
+  - Non-blocking: the property test's generator produces states the server can't (more unsettled lots than lots, Match subcounts above unsettled) and never varies sessions, lane, truncation or read order.
+- Stopped after the authorised rounds; a design decision is put to Mitch.
+- **Decision (Mitch, 2026-12-11): one display function.** Build one function that decides the open batch's whole display from one consistent input, instead of patching each case.
+
+### PR-G2b design change after round 14
+
+- **`openBatchView` (`frontend/src/header/openBatch.ts`).** From the newer of the two reads' counts it returns the rows, heading pill, listed flag, summary and spinner; the chip and popover call it with the same reads. The header read adds only imports, the lane and coverage.
+- **Round 14 fixes that fall out of it:** the spinner needs a current read; the counted heading pill is the most pressing active row, with none when no row is active (no fallback to listed jobs); the header's sessions name agents only when the counts are its own (`countsRead`), otherwise the working row's label; a cut work list reads Status incomplete instead of idle.
+- **Tests.** A seeded sequence test (`openBatch.test.ts`, 600 seeds) builds the header and attention reads from per-lot outcomes, so counts can't exceed what the server counts (one Examine lead job, at most one job per lot per stage, Match subcounts within unsettled lots, holds only on queued successor jobs). It applies them in either order, with freshness, truncation, the lane, sessions and imports varied, and checks the pill, listed flag, spinner, headline state and idle proof. Each of five mutations (spinner ignoring freshness, agents named from the older read, truncation claiming idle, imports left out, pill ignoring the pause) fails it. Regressions: popover pill with newer done counts, import label under attention counts, truncated idle (red on `9556547a`). The earlier property test, which generated states the server can't, is removed.
+
+### PR-G2b pre-review impact check (round 15)
+
+- **Readers of the replaced helpers:** searched `hasCountedWork`, `countedBatchState`, `countedStageWork`, `workSummary(`. Chip and popover use `openBatchView`; `countedBatchState` remains only for other batches, whose counts and jobs come from the same header read; `hasCountedWork`, `countedStageWork` and `hasMatchWork` had no other reader and are removed.
+- **Uncounted open batch:** `view.counts` is absent, so the chip and popover use their existing paths.
+- **Agents in the headline:** the header's sessions are dropped when the counts are attention's, so a running row reads "Research working" rather than "2 agents working" until the header read is newer.
+
+### PR-G2b review round 15 (Codex gpt-6.2-sol, `de1c52ea`, 2026-12-11)
+
+- **Two blocking: consumers that still read the header beside the view.** The design held; two parts didn't use it yet.
+  - **Fixed — an older read's held slot relabelled a newer Match search** ("slot held" on the pill, "Slot held" on the phone chip). A counted open batch's pill and phone word come from its rows only. Test: popover pill (red on `de1c52ea`).
+  - **Fixed — the chip's `+N` counted the open batch's finished Processing from the older header.** `otherOpenWork` counts it only when the view's rows are active; the seeded test checks it.
+- **Non-blocking, fixed — the generator made impossible states** (waiting questions outside `open_questions`, missing holds). It now builds each read from a per-lot server snapshot counted as `matchWork` counts it (`intake-server/src/processing/match/work.ts`: holds per unfinished successor, identifying holds only Images, every open question counted), and the header lists its snapshot's open jobs. 1000 seeds; six mutations each fail it. Not done: driving the chip and popover components through two reads in sequence; the rules are checked on the view both call.
+
+### PR-G2b pre-review impact check (round 16)
+
+- **Open-batch display parts, searched in `ActivityIndicator` and `ActivityPopover` for header reads (`data.work`, `slotHeld`, `jobs`, `otherOpenJobs`):** headline, glyph, detail, bars, spinner, pill, phone word and `+N` now come from the view; `progress` reads the same counts; Details still lists the header's jobs, labelled as diagnostics; `showMark` and the named job come from the header's listing, which says what is listed, not its state.
+
+### PR-G2b review round 16 (Codex gpt-6.2-sol, `f9db0483`, 2026-12-11)
+
+- **Two blocking, narrower edges of the same rule.**
+  - **Fixed — the chip hid `+N` when its open batch drew counted bars with no job listed.** `otherOpenWork` takes the shown group (`ownShown`), and the count and progress render for counted-only bars. Test: chip with another batch's running job (red on `f9db0483`).
+  - **Fixed — a cancelled attempt still holding its slot counted in "2 agents working".** The headline counts only current, running sessions. Test: unit (red on `f9db0483`); the seeded test checks it too.
+- **Non-blocking, partly fixed — generator realism.** Research owns a lot's Match only once its job is claimed; sessions come from the snapshot's running jobs, with an occasional cancelled earlier attempt still holding its slot; `otherOpenWork` is checked with a named job and with counted-only bars. Not done: modelling claim history and attempt IDs for unclaimed jobs, and driving the components through both read orders.
+
+### PR-G2b pre-review impact check (round 17)
+
+- **`agentsWorking` readers:** only `countedSummary`; the uncounted path's `working()` still counts slot holders, as before this change.
+- **`otherOpenWork` callers:** only the chip.
+
+### PR-G2b review round 17 (Codex gpt-6.2-sol, `38d881a2`, 2026-12-11)
+
+- **Three blocking.**
+  - **Fixed — an older running Processing job chose the chip's bars and `+N` beside a failed import** once newer counts showed Processing done. With counts, `shownWork` leaves the open batch's listed Processing jobs out of its choice. Test: chip with attention counts done (red on `38d881a2`).
+  - **Fixed by removing the cause — the agent count in the counted headline** (a cancelled attempt whose session still runs counted; a group whose anchor lot left didn't). Counting agents exactly needs the server's group currency and attempt state, which the sessions read doesn't carry consistently, so the counted headline names the working row ("Images working") and the row's pill keeps the count from the counts. The seeded test checks a counted headline never gives an agent count. The uncounted path still counts slot holders, as before this change; the header's anchor-only `current` (`intake-server/src/header/active-sessions.ts`) is left as it is, since nothing in the counted display reads it now.
+
+### PR-G2b pre-review impact check (round 18)
+
+- **`countsRead` removed:** its only reader was the agent count. Searched `countsRead`: none left.
+- **`shownWork` with counts:** its other branches are unchanged; with counts and active rows the open batch's own Processing is taken first, as before.
+
+### PR-G2b review round 18 (Codex gpt-6.2-sol, `960937f6`, 2026-12-11)
+
+- **One blocking.** Round 17's fixes held.
+  - **Fixed — a paused, archived Match batch offered a Resume that sent nothing.** Its Match work keeps it listed and its counts keep the pause, but the header's paused list (which Resume checks at the press) leaves archived batches out. An archived batch now asks for Resume archived batch from its page, with no button; any other paused batch the header doesn't list gets Resume disabled, with the reason. Tests: both (red on `960937f6`).
+- **Non-blocking, not done — the round 17 chip regression reaches attention's counts by the header leaving the batch uncounted**, not by a newer attention read superseding a counted header. The seeded test covers either order on the view; a chip-level two-read regression is left for follow-up.
+
+### PR-G2b pre-review impact check (round 19)
+
+- **Resume:** only the popover's paused row renders `ResumeBatch`; the session drawer's pause control is separate and unchanged.
+
+### PR-G2b review round 19 (Codex gpt-6.2-sol, `cd225e15`, 2026-12-11)
+
+- **One blocking: the archived-and-paused reasons weren't truthful.**
+  - **Fixed — an archived Match batch's notice left out the agents' Resume** that restoring the batch doesn't lift. It now says to resume the archived batch from its page, then its agents here.
+  - **Fixed — an unlisted paused batch's reason said to wait for a read**, which never clears for an archived batch. It now says the read doesn't list the batch as paused and that an archived batch is restored from its page first.
+  - **Registered — #579 (Medium):** only Match work says a batch is archived, so the popover can't tell an archived earlier-pipeline batch apart; on `main` its Resume shows enabled and does nothing. The fix needs the archived state on the counts in both reads, a contract change out of proportion to this PR. `TODO(#579)` at the reason.
+
+### PR-G2b review round 20 (Codex gpt-6.2-sol, `7d511669`, 2026-12-11)
+
+- **One blocking.** Round 19's fixes held.
+  - **Fixed — away from any batch, the headline read a parked Research job as "Research queued" while the bars showed its Match search.** Outside a batch, `workSummary` resolves the headline's batch from the header's own counts for it (same read) when it has them, naming no failure and claiming no idle, as the uncounted path does there. Test: the parked-search fixture rendered with no batch open (red on `7d511669`).
+- **Non-blocking, fixed — the unlisted Resume test now asserts the archive-first sentence too.** Driving the two-read transition through the component is still not done.
+
+### PR-G2b pre-review impact check (round 21)
+
+- **`workSummary` outside a batch:** callers are the chip (no `batchId`) and the popover's idle check (never idle outside a batch). `focusBatch` still picks the batch; only its wording now comes from counts when the header has them. Failures stay unnamed outside a batch: `countedNeeds`'s failed entries are dropped there.
+
 ## Changes to the plan
+
+### PR-G2b review round 21 (Codex gpt-6.2-sol, `56c3d2fc`, 2026-12-11)
+
+- **One blocking.** Round 20's fix held.
+  - **Fixed — away from any batch, the headline said "Match searching InvenTree" while the bars showed a running import of the same batch.** The counted summary now says what its headline is about (`subject`: the batch's Processing or an import), and outside a batch the chip picks its bars from that subject, drawing a counted batch's Processing bars even with none of its jobs listed. Inside a batch the earlier rule stands: an import doesn't take the chip from the open batch's Processing. Test: chip with an import beside the search (red on `56c3d2fc`).
+
+### PR-G2b pre-review impact check (round 22)
+
+- **`subject` readers:** only `shownWork` and the away-from-batch bars and `+N`; the uncounted path leaves it unset, so `shownWork` behaves as before there.
+
+### PR-G2b review round 22 (Codex gpt-6.2-sol, `962d2c41`, 2026-12-11)
+
+- **Two blocking, narrow away-from-batch cases.** Round 21's fix held.
+  - **Fixed — "Import queued" drew another run's recovery bars.** The summary carries the run whose state it gives (`importId`), and the chip draws that run. Test: two runs, the recovery run first by ID (red on `962d2c41`).
+  - **Fixed — with an import leading, the batch's paused Processing (counted, not listed) was missing from `+N`.** Away from a batch, that batch's Processing counts from its counted rows whichever work leads. Test: chip (red on `962d2c41`).
+- **Decision (Mitch, 2026-12-11):** fix these two, run one final round, then open the PR; anything that round finds is registered as a known issue rather than fixed in the loop.
+
+### PR-G2b review round 23, final (Codex gpt-6.2-sol, `fdacd6e7`, 2026-12-11)
+
+- Round 22's fixes held. As decided, its findings are registered, not fixed in the loop:
+  - **#588 (High):** away from a batch, a counted paused batch whose only work is a Match question leaves the chip on "Agent activity" and the popover saying no active work is listed; `focusBatch` picks only from listed jobs and sessions. Related to #553. `TODO(#588)` at `focusBatch`.
+  - **#589 (High):** inside a batch whose Processing is inactive, an import headline's `importId` isn't honoured by `shownWork`, so a second run can draw the bars. `TODO(#589)` at `shownWork`.
+  - **#590 (Medium):** away from a batch, a slot held by a reaped attempt can relabel the phone chip's Match search as "Slot held". `TODO(#590)` at the compact word.
+  - **#591 (Medium, Testing):** the two away-from-batch import chip tests use import rows without the segments the server always sends. `TODO(#591)` at the tests.
+
+### PR-G2b open items
+
+- Known issues registered by this PR: #553, #558, #579, #588, #589, #590, #591.
+- Not done: driving the chip and popover components through two reads in sequence; the rules are checked on `openBatchView` by the seeded test.
+
+### Task 15 (PR-G2b)
+
+- **Mitch, 2026-12-10:** Match isn't its own popover row. "I'm actually wondering if it would even make sense to have Match as its own stage. Perhaps this could be incorporated into the existing stages?" A lot's Match belongs to Examine until its Research has run, then to Research. Task 15, the design's "Match in the activity popover", the proposal's prerequisite line and a new `header-workflow-status` delta now say so; the first proposal (a fourth Match row in Inventory's place) is rejected. Canvas board `ActivityPopoverMatch`, design log M1 at v242.
+- The scope grows from a frontend change to a read change as well: neither the header read nor the attention read said whether a batch goes through Match or where its Match work sits, so both gain `match_work`, built by one server helper.
 
 ### Task 5 (PR-E1)
 
@@ -919,6 +1324,14 @@ Reviewed on `main` as merged, with the round 8 fixes (which no round had seen) a
 - **2026-11-25T09:39+11:00, task 5:** crop.py's own white balance turns saturated parts on the bench fixture (a gold band, a green part) by 7–9.5°, so on those crops the guard holds the gains back and parity can't apply. The parity fixtures use crops whose gains the guard leaves intact, and a third crop checks the guard on the script's gains.
 
 ## Decisions made during implementation
+
+### Task 15 (PR-G2b)
+
+- **Rows (Mitch chose "As proposed"):** a match question shows Waiting for you only on the owning row; Research and Images show held lots as Queued.
+- **Searching (Mitch chose "Working, animated"):** a row the app is searching for says Working with the sheen; a search that couldn't run says Waiting for you with Check again. This departs from "Only working stages animate", amended in the delta.
+- **Examine's share (Mitch chose "Done only once matched"):** a lot counts as past Examine only once its Match has settled. No counts of lots matched or of existing and new Parts.
+- **Minimise rework (Mitch):** this change must not build what the follow-up change "Match with Examine" removes. So one helper decides a lot's owning stage and one decides "settled", counts are by owning stage rather than decision kind, and no Something else or provisional UI is built here.
+- **Follow-up change (Mitch):** "Match with Examine" is its own change after PR-G2c, with Something else routing in it rather than as a task before PR-G2c ("your reasoning for a separate change makes sense"). Its look for the suggested option was approved on the canvas on 2026-12-10.
 
 ### Task 5 (PR-E1)
 

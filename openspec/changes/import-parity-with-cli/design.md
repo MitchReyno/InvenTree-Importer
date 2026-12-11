@@ -1,0 +1,348 @@
+# Design assessment
+
+## Context and grounding
+
+The app already has every layer this change needs, and `/3` (#316) is a worked example of adding a kind of effect through all of them:
+
+1. a capture value;
+2. a records read with a proposed value and a source chip;
+3. a confirm action;
+4. a fact bound into review;
+5. a preparation read of the target;
+6. a sealed plan entry;
+7. an executor step with committed intent and confirmation;
+8. a fake that models the endpoint;
+9. a preview row and a result row.
+
+This change adds about a dozen kinds through the same layers. That breadth makes it complex, though few of its decisions are new.
+
+Grounding, from the investigation of 2026-12-11:
+
+- **Capture.**
+  - Lot context lives in `capture_context` (migration 0012), with batch defaults in `capture/batch-defaults.ts` and selections and history in `capture/repository.ts`.
+  - Location and supplier drafts (`capture/locations.ts`, `capture/catalogue.ts`) are the pattern for catalogue drafts.
+  - Examine already proposes `date_code`, `packaging {kind, seal}`, `condition`, `nos_signals` and `nsn` (`contracts/src/processing.ts`, `examine-identity/1`).
+- **Records.**
+  - Proposed values and the "Not supported yet" texts are in `contracts/src/records-proposed.ts` (`existingPartUnsupported`), `contracts/src/catalogue-assessment.ts` and `contracts/src/records-projection.ts`.
+- **Preparation.**
+  - `review/stage-plan.ts`, `review/effects-plan.ts` and `review/preparation-tree.ts` build the plan.
+  - `review/prepare-selection.ts:103` refuses a selection whose plan exceeds `MAX_PLAN_EFFECTS` (100) or `MAX_PLAN_BYTES` (262144) from `execution/effects/effects-plan.ts:275-280`.
+- **Executor.**
+  - Bodies are in `execution/effects/effects-body.ts` (`copy_category_parameters: false` for new Parts).
+  - Expected-value re-reads exist for `/3` fills (`effects/stage-effects-*`).
+  - Attachment responses are bounded at 20 MiB (`execution/response.ts`).
+- **Media.**
+  - The media decoder uses `pdfjs-dist` 6.4.299, `sharp` and `@napi-rs/canvas` (`media-decoder/package.json`). It renders and reads PDFs but can't write them.
+- **Research fetch.**
+  - `research/source-policy.ts` canonicalises URLs, pins public DNS answers, refuses protected origins and bounds URL and answer counts. `research/source-fetch.ts` performs the bounded fetch.
+- **CLI reference.**
+  - `backend/src/invimport/inventree/stock.py` and `stockimport.py`: stock body, tags `PATCH`, status mapping, notes rendering.
+  - `parts.py`: category, template and manufacturer creation.
+  - `datasheets.py`: placement, page cut, "Datasheet (full document)".
+  - `archive.py`: deterministic zip.
+
+## Goals and constraints
+
+The [proposal](proposal.md) defines the outcome. The delta specs define the behaviour: `capture-records`, `review-records`, `approval-preparation`, `apply-execution`, `inventory-target-protection` and `capture-media`.
+
+Constraints:
+
+- **Every written value is confirmed.** Context and proposals never become effects silently (`capture-batch-settings` "Explicit retained settings and context").
+- **One approval, one journal.** No new write path outside the executor.
+- **Executor guarantees hold.** These are intent before send, one send, unknown kept unknown, and no adoption by search. One exception, BI-042's own-key barcode scan, is unchanged.
+- **Retained approvals keep their meaning.** `/1`–`/4` plans keep their bytes and builds.
+- **Lands on BI-042.** `/5` extends `/4`: real reply decoding, barcode attribution, stock attachments, manifest gating.
+
+## Decisions and alternatives
+
+### D1. One plan version, `bench-effects-plan/5`, for every new kind
+
+**Choice.** One version adds all the kinds this change brings. It runs under `owned-fake-effects/5` and `inventree-effects/2`, and is built as `bench-effects/5`. Delivery is staged: each PR adds kinds to the `/5` encoder, decoder and executor behind a capability that is not provisioned until the last behaviour PR merges, so `/5` is never qualified in a partial state.
+
+**Rejected.**
+- **A version per kind (`/5` stock details, `/6` catalogue, and so on).** Each version needs a cutover, a manifest, a fake mode and a qualification. Five cutovers on retained targets cost more than staging the code behind an unprovisioned capability.
+- **Extending `/4` in place.** That changes the meaning of retained `/4` approvals, which the plan-version rule forbids.
+
+**Trade-off.** Kinds merged early can't be used until `/5` is provisioned, so their value arrives together at the end.
+
+### D2. Stock details as lot selections, proposed from Examine and context
+
+**Choice.** Each detail is a new selection field on the lot, with the same five modes and immutable history as quantity (`capture-records` "Capture selection modes and history"):
+
+- batch, tags, packaging kind and seal, condition, notes, unit price and currency, approximate mark;
+- batch defaults for batch, tags, packaging and currency, as `capture_selection` rows with no subject, like the quantity and location defaults.
+
+**Proposals.** The records read shows each detail's proposed value with its source:
+
+- Examine for date code, packaging, seal, condition, NOS, NSN and, while its quantity estimate stands, the approximate mark;
+- lot and batch context for tags, and the lot's and batch's notes;
+- Research for stock notes.
+
+Confirm writes a selection with the operator as actor. A value's source is derived, as for Part fields: a field is credited to the step whose current proposal it still matches, and only while the lot holds it as its own (one inherited from a default is the operator's). Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
+
+A detail the operator has decided is never re-proposed: a different value makes the proposal a suggestion, which Confirm all leaves out. Tags follow the same rule as a whole: once the lot's own tags are set, cleared or unknown, proposed tags are suggestions. A tag's Confirm sends `add_tags`, which the server adds to the lot's own tags as they stand when it applies, refusing past 32 (`tags_too_many`). Confirm all never drops a tag: one past the 32 a lot holds is listed by name as not fitting, and the operator confirms the ones they want. The approximate mark's Confirm also sets Examine's estimate as the quantity, as Confirm all does, since the mark describes that count.
+
+**Edits from an earlier read.** No accepted write changes a stock field away from a value its writer didn't see. The server enforces this per field, so it holds for every client path:
+
+- Each field a stock edit sends carries its `base`: the lot's own selection, or the default, it was edited from (`tags` for `add_tags`). An edit without one is refused (`stock_base_missing`).
+- Inside the batch's locked transaction the server reads the values as they stand. A sent field whose value would change but no longer holds its base refuses the whole edit (`stock_field_changed`, 409), naming those fields in the error's `fields`, and nothing is written. A sent field already holding the value sent writes nothing, whatever its base.
+- `add_tags` still merges with the tags as they stand, but only while tags were only added since its base. A tag removed, or tags cleared, since the Confirm was shown refuses it, so a removed tag never comes back.
+- Review's stock editor takes each field's base when the operator starts editing it. When the batch is read again with that field saved otherwise, the editor shows "Changed since you started editing: now X." beside the field, and Save waits until the operator takes the new value or keeps their own, which sends it with the new value as its base. An edit the saved value has caught up with is done. A Confirm's base is the proposal state it was shown against.
+- Batch settings send all four defaults with their bases: the defaults as the fields last took them (on load, on following a newer save, and on each acknowledged save). The base is added as the save is sent, so a save acknowledged in between moves it on. A refusal reads the batch, and the panel shows each changed default the same way; keeping or taking one resends the settings at the same revision.
+
+The revision check (`revision_conflict`) still refuses a write made against an earlier revision; the base check covers what an explicit "Keep my edits" or "Load current values, keep this draft" sends over a newer one.
+
+A split's children start with the lot's own stock details, and a merged lot with each detail the source lots agree on, else `unknown`, as a merge treats context: a value the lots disagree on is one the operator must choose, and inheriting the default would hide that. Neither carries the approximate mark: a child's or merged lot's count is the one the operator typed, which is exact. A detail left `unknown` adds nothing, so Review says it is undecided rather than showing the batch default: the stock record lists it as such, and the editor shows it beside the field, with a way to take the default (`inherit`). Emptying it is an edit too, as the editor compares selections, not text. In Batch settings, only defaults the operator changed can conflict; one they left alone follows the value saved since.
+
+**Lead session.** A stock-only lot edit marks the lot operator-edited, as any other lot edit does. Otherwise the lead could move the lot's observations away from the batch, price or tags just set, leaving them on items they don't describe. The brief's `lot_edit` entry follows from the mark, so the lead is told of the edit.
+
+**Plan.** Preparation reads confirmed selections only, and binds them into the lot's review facts, so an edit needs review again.
+
+**Rendering (CLI `stockimport.py`).**
+- Packaging: `"<kind>, <seal>"`; one that doesn't fit 50 characters is refused (`packaging_too_long`), never truncated.
+- Notes: Markdown as the CLI renders them: this stock's own notes as bullets (the lot's notes, the batch's notes, Research's stock notes), then Examine's markings; only when non-empty.
+- Status: as in the spec.
+
+**Create body (task 1 recordings).** Unlike tags, a 1.5.0 stock create stores batch, packaging, status, notes, purchase price and currency, and a `PATCH` stores them too (`sequence_stock_create_details.json`, `sequence_stock_patch_details.json`). So the stock create carries every detail but tags. InvenTree's handling of these fields shapes what the plan may send:
+
+- **Status.** InvenTree accepts an unknown status code with 201 and replies with status 10 (`stock_create_status_invalid.json`), so the plan sends only the four codes the condition mapping names.
+- **Price.** InvenTree rounds a price to six decimal places without refusing it (`0.1234567` comes back as `0.123457`) and replies with a JSON number, where the schema declares a decimal string. Capture therefore refuses a unit price with more than six decimal places (`price_too_precise`), and the `/5` decoders accept a number and compare it as a decimal. Trailing fractional zeros carry no precision, so `1.50` is stored as `1.5`. A zero price is allowed: the CLI takes any number as a unit price, and a free part has one.
+- **Currency.** A price sent without a currency is stored in the server's default currency (USD on the local stack). A currency the server doesn't offer is refused with `"<code>" is not a valid choice.`, a known refusal that creates nothing.
+- **Lengths.** Packaging over 50 characters and batch over 100 are refused, not truncated.
+
+**Rejected.**
+- **Reading Examine values straight into the plan.** That breaks the confirmed-values constraint.
+- **Using the existing lot context `tags` column as the stock tags.** Context is human input that "MUST NOT silently become approved effects". It stays context and is proposed.
+
+### D3. Stock tags are a separate step after the barcode link
+
+**Choice.** The `/5` stock line is create → link (BI-042) → `PATCH /api/stock/<pk>/?tags=true {tags}` → read-back.
+
+**Why separate.** BI-042 task 1 recorded that a 1.5.0 stock create echoes `tags` in its reply but never stores them, with or without `?tags=true`; only a `PATCH` stores them, and only a read with `?tags=true` shows them (`sequence_stock_tag_writes.json`). A create can't set tags, and its reply can't confirm them. The CLI sets them with a separate `PATCH` for the same reason.
+
+**Confirmation.** Only a read with `?tags=true` showing the planned set; the `PATCH` response alone never confirms. The read is compared with the plan as a set, ignoring order and case, because task 1 recorded that:
+
+- a tags `PATCH` replaces the item's whole set, and sending the same set again leaves it unchanged;
+- a read lists tags in its own order, not the order sent;
+- a tag that already exists on the server in another case keeps the server's spelling, so `BI043-…-MIXED` reads back as the existing `bi043-…-Mixed` (`sequence_stock_tags_replace.json`).
+
+An exact comparison would settle a planned `NOS` as `tags_conflict` on any server that already holds `nos`.
+
+**Recovery.**
+- No planned tag present: offer `resend` of the tags update. `/5` marks it resendable under BI-042's recovery rule, because a late commit of the first update sets the same tags as the resend. A further read confirms it.
+- All present: confirmed.
+- Anything else: `tags_conflict`, terminal for the step.
+
+**Rejected.** Tags in the create body: InvenTree drops them, while the reply suggests otherwise.
+
+### D4. Catalogue drafts and their creates
+
+**Choice.** Drafts follow the location and supplier draft pattern: a draft table per kind with a draft identity, revision checks and immutable versions.
+
+- **Categories** name a parent by InvenTree PK or draft identity, with cycles refused.
+- **Templates** carry name, units, choices and checkbox.
+- **Links** pair a template and a category, each by PK or draft identity.
+- **Manufacturers** carry a name.
+
+**Preparation.** Preparation includes a draft only when a selected lot uses it, directly or through a parent chain. It orders the creates as a dependency graph: parent → child, category/template → link, all → Part. It checks each draft against InvenTree's own uniqueness rule and blocks a clash with `catalogue_record_exists`.
+
+The rules, recorded in task 1, differ by kind:
+
+| Kind | InvenTree refuses a create when | Refusal | Preparation's read |
+| --- | --- | --- | --- |
+| Category | the same name, in the same case, exists under the same parent; the top level counts as a parent | `non_field_errors`: "Duplicate names cannot exist under the same parent" | category list with `parent` (or `top_level=true`) and `name`; `name` matches the whole name in the same case (a prefix finds nothing), and `parent` lists only direct children |
+| Template | a template of the same name exists anywhere, in any case | `name`: "Parameter Template with this Name already exists." or, for another case, "Parameter template name must be unique" | template list with `search`, which ignores case, compared by name ignoring case; the `name` filter matches the whole name in the same case and misses a case-only clash |
+| Link | the category and template are already linked | `non_field_errors`: "The fields category, template must make a unique set." | the existing category parameter read for the category |
+| Manufacturer | a company of the same name, in the same case, has the same email, whatever its roles, so a supplier-only company clashes too; a draft has no email | `non_field_errors`: "The fields name, email must make a unique set." | company list with `name` and no role filter, matching the whole name in the same case, checking for an empty email |
+
+InvenTree accepts a category or company whose name differs from an existing one only in case.
+
+**Executor.** Creates use the ordinary record-create rules:
+- the PK from the reply;
+- unknown on a lost reply, blocking dependants;
+- never adopted by name.
+
+Template units go to InvenTree as entered. InvenTree validates units, and a refusal names the field: `units`: "Invalid physical unit" (spec "Template units refused"). InvenTree also refuses units on a checkbox template ("Checkbox parameters cannot have units"), so a checkbox draft can't have units.
+
+**Rejected.** Writing `categories.yaml`, which Mitch decided against on 2026-12-11.
+
+### D5. Existing-Part changes re-read their expectation before writing
+
+**Choice.** Each change on an existing Part carries the state it expects:
+- a parameter value change: the value Review showed;
+- a new manufacturer part or supplier part: absence for that company, proved by a complete list;
+
+Preparation reads the expectation, and the executor re-reads it immediately before the write. A mismatch at either point settles without a send. This reuses the `/3` fill pattern (`stage-effects-*`), where a fill expects emptiness. Here the expected value may be non-empty.
+
+**Rejected.** Comparing only at preparation, which leaves the approval-to-run window open; `/3` already closed that window for fills.
+
+### D6. Datasheet placement, page extracts and fetched copies
+
+**Placement.** For a Part with a confirmed datasheet, the plan attaches it to:
+- the Part, commented `Datasheet`;
+- the lot's manufacturer part, when there is one, also commented `Datasheet`.
+
+With a confirmed page range, the extract takes `Datasheet` and the whole document takes `Datasheet (full document)` (CLI `datasheets.py`). An existing Part still gets a datasheet only through BI-022's gaps fill ("Datasheet fills are attachments"), unchanged: one file, only when it has no `Datasheet` attachment, and the file may be an extract. A URL-only datasheet blocks, as BI-022 says, and the record offers Fetch PDF. `/5` adds the new-Part pair, the manufacturer part copy and extracts.
+
+**Extracts.** The media decoder gains a `pdf-page-extract` operation using `pdf-lib`:
+- copy the requested pages into a new document, with no rendering, scripts, forms or annotations;
+- reopen the result with the existing `pdfjs-dist` and check the page count.
+
+The extract is retained as a derived version of the original (the same derivation table as crops, migration 0005), naming the range and the source digest.
+
+Task 6 confirms `pdf-lib`'s license (MIT), release activity and encrypted-PDF behaviour. An encrypted PDF fails with `pdf_encrypted` and keeps the whole document. `qpdf` in the decoder image is the fallback if `pdf-lib` fails those checks.
+
+**Fetched copies.** Fetch PDF is an operator command:
+- it runs the research source fetch with its policy (`source-policy.ts`: canonical URL, public pinned DNS, protected origins refused, bounded redirects and size);
+- it retains the body only if it starts with `%PDF-` and the decoder opens it;
+- the retained media records the URL and fetch time as its source.
+
+It never runs without the operator's action, and only from a Research datasheet URL on the record.
+
+**Rejected.** Fetching during preparation or apply. That makes approval depend on a third-party server's response and puts external reads inside the executor's window.
+
+### D7. Provenance: sealed basis, generated bytes
+
+**Choice.**
+- **Preparation** seals, per created or changed record, a provenance basis: the values written with their sources, operator edit revisions, evidence versions, web pages with read time, and the lots. It is retained as an artifact and referenced in the plan by digest, so it adds a fixed amount to plan bytes.
+- **At run time,** after the record is confirmed, the executor builds the final document from the basis plus the run's confirmed PKs (the record's own and those it names), as canonical JSON. It commits the digest in the upload intent, then uploads.
+- **Recovery** regenerates from the same basis and journal, and refuses with `generated_bytes_changed` if the digest differs.
+
+File name: `provenance-<batch>-<kind>-<pk>-<digest8>.json`. Comment: `Import provenance`.
+
+Attachments can't be made on locations or categories. Their provenance goes into the provenance of the Parts and stock that use them, under "created with".
+
+**Rejected.**
+- **Building the full document at preparation.** It needs the PKs, which exist only after the creates.
+- **Inline provenance in the plan.** It would exceed `MAX_PLAN_BYTES` on a modest batch.
+
+### D8. The import archive
+
+**Choice.**
+- **Built at preparation** as a store-only zip with fixed timestamps (1980-01-01), sorted paths and no extra fields. It holds:
+  - present originals and crops;
+  - notes;
+  - observations and proposals as JSON;
+  - the approval bytes.
+- **Planned** as one attachment on the batch's supplier company, commented `Import archive`.
+- **Not planned** when there is no supplier company or the archive is over 10 MiB, InvenTree 1.5.0's upload limit (BI-042 task 1), with the reason shown in the preview.
+- **Written by a small module** (`execution/effects/archive-zip.ts`) with a golden-bytes test.
+
+**Rejected.** `yazl`: deterministic only with care over options. A store-only writer is short and fully pinned by its test. Revisit if the module grows past a short file.
+
+### D9. Plan size
+
+**Choice.**
+- **Per-version effect limit.** `/5` sets it to 300, because a lot can now carry up to a dozen effects: create, link, tags, image, two datasheets times two records, and provenance per record.
+- **Plan bytes.** Stay at 262144, since bases and the archive are referenced by digest.
+- **Earlier versions.** Keep 100.
+- **Selection guard.** The existing guard in `prepare-selection.ts` still refuses an oversized selection, so the operator approves fewer lots.
+
+Task 5 measures a realistic 20-lot batch from a fixture and records the effect count in `notes.md`.
+
+**Rejected.** Splitting one approval into several plans. That breaks "one approval, one plan".
+
+### D10. Fake behaviour for `/5`
+
+The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-042 or of this change, the API yaml, or upstream source). Task 1's fixtures are in `intake-server/tests/fixtures/inventree-1.5.0/`, pinned by `inventree-1.5.0-parity-recordings.test.ts`.
+- category and template create, category-parameter link create and manufacturer create, with each kind's uniqueness rule and refusal wording from D4's table;
+- template units refused as `Invalid physical unit`, and units on a checkbox refused;
+- `PATCH` stock with `?tags=true`, replacing the whole set and keeping an existing tag's spelling in any case;
+- read with `?tags=true`, in the server's order;
+- stock details in the create and in a `PATCH`: an unknown status answered as 10, a price rounded to six places and returned as a number, an unoffered currency refused;
+- parameter update;
+- the category, template and company list reads with D4's filters, and the manufacturer and supplier part lists with `count` and `next`;
+- manufacturer part, supplier part and company attachments; category and location attachments refused.
+
+## State, authority and failure behavior
+
+### State table
+
+| Field or record | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| Lot stock detail selections (batch, tags, packaging with seal, condition, notes, unit price with optional currency, approximate): `capture_selection` rows with `field` `stock_*` on the lot | The operator's choice per detail | A lot edit's `stock` member, sent from Review's stock record or by Confirm and Confirm all, with the operator as actor (`add_tags` adds to the lot's tags as they stand then); a split copies the lot's own selections to each child, and a merge writes each one the lots agree on, else `unknown` | Never; a later selection supersedes | Records read; review facts and preparation from task 5 | Immutable history; tags stored normalised (`nsn:dddd-dd-ddd-dddd`, no case-insensitive duplicates), at most 32; packaging text fits 50 characters; a set price is stored without trailing fractional zeros, has at most six decimal places and, on an active lot, resolves a currency, its own or the default; only `set` values are planned; an accepted write changes a field only from the base it sent, else the whole edit is refused (`stock_field_changed`); `add_tags` never brings back a tag removed since its base; a split or merge never carries the approximate mark |
+| Batch default stock details (batch, tags, packaging, currency): `capture_selection` rows with `field` `stock_*` and no subject | Fallback for inheriting lots; lot tags merge with the default tags | Batch settings (`batch_settings` `stock_defaults`, every default on each save with its base, an unchanged one writing nothing) or a `defaults` edit | Never; superseded | Effective-value read | A default can't `inherit`; the default currency can't be cleared while an active lot's price relies on it; an accepted save changes a default only from the base it sent, else the whole edit is refused |
+| `capture_lot.operator_edited` (existing) | The operator changed the lot, so the lead session keeps to suggestions for it | Any operator lot edit, now including a stock-only one | Never | Lead session tools, brief `lot_edit` entries | A lot with operator stock details can't have its observations moved by the lead |
+| Catalogue draft (category, template, link, manufacturer) | A record to create | Capture or Review "create as draft" | Never; superseded or left unused | Records read, preparation | Parent chain acyclic; unused drafts left out of plans |
+| Datasheet extract (derived media) | Pages cut from a retained PDF | Extract derivation after a confirmed range | Never; a new range makes a new version | Records, preparation | Names its source digest and range |
+| Fetched datasheet (retained media) | A PDF fetched from a Research URL | Fetch PDF command | Removal, as other evidence | Records, preparation | Bytes are a PDF the decoder opens |
+| Provenance basis artifact | Inputs for one record's provenance | Preparation | Never; immutable with the approval | Executor provenance step | Plan references it by digest |
+| Archive artifact | The batch's evidence zip | Preparation | Never | Executor archive step | Deterministic for the same evidence |
+| `deployment_designation` row for an `inventree-effects/2` deployment | The same designation, carried to the next build | `pnpm apply:designate --next-build`, in the same transaction as the next-build deployment, after re-checking version, roles and writer | Never (append-only) | As BI-042: runner identity check, readiness, header, Settings | Same target, origin and writer user as the target's first designation row; a changed writer creates nothing |
+| `/5` operation kinds: `stock_tags`, `catalogue_create`, `existing_part_change`, `provenance_attachment`, `archive_attachment` | Journalled steps | Executor | Never | Recovery, Added view | Intent before send; generated bytes match committed digest |
+
+Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's designation tables.
+
+### Authority and failures
+
+- Every new send goes through the manifest gate: `inventory-target-protection` "Target effect capability gating".
+- Every new confirmation read is a named semantic read in "Target semantic read allowlist": tagged stock, Part parameters, manufacturer and supplier parts, and attachments on those records and companies.
+- Unknown outcomes block dependants.
+- Conflicts on expected-state changes are terminal for the step, with no send and no recovery offered. They don't fail the run.
+- Archive and provenance failures never hide confirmed records (`apply-execution` "Apply attachment confirmation").
+
+### Compatibility
+
+- `/1`–`/4` are unchanged.
+- Review shows the new kinds as "Not supported yet" with the reason on deployments without `/5` (spec "New category on an earlier capability").
+- Cutover from `/4` to `/5` uses BI-042's generalised cutover.
+
+### Security
+
+- A fetched datasheet comes only from a URL already on the record, under the research policy.
+- PDF extraction runs in the existing decoder sandbox, with no rendering for extraction.
+- Provenance contains no secrets and no token, only names and values the operator saw.
+
+## Verification strategy
+
+| Outcome or risk | Check | Boundary |
+| --- | --- | --- |
+| Stock details captured with history and defaults | PG tests on capture edits | Repository |
+| Proposed values appear and are confirmed with their source; unconfirmed context is never planned | Records read tests; frontend tests | Records read, UI |
+| NOS gate, catalogue order, existing-value expectation, plan size | Preparation PG tests over fixture batches | Preparation |
+| Each new executor step: confirmation, lost reply, conflict | PG tests against the `/5` fake per step | Executor and fake |
+| Ordering and recovery across steps | Seeded sequence test injecting crash, cancel, fake faults and Review edits between create, link, tags, attachments and provenance, checking: no duplicate create, no tag or attachment on an unconfirmed record, generated bytes stable across recovery | Executor |
+| Deterministic archive and provenance bytes | Golden-bytes unit tests | Builders |
+| Page extract correctness and safety | Decoder tests with a multi-page, an encrypted and a malformed PDF | Media decoder |
+| Fetch policy | Tests reusing research policy cases (protected origin, redirect, HTML reply) | Fetch command |
+| Real server behaviour | BI-042's local qualification script extended with the `/5` kinds | Local InvenTree 1.5.0 |
+
+The fake proves only behaviour it models. Real-server claims rest on the local qualification.
+
+## Migration, rollout and recovery
+
+- **Migrations** (from the next free number after BI-042's):
+  - stock detail selection columns or tables, and batch default columns;
+  - catalogue draft tables;
+  - the derivation kind for extracts and the media source kind for fetched copies;
+  - `/5` operation kinds and result codes;
+  - manifest rows.
+  
+  All are additive.
+- **Rollout:** behaviour PRs merge with `/5` unprovisioned. The cutover PR moves the `pnpm dev` mock and designated targets to `/5`. A designated target reaches `/5` through `pnpm apply:designate --next-build` (added by this change, task 8), which provisions an `inventree-effects/2` deployment under the existing designation and cuts over. An external server needs Mitch's go-ahead.
+- **Rollback:** before cutover, nothing uses `/5`. After cutover, the generalised cutover's rules apply: earlier runs stay verify-only, and moving back needs a new deployment.
+- **Retained effects** in InvenTree are not removed by rollback.
+
+## Risks and open decisions
+
+- **IPN numbering (deferred limit).** The app sets an IPN only when given. Automatic numbering needs category prefixes the app doesn't hold. Owned by a follow-up backlog item to be captured when this change's plan PR merges; listed in the plan PR body.
+- **Cross-tool duplicates (inherited from BI-042).** A Part or stock item imported by the CLI is not found by the app's own-key scan. Unchanged by this change.
+- **Purchase orders (BI-005).** The archive attaches to the supplier company until orders exist. BI-005 moves it to the order.
+- **Descriptions (BI-015).** Manufacturer part, supplier part, new category and new template descriptions stay "Not supported yet" until BI-015.
+- **`pdf-lib` fitness.** Confirmed in task 6; `qpdf` is the fallback.
+- **Plan size.** The 300 limit is an estimate until task 5 measures a real batch.
+- **Case-only twins (open decision for task 5).** InvenTree accepts a category or manufacturer whose name differs from an existing one only in case, so D4's exact check lets a draft "memory" sit beside an existing "Memory". Task 5 decides whether preparation also warns on a case-only match.
+- **Offered currencies (open decision for task 5).** InvenTree refuses a currency it doesn't offer, which settles the stock create as a known refusal at apply. On the local stack, `XAU`, absent from the keys of `GET /api/currency/exchange/`, was refused, and `AUD` and `USD`, present, were accepted; task 1 didn't prove that read lists exactly the accepted choices. Task 5 decides whether preparation reads it to block earlier.
+- **Merged stock tags past 32 (open decision for task 5).** A lot's own tags and the batch's default tags are each limited to 32, but the stock item takes both merged, which can exceed the 32 a stock item holds. Task 5 decides whether preparation refuses the lot or reports it.
+- **Undecided stock details (open decision for task 5).** A detail merged lots disagreed on is `unknown`, and preparation reads only set values, so it adds nothing. Review says it is undecided. Task 5 decides whether it holds preparation until the operator chooses.
+- **Media downloads on the local stack.** The local development InvenTree serves no media files: a download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without it is refused (401). Attachment confirmation compares downloaded bytes, so it can't be qualified on that stack as it stands. BI-042 PR-C, not yet merged, adds the local media proxy to BI-042's plan: `write-to-real-inventree` task 7 builds an authenticating media proxy in `tooling/inventree-dev` (BI-042 PR-F), and task 8 qualifies attachment confirmation through it (BI-042 PR-G). This change's task 8 relies on that proxy and waits for BI-042 PR-F; until PR-C merges, the limit is an open item in `notes.md`.
+- **Overlap with BI-022.** Both modify `review-records` "Unsupported record changes are honest"; this change syncs after BI-022's archive and rebases its block then.
+
+### Review round 4 (2026-12-11T09:16+11:00)
+
+Round 4 found the change clean against the bar at `5cc46d2c`. Two leftovers were fixed:
+
+- `StockFieldUndecided`'s button is disabled while the editor saves (`disabled={off}`), since a choice made then was lost when the save reset the edits. The test "holds an undecided field's choice while a save is in flight" failed without it.
+- Both task 5 open items (merged default and lot tags past 32; an `unknown` detail adding nothing at preparation) are in design.md's "Risks and open decisions" as well as `tasks.md` and the open items above.
+
+Pre-review impact check: `grep -n "<StockFieldUndecided" frontend/src` finds only `StockDetailsEditor.tsx`, the one caller; `StockFieldChanged` already took `disabled={off}` there.

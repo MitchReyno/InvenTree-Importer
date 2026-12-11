@@ -41,6 +41,7 @@ export * from './session-failure-text.ts'
 export * from './start-fresh-refusals.ts'
 export * from './session-continuation.ts'
 export * from './raw-output.ts'
+import { rawOutputSchemas } from './raw-output.ts'
 import { sessionSchemas } from './sessions.ts'
 import { evidenceObservationSchemas } from './evidence-observations.ts'
 import { briefSchemas } from './brief.ts'
@@ -171,6 +172,10 @@ export const ErrorDto = object({
   correlation_id: Type.String({ maxLength: 64 }),
   /** `invalid_answer` only: the question step the refusal is about. */
   step_id: Type.Optional(QuestionStepId),
+  /** `stock_field_changed` only: the stock fields saved since the edit's base was read. */
+  fields: Type.Optional(
+    Type.Array(Type.String({ pattern: '^[a-z_]{1,32}$' }), { minItems: 1, maxItems: 7 }),
+  ),
 })
 export const Bootstrap = object({
   mode: Type.Literal('development-key'),
@@ -221,6 +226,7 @@ export const schemas = {
   ...batchDefaultsSchemas,
   ...sessionSchemas,
   ...sessionFailureSchemas,
+  ...rawOutputSchemas,
   ...evidenceObservationSchemas,
   ...briefSchemas,
   ...stageInputSchemas,

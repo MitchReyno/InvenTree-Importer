@@ -1,9 +1,9 @@
 import { useId } from 'react'
 import styled from 'styled-components'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { ExpandIcon } from '#/components/ui'
-import { figureSourceLine, pageBadge } from '#/processing/question-figures'
-import { color, icon, radius, ring, space, type, typeVar } from '#/theme/generated/tokens'
+import { ExpandIcon, PhotoBackdrop, ratioStyle } from '#/components/ui'
+import { figureAspect, figureSourceLine, pageBadge } from '#/processing/question-figures'
+import { color, icon, radius, ring, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import { FigurePicture } from './FigurePicture'
 
 type Props = {
@@ -21,6 +21,8 @@ type Props = {
 export function FigureTile({ figure, index, count, src, badge, onOpen }: Props) {
   const page = pageBadge(figure)
   const statusId = useId()
+  const { width, height } = figureAspect(figure)
+  const ratio = ratioStyle('--figure-ratio', width / height)
 
   return (
     <Figure>
@@ -30,7 +32,13 @@ export function FigureTile({ figure, index, count, src, badge, onOpen }: Props) 
         aria-describedby={statusId}
         onClick={onOpen}
       >
-        <FigurePicture figure={figure} src={src} showMarks statusId={statusId} />
+        <Cap data-figure-fit style={ratio}>
+          <FigurePicture figure={figure} src={src} showMarks statusId={statusId} />
+        </Cap>
+        {figure.state === 'ready' && (
+          // TODO(#617): after FigurePicture retries a failed load, this copy keeps the failed URL.
+          <PhotoBackdrop src={src} alt="" aria-hidden="true" data-photo-backdrop decoding="async" />
+        )}
         {badge && <Corner aria-hidden="true">{badge}</Corner>}
         {page && <Page aria-hidden="true">{page}</Page>}
         <Larger aria-hidden="true">
@@ -62,6 +70,8 @@ const Figure = styled.figure`
 
 const Open = styled.button`
   position: relative;
+  /* The picture, its copy and badges stack here, below fixed page chrome. */
+  isolation: isolate;
   display: block;
   width: 100%;
   padding: 0;
@@ -76,8 +86,21 @@ const Open = styled.button`
   }
 `
 
+/** A tall picture is held to the card's height cap, centred; marks stay on its frame. */
+const Cap = styled.span`
+  position: relative;
+  /* Over the blurred copy that follows it. */
+  z-index: ${zIndex.raised};
+  display: block;
+  /* literal-allowed: the question picture's height cap from the photo-framing design */
+  width: min(100%, calc(320px * var(--figure-ratio)));
+  margin-inline: auto;
+`
+
 const Chip = styled.span`
   position: absolute;
+  /* Over the picture and its blurred copy. */
+  z-index: calc(${zIndex.raised} + 1);
   top: ${space[3]};
   padding: ${space[1]} ${space[3]};
   border-radius: ${radius.pill};
@@ -99,6 +122,8 @@ const Page = styled(Chip)`
 
 const Larger = styled.span`
   position: absolute;
+  /* Over the picture and its blurred copy. */
+  z-index: calc(${zIndex.raised} + 1);
   right: ${space[3]};
   bottom: ${space[3]};
   display: inline-grid;

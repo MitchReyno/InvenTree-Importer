@@ -1,0 +1,247 @@
+/**
+ * The host side of the VM's turn keeper: whether the installed keeper is this checkout's, its
+ * install (which fences turns first and leaves admission closed), reopening admission once the
+ * relays run, and the per-VM serialisation of `pnpm vm:setup` and `pnpm dev`.
+ */
+const { spawn, spawnSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const { mkdirSync } = require('node:fs')
+const { readFile } = require('node:fs/promises')
+const { homedir } = require('node:os')
+const { join } = require('node:path')
+
+/** The keeper's files, as `turn-keeper.sh` copies them into the VM. */
+const KEEPER_FILES = [
+  'bench-turn.mjs',
+  'bench-turn-keeper.initd',
+  'container-specs.mjs',
+  'docker.mjs',
+  'journal.mjs',
+  'keeper.mjs',
+  'service-log.mjs',
+  'turn-keeper.mjs',
+]
+const KEEPER_DIRECTORY = 'tooling/deployment/keeper'
+const INSTALLED_MARKER = '/opt/bench-turn-keeper/.installed'
+const INSTALLED_CONFIG = '/var/lib/bench-turn-keeper/config.json'
+/**
+ * Prints one line each: the marker, the config, and `ready` when the keeper answers, since installed
+ * bytes alone don't prove a running keeper after an interrupted install. Command substitution drops
+ * the files' own trailing newlines.
+ */
+function keeperProbe(marker = INSTALLED_MARKER, config = INSTALLED_CONFIG) {
+  return `printf '%s\\n' "$(cat ${marker} 2>/dev/null)" "$(cat ${config} 2>/dev/null)"; timeout 10 bench-turn status >/dev/null 2>&1 && echo ready; true`
+}
+
+/** The probe's fields, as `keeperCurrent` compares them. */
+function parseKeeperProbe(output) {
+  const [marker = '', config = '', ready = ''] = output.split('\n')
+  return { marker: marker.trim(), config: config.trim(), ready: ready.trim() === 'ready' }
+}
+// Each keeper call has its own deadline in the guest, so a keeper that stops answering fails the
+// call rather than the host's whole command; the drain's matches the installer's.
+const FENCE =
+  'timeout 30 bench-turn close >/dev/null && timeout 480 bench-turn drain 60000 >/dev/null'
+// Above every guest deadline under the install lock, the drain's 480 s included.
+const INSTALL_TIMEOUT_MS = 15 * 60_000
+const GUEST_COMMAND_TIMEOUT_MS = 60_000
+
+class VmKeeperError extends Error {
+  constructor(code, detail) {
+    super(detail ? `${code}: ${detail}` : code)
+    this.code = code
+    this.detail = detail
+  }
+}
+
+/** A hash of the keeper's code, which marks the installed copy as this checkout's. */
+async function keeperMarker(repository) {
+  const hash = createHash('sha256')
+  for (const name of KEEPER_FILES) {
+    hash.update(`${name}\0`)
+    hash.update(await readFile(join(repository, KEEPER_DIRECTORY, name)))
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+/** The config the keeper must hold: the guest directory, the runner image and its digest. */
+function keeperConfig({ guestDir, image, digest }) {
+  return JSON.stringify({ guest_dir: guestDir, image, digest })
+}
+
+/** Whether the VM runs this checkout's keeper, configured for this guest directory and image. */
+async function keeperCurrent(context) {
+  const { exec, plan, env, guestDir, repository, digest } = context
+  const output = await exec(
+    'limactl',
+    ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', keeperProbe(), 'sh'],
+    { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
+  )
+  const { marker, config, ready } = parseKeeperProbe(output)
+  return (
+    ready &&
+    marker === (await keeperMarker(repository)) &&
+    config === keeperConfig({ guestDir, image: plan.image, digest })
+  )
+}
+
+/**
+ * Closes admission and drains the keeper's runs (or, on a VM without one, restarts Docker and
+ * removes every turn container), then installs this checkout's keeper and config, closed.
+ */
+async function installKeeper(context) {
+  const { exec, plan, env, guestDir, repository, digest, write } = context
+  // Again just before the VM changes: a relay may have started while images were prepared.
+  ;(context.checkRelays ?? checkNoRelays)(plan.name)
+  await exec(
+    'bash',
+    [
+      join(repository, 'tooling/deployment/bridge/turn-keeper.sh'),
+      plan.name,
+      guestDir,
+      plan.image,
+      digest,
+      await keeperMarker(repository),
+    ],
+    { timeout: INSTALL_TIMEOUT_MS, env, stderr: (line) => write?.err(`turn keeper: ${line}\n`) },
+  )
+}
+
+/** Closes admission and drains the keeper's runs, for a refresh that leaves the keeper as it is. */
+async function fenceTurns({ exec, plan, env, checkRelays = checkNoRelays }) {
+  checkRelays(plan.name)
+  await exec('limactl', ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', FENCE], {
+    timeout: INSTALL_TIMEOUT_MS,
+    env,
+  })
+}
+
+/** Opens admission for the runner image the relays use; the keeper refuses any other digest. */
+async function openTurns({ exec, plan, env, digest }) {
+  try {
+    await exec(
+      'limactl',
+      ['shell', '--workdir=/', plan.name, 'sudo', 'timeout', '30', 'bench-turn', 'open', digest],
+      {
+        timeout: GUEST_COMMAND_TIMEOUT_MS,
+        env,
+      },
+    )
+  } catch (error) {
+    throw Object.assign(new VmKeeperError('vm_turn_keeper_open_failed', plan.name), {
+      cause: error,
+    })
+  }
+}
+
+/** The host processes relaying turns for `vm`, from any checkout or release. */
+function hostRelays(vm, { ps = readProcessTable } = {}) {
+  const pattern = new RegExp(`(^|/|\\s)relay\\.mjs\\s+${vm}(\\s|$)`)
+  return ps()
+    .filter(({ command }) => pattern.test(command))
+    .map(({ pid }) => pid)
+}
+
+function readProcessTable() {
+  const result = spawnSync('ps', ['-axo', 'pid=,command='], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C' },
+  })
+  if (result.error || result.status !== 0) {
+    throw new VmKeeperError('vm_process_list_failed')
+  }
+  return result.stdout
+    .split('\n')
+    .map((line) => /^\s*(\d+)\s+(.*)$/.exec(line))
+    .filter(Boolean)
+    .map(([, pid, command]) => ({ pid: Number(pid), command }))
+}
+
+/** Refuses to refresh a VM while relays for it run, so no older launcher starts a turn meanwhile. */
+function checkNoRelays(vm, options) {
+  const pids = hostRelays(vm, options)
+  if (pids.length > 0) {
+    throw new VmKeeperError(
+      'vm_relays_running',
+      `${vm} (pids ${pids.join(', ')}); stop pnpm dev first, or let its next start refresh the VM`,
+    )
+  }
+}
+
+function lockPath(vm, env = process.env) {
+  const lima = env.LIMA_HOME || join(env.HOME || homedir(), '.lima')
+  return join(lima, '_bench-intake', `${vm}.lock`)
+}
+
+/**
+ * Holds an exclusive `flock` on the file named by its argument for as long as its standard input
+ * stays open, so the kernel frees the lock when the claiming process exits, however it exits.
+ * Prints `locked` once held; exits 3 if another process holds it.
+ */
+const LOCK_HOLDER = [
+  'use Fcntl qw(:flock);',
+  'open(my $lock, ">>", $ARGV[0]) or exit 2;',
+  'flock($lock, LOCK_EX | LOCK_NB) or exit 3;',
+  '$| = 1; print "locked\\n";',
+  '1 while <STDIN>;',
+].join(' ')
+
+/**
+ * Takes the host lock for `vm`, which `pnpm vm:setup` and `pnpm dev` share across checkouts. The
+ * lock is a kernel file lock, so a crashed holder never leaves it taken and two claims can't both
+ * succeed. Resolves a release function; the lock is also released when this process exits.
+ */
+async function claimVmLock(vm, { env = process.env } = {}) {
+  const path = lockPath(vm, env)
+  mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 })
+  // Its own process group, so a Ctrl-C that this process survives can't free the lock.
+  const holder = spawn('perl', ['-e', LOCK_HOLDER, path], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    detached: true,
+  })
+  const outcome = await new Promise((resolve) => {
+    let output = ''
+    holder.stdout.on('data', (bytes) => {
+      output += bytes
+      if (output.includes('locked\n')) resolve('locked')
+    })
+    holder.once('error', () => resolve('unavailable'))
+    holder.once('exit', (code) => resolve(code === 3 ? 'held' : 'unavailable'))
+  })
+  if (outcome !== 'locked') {
+    holder.kill()
+    throw new VmKeeperError(
+      outcome === 'held' ? 'vm_refresh_lock_held' : 'vm_refresh_lock_unavailable',
+      vm,
+    )
+  }
+  // Held for the process's life without keeping it running.
+  holder.stdout.destroy()
+  holder.stdin.unref?.()
+  holder.unref()
+  let held = true
+  return function release() {
+    if (held) {
+      held = false
+      holder.stdin.end()
+    }
+  }
+}
+
+module.exports = {
+  KEEPER_FILES,
+  VmKeeperError,
+  checkNoRelays,
+  claimVmLock,
+  fenceTurns,
+  hostRelays,
+  installKeeper,
+  keeperConfig,
+  keeperCurrent,
+  keeperMarker,
+  keeperProbe,
+  lockPath,
+  parseKeeperProbe,
+  openTurns,
+}

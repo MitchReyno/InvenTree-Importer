@@ -152,13 +152,15 @@ No new third-party runtime dependency is needed: the decoder already ships `shar
 - **Prerequisites:**
   - BI-019 PR-B (stepped questions, needed by the match question; merged in #251), PR-D1 (`photo_view`, web sources), PR-E (session page) and PR-G (the session-level read, recovery eligibility and slot totals that multi-lot session rows adapt);
   - BI-017's shipped web policy and instructions (Done, satisfied);
-  - BI-019 PR-F's activity popover, whose fourth stage row task 11 adapts to Match before activation;
+  - BI-019 PR-F's activity popover, which task 15 (PR-G2b) adapts before activation: a Match batch's Match work shows within its Examine and Research rows;
   - BI-019 PR-K (question pictures), whose shared view recipe and decoder operation recipe `/2` extends (added 2026-11-24, when Mitch approved question pictures);
   - Mitch's go-ahead for the live requalification.
 
 ## Delivery and parallel work
 
-The work is fifteen PRs after the plan; Mitch split the switch-on into PR-G2a, PR-G2b and PR-G2c on 2026-12-08. Tasks › "Parallel work" sets out exactly which can be built at the same time: six waves, with wave 1 (PR-A, and PR-E1 in its own lane once BI-019 PR-K had merged) done. From PR-A the longest chain is seven PRs, PR-A → PR-B → PR-C → PR-D → PR-I → BI-023 PR-F → PR-G2, six of them still to land, beside a chain through PR-F that is one shorter. Mitch applied two re-carvings on 2026-11-23: the media decoder ports (PR-E1) start early, separate from the image tools and review (PR-E2); since 2026-11-24 PR-E1 waited for BI-019's PR-K, which merged before it, and the profile scaffold, packs and guides (PR-G1) land early behind the test-only switch, separate from activation and the live run (PR-G2). PR-A now waits for BI-019's early PR-D1 rather than its history read. Two further re-carvings stay proposals: splitting PR-C and PR-F, which would move Match's search core and Part confirmation earlier.
+The work is nineteen implementation PRs after the plan, then PR-Z, which syncs the specs and archives the change; Mitch split the switch-on into PR-G2a, PR-G2b and PR-G2c on 2026-12-08, and PR-G2c was split into PR-G2c1–PR-G2c4 and PR-G2c on 2026-12-11. Tasks › "Parallel work" sets out which can be built at the same time. As of 2026-12-11 every PR through PR-G2a (#510) and PR-G2b (#600) has merged, and the remaining critical path is PR-G2c1 · PR-G2c2 → PR-G2c3 → PR-G2c4 → PR-G2c → PR-Z: PR-G2c1 runs beside PR-G2c2, PR-G2c is the last implementation PR, and PR-Z follows once its live evidence is accepted.
+
+History of the schedule: the plan first set out six waves, with the longest chain from PR-A seven PRs, PR-A → PR-B → PR-C → PR-D → PR-I → BI-023 PR-F → PR-G2. Mitch applied two re-carvings on 2026-11-23: the media decoder ports (PR-E1) start early, separate from the image tools and review (PR-E2); since 2026-11-24 PR-E1 waited for BI-019's PR-K, which merged before it, and the profile scaffold, packs and guides (PR-G1) land early behind the test-only switch, separate from activation and the live run (PR-G2). PR-A now waits for BI-019's early PR-D1 rather than its history read. Two further re-carvings stay proposals: splitting PR-C and PR-F, which would move Match's search core and Part confirmation earlier.
 
 ## Open decisions and assumptions
 

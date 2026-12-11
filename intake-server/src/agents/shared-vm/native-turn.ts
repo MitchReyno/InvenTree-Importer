@@ -28,7 +28,7 @@ export class AcceptedDeliveries {
 }
 
 /** Only the current provider's loopback MCP endpoint is exposed inside the guest. */
-/** Where `tool-turn.sh` mounts the Claude credential store in a tool worker, read-only. */
+/** Where the turn keeper mounts the Claude credential store in a tool worker, read-only. */
 const CLAUDE_STORE_MOUNT = '/run/claude-store'
 
 export async function nativeTurn(

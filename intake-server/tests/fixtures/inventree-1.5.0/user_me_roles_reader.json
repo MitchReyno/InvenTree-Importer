@@ -1,0 +1,295 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "user_me_roles_reader",
+  "request": {
+    "method": "GET",
+    "path": "/api/user/me/roles/",
+    "token": "reader"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "user": 2,
+      "username": "intake-reader",
+      "roles": {
+        "admin": [
+          "view"
+        ],
+        "part_category": [
+          "view"
+        ],
+        "part": [
+          "view"
+        ],
+        "bom": [
+          "view"
+        ],
+        "stock_location": [
+          "view"
+        ],
+        "stock": [
+          "view"
+        ],
+        "build": [
+          "view"
+        ],
+        "purchase_order": [
+          "view"
+        ],
+        "sales_order": [
+          "view"
+        ],
+        "return_order": [
+          "view"
+        ],
+        "transfer_order": [
+          "view"
+        ]
+      },
+      "permissions": {
+        "emailaddress": [
+          "view"
+        ],
+        "emailconfirmation": [
+          "view"
+        ],
+        "group": [
+          "view"
+        ],
+        "permission": [
+          "view"
+        ],
+        "user": [
+          "view"
+        ],
+        "build": [
+          "view"
+        ],
+        "builditem": [
+          "view"
+        ],
+        "buildline": [
+          "view"
+        ],
+        "barcodescanresult": [
+          "view"
+        ],
+        "emailmessage": [
+          "view"
+        ],
+        "emailthread": [
+          "view"
+        ],
+        "newsfeedentry": [
+          "view"
+        ],
+        "address": [
+          "view"
+        ],
+        "company": [
+          "view"
+        ],
+        "contact": [
+          "view"
+        ],
+        "manufacturerpart": [
+          "view"
+        ],
+        "supplierpart": [
+          "view"
+        ],
+        "supplierpricebreak": [
+          "view"
+        ],
+        "mailbox": [
+          "view"
+        ],
+        "message": [
+          "view"
+        ],
+        "messageattachment": [
+          "view"
+        ],
+        "flagstate": [
+          "view"
+        ],
+        "machineconfig": [
+          "view"
+        ],
+        "machinesetting": [
+          "view"
+        ],
+        "authenticator": [
+          "view"
+        ],
+        "accesstoken": [
+          "view"
+        ],
+        "application": [
+          "view"
+        ],
+        "devicegrant": [
+          "view"
+        ],
+        "grant": [
+          "view"
+        ],
+        "idtoken": [
+          "view"
+        ],
+        "refreshtoken": [
+          "view"
+        ],
+        "purchaseorder": [
+          "view"
+        ],
+        "purchaseorderextraline": [
+          "view"
+        ],
+        "purchaseorderlineitem": [
+          "view"
+        ],
+        "returnorder": [
+          "view"
+        ],
+        "returnorderextraline": [
+          "view"
+        ],
+        "returnorderlineitem": [
+          "view"
+        ],
+        "salesorder": [
+          "view"
+        ],
+        "salesorderallocation": [
+          "view"
+        ],
+        "salesorderextraline": [
+          "view"
+        ],
+        "salesorderlineitem": [
+          "view"
+        ],
+        "salesordershipment": [
+          "view"
+        ],
+        "transferorder": [
+          "view"
+        ],
+        "transferorderallocation": [
+          "view"
+        ],
+        "transferorderlineitem": [
+          "view"
+        ],
+        "staticdevice": [
+          "view"
+        ],
+        "statictoken": [
+          "view"
+        ],
+        "totpdevice": [
+          "view"
+        ],
+        "bomitem": [
+          "view"
+        ],
+        "bomitemsubstitute": [
+          "view"
+        ],
+        "part": [
+          "view"
+        ],
+        "partcategory": [
+          "view"
+        ],
+        "partcategoryparametertemplate": [
+          "view"
+        ],
+        "partcategorystar": [
+          "view"
+        ],
+        "partinternalpricebreak": [
+          "view"
+        ],
+        "partpricing": [
+          "view"
+        ],
+        "partrelated": [
+          "view"
+        ],
+        "partsellpricebreak": [
+          "view"
+        ],
+        "partstar": [
+          "view"
+        ],
+        "partstocktake": [
+          "view"
+        ],
+        "parttesttemplate": [
+          "view"
+        ],
+        "pluginconfig": [
+          "view"
+        ],
+        "pluginsetting": [
+          "view"
+        ],
+        "pluginusersetting": [
+          "view"
+        ],
+        "labeltemplate": [
+          "view"
+        ],
+        "reportasset": [
+          "view"
+        ],
+        "reportsnippet": [
+          "view"
+        ],
+        "reporttemplate": [
+          "view"
+        ],
+        "socialaccount": [
+          "view"
+        ],
+        "socialapp": [
+          "view"
+        ],
+        "socialtoken": [
+          "view"
+        ],
+        "stockitem": [
+          "view"
+        ],
+        "stockitemtestresult": [
+          "view"
+        ],
+        "stockitemtracking": [
+          "view"
+        ],
+        "stocklocation": [
+          "view"
+        ],
+        "stocklocationtype": [
+          "view"
+        ],
+        "tag": [
+          "view"
+        ],
+        "taggeditem": [
+          "view"
+        ],
+        "apitoken": [
+          "view"
+        ],
+        "ruleset": [
+          "view"
+        ]
+      },
+      "is_staff": false,
+      "is_superuser": false
+    }
+  }
+}

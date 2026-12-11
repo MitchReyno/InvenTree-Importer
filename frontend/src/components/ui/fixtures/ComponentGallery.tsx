@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { GlobalStyle } from '#/components/GlobalStyle'
@@ -18,6 +18,10 @@ import { Dialog } from '#/components/ui/Dialog'
 import { DisabledFeature } from '#/components/ui/DisabledFeature'
 import { EvidenceGroup } from '#/components/ui/EvidenceGroup'
 import { EvidenceGrid, EvidenceTile } from '#/components/ui/EvidenceTile'
+import { PhotoStage } from '#/components/ui/PhotoStage'
+import { RegionChip } from '#/components/ui/RegionChip'
+import { tileFit } from '#/media/photo-frame'
+import { ITEM_ROW_THUMB } from '#/components/ui/ItemRow'
 import { FilterChips } from '#/components/ui/FilterChips'
 import { HelpButton } from '#/components/ui/HelpButton'
 import { ShortcutsButton } from '#/components/ui/ShortcutsButton'
@@ -57,6 +61,33 @@ import { Input, Label, Select } from '#/forms/inputs'
 // A blank white page, the hardest ground for a focus ring on a preview.
 const WHITE_PREVIEW =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='400' height='300' fill='white'/%3E%3C/svg%3E"
+
+/** A synthetic photo of the given shape: a lit bench with a part in the middle. */
+function standIn(width: number, height: number, hue: number) {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'><defs><linearGradient id='g' x2='1' y2='1'><stop offset='0' stop-color='hsl(${hue} 45% 70%)'/><stop offset='1' stop-color='hsl(${hue + 40} 35% 30%)'/></linearGradient></defs><rect width='100%' height='100%' fill='url(%23g)'/><rect x='30%' y='30%' width='40%' height='40%' rx='6' fill='hsl(${hue + 180} 30% 85%)'/></svg>`
+  return {
+    src: `data:image/svg+xml,${svg.replaceAll('<', '%3C').replaceAll('>', '%3E')}`,
+    width,
+    height,
+  }
+}
+
+const PORTRAIT_PHOTO = standIn(300, 400, 30)
+const LANDSCAPE_PHOTO = standIn(400, 300, 200)
+const TUBE_REGION = standIn(60, 420, 120)
+const LABEL_REGION = standIn(300, 200, 260)
+const SLIP_REGION = standIn(544, 60, 0)
+
+// Capture's justified rows: portrait and landscape photos, a tall receipt and a wide strip.
+const ROW_FILES = [
+  { name: 'IMG_4410.jpg', photo: standIn(300, 400, 30), ratio: 0.75 },
+  { name: 'IMG_4411.jpg', photo: standIn(400, 300, 200), ratio: 4 / 3 },
+  { name: 'receipt.pdf', photo: standIn(310, 800, 60), ratio: 0.75, kind: 'document', clamped: 'tall' },
+  { name: 'IMG_4412.jpg', photo: standIn(300, 400, 330), ratio: 0.75 },
+  { name: 'reel-label.jpg', photo: standIn(900, 250, 160), ratio: 2.4, clamped: 'wide' },
+  { name: 'IMG_4413.jpg', photo: standIn(400, 300, 260), ratio: 4 / 3 },
+  { name: 'IMG_4414.jpg', photo: standIn(300, 400, 100), ratio: 0.75 },
+] as const
 
 /** Owned browser fixture: every design-system component with synthetic data, no API. */
 const GALLERY_LOCATIONS = [
@@ -438,6 +469,45 @@ export function ComponentGallery() {
             </EvidenceGrid>
           </EvidenceGroup>
           <EvidenceGroup name="Not grouped yet" count={0} ungrouped dropState="over" />
+          <section aria-label="Justified rows">
+            <EvidenceGrid>
+              {ROW_FILES.map((file) => (
+                <div
+                  key={file.name}
+                  // React's style type has no custom properties.
+                  style={{ '--tile-ratio': file.ratio } as CSSProperties}
+                >
+                  <EvidenceTile
+                    name={file.name}
+                    preview={file.photo}
+                    support="1 lot"
+                    kind={'kind' in file ? file.kind : 'photo'}
+                    clamped={'clamped' in file ? file.clamped : null}
+                    state="ready"
+                    selectable
+                    onOpen={() => {}}
+                  />
+                </div>
+              ))}
+            </EvidenceGrid>
+          </section>
+          <Row aria-label="Photo frames">
+            <FrameBox>
+              <PhotoStage image={PORTRAIT_PHOTO} alt="Portrait photo, whole" fit="contain" />
+            </FrameBox>
+            <FrameBox>
+              <PhotoStage image={LANDSCAPE_PHOTO} alt="Landscape photo, filled" fit="cover" />
+            </FrameBox>
+            <TileBox>
+              <PhotoStage
+                image={TUBE_REGION}
+                alt="Thin region in a tile"
+                fit={tileFit(TUBE_REGION, ITEM_ROW_THUMB)}
+              />
+            </TileBox>
+            <RegionChip image={LABEL_REGION} alt="Label region chip" height={64} />
+            <RegionChip image={SLIP_REGION} alt="Slip line chip" height={64} />
+          </Row>
         </Section>
 
         <Section title="Records and tables">
@@ -807,6 +877,17 @@ const Row = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: ${space[4]};
+`
+
+const FrameBox = styled.div`
+  /* literal-allowed: a 4:3 sample stage for the gallery */
+  width: 160px;
+  height: 120px;
+`
+
+const TileBox = styled.div`
+  width: ${ITEM_ROW_THUMB.width}px;
+  height: ${ITEM_ROW_THUMB.height}px;
 `
 
 const Grid = styled.div`

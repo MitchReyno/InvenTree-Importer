@@ -38,14 +38,18 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
         trailer.collect(
           trailerSource(
             selection.provider,
-            awaitTrailer({
-              frames,
-              socket,
-              route: selection,
-              hop: 'worker',
-              cutoff: trailer.cutoff,
-              signal: trailer.discarded,
-            }),
+            () =>
+              awaitTrailer({
+                frames,
+                socket,
+                route: selection,
+                hop: 'worker',
+                cutoff: trailer.cutoff,
+                signal: trailer.discarded,
+              }),
+            socket,
+            trailer.discarded,
+            trailer.cutoff,
           ),
         )
       }

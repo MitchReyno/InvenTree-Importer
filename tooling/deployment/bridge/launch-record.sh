@@ -3,7 +3,7 @@
 #
 #   launch_record <run-id> <role> <name> <image> <docker arguments, from `run`>...
 #
-# Sourced by the provider scripts; relay.mjs puts it in front of tool-turn.sh. It uses shell
+# Sourced by the provider scripts. It uses shell
 # built-ins only, so a launch starts no extra process, and never writes to standard output,
 # which carries a turn's TLS stream.
 

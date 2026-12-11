@@ -54,6 +54,94 @@ export const STAGE_EFFECTS_MANIFEST = Object.freeze({
   stockAttachmentsPerStock: '8',
 })
 
+/** A send the transport gates by capability. */
+export type CapabilityKind =
+  | 'create_part'
+  | 'parameter'
+  | 'manufacturer'
+  | 'supplier'
+  | 'create_stock'
+  | 'part_attachment'
+  | 'create_location'
+  | 'create_company'
+  | 'part_image'
+  | 'datasheet_fill'
+  | 'parameter_fill'
+  | 'stock_attachment'
+  | 'link_stock_barcode'
+
+export type WritableProfileKind = 'owned-disposable' | 'designated-inventree'
+
+interface CapabilityGate {
+  /** The only profile kind that may hold the capability. */
+  holder: WritableProfileKind
+  admits: readonly CapabilityKind[]
+  /** InvenTree API versions a server must report to be designated with the capability. */
+  apiVersions?: readonly number[]
+}
+
+const BASE_KINDS: readonly CapabilityKind[] = [
+  'create_part',
+  'parameter',
+  'manufacturer',
+  'supplier',
+  'create_stock',
+  'part_attachment',
+]
+const RECORD_KINDS: readonly CapabilityKind[] = [...BASE_KINDS, 'create_location', 'create_company']
+const STAGE_KINDS: readonly CapabilityKind[] = [
+  ...RECORD_KINDS,
+  'part_image',
+  'datasheet_fill',
+  'parameter_fill',
+]
+const FOURTH_KINDS: readonly CapabilityKind[] = [
+  ...STAGE_KINDS,
+  'stock_attachment',
+  'link_stock_barcode',
+]
+
+/**
+ * Who may hold each capability and which sends it admits. Kept beside the manifests rather than in
+ * them, because each manifest's digest is sealed into retained approvals.
+ */
+export const CAPABILITY_GATES = Object.freeze({
+  'owned-fake-media/1': { holder: 'owned-disposable', admits: ['stock_attachment'] },
+  'owned-fake-effects/1': { holder: 'owned-disposable', admits: BASE_KINDS },
+  'owned-fake-effects/2': { holder: 'owned-disposable', admits: RECORD_KINDS },
+  'owned-fake-effects/3': { holder: 'owned-disposable', admits: STAGE_KINDS },
+  'owned-fake-effects/4': { holder: 'owned-disposable', admits: FOURTH_KINDS },
+  'inventree-effects/1': {
+    holder: 'designated-inventree',
+    admits: FOURTH_KINDS,
+    apiVersions: [530],
+  },
+} satisfies Record<string, CapabilityGate>)
+
+export type GatedCapability = keyof typeof CAPABILITY_GATES
+
+function gate(capability: string | undefined): CapabilityGate | undefined {
+  if (typeof capability !== 'string' || !Object.hasOwn(CAPABILITY_GATES, capability)) {
+    return undefined
+  }
+  return CAPABILITY_GATES[capability as GatedCapability]
+}
+
+export function capabilityAdmits(capability: string | undefined, kind: CapabilityKind) {
+  return gate(capability)?.admits.includes(kind) ?? false
+}
+
+export function capabilityHeldBy(capability: string | undefined, profileKind: string) {
+  return gate(capability)?.holder === profileKind
+}
+
+/** Part images and gaps fills, with the runner behaviour that came with them in `/3`. */
+export function stageEffectsAdmitted(capability: string | undefined) {
+  return (['part_image', 'datasheet_fill', 'parameter_fill'] as const).every((kind) =>
+    capabilityAdmits(capability, kind),
+  )
+}
+
 const MANIFESTS = {
   'bench-effects-plan/1': SUPPORTED_EFFECTS_MANIFEST,
   'bench-effects-plan/2': RECORD_EFFECTS_MANIFEST,

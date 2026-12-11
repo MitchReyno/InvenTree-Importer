@@ -1164,6 +1164,11 @@ export const ProcessingJob = object({
   ),
   can_cancel: Type.Optional(Type.Boolean()),
   blocked_code: Type.Optional(ProcessingBlocker),
+  /**
+   * The job waits for the operator but its attempt doesn't: a lot group member left waiting when
+   * its group's turn ended, for Match or for its automatic continuation. It is queued, not asking.
+   */
+  parked: Type.Optional(Type.Literal(true)),
   /** Present for session profiles: the state of the job's latest session. */
   session_state: Type.Optional(SessionState),
   /** Session profiles only: how the job's session continues. */
@@ -1262,6 +1267,11 @@ export const ProcessingActivity = object({
       input_current: Type.Boolean(),
       occupies_lane: Type.Boolean(),
       blocked_code: Type.Optional(ProcessingBlocker),
+      /**
+       * The job waits for the operator but its attempt doesn't: a lot group member left waiting when
+       * its group's turn ended, for Match or for its automatic continuation. It is queued, not asking.
+       */
+      parked: Type.Optional(Type.Literal(true)),
     }),
     { maxItems: 100 },
   ),

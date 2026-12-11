@@ -1,6 +1,23 @@
-# Testing the intake foundation
+# Testing the intake server
 
-Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [implemented architecture](ARCHITECTURE.md) first. This file specializes those rules for the public HTTP, database, target-transport and durable-runtime seams; it is not a second general style policy. Commands run from repository root with the pinned Node/pnpm versions and a frozen install. Never load root `.env`, copy real inventory credentials or contact the protected inventory endpoint for a test, including a supposedly refused-write probe.
+The [root testing guide](../TESTING.md) owns the kinds of test, where a test goes, the placement checks and the speed budgets. This file covers what is particular to the intake server: its layout and scripts, its tiers, the PostgreSQL test server, which decoder a test uses and the cases that tell plausible implementations apart. Read the [implemented architecture](ARCHITECTURE.md) too.
+
+Commands run from the repository root with the pinned Node and pnpm versions and a frozen install. Never load root `.env`, copy real inventory credentials or contact the protected inventory endpoint for a test, including a supposedly refused-write probe.
+
+## Layout and scripts
+
+The tests are still in their old layout. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/<kind>/<tier>/<area>`, for example `tests/unit/local/agents/`, `tests/integration/pg/` and `tests/system/process/`. Until then:
+
+| Where | What runs it | What it holds |
+| --- | --- | --- |
+| `tests/*.test.ts` | `test` (the fast tier) | Unit, functional and policy tests that need no database |
+| `tests/pg/` | `test:pg` | Tests against a real PostgreSQL database |
+| `tests/process/` | `test:process:parallel` | Tests that start real worker processes |
+| `tests/process/serial/` | `test:process:serial` | Process tests that change the checkout or shared host state, or measure wall-clock time |
+| `tests/support/`, `tests/fixtures/` | Imported by the tests | Shared helpers, fixtures and browser fixtures |
+| `tests/qualification/` | Imported by qualification tests | Parity checks such as the host decoder's |
+
+`test:policy` runs the source audits: `tests/policy/` once it exists, plus the audit files it names in the fast tier. `test` also runs `tests/policy/`, so CI's fast job covers them. The placement guard loads with `test` and `test:policy` but acts only on files under `tests/unit/` and `tests/policy/`, so it guards nothing here until the move.
 
 ## Distinct test tiers
 
@@ -48,6 +65,16 @@ The host child gets the container's Node flags, output bound and 25-second deadl
 The host decoder tests need a PID 1 that reaps orphaned processes, as a normal host or CI runner has; in a container, start it with `--init`.
 
 A test about the decoder itself, its container isolation or resource limits, admission, dispatching or the media pipeline uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `pg/media.test.ts`, `pg/media-admission.test.ts` and `process/media-decoder.test.ts` do. `tests/qualification/host-decoder-parity.ts` checks that both give the same readiness, page count, dimensions and rendition sizes for the test fixtures.
+
+### The fake's InvenTree 1.5.0 behaviour
+
+The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has two behaviours. `owned-fake`, the default, is the one `/1`–`/3` runs and their tests use. `inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`. `manualFixture({ fourth: true })` provisions a `/4` deployment on it.
+
+`tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `pg/inventree-1.5.0-fake.test.ts` replays the recordings against the fake. Its routes fall into three groups:
+
+- **Recorded routes** (`RECORDED_ROUTES`) answer from the recordings. On them, a request the recordings don't cover gets 501 `fake_unmodelled` rather than a guessed answer. Attachment downloads are the exception: the local stack serves no `/media/`, so the fake serves the uploaded bytes as a media proxy would until task 7 of `write-to-real-inventree` records a real download.
+- **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, record and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs. A Part create stores its tags as recorded.
+- **Every other route** gets 501 `fake_unmodelled`.
 
 ## Cases that discriminate between plausible implementations
 

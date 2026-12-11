@@ -1,0 +1,94 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: create a Part with tags (no query); read it with ?tags=true; create a Part with tags and ?tags=true; read it. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_part_tag_writes",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/part/",
+        "token": "writer",
+        "body": {
+          "name": "bi042-tagged-part-bd8932",
+          "category": 114,
+          "component": true,
+          "copy_category_parameters": false,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 9,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/9/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 9,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/part/?tags=true",
+        "token": "writer",
+        "body": {
+          "name": "bi042-tagged-part-q-bd8932",
+          "category": 114,
+          "component": true,
+          "copy_category_parameters": false,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 10,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/part/10/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 10,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    }
+  ]
+}

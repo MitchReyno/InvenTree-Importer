@@ -130,6 +130,94 @@ test('header work serializes a session status line with its outbox sequence', as
   }
 })
 
+test('header work leaves Match work and parked jobs out for a build that reads level 1', async () => {
+  const app = createServer(config)
+  const batch = '00000000-0000-4000-8000-000000000012'
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const stage = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  registerHeader(
+    app,
+    config,
+    reader(async () => {
+      throw new Error('not read')
+    }),
+    async () => ({
+      actor_id: config.actorId,
+      target_id: config.targetId,
+      target_context_id: config.targetContextId,
+      observed_at: '2026-11-03T00:00:00Z',
+      work: [
+        {
+          kind: 'processing',
+          id: '00000000-0000-4000-8000-000000000013',
+          batch_id: batch,
+          attempt_id: '00000000-0000-4000-8000-000000000011',
+          stage: 'research',
+          state: 'waiting_for_user',
+          input_current: true,
+          occupies_lane: false,
+          blocked_code: null,
+          parked: true,
+          steps: [{ stage: 'research', state: 'waiting_for_user' }],
+          steps_complete: false,
+        },
+      ],
+      active_sessions: [],
+      paused_batches: [],
+      paused_truncated: false,
+      work_truncated: false,
+      sessions_truncated: false,
+      lane_occupied: false,
+      batch_steps: [
+        {
+          batch_id: batch,
+          paused: false,
+          lots: 1,
+          steps: { examine: step, research: step, images: step, inventory: step },
+          match_work: {
+            examine: stage,
+            research: stage,
+            open_questions: 0,
+            held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
+          },
+        },
+      ],
+      match_batches: [batch],
+    }),
+  )
+  try {
+    const read = async (level?: string) =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/v1/header-work',
+          headers: { host: '127.0.0.1:4333', ...(level ? { 'x-intake-read-level': level } : {}) },
+        })
+      ).json()
+    const current = await read('2')
+    assert.equal(current.work[0].parked, true)
+    assert.deepEqual(current.match_batches, [batch])
+    assert.ok(current.batch_steps[0].match_work)
+    for (const level of ['1', undefined]) {
+      const old = await read(level)
+      assert.equal('parked' in old.work[0], false, String(level))
+      assert.equal('match_batches' in old, false, String(level))
+      assert.equal('match_work' in old.batch_steps[0], false, String(level))
+    }
+  } finally {
+    await app.close()
+  }
+})
+
 test('incomplete development configuration returns unconfigured without invoking any target probe', async () => {
   for (const incomplete of [
     { ...config, credentialRef: 'unconfigured' },

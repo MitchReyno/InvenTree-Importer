@@ -1,0 +1,50 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "category_parameter_create",
+  "request": {
+    "method": "POST",
+    "path": "/api/part/category/parameters/",
+    "token": "writer",
+    "body": {
+      "category": 122,
+      "template": 165
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 2,
+      "category": 122,
+      "category_detail": {
+        "pk": 122,
+        "name": "bi043-recording-073aef-memory",
+        "description": "",
+        "default_location": null,
+        "default_keywords": null,
+        "level": 1,
+        "parent": 121,
+        "part_count": null,
+        "subcategories": null,
+        "pathstring": "bi043-recording-073aef/bi043-recording-073aef-memory",
+        "starred": false,
+        "structural": false,
+        "icon": "",
+        "parent_default_location": null
+      },
+      "template": 165,
+      "template_detail": {
+        "pk": 165,
+        "name": "bi043-recording-073aef-resistance",
+        "units": "ohm",
+        "description": "",
+        "model_type": null,
+        "checkbox": false,
+        "choices": "",
+        "selectionlist": null,
+        "enabled": true,
+        "unique": 0
+      },
+      "default_value": ""
+    }
+  }
+}

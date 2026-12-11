@@ -30,8 +30,6 @@ export const RAW_OUTPUT_LIMITS = {
   tailBytes: 224 * 1024,
   /** Stderr's last bytes, markers included. */
   stderrBytes: 64 * 1024,
-  /** Decoded text walked while the turn runs, for frames that still fit in the head. */
-  liveWalkBytes: 8 * 1024 * 1024,
   /** Raw line bytes held for the tail until the CLI closes, oldest dropped first. */
   ringBytes: 8 * 1024 * 1024,
   ringLines: 4096,
@@ -51,18 +49,13 @@ export const RAW_OUTPUT_LIMITS = {
 const TAIL_MARKER_RESERVE_BYTES = 256
 /** Room kept in stderr's tail for its omission marker. */
 const STDERR_MARKER_RESERVE_BYTES = 64
-/** Close-time lines processed between yields, so an abort or a timer can run. */
-/**
- * The longest finalization runs before it yields, so the capture wait's timer and a discard
- * are seen within this much of their time, plus at most one line's walk.
- */
-const SLICE_MS = 4
 
 export type StdoutRefusal = 'output limit' | 'frame limit' | 'queue limit'
 
 /**
  * What `AgentChild` reports about one turn's output. Every call is cheap while the turn runs:
- * only frames that still fit in the head are walked; later lines are kept as raw bytes.
+ * lines are kept as raw bytes and counted, never parsed or redacted, and nothing is kept once the
+ * capture cutoff has passed.
  */
 export interface ChildOutputTap {
   /** The provider CLI itself is known to be running. */
@@ -104,6 +97,8 @@ export interface RawOutputRecorderOptions {
   secrets: readonly KnownSecret[]
   /** Home directories, each shown as `~`: the CLI's and the runtime's own. */
   homes?: readonly string[]
+  /** The turn's capture cutoff on the `now` clock; output after it is counted, not kept. */
+  cutoff?: number
   now?: () => number
 }
 
@@ -112,10 +107,41 @@ type StdoutEntry =
   /** A line too long to inspect, kept as its size alone without copying its bytes. */
   | { kind: 'sized'; bytes: number }
   | { kind: 'marker'; text: string }
+  /** A head line already walked at close that didn't fit the head, offered to the tail. */
+  | { kind: 'walked'; text: string; bytes: number }
 
 /** The bytes of stdout an entry stands for. */
 function entryBytes(entry: StdoutEntry) {
-  return entry.kind === 'line' ? entry.raw.length : entry.kind === 'sized' ? entry.bytes : 0
+  if (entry.kind === 'line') {
+    return entry.raw.length
+  }
+  if (entry.kind === 'sized' || entry.kind === 'walked') {
+    return entry.bytes
+  }
+  return 0
+}
+
+/** The head room an entry takes while the turn runs, judged by its raw size plus its newline. */
+function headRoom(entry: StdoutEntry) {
+  if (entry.kind === 'line') {
+    return entry.raw.length + 1
+  }
+  if (entry.kind === 'sized') {
+    return utf8Bytes(sizeMarker(entry.bytes, 'frame')) + 1
+  }
+  return utf8Bytes(entry.text) + 1
+}
+
+let captureUnits: Promise<void> = Promise.resolve()
+
+/**
+ * Waits for this process's next capture unit: one per event-loop turn, across every recorder, so
+ * finalizations running at once take turns with each other and with every other callback.
+ */
+export function nextCaptureUnit(): Promise<void> {
+  const unit = captureUnits.then(() => new Promise<void>((resolve) => setImmediate(resolve)))
+  captureUnits = unit
+  return unit
 }
 
 /** Work charged before each step against the turn's budget, refusing any step over 1 MiB. */
@@ -133,14 +159,47 @@ class TurnBudget implements WorkBudget {
   }
 }
 
+/**
+ * The lines of several parts in turn, without copying them into one: an array's elements, or a
+ * text's lines, found one at a time so no line is split out before its turn.
+ */
+function* lineIterator(parts: (string[] | string)[]) {
+  for (const part of parts) {
+    if (typeof part !== 'string') {
+      yield* part
+      continue
+    }
+    let start = 0
+    for (;;) {
+      const end = part.indexOf('\n', start)
+      if (end === -1) {
+        yield part.slice(start)
+        break
+      }
+      yield part.slice(start, end)
+      start = end + 1
+    }
+  }
+}
+
+/** Entries counted or gathered between slicer checks, so bookkeeping keeps to the unit bound. */
+const BOOKKEEPING_STRIDE = 256
+
 /** Yields when a slice of work has run; false once the capture is lost. */
 type Slicer = () => Promise<boolean>
 
+/**
+ * How long one capture unit runs before it waits for its next turn: whole lines are processed
+ * until this much time has passed, so a unit is at most this plus one line's work.
+ */
+const UNIT_MS = 1
+
 function slicer(lost: () => boolean): Slicer {
-  let since = performance.now()
+  // The first call waits for a unit too, so no finalization starts outside the queue.
+  let since = Number.NEGATIVE_INFINITY
   return async () => {
-    if (performance.now() - since >= SLICE_MS) {
-      await nextTask()
+    if (performance.now() - since >= UNIT_MS) {
+      await nextCaptureUnit()
       since = performance.now()
     }
     return !lost()
@@ -198,11 +257,17 @@ export class RawOutputRecorder implements ChildOutputTap {
   private incomplete = false
   private early = false
 
-  private readonly head: string[] = []
+  /** The first entries, raw, within the head's size; walked only at close. */
+  private readonly head: StdoutEntry[] = []
   private headBytes = 0
   private headOpen = true
-  private liveWalked = 0
-  private readonly ring: StdoutEntry[] = []
+  /**
+   * The tail's candidates in fixed slots, `ringCount` of them from `ringFirst` on. Evicting the
+   * oldest clears its slot, so its bytes are released at once, in constant work.
+   */
+  private readonly ring: (StdoutEntry | undefined)[] = new Array(RAW_OUTPUT_LIMITS.ringLines)
+  private ringFirst = 0
+  private ringCount = 0
   private ringBytes = 0
 
   private stdoutReadBytes = 0
@@ -249,12 +314,22 @@ export class RawOutputRecorder implements ChildOutputTap {
     this.stdoutReadBytes += bytes
   }
 
-  stdoutLine(line: Buffer, frame: unknown) {
+  stdoutLine(line: Buffer, _frame: unknown) {
     this.linesRead += 1
     if (this.withheld) {
       return
     }
-    this.guarded(() => this.acceptLine(line, frame))
+    if (this.pastCutoff()) {
+      this.stdoutOmittedBytes += line.length
+      this.linesOmitted += 1
+      return
+    }
+    this.guarded(() => this.acceptLine(line))
+  }
+
+  /** Whether the turn's capture cutoff has passed, after which nothing more is kept. */
+  private pastCutoff() {
+    return this.options.cutoff !== undefined && this.now() >= this.options.cutoff
   }
 
   stdoutInvalidLine(bytes: number) {
@@ -296,6 +371,11 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (this.withheld) {
       return
     }
+    if (this.pastCutoff()) {
+      this.stderrRefusedBytes += chunk.length
+      this.early = true
+      return
+    }
     this.guarded(() => {
       const owned = Buffer.allocUnsafeSlow(chunk.length)
       chunk.copy(owned)
@@ -308,58 +388,40 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   private marker(text: string) {
-    if (this.withheld) {
+    if (this.withheld || this.pastCutoff()) {
       return
     }
-    this.guarded(() => {
-      if (this.headOpen && this.fitsHead(text)) {
-        this.keepInHead(text)
-        return
-      }
-      this.headOpen = false
-      this.pushRing({ kind: 'marker', text })
-    })
+    this.guarded(() => this.keep({ kind: 'marker', text }))
   }
 
-  private fitsHead(text: string) {
-    return this.headBytes + utf8Bytes(text) + 1 <= RAW_OUTPUT_LIMITS.headBytes
-  }
-
-  private keepInHead(text: string) {
-    this.head.push(text)
-    this.headBytes += utf8Bytes(text) + 1
-  }
-
-  /** A line walked now while it can still fit in the head; otherwise its bytes join the ring. */
-  private acceptLine(line: Buffer, frame: unknown) {
-    const liveRoom = this.liveWalked + line.length <= RAW_OUTPUT_LIMITS.liveWalkBytes
-    if (this.headOpen && liveRoom) {
-      this.liveWalked += line.length
-      const text = this.lineText(line.length, frame)
-      if (this.fitsHead(text)) {
-        this.keepInHead(text)
-        return
-      }
-      if (!this.head.length) {
-        this.keepInHead(this.cutLine(text, RAW_OUTPUT_LIMITS.headBytes))
-        return
-      }
-    }
-    this.headOpen = false
+  /** A line's bytes, copied once; a line over the step limit keeps only its size. */
+  private acceptLine(line: Buffer) {
     if (line.length > STEP_MAX_BYTES) {
-      this.pushRing({ kind: 'sized', bytes: line.length })
+      this.keep({ kind: 'sized', bytes: line.length })
       return
     }
     const owned = Buffer.allocUnsafeSlow(line.length)
     line.copy(owned)
-    this.pushRing({ kind: 'line', raw: owned })
+    this.keep({ kind: 'line', raw: owned })
   }
 
-  private lineText(bytes: number, frame: unknown) {
-    if (bytes > STEP_MAX_BYTES) {
-      return sizeMarker(bytes, 'frame')
+  /**
+   * The head takes entries while their raw sizes fit; after that, entries join the ring, whose
+   * byte budget counts them. Nothing is walked here.
+   */
+  private keep(entry: StdoutEntry) {
+    if (this.headOpen) {
+      const room = headRoom(entry)
+      const fits = this.headBytes + room <= RAW_OUTPUT_LIMITS.headBytes
+      // A line over the head's budget goes to the ring, whose budget counts its bytes.
+      if (fits) {
+        this.head.push(entry)
+        this.headBytes += room
+        return
+      }
+      this.headOpen = false
     }
-    return frameText(this.options.provider, frame, bytes, this.redactor, this.budget)
+    this.pushRing(entry)
   }
 
   /** A line longer than its part's whole budget, cut on a character boundary with a marker. */
@@ -369,18 +431,45 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   private pushRing(entry: StdoutEntry) {
-    this.ring.push(entry)
-    this.ringBytes += entry.kind === 'line' ? entry.raw.length : 0
-    while (
-      this.ringBytes > RAW_OUTPUT_LIMITS.ringBytes ||
-      this.ring.length > RAW_OUTPUT_LIMITS.ringLines
-    ) {
-      const dropped = this.ring.shift()!
-      if (dropped.kind === 'line') {
-        this.ringBytes -= dropped.raw.length
-      }
-      this.omitLine(dropped)
+    if (this.ringCount === RAW_OUTPUT_LIMITS.ringLines) {
+      this.evictOldest()
     }
+    const slot = (this.ringFirst + this.ringCount) % RAW_OUTPUT_LIMITS.ringLines
+    this.ring[slot] = entry
+    this.ringCount += 1
+    this.ringBytes += entry.kind === 'line' ? entry.raw.length : 0
+    while (this.ringBytes > RAW_OUTPUT_LIMITS.ringBytes) {
+      this.evictOldest()
+    }
+  }
+
+  private evictOldest() {
+    const dropped = this.ring[this.ringFirst]!
+    this.ring[this.ringFirst] = undefined
+    this.ringFirst = (this.ringFirst + 1) % RAW_OUTPUT_LIMITS.ringLines
+    this.ringCount -= 1
+    if (dropped.kind === 'line') {
+      this.ringBytes -= dropped.raw.length
+    }
+    this.omitLine(dropped)
+  }
+
+  /** The tail's candidates, oldest first, gathered within the slicer's units. */
+  private async tailCandidates(overflow: StdoutEntry[], slice: Slicer) {
+    const entries: StdoutEntry[] = []
+    for (let index = 0; index < overflow.length; index += 1) {
+      if (index % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
+      entries.push(overflow[index]!)
+    }
+    for (let index = 0; index < this.ringCount; index += 1) {
+      if (index % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
+      entries.push(this.ring[(this.ringFirst + index) % RAW_OUTPUT_LIMITS.ringLines]!)
+    }
+    return entries
   }
 
   /**
@@ -399,7 +488,8 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (this.withheld) {
       return this.withheldRecord()
     }
-    const learned = await this.learnFinalToken(started, stop, cutoff)
+    // Every line is walked after this, so each sees every token known by the end of the turn.
+    await this.learnFinalToken(started, stop, cutoff)
     if (lost()) {
       return undefined
     }
@@ -408,16 +498,35 @@ export class RawOutputRecorder implements ChildOutputTap {
 
     const slice = slicer(lost)
 
-    const tail = await this.buildTail(overBackstop, slice)
-    const head = tail && learned ? await this.rescannedHead(slice) : this.head
-    const checkedStdout = head && tail && (await this.checked([...head, ...tail], slice))
+    const walk = { walked: 0 }
+    const head = await this.buildHead(overBackstop, slice, walk)
+    const candidates = head && (await this.tailCandidates(head.overflow, slice))
+    const tail = candidates && (await this.buildTail(candidates, overBackstop, slice, walk))
+    // Head and tail are checked in place, one line per slicer check, without copying either.
+    const checkedStdout = head && tail && (await this.checked([head.lines, tail], slice))
     if (!checkedStdout || !(await slice())) {
       return undefined
     }
+    // Joining and measuring the whole text is a unit of its own.
+    await nextCaptureUnit()
+    if (lost()) {
+      return undefined
+    }
     const stdoutText = checkedStdout.join('\n')
+    // Stderr's redaction is a unit of its own, as it reads the whole accepted stream at once.
+    await nextCaptureUnit()
+    if (lost()) {
+      return undefined
+    }
     const stderr = this.stderrText()
-    const checkedStderr = await this.checked(stderr.text.split('\n'), slice)
+    // A slicer of its own, so stderr's check waits for a unit rather than borrow stdout's.
+    const checkedStderr = await this.checked([stderr.text], slicer(lost))
     if (!checkedStderr) {
+      return undefined
+    }
+    // So is building and checking the whole record.
+    await nextCaptureUnit()
+    if (lost()) {
       return undefined
     }
     stderr.text = checkedStderr.join('\n')
@@ -496,38 +605,53 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   /**
-   * The head, walked before the final token was known, redacted again for it. Past the budget
-   * its lines keep only their size.
+   * The head's entries walked in order, kept while their text fits the head; a first line longer
+   * than the head is cut. The rest, already walked, are offered to the tail.
    */
-  private async rescannedHead(slice: Slicer) {
-    if (!this.budget.charge(this.headBytes)) {
-      this.incomplete = true
-      return this.head.map((line) => `[raw-output: line not rescanned, ${utf8Bytes(line)} bytes]`)
-    }
+  private async buildHead(overBackstop: () => boolean, slice: Slicer, walk: { walked: number }) {
+    const budget = RAW_OUTPUT_LIMITS.headBytes
     const lines: string[] = []
-    for (const line of this.head) {
+    const overflow: StdoutEntry[] = []
+    let keptBytes = 0
+    for (const entry of this.head) {
       if (!(await slice())) {
         return undefined
       }
-      lines.push(this.redactor.redactValues(line))
+      const text = this.closeEntryText(entry, walk.walked, overBackstop)
+      walk.walked += entry.kind === 'line' ? entry.raw.length : 0
+      const size = utf8Bytes(text) + 1
+      const fits = !overflow.length && keptBytes + size <= budget
+      if (fits) {
+        lines.push(text)
+        keptBytes += size
+      } else if (!lines.length && !overflow.length) {
+        lines.push(this.cutLine(text, budget))
+        keptBytes = budget
+      } else {
+        overflow.push({ kind: 'walked', text, bytes: entryBytes(entry) })
+      }
     }
-    return lines
+    return { lines, overflow }
   }
 
   /** The tail, newest line first, then put back in order with the gap marker before it. */
-  private async buildTail(overBackstop: () => boolean, slice: Slicer) {
+  private async buildTail(
+    entries: StdoutEntry[],
+    overBackstop: () => boolean,
+    slice: Slicer,
+    walk: { walked: number },
+  ) {
     const budget = RAW_OUTPUT_LIMITS.tailBytes - TAIL_MARKER_RESERVE_BYTES
     const kept: string[] = []
     let keptBytes = 0
-    let walked = 0
-    let index = this.ring.length - 1
+    let index = entries.length - 1
     for (; index >= 0; index -= 1) {
       if (!(await slice())) {
         return undefined
       }
-      const entry = this.ring[index]!
-      const text = this.closeEntryText(entry, walked, overBackstop)
-      walked += entry.kind === 'line' ? entry.raw.length : 0
+      const entry = entries[index]!
+      const text = this.closeEntryText(entry, walk.walked, overBackstop)
+      walk.walked += entry.kind === 'line' ? entry.raw.length : 0
       const size = utf8Bytes(text) + 1
       if (keptBytes + size > budget) {
         if (!kept.length) {
@@ -539,19 +663,31 @@ export class RawOutputRecorder implements ChildOutputTap {
       kept.push(text)
       keptBytes += size
     }
-    for (; index >= 0; index -= 1) {
-      this.omitLine(this.ring[index]!)
+    // Checked on entry, then every 256 entries counted, so a unit's last line isn't followed by
+    // up to a stride of uncounted bookkeeping.
+    for (let counted = 0; index >= 0; index -= 1, counted += 1) {
+      if (counted % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
+      this.omitLine(entries[index]!)
     }
-    kept.reverse()
+    // Put in order, the gap marker first, with the same stride as the walks above.
+    const ordered: string[] = []
     if (this.stdoutOmittedBytes > 0) {
-      kept.unshift(
+      ordered.push(
         `[raw-output: ${this.linesOmitted} lines, ${this.stdoutOmittedBytes} bytes omitted]`,
       )
     }
-    if (this.discardedBytes > 0) {
-      kept.push(`[raw-output: ${this.discardedBytes} bytes read after the failure, not kept]`)
+    for (let from = kept.length - 1; from >= 0; from -= 1) {
+      if ((kept.length - 1 - from) % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
+      ordered.push(kept[from]!)
     }
-    return kept
+    if (this.discardedBytes > 0) {
+      ordered.push(`[raw-output: ${this.discardedBytes} bytes read after the failure, not kept]`)
+    }
+    return ordered
   }
 
   private omitLine(entry: StdoutEntry) {
@@ -563,7 +699,7 @@ export class RawOutputRecorder implements ChildOutputTap {
 
   /** One ring entry at close: scanned, then parsed and walked if it is within every limit. */
   private closeEntryText(entry: StdoutEntry, walked: number, overBackstop: () => boolean) {
-    if (entry.kind === 'marker') {
+    if (entry.kind === 'marker' || entry.kind === 'walked') {
       return entry.text
     }
     if (entry.kind === 'sized') {
@@ -606,12 +742,19 @@ export class RawOutputRecorder implements ChildOutputTap {
    * value and no credential pattern. A line that does keeps only its size. Bounded by the
    * record's own size, so it runs outside the work budget.
    */
-  private async checked(lines: string[], slice: Slicer) {
+  private async checked(parts: (string[] | string)[], slice: Slicer) {
     const result: string[] = []
-    for (const line of lines) {
+    const lines = lineIterator(parts)
+    // The slicer comes first, so even finding the next line waits for its unit.
+    for (;;) {
       if (!(await slice())) {
         return undefined
       }
+      const next = lines.next()
+      if (next.done) {
+        break
+      }
+      const line = next.value
       if (!line || !this.leaksIn(line)) {
         result.push(line)
         continue

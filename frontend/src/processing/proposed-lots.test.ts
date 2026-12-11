@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
-import { proposedLots } from './proposed-lots'
+import { lotCrops, proposedLots } from './proposed-lots'
 
 const batchId = 'b0000000-0000-4000-8000-000000000001'
 
@@ -97,6 +97,25 @@ describe('proposedLots for lead-session lots', () => {
       href: '#b/review/lots/l2',
     })
   })
+})
+
+it('asks for a cover size when a crop fills its tile, and the tile width when it is fitted', () => {
+  const observation = (id: string, width: number, height: number) => ({
+    id,
+    evidence_version_id: 'v',
+    page: 1,
+    region: { kind: 'pixels', x: 0, y: 0, width, height },
+  })
+
+  const batch = {
+    id: 'b',
+    evidence_observations: [observation('label', 1500, 1000), observation('slip', 2700, 300)],
+  } as unknown as CaptureSnapshotDto
+  const lot = { evidence_observation_ids: ['label', 'slip'] } as CaptureSnapshotDto['lots'][number]
+  expect(lotCrops(batch, lot, { width: 48, height: 48 }).map((crop) => crop.sizes)).toEqual([
+    '72px',
+    '48px',
+  ])
 })
 
 it('leaves out lots the snapshot marks retired', () => {

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -21,6 +22,10 @@ from ci_paths import (
 )
 import comment_changes
 from comment_changes import is_comment_only_change
+
+
+def select_checks_names(paths):
+    return {name for name, selected in select_checks(paths).items() if selected}
 
 
 class SelectionTests(unittest.TestCase):
@@ -39,6 +44,16 @@ class SelectionTests(unittest.TestCase):
 
     def assert_formatting(self, paths, expected):
         self.assertEqual(select_checks(paths)["formatting"], expected)
+
+    def test_the_hook_config_alone_selects_the_formatting_tests(self):
+        for path in (
+            ".pre-commit-config.yaml",
+            "backend/pyproject.toml",
+            "backend/uv.lock",
+            "backend/.python-version",
+        ):
+            with self.subTest(path=path):
+                self.assert_formatting([path], True)
 
     def test_formatting_runs_for_prettier_inputs_and_its_configuration(self):
         for path in (
@@ -136,9 +151,9 @@ class SelectionTests(unittest.TestCase):
         )
         for path in (
             "frontend/src/App.tsx",
-            "frontend/vite.config.ts",
-            "frontend/tsconfig.json",
-            "frontend/eslint.config.js",
+            "frontend/index.html",
+            "frontend/src/build.ts",
+            "frontend/src/main.tsx",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend")
@@ -162,7 +177,7 @@ class SelectionTests(unittest.TestCase):
         for path in (
             "tooling/deployment/bridge/guest-egress.py",
             "tooling/deployment/tests/test_guest_egress.py",
-            "tooling/deployment/bridge/tool-turn.sh",
+            "tooling/deployment/keeper/keeper.mjs",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")
@@ -225,6 +240,57 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "frontend", "intake")
         self.assert_checks(["tooling/unrelated.txt"])
         self.assert_checks(["tooling/eslint/README.md"], "markdown")
+
+    def test_test_placement_and_budget_tooling_select_both_test_jobs(self):
+        # The guard runs inside both apps' test runs and the report reads both apps' reports,
+        # so a guard-only or budget-only change must run both test jobs.
+        for path in (
+            "tooling/test-placement/guard.mjs",
+            "tooling/test-placement/vitest-guard.mjs",
+            "tooling/tests/test-placement.test.mjs",
+            "tooling/test-budgets/report.cjs",
+            "tooling/tests/test-budgets.test.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        for path in (
+            "tooling/test-budgets/budgets.json",
+            "tooling/test-budgets/allow.json",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        self.assert_checks(["tooling/test-placement/README.md"], "markdown")
+
+    def test_placement_lint_runs_for_guard_budget_and_test_changes(self):
+        for path in (
+            "tooling/test-placement/check.cjs",
+            "tooling/test-placement/allow.cjs",
+            "tooling/test-budgets/report.cjs",
+            "intake-server/tests/unit/local/a.test.ts",
+            "frontend/src/a.test.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(PLACEMENT_LINT, ci_commands([path]))
+
+    def test_any_file_under_tooling_tests_selects_the_suite_inventory(self):
+        for path in (
+            "tooling/tests/nested/example.test.js",
+            "tooling/tests/example.spec.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("intake", select_checks_names([path]))
+
+    def test_frontend_runner_and_config_select_the_tooling_tests_that_probe_them(self):
+        # The placement probes in `pnpm test:tooling` run in the Intake job.
+        for path in (
+            "frontend/scripts/vitest-runner.mjs",
+            "frontend/vite.config.ts",
+            "frontend/eslint.config.js",
+            "frontend/src/test-setup.ts",
+            "frontend/tsconfig.json",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake")
 
     def test_tooling_scripts_select_the_lint_that_checks_them(self):
         for path in ("tooling/deployment/bridge/relay.mjs", "tooling/unrelated.cjs"):
@@ -452,6 +518,21 @@ class CommentClassifierTests(unittest.TestCase):
                 self.assert_comment_only("frontend/src/a.test.ts", before, after, False)
 
     @needs_typescript
+    def test_placement_exceptions_are_code(self):
+        # The placement guard reads this comment, so adding or removing one changes a test run.
+        allow = "// test-placement-allow: network binds one loopback port\n"
+        for path in (
+            "intake-server/tests/unit/local/a.test.ts",
+            "frontend/src/a.test.ts",
+        ):
+            for before, after in (
+                ("x()\n", allow + "x()\n"),
+                (allow + "x()\n", "x()\n"),
+            ):
+                with self.subTest(path=path, adding=before == "x()\n"):
+                    self.assert_comment_only(path, before, after, False)
+
+    @needs_typescript
     def test_compiler_directives_are_code_in_any_case(self):
         directives = (
             "// @TS-NOCHECK\n",
@@ -624,11 +705,17 @@ class CommentOnlySelectionTests(unittest.TestCase):
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 ROOT = Path(__file__).resolve().parents[2]
-CONDITION_TOKEN = re.compile(r"\s*(\(|\)|&&|\|\||!|true\b|false\b|inputs\.[a-z][\w-]*)")
+CONDITION_TOKEN = re.compile(
+    r"\s*(\(|\)|&&|\|\||!|true\b|false\b|cancelled\(\)|inputs\.[a-z][\w-]*)"
+)
 
 
 def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
-    """`inputs.x`, `!`, `&&`, `||`, parentheses and boolean literals; anything else fails."""
+    """`inputs.x`, `!`, `&&`, `||`, parentheses, boolean literals and `cancelled()`.
+
+    The routes modelled here are runs nobody cancelled, so `cancelled()` is false. Anything else
+    fails.
+    """
     tokens = []
     position = 0
     expression = expression.strip()
@@ -665,6 +752,8 @@ def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
             return value, index + 1
         if token in ("true", "false"):
             return token == "true", index + 1
+        if token == "cancelled()":
+            return False, index + 1
         if token.startswith("inputs."):
             return inputs[token.removeprefix("inputs.")], index + 1
         raise ValueError(f"unsupported condition: {expression!r}")
@@ -776,14 +865,45 @@ INTAKE_TYPECHECKS = [
     "pnpm --filter @invimport/media-decoder typecheck",
     "pnpm --filter @invimport/intake-server typecheck",
 ]
-SOURCE_AUDITS = (
-    "pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts"
-    " tests/session-failures.test.ts tests/capture-boundaries.test.ts"
-)
+SOURCE_AUDITS = "pnpm --filter @invimport/intake-server test:policy"
+# The source audits the static-only typecheck job must keep running.
+REQUIRED_AUDITS = {
+    "tests/event-kinds.test.ts",
+    "tests/session-failures.test.ts",
+    "tests/capture-boundaries.test.ts",
+}
+
+
+def audit_inventory(script, package=ROOT / "intake-server"):
+    """The files a package test script collects: its named files and its quoted globs, expanded."""
+    files = set()
+    for token in shlex.split(script):
+        if token.startswith("-") or not token.endswith(".ts"):
+            continue
+        if any(character in token for character in "*?["):
+            files.update(
+                path.relative_to(package).as_posix()
+                for path in package.glob(token)
+                if path.is_file()
+            )
+        elif (package / token).is_file():
+            files.add(token)
+    return files
+
+
+def missing_audits(script, package=ROOT / "intake-server"):
+    return sorted(REQUIRED_AUDITS - audit_inventory(script, package))
+
+
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
+FRONTEND_TESTS = (
+    "node tooling/test-budgets/vitest-projects.cjs"
+    ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
+)
+PLACEMENT_LINT = "pnpm lint:tests"
 TEST_COMMANDS = (
     "uv run pytest",
-    "pnpm --filter @invimport/frontend test",
+    FRONTEND_TESTS,
     "pnpm --filter @invimport/intake-server test",
     'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
 )
@@ -839,7 +959,7 @@ class WorkflowRouteTests(unittest.TestCase):
                 )
         self.assert_runs(
             ci_commands(["frontend/src/main.ts"]),
-            [FRONTEND_TYPECHECK, "pnpm --filter @invimport/frontend test"],
+            [FRONTEND_TYPECHECK, FRONTEND_TESTS],
         )
 
     def test_python_comments_run_the_same_checks_as_code(self):
@@ -871,10 +991,15 @@ class WorkflowRouteTests(unittest.TestCase):
             with self.subTest(caller=caller):
                 self.assertTrue(caller_runs(caller))
 
-    def test_audit_files_exist(self):
-        for name in SOURCE_AUDITS.split()[6:]:
-            with self.subTest(name=name):
-                self.assertTrue((ROOT / "intake-server" / name).is_file())
+    def test_policy_script_collects_every_source_audit(self):
+        scripts = json.loads(
+            (ROOT / "intake-server" / "package.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
+
+    def test_a_policy_script_missing_an_audit_is_caught(self):
+        script = "tsx --test 'tests/policy/**/*.test.ts' tests/event-kinds.test.ts tests/capture-boundaries.test.ts"
+        self.assertEqual(missing_audits(script), ["tests/session-failures.test.ts"])
 
     @needs_typescript
     def test_classifier_loads_the_pinned_compiler(self):

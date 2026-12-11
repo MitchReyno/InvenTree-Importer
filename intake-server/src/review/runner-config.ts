@@ -1,13 +1,23 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { strictJson } from '@invimport/contracts/json'
-import { effectsCapable, type EffectsCapability } from '#/execution/effects/effects-plan.ts'
+import {
+  DESIGNATED_EFFECTS_CAPABILITY,
+  effectsCapable,
+  type EffectsCapability,
+} from '#/execution/effects/effects-plan.ts'
+import { isDesignatedOrigin } from '#/inventory/transport.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { id } from '#/execution/plan.ts'
 import type { ManualRunnerConfig } from './runner.ts'
 
-/** Reads a manual runner's private config. Only a separately provisioned config contains the
- * owned fake apply capability.
+/** Development setup and the process tests wait for "manual runner ready" in this line. */
+export function runnerReadyLine(profile: Pick<ManualRunnerConfig['profile'], 'kind'>) {
+  return `Bench Intake manual runner ready (${profile.kind}).\n`
+}
+
+/** Reads a manual runner's private config. Only a separately provisioned config contains an
+ * apply capability: the owned fake's, or a designated server's with its writer token.
  */
 export async function readRunnerConfig(path: string): Promise<ManualRunnerConfig> {
   const file = resolve(path)
@@ -58,7 +68,7 @@ export async function readRunnerConfig(path: string): Promise<ManualRunnerConfig
   id(value.deploymentId)
   const rawProfile = value.profile
   if (!rawProfile || typeof rawProfile !== 'object' || Array.isArray(rawProfile)) {
-    throw new Error('owned_fake_manual_runner_required')
+    throw new Error('apply_runner_profile_refused')
   }
   const profile = rawProfile as Record<string, unknown>
   id(profile.targetId)
@@ -70,24 +80,22 @@ export async function readRunnerConfig(path: string): Promise<ManualRunnerConfig
     !profile.credential.trim() ||
     !Array.isArray(protectedOrigins) ||
     !protectedOrigins.length ||
-    !protectedOrigins.every((entry): entry is string => typeof entry === 'string')
+    !protectedOrigins.every((entry): entry is string => URL.canParse(entry)) ||
+    // Only the runner's check against the database binds a designated origin.
+    profile.designatedOrigin !== undefined
   ) {
-    throw new Error('owned_fake_manual_runner_required')
+    throw new Error('apply_runner_profile_refused')
   }
-  const origin = new URL(profile.origin)
-  if (
-    profile.kind !== 'owned-disposable' ||
-    origin.origin !== profile.origin ||
-    origin.protocol !== 'http:' ||
-    // [::1] only for a deployment retained from before 0065; apply checks the row's exact origin.
-    !['127.0.0.1', '[::1]'].includes(origin.hostname)
-  ) {
-    throw new Error('owned_fake_manual_runner_required')
+  const designated = profile.kind === 'designated-inventree'
+  if (designated) {
+    requireDesignatedRunnerProfile(profile.origin, protectedOrigins, profile)
+  } else if (profile.kind !== 'owned-disposable' || !ownedLoopbackOrigin(profile.origin)) {
+    throw new Error('apply_runner_profile_refused')
   }
   const effects = effectsCapable(profile.effectsCapability as string | undefined)
     ? (profile.effectsCapability as EffectsCapability)
     : null
-  if (profile.effectsCapability !== undefined && !effects) {
+  if (!designated && profile.effectsCapability !== undefined && !effects) {
     throw new Error('unsupported_effects_capability')
   }
   const media = profile.attachmentCapability === MEDIA_CAPABILITY
@@ -112,15 +120,55 @@ export async function readRunnerConfig(path: string): Promise<ManualRunnerConfig
     gateRoot: value.gateRoot,
     ...(media ? { mediaBlobRoot: String(value.mediaBlobRoot) } : {}),
     ...(value.verifyOnly === true ? { verifyOnly: true as const } : {}),
-    profile: {
-      kind: 'owned-disposable',
-      targetId: String(profile.targetId),
-      contextId: String(profile.contextId),
-      origin: profile.origin,
-      credential: profile.credential,
-      protectedOrigins,
-      ...(media ? { attachmentCapability: MEDIA_CAPABILITY } : {}),
-      ...(effects ? { effectsCapability: effects } : {}),
-    },
+    profile: designated
+      ? {
+          kind: 'designated-inventree',
+          targetId: String(profile.targetId),
+          contextId: String(profile.contextId),
+          origin: profile.origin,
+          credential: profile.credential,
+          protectedOrigins,
+          effectsCapability: DESIGNATED_EFFECTS_CAPABILITY,
+        }
+      : {
+          kind: 'owned-disposable',
+          targetId: String(profile.targetId),
+          contextId: String(profile.contextId),
+          origin: profile.origin,
+          credential: profile.credential,
+          protectedOrigins,
+          ...(media ? { attachmentCapability: MEDIA_CAPABILITY } : {}),
+          ...(effects ? { effectsCapability: effects } : {}),
+        },
+  }
+}
+
+function ownedLoopbackOrigin(value: string) {
+  const origin = new URL(value)
+  // [::1] only for a deployment retained from before 0065; apply checks the row's exact origin.
+  return (
+    origin.origin === value &&
+    origin.protocol === 'http:' &&
+    ['127.0.0.1', '[::1]'].includes(origin.hostname)
+  )
+}
+
+/**
+ * A designated runner holds only the designated capability and no owned media, and protects other
+ * origins but never its own. At start the runner checks it against the deployment's designation.
+ */
+function requireDesignatedRunnerProfile(
+  origin: string,
+  protectedOrigins: readonly string[],
+  profile: Record<string, unknown>,
+) {
+  const protectsItself = protectedOrigins.some((entry) => new URL(entry).origin === origin)
+  if (
+    !isDesignatedOrigin(origin) ||
+    protectsItself ||
+    profile.effectsCapability !== DESIGNATED_EFFECTS_CAPABILITY ||
+    profile.attachmentCapability !== undefined
+  ) {
+    throw new Error('apply_runner_profile_refused')
   }
 }

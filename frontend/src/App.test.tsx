@@ -345,6 +345,18 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
         },
         notes: { batch: null, order: null },
         drafts: [],
+        stock_defaults: {
+          batch: { mode: 'unset' },
+          tags: { mode: 'unset' },
+          packaging: { mode: 'unset' },
+          currency: { mode: 'unset' },
+          base: {
+            batch: { mode: 'unset' },
+            tags: { mode: 'unset' },
+            packaging: { mode: 'unset' },
+            currency: { mode: 'unset' },
+          },
+        },
       },
     },
   ])
@@ -1040,6 +1052,59 @@ test('a locally refused lot context in the Review editor remains correctable bef
       }),
     }),
   )
+})
+
+test('a stock refusal from the server applies nothing, so a corrected edit is sent afresh', async () => {
+  const user = userEvent.setup()
+  const edits: { body: unknown; key: string | null }[] = []
+
+  const transport: typeof fetch = async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/edits')) {
+      edits.push({
+        body: JSON.parse(String(init?.body)),
+        key: new Headers(init?.headers).get('Idempotency-Key'),
+      })
+      if (edits.length === 1) {
+        return response(
+          {
+            code: 'stock_field_changed',
+            message: 'stock_field_changed',
+            recovery: 'refresh',
+            correlation_id: 'c1',
+            fields: ['tags'],
+          },
+          409,
+        )
+      }
+      return response({ ...fixture, revision: '9007199254740994' })
+    }
+    return response(fixture)
+  }
+
+  const client = captureClient(location.origin, 'a'.repeat(64), transport)
+  const route = `${batchId}/review/lots/${lotId}?edit=${lotId}`
+  history.replaceState(null, '', `#${route}`)
+  render(
+    <Batch
+      id={batchId}
+      route={route}
+      client={client}
+      manual={reviewManual()}
+      onDirtyChange={vi.fn()}
+    />,
+  )
+  const lot = await screen.findByRole('region', { name: 'Lot: Packet A' })
+  await user.selectOptions(within(lot).getByLabelText('Capture tags mode'), 'set')
+  const tags = within(lot).getByLabelText(/^Capture tags \(one per line\)/)
+  await user.type(tags, 'first\n')
+  await user.click(within(lot).getByRole('button', { name: 'Save human changes' }))
+  await screen.findByText(/A stock detail was saved since you started editing it/)
+  expect(screen.queryByText(/Save not confirmed/)).toBeNull()
+  await user.clear(tags)
+  await user.type(tags, 'second\n')
+  await user.click(within(lot).getByRole('button', { name: 'Save human changes' }))
+  await waitFor(() => expect(edits).toHaveLength(2))
+  expect(edits[1].key).not.toBe(edits[0].key)
 })
 
 function reviewManual() {

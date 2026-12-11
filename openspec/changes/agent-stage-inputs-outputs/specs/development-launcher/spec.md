@@ -61,4 +61,10 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 - **GIVEN** a VM actor with retained `shared-vm-agent/3` work
 - **WHEN** the developer runs `pnpm dev` with `INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_USE_AGENT_SESSIONS=true`, `INTAKE_RUN_AGENTS_IN_VM=true`, `INTAKE_VM_AGENT_TOOLS=true` and `INTAKE_VM_AGENT_DRAIN=true` until the drain completes, then with only the drain setting changed to false
-- **THEN** the first run serves `/3` with the fence set and the second serves `/4`, each through the session worker.
+- **THEN** the first run serves `/3` with the fence set and leaves the dev effects state unchanged, and the second moves the dev effects state to `owned-fake-effects/3` before its API or session worker admits work and then serves `/4`, each through the session worker.
+
+#### Scenario: Switch before the drain completes
+
+- **GIVEN** a VM actor with retained `shared-vm-agent/3` work (a running `/3` attempt, a queued one that isn't parked, or a held lane or agent slot), whether or not a drain fence was ever set
+- **WHEN** the developer runs `pnpm dev` with VM agents and tools on and the drain setting false
+- **THEN** the launch stops before the effects migration and before the API or session worker admits work, and its output names the retained work and the drain setting.

@@ -10,6 +10,7 @@ import {
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
   type BatchMatchDto,
+  type MatchWorkDto,
 } from '@invimport/contracts'
 import { STEP_BY_STAGE, activeSubjectJobs, countStageWork } from '#/processing/steps.ts'
 
@@ -21,6 +22,10 @@ export type AttentionSources = {
   records: BatchRecordsDto
   /** The batch's Match step, for a batch whose pipeline has one. */
   match?: BatchMatchDto
+  /** The batch's Match work, counted in the same snapshot as `match`. */
+  matchWork?: MatchWorkDto
+  /** Live lots and stage counts from the same snapshot as `processing` and `matchWork`. */
+  stageWork?: { lots: number; steps: ReturnType<typeof countStageWork> }
 }
 
 const STEP_LABEL: Record<string, string> = {
@@ -181,6 +186,11 @@ function stepWork(processing: ProcessingSnapshotDto | undefined, review: Operato
   return countStageWork(activeSubjectJobs(processing?.jobs ?? [], retired), live)
 }
 
+/** A `/7` batch's Match work, counted as the header read counts it; undefined for an earlier one. */
+function withMatchWork(work: MatchWorkDto | undefined) {
+  return work ? { match_work: work } : {}
+}
+
 /** Tab counts and need-you items projected together, so badges and the panel agree. */
 export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const questions = [...matchQuestionItems(sources), ...questionItems(sources)]
@@ -201,9 +211,9 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
       questions: questions.length,
       failed: failedJobs.length,
       running: (sources.processing?.jobs ?? []).filter((job) => job.state === 'running').length,
-      lots: sources.review.lots.length,
+      lots: sources.stageWork?.lots ?? sources.review.lots.length,
       paused: sources.processing?.paused === true,
-      steps: stepWork(sources.processing, sources.review),
+      steps: sources.stageWork?.steps ?? stepWork(sources.processing, sources.review),
       ...(sources.match?.pipeline === 'match'
         ? {
             match: {
@@ -213,6 +223,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
             },
           }
         : {}),
+      ...withMatchWork(sources.matchWork),
     },
     review: {
       to_check: openLots(sources.review).filter((lot) => lot.review_state !== 'reviewed').length,

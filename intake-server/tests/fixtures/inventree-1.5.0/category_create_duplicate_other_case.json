@@ -1,0 +1,43 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "category_create_duplicate_other_case",
+  "request": {
+    "method": "POST",
+    "path": "/api/part/category/",
+    "token": "writer",
+    "body": {
+      "name": "bi043-recording-073aef-MEMORY",
+      "parent": 121
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 124,
+      "name": "bi043-recording-073aef-MEMORY",
+      "description": "",
+      "default_location": null,
+      "default_keywords": null,
+      "level": 1,
+      "parent": 121,
+      "part_count": null,
+      "subcategories": null,
+      "pathstring": "bi043-recording-073aef/bi043-recording-073aef-MEMORY",
+      "path": [
+        {
+          "pk": 121,
+          "name": "bi043-recording-073aef"
+        },
+        {
+          "pk": 124,
+          "name": "bi043-recording-073aef-MEMORY"
+        }
+      ],
+      "starred": false,
+      "structural": false,
+      "icon": "",
+      "parent_default_location": null,
+      "parameters": []
+    }
+  }
+}
