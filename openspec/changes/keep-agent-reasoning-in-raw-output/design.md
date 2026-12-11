@@ -1,0 +1,155 @@
+# Design assessment
+
+## Context and grounding
+
+Raw output records are built by `RawOutputRecorder` (`intake-server/src/agents/raw-output.ts`). Each stdout frame is walked by `FrameWalk` (`raw-output-frames.ts`), every kept string goes through the redactor (`raw-output-redaction.ts`), and the record is checked against `@invimport/contracts` (`assertRawOutputCapture`) before it is stored, sent as a VM trailer or read. The pieces this change touches:
+
+| Piece | Today | Evidence |
+| --- | --- | --- |
+| Reasoning in provider frames | `REASONING_FIELDS` replaces each reasoning type's text fields with `[reasoning: N bytes]`; `FrameWalk.object` holds a Codex reasoning notification's `params.delta` | `raw-output-frames.ts` `REASONING_FIELDS`, `reasoningKeys`, `object`, `reasoningValue` |
+| Reasoning in tool output | Every tool string is searched for embedded JSON (`toolText`, `embedded`, `EmbeddedScrub`), reasoning residue (`hasReasoningResidue`) and cut reasoning JSON (`hasCutReasoningJson`, `leavesBracketUnclosed`); an inseparable string becomes `[tool output: N bytes, reasoning not separable]`; `key()` refuses a frame whose property name holds reasoning | same file; open #664, #665, #666, #429, #430 |
+| Streamed fragments | Kept as their size only (`fragmentMarker`); the completed item carries the whole text | `fragmentField`, `fragmentMarker` |
+| Secret redaction | Runs on every kept string and undoes escapes itself | `Redactor.redact`, `decodedFully` |
+| Budgets | Head 32 KiB, tail 224 KiB, stderr 64 KiB, counted as UTF-8 bytes of the rendered text; contract limits 256 KiB and 64 KiB in UTF-8; stored `capture` at most 768 KiB serialized; VM trailing frame at most 4 MiB | `RAW_OUTPUT_LIMITS`, `RAW_OUTPUT_STDOUT_MAX_BYTES`, `CAPTURE_MAX_BYTES`, `trailerBytes` |
+
+Complexity: moderate. Most of the reasoning work is deletion. The budget change touches one measure (stored bytes) used in four places: the head, the tail, stderr and the contract.
+
+## Goals and constraints
+
+From the [proposal](proposal.md) and the `processing-agent-sessions` delta:
+
+- Keep readable reasoning wherever it appears, through the redaction all other text gets.
+- Keep encrypted reasoning only as a size marker, in the provider's own frames.
+- Bound stdout at a 64 KiB head and a 1 MiB tail, and stderr at 64 KiB, all counted as stored bytes. A VM record then always fits its 4 MiB frame, whatever its text.
+- Leave routes, credentials, storage, retention and reads as they are, apart from the larger size limits.
+- Make the capture and redaction requirements state only what the recorder guarantees.
+
+## Decisions and alternatives
+
+### Reasoning is ordinary text
+
+The registry of reasoning fields becomes a registry of opaque fields only:
+
+| Type | Opaque field |
+| --- | --- |
+| Claude `thinking` | `signature` |
+| Claude `redacted_thinking` | `data` |
+| Claude `signature_delta` | `signature` |
+| Codex `reasoning` | `encrypted_content` |
+
+An opaque field's string becomes `[encrypted reasoning: N bytes]`. A `null` or absent value stays as it is. Every other reasoning field (`thinking`, `summary`, `content`, `text`, `summary_text`, `raw_content`, rollout `agent_reasoning*`) is a string like any other and goes through the redactor. Claude `thinking_delta` and the Codex reasoning notification deltas (`item/reasoning/summaryTextDelta`, `item/reasoning/textDelta`) join the other streamed fragments and keep only their size, as `[reasoning: N bytes]`. The completed item carries the whole text, and a fragment can split a known secret across two frames, where per-fragment matching would miss it. The opaque registry applies wherever the walker meets the type as a structured value in a provider frame, as `REASONING_FIELDS` does today; strings, including tool output, are not searched for it.
+
+Deleted, with the tests that pin them:
+
+- `REASONING_RESIDUE`, `readings` and `hasReasoningResidue`;
+- `REASONING_FIELD_KEY`, `hasCutReasoningJson` and `leavesBracketUnclosed`;
+- the embedded-JSON search over tool output: `toolText`, `embedded`, `EmbeddedScrub`, `jsonSpans`, `bracketSpans`, `SPAN_RESTARTS` and the `EMBEDDED_*` limits;
+- `withheldToolText`;
+- the reasoning test in `key()` and the held-notification branch of `object`;
+- the array and object paths of `reasoningValue` and `measured`.
+
+Layout recognition stays: `CLAUDE_BLOCKS`, `CLAUDE_DELTAS`, `CODEX_METHODS` and `CODEX_ITEMS` keep their reasoning entries, because an unrecognized frame keeps only its size. The walk limits, `escape_depth`, the `__proto__` refusal, `patternRemains` and all of the redactor stay.
+
+Rejected:
+
+- **Keeping a slim tool-output search for opaque fields.** Mitch chose against it. Opaque values are ciphertext with no credential in them, and the base64 rule still marks blobs of 2 KiB or more.
+- **Keeping reasoning deltas' text.** Secrets split across fragments would escape known-value matching.
+
+Accepted trade-off: an agent that prints its own transcript shows its earlier reasoning in the record, and a short signature quoted in tool output is kept. Both are visible only to operators, for 14 days.
+
+Resolves #664, #665, #666 and #430 (their code is deleted), and #429 (opaque markers apply to strings only).
+
+### Budgets counted as stored bytes
+
+Every budget counts a line as the bytes it adds to the stored JSON string: its JSON-escaped UTF-8 length plus two for the `\n` that joins it. The helper that counts escaped bytes without building the string (`jsonStringBytes`, today in `raw-output-storage.ts`) moves to `@invimport/contracts`, so the recorder, the contract check and storage share one count. Cutting a line to a budget cuts at a code-point boundary by the same count.
+
+| Budget | Value | Counted as |
+| --- | --- | --- |
+| stdout head | 64 KiB | stored bytes |
+| stdout tail | 1 MiB | stored bytes, markers included |
+| stderr | 64 KiB | stored bytes |
+| contract `RAW_OUTPUT_STDOUT_MAX_BYTES` | 1,536 KiB | stored bytes |
+| contract `RAW_OUTPUT_STDERR_MAX_BYTES` | 384 KiB | stored bytes |
+| `CAPTURE_MAX_BYTES` | 2 MiB | serialized `capture` (both strings, their quotes and keys) |
+
+The recorder's budgets bound a new record's stored stdout at 1,088 KiB and stderr at 64 KiB, so its serialized size is at most about 1.2 MiB, whatever the text. The contract limits are wider: each is the larger of the new budget and the escaped worst case (six bytes per byte) of the old UTF-8 limit, 256 KiB and 64 KiB. Every record an older build made, sent by an older guest or already stored, therefore passes the new check whatever its text. Ordinary stderr needs this: its newlines escape to two bytes each, so a full 64 KiB of stderr from an older build is more than 64 KiB stored. A record at the contract limits serializes to under 2 MiB, within the 4 MiB VM frame. The recorder tests pin the budgets; the contract pins the outer bound. The live tap keeps choosing the head by raw size, which is never more than the stored size, so finalization can only move a line from the head to the tail, never the other way.
+
+The ring's line cap rises from 4,096 to 16,384 lines. At 4,096 it would stop the tail at about 256 bytes a line, and Claude stream events are often shorter; 16,384 reaches 1 MiB at 64-byte lines, and its entries cost about 1.6 MB of bookkeeping beside the ring's bytes. The work budget (16 MiB), ring bytes (8 MiB), close walk (8 MiB) and step limit (1 MiB) stay as they are; each is well above the new tail.
+
+The 500 ms finalize backstop, and the receivers' 500 ms wait for a VM trailer, were set with a 224 KiB tail. Walking four times as much text takes longer, and a line past the backstop keeps only its size. PR-A measures finalization of a full 1 MiB tail of representative frames first. If it takes more than half the backstop on the development machine, the work stops for Mitch to decide between a longer backstop and wait, and a smaller tail.
+
+Stderr is charged to the work budget before the stdout head and tail are walked. Today it is charged last, so stdout lines that cost much work and keep little text (large image echoes) can spend the budget and leave stderr with no text and no marker (#713). Stderr's charge is at most 1 MiB (`min(2 × stderr, step limit)`), so stdout keeps at least 15 MiB of work. A larger tail walks more lines, which would make #713 more likely, so the fix ships with the budgets in PR-A. The comment on `learnFinalToken` is corrected in the same PR (audit finding C1). `TOOL_STRING_MAX_BYTES` (256 KiB) stays: a single tool string larger than that is still kept as its size.
+
+Rejected:
+
+- **A separate budget for reasoning.** It would guarantee the failure stays, but needs two queues merged back in order and a dialog that shows both. Mitch chose the larger tail.
+- **Raising the limits while still counting UTF-8.** A 1 MiB tail of control characters escapes to about 6 MiB and would be dropped as an oversized VM frame.
+
+Accepted trade-off: worst-case storage at the 5,000-row cap rises from about 3.7 GiB to about 6.1 GiB, the most the recorder writes; older rows are at most 768 KiB each, and `CAPTURE_MAX_BYTES` is an outer bound that no record the app makes reaches. The sweep keeps it far lower in practice, and the cap and period stay in one module.
+
+### The audit's corrections go in the same delta
+
+The audit compares every sentence of "Raw provider output is captured per turn", "Raw output is redacted where the CLI runs", "Provider credentials never enter raw output" and "VM turns carry their raw output" with the code, before any code changes. Each mismatch is corrected to state what the code guarantees, preferring bounds and outcomes over mechanism. A mismatch that is a defect rather than loose wording becomes a known issue, and the requirement states the current behaviour. The audit ran on `main` at `d3de0628`. Its findings and their dispositions:
+
+| ID | Requirement | Finding | Disposition |
+| --- | --- | --- | --- |
+| F1 | Captured per turn | Both adapters pass `providerIsChild: true`, so every spawned CLI confirms its start; the "Codex launch wrapper" case can't happen. Only a CLI that fails to spawn has no record for that reason. | Wording; scenario rewritten, plus "A CLI that starts but prints nothing". |
+| F2 | Captured per turn | Stderr is dropped with no marker when stdout spends the work budget. | Defect, #713 (Medium); fixed in PR-A; scenario "Stdout that spends the work budget". |
+| F3 | Captured per turn | A capture failure keeps nothing read after it and turns kept lines into size markers. | Wording. |
+| F4 | Captured per turn | The head stops at the first line that doesn't fit; a first line larger than the head leaves no head. | Wording; scenario "A first line larger than the head". |
+| F5 | Captured per turn | "Refused stderr" also covers stderr after any failure and after the capture cutoff. | Wording. |
+| F6 | Captured per turn | Omitted lines share one marker; markers aren't one per omission. | Wording. |
+| R1 | Redacted | The code also undoes escapes, shows home directories as `~`, sizes strings over 256 KiB and streamed fragments, and cuts control replies. | Wording. |
+| R2 | Redacted | The `sk-` pattern has no word boundary, so a word containing one is redacted; the code comment says this is deliberate. | Wording. |
+| R3 | Redacted | Base64 is only unbroken runs of 2,048 or more characters. | Wording. |
+| R4 | Redacted | The last check withholds a whole line that still holds a known-value piece or a pattern. | Wording. |
+| R5 | Redacted | Past four escape layers a string keeps only its size; past 32 quoting layers everything from `Bearer` on is dropped. | Wording. |
+| R6 | Redacted | The reasoning search withholds ordinary tool output (#666, #430). | Moot: the search is deleted. |
+| R7 | Redacted | Some quoted rollout reasoning is kept (#664, #665). | Moot: reasoning is kept. |
+| C1 | Credentials | Both store reads return the turn's mounted token version, so a token saved during the turn is caught only by the `sk-ant-` pattern. | Wording, and the `learnFinalToken` comment in PR-A. |
+| V1 | VM | Receivers also drop an unreadable trailer and one with text on a route that keeps none. | Wording. |
+| V2 | VM | A turn either side closes before the final frame, including one the coordinator fails after dispatch, has no record. | Wording. |
+
+The audit confirmed the rest of the four requirements against the code, including the record's decision point, capture units, the refusal markers, the withheld route, exact-value and pattern matching, the size-only markers and the trailer's timing and checks.
+
+## State, authority and failure behavior
+
+No persisted state is added or changed: the table, its columns, retention, the row cap and the reads stay the same. Authority is unchanged: the same routes keep text, and the same roles read and write.
+
+Compatibility at each boundary:
+
+| Boundary | Older side | Outcome |
+| --- | --- | --- |
+| VM trailer, new guest → older coordinator | checks 256 KiB UTF-8 | A larger record fails its check and is dropped; the turn settles from its terminal frame, as the "Mixed versions" scenario allows. |
+| VM trailer, older guest → new coordinator | records at most 256 KiB UTF-8 | Accepted, whatever its text, since the contract limits cover the old limits' escaped worst case. |
+| Stored rows from before this change | placeholders, at most 768 KiB | Read as before, whatever its text, for the same reason. |
+
+Failure behaviour is unchanged: a record that fails its check is dropped, and the turn's outcome never depends on it.
+
+## Verification strategy
+
+| Outcome | Check | Boundary established |
+| --- | --- | --- |
+| Reasoning kept in provider frames, secrets inside it redacted | unit tests in `tests/unit/local/agents/raw-output.test.ts`, flipped from today's removal tests: Claude `thinking`, Codex reasoning items, rollout reasoning, a known value and a `Bearer` token inside reasoning | the recorder |
+| Encrypted reasoning marked in provider frames, kept or base64-marked in tool output | unit tests on `signature`, `redacted_thinking`, `signature_delta`, `encrypted_content` | the recorder |
+| Reasoning in tool output kept; #664, #665, #666 shapes no longer withheld | the existing cut, sorted and coloured cases, flipped to "kept" | the recorder |
+| No known secret reaches a record | the seeded property test in `raw-output-property.test.ts`, with its reasoning half removed and reasoning-shaped carriers kept as secret carriers | the recorder, across seeds |
+| Budgets in stored bytes | unit tests with escape-heavy lines at the head, tail and stderr edges; contract tests at the new limits; storage size test | recorder, contract, storage |
+| A worst-case record fits the VM frame | `shared-vm-raw-output.test.ts`: a record of control characters at every limit serializes under 4 MiB and is accepted | trailer send and read |
+| Audit wording corrections describe current behaviour | the audit's reproductions and code references (table above); no new test, except where a scenario is new and not yet pinned ("A first line larger than the head", "A CLI that starts but prints nothing"), which PR-A adds | the recorder |
+| End to end | the API-key capture test and the VM process tests, flipped from "canary reasoning absent" to "kept, with the canary secret redacted" | host and VM routes, with fake CLIs |
+
+Real provider turns are not part of this plan's verification. `capture-agent-raw-output` task 7.7 covers real turns on its own merged build, and real turns need Mitch's go-ahead.
+
+## Migration, rollout and recovery
+
+No migration. The new limits ship in one build. A guest and coordinator from different builds behave as the compatibility table says. Rolling back restores the old limits: records stored meanwhile that exceed the old limits then read as unavailable, and nothing else changes. `contracts:check` regenerates the published schema for the new `maxLength` values.
+
+## Risks and open decisions
+
+- **Finalization time at the new tail is unmeasured.** PR-A measures it before changing the budgets and stops for a decision if it is more than half the 500 ms backstop.
+- **The 1 MiB tail is unmeasured,** like the old budgets. Records stored since retention went on will show real sizes, and the constants stay in one module.
+- **Kept reasoning can quote evidence or prompts.** Tool output and replies could already do so, the same redaction applies, and only operators read records.
+- **Audit corrections may reveal defects,** not only loose wording. Each becomes a known issue under the project's rules, and the requirement states current behaviour.
+
+No open decisions: Mitch settled the reasoning rule, the budget approach and the tool-output search on 2026-12-11.

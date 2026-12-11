@@ -784,6 +784,7 @@ export class RawOutputRecorder implements ChildOutputTap {
       this.incomplete = true
       return { text: tooDeeplyEscaped(raw), omitted: utf8Bytes(raw) }
     }
+    // TODO(#713): stdout's walk runs first and can spend this, leaving stderr with no text or marker.
     // Charged once for the suffix scan and once for redaction, before either runs.
     if (!this.budget.charge(Math.min(2 * utf8Bytes(kept.text), STEP_MAX_BYTES))) {
       this.incomplete = true
