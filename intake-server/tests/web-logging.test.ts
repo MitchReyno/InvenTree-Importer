@@ -8,6 +8,8 @@ import type { Pool } from 'pg'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
+import { recordingLog } from '#/events/log.ts'
+import { targetHealthReport } from '#/header/binding.ts'
 import { registerLive } from '#/live/routes.ts'
 import { loggedServer, until } from './support/web-logging.ts'
 
@@ -208,4 +210,29 @@ test('a client leaving while the handler works, then the handler throwing, gives
       .sort(),
     ['request_aborted', 'request_failed'],
   )
+})
+
+test('a failing target-health scope read warns once with its cause and recovers only after a read works', () => {
+  const log = recordingLog()
+  const report = targetHealthReport(log)
+  const cause = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
+  const scopeEvents = () =>
+    log.records.filter((record) => String(record.event).startsWith('target_health_scope'))
+  report('unavailable', 5, cause)
+  report('unavailable', 5, cause)
+  assert.deepEqual(
+    scopeEvents().map((record) => record.event),
+    ['target_health_scope_failed'],
+  )
+  const warning = scopeEvents()[0]!
+  assert.equal(warning.level, 'warn')
+  assert.equal(JSON.stringify(warning.error).includes('connection refused'), true)
+  assert.equal(JSON.stringify(warning.error).includes('ECONNREFUSED'), true)
+  report('reachable', 5)
+  report('reachable', 5)
+  assert.deepEqual(
+    scopeEvents().map((record) => record.event),
+    ['target_health_scope_failed', 'target_health_scope_recovered'],
+  )
+  assert.equal(log.records.filter((record) => record.event === 'target_health').length, 4)
 })

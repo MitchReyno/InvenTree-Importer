@@ -46,9 +46,9 @@ export class InvalidLogLevel extends IntakeError {
   readonly code = 'invalid_log_level'
 }
 
-/** The minimum level `INTAKE_LOG_LEVEL` names; `info` when it is unset. */
+/** The minimum level `INTAKE_LOG_LEVEL` names; `info` only when it is unset, not when empty. */
 export function parseLogLevel(value: string | undefined): Level {
-  if (value === undefined || value === '') {
+  if (value === undefined) {
     return 'info'
   }
   if (!(LEVELS as readonly string[]).includes(value)) {

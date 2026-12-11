@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import Fastify from 'fastify'
+import Fastify, { type FastifyRequest } from 'fastify'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
   InvalidLogLevel,
@@ -129,10 +129,11 @@ test('a lower level for one record is filtered like any other', () => {
   assert.equal(single(verbose).level, 'debug')
 })
 
-test('INTAKE_LOG_LEVEL names one of the four levels, defaulting to info', () => {
+test('INTAKE_LOG_LEVEL names one of the four levels, defaulting to info only when unset', () => {
   assert.equal(parseLogLevel(undefined), 'info')
-  assert.equal(parseLogLevel(''), 'info')
   assert.equal(parseLogLevel('warn'), 'warn')
+  // An empty assignment in an env file is a value, and names no level.
+  assert.throws(() => parseLogLevel(''), InvalidLogLevel)
   assert.throws(
     () => parseLogLevel('verbose'),
     (error: unknown) => {
@@ -479,12 +480,39 @@ test('the Fastify adapter writes framework events and never runs Fastify seriali
 
 test('Fastify accepts the adapter as its logger instance and never calls its serializers', async () => {
   const log = recordingLog()
+  let serialized = 0
+  const count = () => {
+    serialized += 1
+    return { serialized: true }
+  }
   const app = Fastify({ loggerInstance: fastifyLogger(log), disableRequestLogging: true })
-  app.get('/', async () => 'ok')
+  // Fastify gives each request a child logger built with these serializers.
+  // Fastify reads `logSerializers` at runtime (`fastify/lib/route.js`) but its types omit it, so
+  // the options are a variable rather than a literal.
+  const route = {
+    method: 'GET' as const,
+    url: '/',
+    logSerializers: { req: count, err: count },
+    handler: async (request: FastifyRequest) => {
+      request.log.error({ err: new Error('boom'), req: request }, 'handler failed')
+      return 'ok'
+    },
+  }
+  app.route(route)
   await app.ready()
-  const response = await app.inject({ method: 'GET', url: '/' })
+  const response = await app.inject({
+    method: 'GET',
+    url: '/',
+    headers: { authorization: 'Bearer header-never-logged' },
+  })
   assert.equal(response.statusCode, 200)
   await app.close()
+  assert.equal(serialized, 0)
+  const [record] = log.records.filter((entry) => entry.event === 'framework_error')
+  assert.equal(record!.message, 'handler failed')
+  assert.equal((record!.error as ErrorRecord).cause!.message, 'boom')
+  assert.equal(JSON.stringify(log.records).includes('header-never-logged'), false)
+  assert.equal(JSON.stringify(log.records).includes('serialized'), false)
 })
 
 /** Every `class X extends Error` in the server's source. */

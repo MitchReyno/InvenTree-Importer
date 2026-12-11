@@ -54,20 +54,23 @@ const records = (text: string) =>
 
 test(
   'an unknown log level refuses startup with exactly one record',
-  { timeout: 40000 },
+  { timeout: 70000 },
   async (t) => {
-    const { child, output } = web(t, {
-      INTAKE_LOG_LEVEL: 'loud',
-      INTAKE_ORIGIN: 'http://127.0.0.1:4399',
-    })
-    const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
-    assert.equal(code, 1)
-    assert.equal(output.stdout, '')
-    const written = records(output.stderr)
-    assert.equal(written.length, 1)
-    assert.equal(written[0]!.event, 'web_startup_refused')
-    assert.equal(written[0]!.code, 'invalid_log_level')
-    assert.equal(written[0]!.role, 'web')
+    // An empty assignment is a value too, so it refuses as an unknown one does.
+    for (const level of ['loud', '']) {
+      const { child, output } = web(t, {
+        INTAKE_LOG_LEVEL: level,
+        INTAKE_ORIGIN: 'http://127.0.0.1:4399',
+      })
+      const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
+      assert.equal(code, 1, JSON.stringify(level))
+      assert.equal(output.stdout, '')
+      const written = records(output.stderr)
+      assert.equal(written.length, 1)
+      assert.equal(written[0]!.event, 'web_startup_refused')
+      assert.equal(written[0]!.code, 'invalid_log_level')
+      assert.equal(written[0]!.role, 'web')
+    }
   },
 )
 

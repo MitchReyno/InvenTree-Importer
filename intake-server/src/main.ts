@@ -1,5 +1,5 @@
 import { registerHeader } from './header/routes.ts'
-import { scopedConnectionStatus } from './header/binding.ts'
+import { scopedConnectionStatus, targetHealthReport } from './header/binding.ts'
 import { headerWork } from './header/work.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
@@ -54,7 +54,6 @@ import { registerFrontendAssets } from './api/frontend-assets.ts'
 import { configureReadTarget, readTargetBinding } from './inventory/read-target.ts'
 import { registerInventoryCredential } from './inventory/credential-routes.ts'
 import { IntakeError } from './errors/intake-error.ts'
-import { failureRun } from './events/failure-run.ts'
 import { writeMarker } from './events/interface-lines.ts'
 import {
   InvalidLogLevel,
@@ -252,10 +251,6 @@ async function main(log: EventLog) {
       }
       registerAgents(server, db.pool, processing, undefined, credentials)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)
-      const scopeRead = failureRun(log, {
-        failed: 'target_health_scope_failed',
-        recovered: 'target_health_scope_recovered',
-      })
       const connection = scopedConnectionStatus(
         healthDb.pool,
         config,
@@ -263,14 +258,7 @@ async function main(log: EventLog) {
         targetReads?.probe,
         targetReads?.serverVersion,
         readTarget?.holder,
-        (outcome, elapsedMs, scopeError) => {
-          if (scopeError === undefined) {
-            scopeRead.succeeded()
-          } else {
-            scopeRead.failed({ error: scopeError })
-          }
-          log.write('target_health', { outcome, elapsedMs })
-        },
+        targetHealthReport(log),
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())

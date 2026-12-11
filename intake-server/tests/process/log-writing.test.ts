@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -11,12 +11,25 @@ const PAUSE_MS = 3000
 /** Records in a large run: far more than a pipe holds, so the child must wait for its reader. */
 const LARGE_RECORDS = 30
 
-/** Runs the child; with `pauseMs`, stderr is not read until that long after it starts. */
-async function run(mode: string, pauseMs = 0) {
+/** The longest a child may take to exit once its reader is reading. */
+const EXIT_DEADLINE_MS = 30_000
+
+/**
+ * Runs the child; with `pauseMs`, stderr is not read until that long after it starts. The child
+ * is killed and reaped when the test ends, and an exit past the deadline fails the test.
+ */
+async function run(t: TestContext, mode: string, pauseMs = 0) {
   const child = spawn(process.execPath, ['--import', 'tsx', CHILD, mode, String(LARGE_RECORDS)], {
     cwd: ROOT,
     env: { PATH: process.env.PATH },
     stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise((resolve) => child.once('exit', resolve))
+      child.kill('SIGKILL')
+      await Promise.race([gone, delay(5000)])
+    }
   })
   const chunks: Buffer[] = []
   const exited = new Promise<number | null>((resolve) => child.on('close', resolve))
@@ -26,7 +39,13 @@ async function run(mode: string, pauseMs = 0) {
   }
   child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk))
   child.stderr.resume()
-  const code = await exited
+  const deadline = new AbortController()
+  const code = await Promise.race([
+    exited,
+    delay(EXIT_DEADLINE_MS, undefined, { signal: deadline.signal }).then(() => {
+      throw new Error(`log child (${mode}) did not exit within ${EXIT_DEADLINE_MS} ms`)
+    }),
+  ]).finally(() => deadline.abort())
   return { code, text: Buffer.concat(chunks).toString('utf8') }
 }
 
@@ -38,8 +57,8 @@ function records(text: string) {
 }
 
 for (const mode of ['large', 'large-nonblocking']) {
-  test(`long multibyte records reach a stalled reader as whole lines (${mode})`, async () => {
-    const { code, text } = await run(mode, PAUSE_MS)
+  test(`long multibyte records reach a stalled reader as whole lines (${mode})`, async (t) => {
+    const { code, text } = await run(t, mode, PAUSE_MS)
     assert.equal(code, 0)
     const lines = text.split('\n')
     assert.equal(lines.at(-1), '')
@@ -53,14 +72,14 @@ for (const mode of ['large', 'large-nonblocking']) {
   })
 }
 
-test('a record written just before process.exit arrives', async () => {
-  const { code, text } = await run('exit')
+test('a record written just before process.exit arrives', async (t) => {
+  const { code, text } = await run(t, 'exit')
   assert.equal(code, 1)
   assert.equal(records(text)[0]!.event, 'match_scan_failed')
 })
 
-test('a record written just before an uncaught throw arrives', async () => {
-  const { code, text } = await run('throw')
+test('a record written just before an uncaught throw arrives', async (t) => {
+  const { code, text } = await run(t, 'throw')
   assert.notEqual(code, 0)
   assert.equal(records(text)[0]!.event, 'match_scan_failed')
 })

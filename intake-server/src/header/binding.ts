@@ -1,3 +1,5 @@
+import { failureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
 import { eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -31,6 +33,25 @@ export function statusBinding(binding: StatusBinding) {
     targetId: binding.targetId,
     targetContextId: binding.targetContextId,
     targetKind: binding.targetKind,
+  }
+}
+
+/**
+ * Logs each health poll's outcome, and a failed scope read as a failure run: one warning with
+ * its cause when reads start failing, and one recovery once a read works again.
+ */
+export function targetHealthReport(log: EventLog) {
+  const scopeRead = failureRun(log, {
+    failed: 'target_health_scope_failed',
+    recovered: 'target_health_scope_recovered',
+  })
+  return (outcome: string, elapsedMs: number, scopeError?: unknown) => {
+    if (scopeError === undefined) {
+      scopeRead.succeeded()
+    } else {
+      scopeRead.failed({ error: scopeError })
+    }
+    log.write('target_health', { outcome, elapsedMs })
   }
 }
 

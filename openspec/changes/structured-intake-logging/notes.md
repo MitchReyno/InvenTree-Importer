@@ -502,3 +502,19 @@ Rounds 2 and 3 both found regressions that could not fail against the bug they n
 ### Adversarial pass on the round 3 fixes (by hand)
 
 The fixes change tests, a README paragraph and two TODO comments; no product code. Each changed test was run against the bug it names and failed, as listed above. The sequence test passed all 25 seeds after the change to the live scenario, and the new no-`Origin` request is a GET, which the root guard has always let through without a CSRF token.
+
+## 2026-12-11 — PR-A review round 4 (GPT-6.2 Sol, at 110211ace): 6 blocking
+
+1. **Important: an empty `INTAKE_LOG_LEVEL` started the server at `info`.** The spec refuses any value that names no level, and `INTAKE_LOG_LEVEL=` in an env file is a value. Only an unset variable now defaults. The unit test asserts `''` throws, and the startup test runs the web process with `'loud'` and with `''`, expecting exit 1 and one `invalid_log_level` record each. Control: the old parser fails the startup test. The launcher forwards an empty setting as `''`, so `pnpm dev` refuses it the same way.
+2. **Important: the real-Fastify test never logged.** The route now has `logSerializers` for `req` and `err` and logs through `request.log` with both bindings and an `authorization` header on the request. The test asserts no serializer ran, the framework record keeps the error as its cause, and neither the header value nor any serializer output appears. Control: a `child` that calls the serializer it is given, as pino does, fails the test. Fastify's types omit `logSerializers` on route options though `fastify/lib/route.js` reads it, so the options are a variable.
+3. **Important: the stalled-pipe process test could hang.** Each child is killed and reaped when its test ends, and its exit must come within 30 s of the reader starting; the deadline timer is cancelled once the child exits. Control: a 1 ms deadline fails the test with "did not exit" instead of hanging, and leaves no child running.
+4. **Important: nothing tested the target-health scope failure run.** The reporter moved out of `main.ts` into `targetHealthReport` in `header/binding.ts`, unchanged, so it can be tested directly. The new test fails the scope read twice, then succeeds twice, and asserts one warning carrying the original error and code, one recovery after the first success, and every poll's `target_health`. Controls: dropping the error, and recovering after each failed poll, each fail it.
+5. **Minor: the design's Match observer contract was out of date.** It now says `failed` is reported before the backoff is saved, so it does not prove the save, and a failed save throws `MatchDeferFailed` with an `AggregateError` of both failures, recorded on the scan run.
+6. **Minor: two doc claims overstated.** The README names the invalid-level refusal as code-only, and ARCHITECTURE says the error handler *attempts* a 500, which still records `request_failed` when the client has gone.
+
+### Adversarial pass on the round 4 fixes (by hand)
+
+- Empty level: `processLogFromEnvironment` has one caller (`main.ts`, web); no test, fixture or tooling sets the variable to `''`. Later PRs that add roles reuse the same parser and inherit the rule.
+- `targetHealthReport` is the same code moved: it is still built once per `main()` and passed to `scopedConnectionStatus`, so its failure state lives as long as the web process, as before. `main.ts` no longer imports `failureRun`.
+- Process-test cleanup only kills a child that has not exited, and the deadline rejection only fires while the child is still running, so a passing run is unaffected (4 tests, 6.4 s).
+- The serializer test logs at `error` through the request's child; the adapter keeps the cause, so the record matches what a real route failure writes.
