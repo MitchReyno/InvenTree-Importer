@@ -2019,6 +2019,8 @@ Search: the PR's changed test files and `tests/support/detail-clock.ts`, for `io
 | `shared-vm-journal`, the two pending-entry tests | were `AbortSignal.timeout(10_000)` | Replaced by signals that never end. |
 | `process/shared-vm-terminal` probe tests | `AbortSignal.timeout(30000)` as the turn's signal | A ceiling. The peer answers at once, and the abort can only turn a passing test into a timeout, never into a wrong answer. |
 | `tests/support/vm-hops.ts`, `coordinatorContext` | `AbortSignal.timeout(10_000)` | The same kind of ceiling, for bridge tests whose peers answer at once. |
+| `shared-vm-turn-end`, the abandoned-probe test (updated in round 13) | was `setTimeout(300)`, then `Date.now()` under 2 s | Now gated on `polls.armed(1)`, with the guest's 12 s `AbortSignal.timeout` held to a signal that never ends, so only the real TLS close ends the armed poll; no elapsed check. |
+| `shared-vm-detail-budget`, `tracedFiles(…, holdEntryClose)` (updated in round 13) | `setTimeout(2000)` fallback | Reached only by a wrong order, and cleared once the record opens, so it no longer outlives the check. |
 | `shared-vm-raw-output` (3) and `shared-vm-turn-end`'s worker helper | `AbortSignal.timeout` | `main`'s tests and helper, unchanged here. They read no detail record. |
 
 ### Impact check
@@ -2038,3 +2040,54 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+## 2026-12-11 — PR-D review round 13 (at b0379712)
+
+Four blocking findings and one Low, all introduced by this change. All five are fixed.
+
+### Findings and fixes
+
+1. **The TLS-close test could pass without the close ending the probe.**
+   - It now gates the close on `polls.armed(1)`. It holds the guest's own 12 s `AbortSignal.timeout` (a call from `serveGuestTurn`) to a signal that never ends, so only the real TLS close can end the armed poll. It checks that no poll fired.
+   - The elapsed-time check is gone. The round-12 timer table above is updated.
+   - **Mutation:** a guest that rejects the digest-only entry at once never arms the poll, and the test fails.
+2. **The trailer fixtures paired a frame-limit failure with a capture it can't produce.** The recorder-backed fixture moved to `tests/support/frame-limit.ts` (`frameLimitFailure`). Both raw-output trailer tests now use its failure and record. The tests that pair a failure with a capture, from the PR's test diff (`leaves(`, `trailerSource(`, `capture()`, records):
+   - `shared-vm-detail-budget`'s `failsWithRecord`: the recorder-backed pair.
+   - `shared-vm-raw-output`, "a probe of a turn asked for its trailer ..." and "a command replayed to its completed entry ...": the recorder-backed pair, as of this round.
+
+   No other test the PR adds or changes pairs one.
+3. **The simulated peers returned detail with a greeting no detail-capable guest sends.**
+   - `process/shared-vm-terminal`'s `settledFrom` and `shared-vm-turn-end`'s `coordinatorReadsProbe` now greet as an upgraded peer (`deadline_ms: true`, as in `guest-turn.ts`'s greeting) by default. A separate legacy peer, with no `deadline_ms`, serves the outcome-only rows.
+   - Each checks that an upgraded peer receives the turn's time left beside the command and a legacy one none, and that the probe's `inspectTerminal` names the recorded command without `deadline_ms`. `coordinatorContext` now carries a turn deadline.
+   - **Mutation:** a coordinator that records the deadline inside the command fails the probe-answer test and the Codex test.
+
+   Simulated peers the PR adds or changes:
+
+   | Peer | Version | Why |
+   | --- | --- | --- |
+   | `process/shared-vm-terminal`, `settledFrom`, the detail rows | upgraded | They return a cause or provider error |
+   | `process/shared-vm-terminal`, `settledFrom`, the outcome-only row | legacy | An older guest's answer |
+   | `process/shared-vm-terminal`, the first test's replay peers | legacy | They journal and answer the outcome alone (`journalTurn`, `recordedEnd` without an envelope) |
+   | `shared-vm-turn-end`, `coordinatorReadsProbe` | upgraded, with legacy for the outcome-only row | As above |
+   | `shared-vm-turn-end`, `coordinatorReadsFinal` | as on `main` | A first report's detail doesn't depend on the deadline field (PR-C) |
+   | `shared-vm-detail-budget`, the opted-in test's peer and the late lost report's turn peer | upgraded | They stand for a guest that journals detail; the late peer journals the command without the deadline |
+4. **The reserve was described as guaranteeing delivery.** The `DETAIL_REPORT_RESERVE_MS` comment and design's values bullet now describe it as the time optional publication leaves for the final frame and the trailer. It bounds what publication can take from them; delivery still depends on the transport.
+5. **(Low) Stray timer.** The trace test's 2 s fallback is cleared once the record opens.
+
+### Impact check
+
+- **`coordinatorContext`'s new deadline.** It reaches only peers that offer `deadline_ms`; `main`'s bridge tests greet without it, so their commands are unchanged.
+- **The frame-limit fixture.** It runs a real child on each call: once in the budget file, and once in each of the two raw-output trailer tests.
+- **Wire.** Unchanged, so no VM run is needed, and none was started.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 121 of 121 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
+| `pnpm test:intake` | 295, 114 and 1380, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900`, `process/shared-vm-terminal` included | 65 of 65 |

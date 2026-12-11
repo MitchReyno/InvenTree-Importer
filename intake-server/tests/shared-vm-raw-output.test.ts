@@ -39,6 +39,7 @@ import {
   HOST_BUDGET,
 } from './support/vm-hops.ts'
 import { detailClock, publicationBarrier } from './support/detail-clock.ts'
+import { frameLimitFailure } from './support/frame-limit.ts'
 
 function capture(text = 'hello'): RawOutputCaptureDto {
   const bytes = Buffer.byteLength(text)
@@ -418,21 +419,21 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   // The turn models a coordinator that sends no time left, so its guest doesn't wait for the
   // record: the probe starts only once the record is at its final name.
   const barrier = publicationBarrier()
-  // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574).
-  const failed = new NativeSessionError('agent_turn_failed', {
-    cause: new NativeSessionError('agent_frame_capacity'),
-  })
+  // Produced together: a line over the frame limit, through the real child and recorder
+  // (tests/support/frame-limit.ts), and the record they keep for it.
+  const { cause, record } = await frameLimitFailure()
+  const failed = new NativeSessionError('agent_turn_failed', { cause })
   const first = await pairedGuestSocket(t, root)
   const serving = serveGuestTurn(first.socket, {
     ...guestOptions(root),
-    runNative: leaves(capture(), failed),
+    runNative: leaves(record, failed),
     journalFiles: barrier.files,
   })
   await first.coordinator.frame()
   first.coordinator.send({ ...command, raw_output: { cutoff_ms: 10_000 } })
   const final = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
   assert.deepEqual(await first.coordinator.frame(), final)
-  assert.deepEqual(await first.coordinator.frame(), { raw_output: capture() })
+  assert.deepEqual(await first.coordinator.frame(), { raw_output: record })
   await serving
   await barrier.published
   // The coordinator's recovery probe resends the command it recorded, with no cutoff.
@@ -454,20 +455,20 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   detailClock(t)
   const root = await guestRoot(t)
   const command = { ...directCommand(), raw_output: { cutoff_ms: 10_000 } }
-  // Produced on this plain route: a line over the frame limit (child-lifecycle.ts:574).
-  const failed = new NativeSessionError('agent_turn_failed', {
-    cause: new NativeSessionError('agent_frame_capacity'),
-  })
+  // Produced together: a line over the frame limit, through the real child and recorder
+  // (tests/support/frame-limit.ts), and the record they keep for it.
+  const { cause, record } = await frameLimitFailure()
+  const failed = new NativeSessionError('agent_turn_failed', { cause })
   const first = await pairedGuestSocket(t, root)
   const serving = serveGuestTurn(first.socket, {
     ...guestOptions(root),
-    runNative: leaves(capture(), failed),
+    runNative: leaves(record, failed),
   })
   await first.coordinator.frame()
   first.coordinator.send({ ...command, ...HOST_BUDGET })
   const final = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
   assert.deepEqual(await first.coordinator.frame(), final)
-  assert.deepEqual(await first.coordinator.frame(), { raw_output: capture() })
+  assert.deepEqual(await first.coordinator.frame(), { raw_output: record })
   await serving
 
   // The same negotiated command again, with a live cutoff, finds the journal entry.

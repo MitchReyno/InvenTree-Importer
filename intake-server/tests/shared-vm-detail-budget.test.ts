@@ -9,9 +9,8 @@ import * as fs from 'node:fs/promises'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AgentChild, DEFAULT_LIMITS } from '#/agents/child.ts'
 import { protocol } from '#/agents/shared-vm/frames.ts'
-import { RawOutputRecorder, RawOutputSink } from '#/agents/raw-output.ts'
+import { RawOutputSink } from '#/agents/raw-output.ts'
 import { trailerSource } from '#/agents/shared-vm/raw-output-trailer.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import {
@@ -42,42 +41,7 @@ import {
   pairedGuestSocket,
 } from './support/vm-hops.ts'
 import { detailClock, ioSettled } from './support/detail-clock.ts'
-
-// A line over the frame limit, the failure the plain route produces with a cause
-// (child-lifecycle.ts:574), and the raw-output record the real recorder keeps for it: the child
-// reports the refused bytes before it fails (child.ts:198–200, raw-output.ts:264–267).
-async function frameLimitFailure() {
-  const recorder = new RawOutputRecorder({
-    provider: 'claude',
-    route: { kind: 'text' },
-    secrets: [],
-  })
-  const child = new AgentChild(
-    process.execPath,
-    ['-e', `process.stdout.write('y'.repeat(${DEFAULT_LIMITS.frameBytes + 1024}) + '\\n')`],
-    tmpdir(),
-    { PATH: process.env.PATH },
-    new AbortController().signal,
-    'lines',
-    DEFAULT_LIMITS,
-    undefined,
-    { tap: recorder, providerIsChild: true },
-  )
-  let failure: unknown
-  try {
-    while ((await child.next()) !== undefined) {
-      /* read everything */
-    }
-  } catch (error) {
-    failure = error
-  } finally {
-    await child.close()
-  }
-  assert.ok(failure instanceof NativeSessionError && failure.code === 'agent_frame_capacity')
-  const record = await recorder.finalize(new AbortController().signal, performance.now() + 60_000)
-  assert.ok(record && record.stdout.bytes_refused > DEFAULT_LIMITS.frameBytes)
-  return { cause: failure, record }
-}
+import { frameLimitFailure } from './support/frame-limit.ts'
 
 const produced = await frameLimitFailure()
 const finalFrame = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
@@ -222,7 +186,13 @@ function tracedFiles(held?: WriteStep, holdEntryClose = false) {
           }
           if (entry && holdEntryClose) {
             trace.push('entry_close')
-            await Promise.race([recordOpened.promise, delayMs(2000)])
+            // A wrong order never opens the record; the fallback is cancelled once it does.
+            let fallback: ReturnType<typeof setTimeout> | undefined
+            await Promise.race([
+              recordOpened.promise,
+              new Promise((resolve) => (fallback = globalThis.setTimeout(resolve, 2000))),
+            ])
+            globalThis.clearTimeout(fallback)
           }
           await handle.close()
           if (entry) {
@@ -244,10 +214,6 @@ function tracedFiles(held?: WriteStep, holdEntryClose = false) {
     await published.promise
   }
   return { files, trace, release: gate.resolve, finish, reached: reached.promise }
-}
-
-function delayMs(ms: number) {
-  return new Promise((resolve) => globalThis.setTimeout(resolve, ms))
 }
 
 /** Notes `final_frame` in `trace` when the guest writes its final frame to `socket`. */
@@ -586,12 +552,15 @@ test("a probe after a late lost report is told the turn's time left, and reads n
     recordChild: async () => {},
   }
   // The turn's peer takes the command, then its report is lost late in the turn.
-  const peer = await fixture.guest(true, 'claude', { claudeSubscription: false })
+  // An upgraded guest, as the one that journals detail is: told the turn's time left beside the
+  // command, which it journals without it.
+  const peer = await fixture.guest(true, 'claude', { claudeSubscription: false, deadline_ms: true })
   const running = fixture.bridge.driver(coordinatorTurn, context).then(
     () => undefined,
     (error: unknown) => error,
   )
-  const command = await peer.frames.read()
+  const { deadline_ms: sent, ...command } = await peer.frames.read()
+  assert.equal(sent, turnMs)
   const directory = join(root, 'sessions', context.identity.lineage)
   await fs.mkdir(directory, { recursive: true })
   const entry = join(directory, context.identity.attemptId + '-1')

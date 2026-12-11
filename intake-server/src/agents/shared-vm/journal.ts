@@ -50,9 +50,10 @@ export const DEADLINE_FIELD = 'deadline_ms'
 export const DETAIL_WRITE_BUDGET_MS = 200
 
 /**
- * Time kept back before the host's turn deadline and the capture cutoff for sending the final
- * frame and the raw-output trailer: twice the coordinator's 500 ms trailer wait
- * (`RAW_OUTPUT_TRAILER_WAIT_MS`), which a trailer sent this far ahead always fits in.
+ * Time optional publication leaves before the host's turn deadline and the capture cutoff, for the
+ * final frame and the raw-output trailer: twice the coordinator's 500 ms trailer wait
+ * (`RAW_OUTPUT_TRAILER_WAIT_MS`). It bounds what publication can take from them; whether both
+ * frames then arrive in time still depends on the transport.
  */
 export const DETAIL_REPORT_RESERVE_MS = 1000
 

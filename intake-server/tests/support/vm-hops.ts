@@ -371,6 +371,8 @@ export function coordinatorContext(provider: Provider = 'claude'): SessionDriver
     } as unknown as SessionDriverContext['manifest'],
     cwd: '/unused',
     signal: AbortSignal.timeout(10_000),
+    // The turn's deadline, which the coordinator tells a guest that offers `deadline_ms`.
+    deadline: performance.now() + 10_000,
     recordChild: async () => {},
   }
 }

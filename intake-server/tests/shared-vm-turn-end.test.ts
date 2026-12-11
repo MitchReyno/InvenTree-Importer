@@ -921,6 +921,13 @@ test('a probe waits for an entry its original guest is still completing, then an
 })
 
 test("a probe of an abandoned entry ends with the coordinator's connection, without an answer", async (t) => {
+  // The probe's poll is held to the test, and the guest's own 12 s wait (PROBE_ENTRY_WAIT_MS)
+  // never ends: only the real TLS close can end the armed poll.
+  const polls = pollClock(t)
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  t.mock.method(AbortSignal, 'timeout', (ms: number) =>
+    new Error().stack?.includes('serveGuestTurn') ? new AbortController().signal : timeout(ms),
+  )
   const root = await guestRoot(t)
   const { command, path } = await journalledCommand(root)
   await writeFile(path, commandDigest(command) + '\n')
@@ -931,14 +938,12 @@ test("a probe of an abandoned entry ends with the coordinator's connection, with
   )
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  // The guest read the digest-only entry and armed its poll.
+  await polls.armed(1)
   // The coordinator's probe budget ends and closes the connection; the guest stops waiting.
-  const closed = Date.now()
   probe.close()
   assert.equal(await probing, 'turn_requires_reconciliation')
-  // A real TLS close, so a real clock: the guest's own wait would run 12 s (PROBE_ENTRY_WAIT_MS),
-  // six times this bound, so the margin tells the two apart on a loaded runner.
-  assert.ok(Date.now() - closed < 2000, 'stopped with the connection')
+  assert.equal(polls.count, 1, 'no poll fired; the close ended the wait')
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
 })
 
@@ -971,19 +976,28 @@ async function coordinatorReadsProbe(
   answer: Record<string, unknown>,
   provider: Provider = 'claude',
   resume?: string,
+  version: 'upgraded' | 'legacy' = 'upgraded',
 ) {
-  const peer = await fixture.guest(true, provider)
+  // An upgraded peer offers `deadline_ms`, as every guest that can return journal detail does
+  // (guest-turn.ts, the greeting); a legacy peer, from before this change, doesn't.
+  const upgraded = version === 'upgraded'
+  const greeting = upgraded ? { deadline_ms: true } : {}
+  const peer = await fixture.guest(true, provider, greeting)
   const turn = resume ? { ...coordinatorTurn, resume } : coordinatorTurn
   const running = fixture.bridge.driver(turn, coordinatorContext(provider)).then(
     () => undefined,
     (error: unknown) => error,
   )
-  const command = await peer.frames.read()
-  const prober = await fixture.guest(true, provider)
+  // An upgraded peer is told the turn's time left beside the command, never inside it.
+  const { deadline_ms: sent, ...command } = await peer.frames.read()
+  assert.equal(typeof sent, upgraded ? 'number' : 'undefined')
+  const prober = await fixture.guest(true, provider, greeting)
   peer.socket.destroy()
-  // The probe carries the time it has left (coordinator.ts, probeTerminal).
+  // The probe names the recorded command, without the deadline, and carries its own time left
+  // (coordinator.ts, probeTerminal).
   const { deadline_ms: left, ...probe } = await prober.frames.read()
   assert.deepEqual(probe, { inspectTerminal: command })
+  assert.equal('deadline_ms' in (probe.inspectTerminal as Record<string, unknown>), false)
   assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
   assert.equal((probe.inspectTerminal as Record<string, unknown>).resume, resume)
   await prober.frames.send(answer)
@@ -1008,7 +1022,7 @@ test("the coordinator's reading of each probe answer", async (t) => {
   const fixture = await bridgeFixture(t)
   // Produced rows are the guest's probe answer (guest-turn.ts, probeAnswer of the journal's
   // recorded end); each names the code whose end the journal recorded.
-  const cases: [Record<string, unknown>, Record<string, unknown>, string?][] = [
+  const cases: [Record<string, unknown>, Record<string, unknown>, string?, 'legacy'?][] = [
     // Produced: a done turn.
     [{ terminalOutcome: 'done' }, { settled: 'done' }],
     // Produced only for a turn that resumes a session (session-adapters.ts:135–136, 353–354), so
@@ -1023,10 +1037,12 @@ test("the coordinator's reading of each probe answer", async (t) => {
       { terminalOutcome: 'agent_login_required' },
       { type: 'NativeSessionError', code: 'agent_login_required' },
     ],
-    // Produced: an older guest's entry, or one whose detail record was not published.
+    // Produced: an older guest's answer, from a legacy peer that offers no deadline.
     [
       { terminalOutcome: 'agent_turn_failed' },
       { type: 'NativeSessionError', code: 'agent_turn_failed' },
+      undefined,
+      'legacy',
     ],
     // Produced: session-adapters.ts:279.
     [
@@ -1091,9 +1107,9 @@ test("the coordinator's reading of each probe answer", async (t) => {
     // Injected: an empty answer.
     [{}, { type: 'ResearchReapPendingError', message: 'research_reap_unconfirmed' }],
   ]
-  for (const [answer, expected, resume] of cases) {
+  for (const [answer, expected, resume, version] of cases) {
     assert.deepEqual(
-      decoded(await coordinatorReadsProbe(fixture, answer, 'claude', resume)),
+      decoded(await coordinatorReadsProbe(fixture, answer, 'claude', resume, version)),
       expected,
       JSON.stringify(answer),
     )

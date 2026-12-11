@@ -188,13 +188,19 @@ const ROUTES = {
   },
 } as const
 
-/** A Claude VM session whose turn ends through an inline guest peer, and its stored failure. */
+/**
+ * A Claude VM session whose turn ends through an inline guest peer, and its stored failure. An
+ * upgraded peer greets with `deadline_ms: true`, as every guest that can return journal detail
+ * does (guest-turn.ts, the greeting); a legacy peer, from before this change, doesn't.
+ */
 async function settledFrom(
   t: TestContext,
   end: (guest: InlineGuest) => Promise<void>,
   route: keyof typeof ROUTES = 'plain',
+  version: 'upgraded' | 'legacy' = 'upgraded',
 ): Promise<{ state: string; diagnostic: Record<string, unknown> | undefined }> {
   const { profile, greeting } = ROUTES[route]
+  const upgraded = version === 'upgraded'
   const root = await mkdtemp(join(tmpdir(), 'bench-journal-detail-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
@@ -240,10 +246,11 @@ async function settledFrom(
       claudeSubscription: true,
       terminalProbe: true,
       ...greeting,
+      ...(upgraded ? { deadline_ms: true } : {}),
     })
     return { socket, frames }
   }
-  await end({ peer })
+  await end({ peer, upgraded })
   const state = await session
   const failure = await fixture.db.pool.query(
     'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
@@ -254,21 +261,26 @@ async function settledFrom(
 
 interface InlineGuest {
   peer: () => Promise<{ socket: TLSSocket; frames: Frames }>
+  upgraded: boolean
 }
 
 /** The turn starts, then its connection drops and another peer answers the probe with `answer`. */
 function lostReport(answer: Record<string, unknown>) {
-  return async ({ peer }: InlineGuest) => {
+  return async ({ peer, upgraded }: InlineGuest) => {
     const first = await peer()
-    const command = await first.frames.read()
+    // An upgraded peer is told the turn's time left beside the command, never inside it.
+    const { deadline_ms: sent, ...command } = await first.frames.read()
+    assert.equal(typeof sent, upgraded ? 'number' : 'undefined')
     await first.frames.send({
       provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
     })
     assert.equal((await first.frames.read()).ok, true)
     const next = await peer()
     first.socket.destroy()
+    // The probe names the recorded command, without the deadline, and carries its own time left.
     const { deadline_ms: left, ...probe } = await next.frames.read()
     assert.deepEqual(probe, { inspectTerminal: command })
+    assert.equal('deadline_ms' in (probe.inspectTerminal as Record<string, unknown>), false)
     assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
     await next.frames.send(answer)
   }
@@ -370,10 +382,12 @@ test(
   'a probe answer with the outcome alone stores a generic failed turn',
   { timeout: 60000 },
   async (t) => {
-    // Produced: an older guest's probe answer, or one whose detail record was not published.
+    // Produced: an older guest's probe answer, from a legacy peer that offers no deadline.
     const { state, diagnostic } = await settledFrom(
       t,
       lostReport({ terminalOutcome: 'agent_turn_failed' }),
+      'plain',
+      'legacy',
     )
     assert.equal(state, 'failed')
     assert.deepEqual(retained(diagnostic), {
