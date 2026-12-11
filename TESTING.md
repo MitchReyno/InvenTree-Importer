@@ -72,7 +72,7 @@ The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read 
 | Profile | When | Counts |
 | --- | --- | --- |
 | `quick` | Local default | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci` | Every CI test job (`test.yml` and `intake-database.yml`); `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
+| `ci` | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml`; `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
 | `deep` | `deep.yml`: nightly, on demand, and on pull requests that change the kit or the workflow | Ten times `ci` |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.

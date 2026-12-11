@@ -251,13 +251,13 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Outcome:
   - One package holds the profiles, the sequence module, the common helpers, owned-resource disposal and the fake pool, and existing duplicates use it.
-  - Every CI test job except `deep.yml` runs today's counts, pinned per harness, while the local default runs fewer.
+  - The profiled CI jobs (`test.yml`'s Frontend and Intake jobs, `intake-database.yml`) run today's counts, pinned per harness, while the local default runs fewer.
   - The synthetic lead's sequence test no longer runs its whole loop inside one 60 s test.
   - A nightly deep run exists, with time budgets.
 
 - Scope and approach:
   - New workspace package `test-kit/`, as in the design, with the `ci` count table copied from task 1.1.4.
-  - `TEST_PROFILE=ci` set in every CI test job except `deep.yml`, which sets `deep`: `test.yml` and every `intake-database.yml` shard.
+  - `TEST_PROFILE=ci` set in `test.yml`'s Frontend and Intake contracts and HTTP jobs and in every `intake-database.yml` shard. `deep.yml` sets `deep`.
   - Each harness logs the (variant ID, seed, steps) tuples it executed; the variant ID covers every scenario-changing input, such as `labelOnly`.
   - Duplicates migrated: `sha`, `freePort`, `until` and the hand-rolled pools.
   - The existing `ownedResources` helper moved into the kit unchanged. Its regression file stays in the intake fast tier with its import redirected, and the kit's own tests become a step in `Test / Intake contracts and HTTP`. The files listed in #425 move onto the kit's helper.

@@ -1430,3 +1430,10 @@ One blocking finding and two Low findings, all fixed:
   - Kit 39/39, and both typechecks pass.
 
 The loop is capped. This commit gets a confirming review of its own diff only.
+
+### PR-D round 7 (2026-12-11, GPT-6.2 Sol, confirming review of `785566c6` only)
+
+No blocking findings, so the loop has converged. It made two Low findings:
+
+- **The profile docs still said "every CI test job".** `test.yml`'s Backend job and `lint.yml`'s audits set no profile. The wording in `TESTING.md`, `design.md` and `tasks.md` now names the profiled jobs: `test.yml`'s Frontend and Intake contracts and HTTP jobs, and `intake-database.yml`. This is a docs-only fix.
+- **The `sleeper` fallback reports a failed spawn twice.** Filed as #732 (Testing, Low).

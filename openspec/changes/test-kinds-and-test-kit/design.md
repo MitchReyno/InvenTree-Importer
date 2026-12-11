@@ -253,14 +253,14 @@ Rejected:
 | Profile | When | Counts |
 | --- | --- | --- |
 | `quick` | Local default | About a tenth of `ci`, at least a handful of seeds |
-| `ci` | Every CI test job except `deep.yml` | Exactly today's counts, per test and per loop: seeds, steps, cases and modes |
+| `ci` | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml` | Exactly today's counts, per test and per loop: seeds, steps, cases and modes |
 | `deep` | `deep.yml`, nightly and on demand | Ten times `ci`, with an explicit time budget per job |
 
 - **Selection.**
   - `TEST_PROFILE` selects the profile.
   - When it is unset, the profile is `ci` if `CI` is set and `quick` otherwise.
   - An unknown value fails the run.
-  - Every CI test job except `deep.yml` also sets `TEST_PROFILE=ci` explicitly: `test.yml` intake and frontend, and all `intake-database.yml` shards. `deep.yml` sets `TEST_PROFILE=deep`.
+  - `TEST_PROFILE=ci` is also set explicitly in `test.yml`'s Frontend and Intake contracts and HTTP jobs and in every `intake-database.yml` shard. `deep.yml` sets `TEST_PROFILE=deep`.
 - **Pinned counts.** The `ci` counts are written as a table in the kit, one row per harness, copied from task 1's baseline. They are not derived from a formula.
 - **Logged counts.** Each harness logs the tuples it actually executed: a stable variant ID, seed and step count. The variant ID names every input that changes the generated scenario, so the synthetic lead's `[6, false]` and `[6, true]` (`labelOnly`, `synthetic-lead.test.ts:5121–5126`) are different variants. Task 4 compares the executed tuples from a CI run with the baseline's tuples for every harness, not only totals or test names.
 - **Explicit seed overrides still win.** `SEQUENCE_SEED` replays one seed and no longer overrides the count (the quirk at `synthetic-lead.test.ts:5118`).
