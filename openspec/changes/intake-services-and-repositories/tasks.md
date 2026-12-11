@@ -190,7 +190,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 6. `processing` without `match`
 
 - PR delivery: PR-F.
-- Outcome: `processing`'s tables outside `match` are reached, for single-owner statements, through processing repositories and services. `agents`' writes to processing tables (`handlers.ts`, `question-dedupe.ts`, `lot-delivery.ts`, `group-turn.ts`) go through processing services.
+- Outcome: `processing`'s tables outside `match` are reached, for single-owner statements, through processing repositories and services. `agents`' single-owner writes to processing tables (`handlers.ts`, `question-dedupe.ts`, `lot-delivery.ts`, `group-turn.ts`) go through processing services, and their joined writes to processing tables, such as the `processing_proposal_match` insert that calls `processing_match_binding()`, move into processing repositories in this PR as the written table's owner.
 - Scope and approach:
   - The standard owner move for `processing`, outside `processing/match`.
   - Likely aggregates: jobs, attempts, questions, proposals, messages, inputs and currentness.
