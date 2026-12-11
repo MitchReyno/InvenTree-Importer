@@ -100,12 +100,13 @@ export function QuestionFigureDialog({
     : figureAspect(figure)
   const marks = figure.marks ?? []
   const page = pageBadge(figure)
-  // Each picture's stage starts at Fit, so its zoom does too, even on a picture shown before.
-  const [zoom, setZoom] = useKeyedState(String(shown), AT_FIT)
+  const content = fitted(stageSize, aspect.width / aspect.height)
+  // Each picture's stage starts at Fit, so its zoom does too, even on a picture shown before; so
+  // does a stage that lost its box and got it back.
+  const [zoom, setZoom] = useKeyedState(`${shown}:${content !== null}`, AT_FIT)
   const percent = Math.round(zoom.shown * 100)
   const announced = Math.round(zoom.settled * 100)
   const zoomed = zoom.shown > FIT
-  const content = fitted(stageSize, aspect.width / aspect.height)
 
   function showZoom(next: number) {
     setZoom((current) => ({ ...current, shown: next }))

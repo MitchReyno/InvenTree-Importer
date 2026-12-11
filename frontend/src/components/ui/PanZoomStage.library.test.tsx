@@ -101,7 +101,8 @@ function setup() {
   const onSettle = vi.fn((settled: number) => {
     published.push({ settled, applied: applied().scale })
   })
-  render(
+
+  const ui = () => (
     <PanZoomStage
       ref={handle}
       role="group"
@@ -117,9 +118,11 @@ function setup() {
       data-testid="stage"
     >
       <img alt="picture" src="data:," />
-    </PanZoomStage>,
+    </PanZoomStage>
   )
-  return { handle, onSettle, published }
+
+  const view = render(ui())
+  return { handle, onSettle, published, rerender: () => view.rerender(ui()) }
 }
 
 /** A double-click as a browser sends it: two presses and releases, then `dblclick`. */
@@ -234,7 +237,7 @@ test('a ctrl+scroll just after a scroll pan keeps the point under the pointer', 
 })
 
 test('a mouse drag along the top edge pans, even when its first move heads into the edge', async () => {
-  const { handle } = setup()
+  const { handle, rerender } = setup()
   await wait(50)
   act(() => handle.current?.step(1))
   await wait(400)
@@ -248,6 +251,9 @@ test('a mouse drag along the top edge pans, even when its first move heads into 
   const top = applied()
   expect(top).toMatchObject({ scale: 2, y: 0 })
   fireEvent.mouseDown(picture(), { button: 0, buttons: 1, clientX: 250, clientY: 200 })
+  // A render before the first move, such as a sharper image loading, gives the library new props.
+  rerender()
+  await wait(1)
   // A slight downward start, which the top edge blocks, then sideways.
   fireEvent.mouseMove(window, { buttons: 1, clientX: 250, clientY: 203 })
   fireEvent.mouseMove(window, { buttons: 1, clientX: 190, clientY: 203 })

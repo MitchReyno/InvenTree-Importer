@@ -192,8 +192,12 @@ export function EvidenceViewer({
     railPlacement = beside ? 'beside' : 'below'
   }
   const contentKey = page ? `${page.preview_id}:${loadAttempt}` : ''
-  // Each mount of the stage starts at Fit, so its zoom does too, even on a page it showed before.
-  const [zoom, setZoom] = useKeyedState(`${contentKey}:${beside}`, AT_FIT)
+  // Each mount of the stage, and of its picture, starts at Fit, so its zoom does too, even on a
+  // page it showed before.
+  const [zoom, setZoom] = useKeyedState(
+    `${contentKey}:${beside}:${fit !== null && !failed}`,
+    AT_FIT,
+  )
   // The browser picks its source by the settled zoom's step, so a zoom refetches once it ends.
   const loadedLevel = loaded?.key === contentKey ? loaded : null
   const requested = loadedLevel?.capped

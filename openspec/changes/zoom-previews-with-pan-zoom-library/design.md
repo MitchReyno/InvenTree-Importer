@@ -79,7 +79,7 @@ Not observable headless, so checked by hand and listed in the PR:
 | `minScale`, `maxScale` | The preview's range | |
 | `zoomAnimation.size` | `0` | No overshoot past the range |
 | `wheel.disabled`, `trackPadPanning` | On, on | Plain wheels pan; ctrl-wheel is ours (O4, O5) |
-| `panning` | Primary button only; `releaseAtBounds` on for touch only: the controller sets `instance.setup.panning.releaseAtBounds` from capture-phase `touchstart` (on) and `mousedown` (off) listeners on the stage, before the library sees the press, since the prop is one flag for both | Touch at Fit scrolls the page (O13); a mouse drag along an edge whose first move heads into it still pans |
+| `panning` | Primary button only; `releaseAtBounds` on for touch only: the controller keeps the last press's kind, from capture-phase `touchstart` (on) and `mousedown` (off) listeners that run before the library sees the press, and writes it to `instance.setup.panning.releaseAtBounds` then and after every render, since the library rebuilds its setup from props (2612, 3378) and the prop is one flag for both | Touch at Fit scrolls the page (O13); a mouse drag along an edge whose first move heads into it still pans |
 | `doubleClick` | `mode: 'toggle'`, `step: 1` | Fit ↔ 200 %, eased (O7) |
 | `keyboard` | Off | Keys are ours (O12) |
 | `pinch` | On | Touch pinch (O14) |
@@ -126,7 +126,7 @@ The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading
 | --- | --- | --- |
 | Ctrl-wheel gesture | Its first moving event the stage owns | 200 ms after its last moving event, on the stage or off it, sideways ones included |
 | Frame zoom | A wheel or Safari event composing a pending target | The library applying or cancelling it (the `setTransform` promise), or the first frame the library has no animation (a drag's release drops one without resolving it) |
-| Safari pinch | `gesturestart` | `gestureend` |
+| Safari pinch | `gesturestart` | `gestureend`, or a window blur, which may take the `gestureend` with it |
 | Touch pinch | `onPinchStart` | `onPinchStop`, or a touch cancel |
 | A library zoom pair (a double-click or double-tap, its inner reset, Fit's reset) | `onZoomStart` | One `onZoomStop`, which comes on a timer (O16); stops retire the open pairs oldest first, since an inner reset's stop can come before its double-click's |
 | A button or key step, or Fit | Our `setTransform` or `resetTransform` call | Its promise resolving, or the first frame the library has no animation (a drag's release drops one without resolving it) |
@@ -187,12 +187,13 @@ No server, contract or stored state changes. Client state:
 | Submitted zoom target | The last frame's target, which the library applies on a later frame (`handleSetupAnimation`, 123–162) | The frame callback | Its animation's promise (applied, or cancelled by a newer animation or the library's own gesture); a button, key or Fit; the remount | The next zoom event's base | An event never composes from a scale the library is about to replace |
 | Open library zoom pairs | How many of the library's zoom starts (Fit's reset, a double-click, its inner reset) have no stop yet | `onZoomStart` | Each `onZoomStop` retires the oldest; the remount | `onZoomStop` | Each start is one zoom activity; one stop ends one, not necessarily its own, which the settle doesn't need since it waits for none to be open |
 | Last loaded level | The request level of the last source that loaded for the page and retry | The image's `load` | A new page or retry | The viewer's request; `onError` | An upgrade failure never hides a loaded image |
-| Shown zoom | The latest scale | `onTransform` | The remount; the parent keeps it per mount (`useKeyedState`), so a page or picture shown again starts at Fit | The label; the buttons | Equals the library's scale as of the last frame |
+| Shown zoom | The latest scale | `onTransform` | The remount; the parent keeps it per mount of the library (`useKeyedState`, keyed on the content and whether the stage has a box for it), so a page or picture shown again, or a stage that lost its box and got it back, starts at Fit | The label; the buttons | Equals the library's scale as of the last frame |
 | Zoom activities | The zoom activities under way (D3) | Each begin in D3 | Each end in D3; the remount and unbind end them all without settling | The settle | The zoom settles only when none is under way, once per quiet spell |
 | Settled zoom | The applied zoom once every activity has ended, snapped at the ends | D3's settle | Reset to 1 on the remount, kept per mount like the shown zoom | `requestZoom`; the announcement | Equals the library's scale when it was published |
 | Wheel gesture | Owner and last moving time | A gesture's first moving event over the stage | A new gesture; new content marks it spent | D2 | One owner per gesture; `native` events never reach the library; `zoom` and `pan` events are always prevented; a spent gesture's events are prevented and applied to nothing |
 | Zoom holder | The window listener while a ctrl-wheel gesture or a Safari pinch is the preview's | The gesture's first event; `gesturestart` | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage, which also put off the gesture's settle; a Safari pinch's twin wheel events | Bound only during a `zoom` or `spent` gesture or a Safari pinch; the gesture settles once, after its last event wherever it lands; a spent gesture's events zoom nothing |
-| Safari pinch | The scale at `gesturestart`; the twin window | `gesturestart` | 200 ms after `gestureend`; disabled; unmount | `gesturechange`; D2's ctrl-wheel path; the holder, which stays bound while it is open | One zoom path per pinch |
+| Safari pinch | The scale at `gesturestart`; the twin window | `gesturestart` | 200 ms after `gestureend`; at once on a window blur, with no twin window, since no twins follow it; disabled; unmount | `gesturechange`; D2's ctrl-wheel path; the holder, which stays bound while it is open | One zoom path per pinch |
+| Press kind | Whether the last press on the stage was a touch, which alone hands a pan at a resting bound to the page | Capture-phase `touchstart` and `mousedown` on the stage | Never; the next press overwrites it | `applyInputMode`, at the press and after every render, which writes it to the library's `releaseAtBounds` | The library's flag matches the press under way when its first move reads it |
 
 **Failure behavior:**
 

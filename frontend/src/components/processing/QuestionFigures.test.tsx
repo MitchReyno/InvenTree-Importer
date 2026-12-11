@@ -305,6 +305,48 @@ test('the larger view names the picture and the question, why it is shown and it
   )
 })
 
+test('a stage that loses its box and gets it back shows Fit', async () => {
+  const size = { width: 600, height: 400 }
+  const restore = stubStage(size)
+  const resized: (() => void)[] = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resized.push(callback)
+      }
+
+      observe() {}
+
+      disconnect() {}
+    },
+  )
+
+  const resize = (width: number, height: number) => {
+    Object.assign(size, { width, height })
+    act(() => resized.forEach((callback) => callback()))
+  }
+
+  try {
+    const dialog = await openDialog()
+    const zoom = within(dialog).getByRole('group', { name: 'Zoom' })
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(within(zoom).getByText('150%')).toBeInTheDocument()
+    resize(0, 0)
+    resize(600, 400)
+    await settleLibrary()
+    expect(within(zoom).getByText('100%')).toBeInTheDocument()
+    expect(within(zoom).getByRole('button', { name: 'Zoom out' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  } finally {
+    vi.unstubAllGlobals()
+    restore()
+  }
+})
+
 test('zooms in and out from Fit, and Fit returns to the whole view', async () => {
   const restore = stubStage()
   try {
@@ -629,14 +671,14 @@ test('a tall picture alone is capped in height and centred, its marks over it', 
 })
 
 /** Gives the dialog's stage a size: jsdom lays nothing out, so a wheel would never be over it. */
-function stubStage() {
+function stubStage(size = { width: 600, height: 400 }) {
   const restorers = (['clientWidth', 'clientHeight'] as const).map((name) => {
     const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)
     Object.defineProperty(HTMLElement.prototype, name, {
       configurable: true,
       get(this: HTMLElement) {
         if (this.matches('[data-testid="figure-stage"]')) {
-          return name === 'clientWidth' ? 600 : 400
+          return name === 'clientWidth' ? size.width : size.height
         }
         return (original?.get?.call(this) as number | undefined) ?? 0
       },

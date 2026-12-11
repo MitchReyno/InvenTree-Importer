@@ -57,6 +57,8 @@ export interface PanZoomController {
   }
   /** Refreshes the cursor when something other than a transform changes it. */
   refresh: () => void
+  /** Puts back the last press's input mode, after the library has taken new props. */
+  applyInputMode: () => void
 }
 
 /** Button and key zooms ease over this long. */
@@ -105,6 +107,8 @@ export function createPanZoomController(
   let snapping = false
   // Set when a snap was due during a drag; the drag's end settles again.
   let settleAfterDrag = false
+  // Whether the last press was a touch, which alone hands a pan at a bound to the page.
+  let releasesAtBounds = true
   // Our own setTransform and resetTransform animations still running.
   let ownAnimations = 0
   // The library's zoom start/stop pairs still open, oldest first: every start gets exactly one
@@ -580,17 +584,20 @@ export function createPanZoomController(
    * the library sees the press, which reads its setup on the first move.
    */
   function handleMousePress() {
-    releaseAtBounds(false)
+    releasesAtBounds = false
+    applyInputMode()
   }
 
   function handleTouchPress() {
-    releaseAtBounds(true)
+    releasesAtBounds = true
+    applyInputMode()
   }
 
-  function releaseAtBounds(release: boolean) {
+  /** Sets the library's flag from the last press; the library rebuilds it on each props update. */
+  function applyInputMode() {
     const setup = library()?.instance.setup
     if (setup) {
-      setup.panning.releaseAtBounds = release
+      setup.panning.releaseAtBounds = releasesAtBounds
     }
   }
 
@@ -791,6 +798,7 @@ export function createPanZoomController(
     fit,
     key,
     refresh,
+    applyInputMode,
     library: {
       onTransform: (state) => {
         if (state.scale !== shown.zoom && ownAnimations === 0 && activities.size === 0) {

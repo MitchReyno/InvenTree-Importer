@@ -308,6 +308,16 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *Reset on remount*: the reset effect now also depends on `mounted`, so it runs when the content loses its box and when it gets one back. It already ran on every key change, and a reset with nothing under way is harmless.
   - *Blur ending a Safari pinch* goes through the same steps as `handleGestureEnd`, flush and end, except that it doesn't hold the trailing twin window, since no twins follow a blur.
 
+- **2026-12-11T19:20+11:00, PR-A review round 9 (f982f83f, Codex GPT-6.2-Sol):** one blocking finding and two non-blocking. Codex found nothing new in the activity pairing on the normal desktop paths.
+  1. **A render between a press and its first move undid the mouse-edge fix.** The library rebuilds its setup from props on each update (2612, 3378), putting `releaseAtBounds` back on, so a sharper image loading as the operator pressed could still end the drag. The controller now keeps the last press's kind and writes it after every render as well as at the press (D1's table; a "Press kind" state row). The real-library regression rerenders between the press and the first move.
+  2. *(Non-blocking, fixed)* When the dialog's stage lost its box and got it back, the controller reset but the parent's zoom state did not, so the label could say 200% at Fit. Both surfaces now key their zoom state on whether the stage has a box as well. A dialog regression, using a small `ResizeObserver` of the test's own, resizes the stage to nothing and back.
+  3. *(Non-blocking, fixed)* D3's Safari rows now name the blur end, which has no twin window.
+  - **Same class as round 8's first finding:** state of ours written into the library's setup must outlast the library's own rebuilds. The search for other writes into `instance.setup`, `instance.props` or other library fields found `releaseAtBounds` (now re-applied after renders), `wheelAnimationTimer` (cleared, never set, so a rebuild can't restore it) and none else.
+  - **Browser matrix (f982f83f plus these fixes):** Chrome 27/27; WebKit 23/24. The one failure is the key-scroll check (#708). Logging showed the ArrowDown reached the window unprevented, with focus on the stage, and the page scrolled in some WebKit runs and not in others. So the scroll is WebKit's own choice of scroller, not one our handlers block, and is left to #708's manual check in real Safari.
+- **2026-12-11T19:20+11:00, pre-review impact check for round 10:**
+  - *Press kind*: written by the two press listeners, read by `applyInputMode`, which runs at the press and after every commit of PanZoomStage. The library's own effect runs before ours in the same commit (child effects first), so ours writes last. The library also rebuilds setup in its init on a remount, and our effect runs after that commit too.
+  - *Zoom-state keys*: the dialog's key now depends on `content`, so it is computed before the state; the viewer's on `fit` and `failed`, both defined before it. A failed preview now also resets the viewer's zoom state, which matches the stage, since the stage is disabled with no content then.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

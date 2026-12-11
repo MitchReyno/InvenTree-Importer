@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -117,6 +118,12 @@ export function PanZoomStage({
   }, [controller, contentKey, mounted])
 
   useImperativeHandle(ref, () => ({ step: controller.step, fit: controller.fit }), [controller])
+
+  useEffect(() => {
+    // The library rebuilds its setup from props in its own passive effect, which runs before this
+    // one in the same commit; a press's input mode must outlast that until its first move.
+    controller.applyInputMode()
+  })
 
   useLayoutEffect(() => {
     const instance = library.current?.instance
