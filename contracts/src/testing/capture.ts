@@ -1,6 +1,6 @@
 import type { CaptureSnapshotDto } from '../capture.ts'
 import { CaptureSnapshot } from '../capture.ts'
-import { checked, checkedPart } from './checked.ts'
+import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { CaptureStepInput, checkEvents, raised } from './steps.ts'
 
@@ -15,6 +15,7 @@ export type CaptureNoteDto = CaptureSnapshotDto['notes'][number]
  * text (`note` in `capture/repository.ts`); the default is the batch's creation note.
  */
 export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNoteDto {
+  checkedArgument('CaptureNote', overrides)
   const note: CaptureNoteDto = checkedPart('CaptureNote', CaptureSnapshot.properties.notes.items, {
     id: TEST_IDS.note,
     subject_id: null,
@@ -78,6 +79,7 @@ function contributionKeyOf(lotId: string): string {
 
 /** One active operator lot with inherited quantity and location. */
 export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDto {
+  checkedArgument('CaptureLot', overrides)
   const id = overrides.id ?? TEST_IDS.lot
   return checkedPart('CaptureLot', CaptureSnapshot.properties.lots.items, {
     id,
@@ -130,6 +132,7 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
  * event, its note, and both defaults unset (`snapshot` in `capture/repository.ts`).
  */
 export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): CaptureSnapshotDto {
+  checkedArgument('CaptureSnapshot', overrides)
   // The creation note takes the batch's time, so a bad time is named as the batch's own.
   return checkedCapture({
     id: TEST_IDS.batch,

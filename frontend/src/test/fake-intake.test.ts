@@ -196,6 +196,7 @@ test('a handler sees the headers the client sent', async () => {
 
 const editBody = {
   method: 'POST',
+  headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ expected_revision: '1', change: { kind: 'settings', title: 'Renamed' } }),
 }
 
@@ -296,6 +297,7 @@ test('the read-only records lookup is never refused as update-required', async (
   await intake
     .fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}/records/existing/lookup`, {
       method: 'POST',
+      headers: { 'content-type': 'application/json' },
       body: '{}',
     })
     .catch(() => undefined)
@@ -477,11 +479,13 @@ test('without a database, a write meets the server guards before its 404', async
   intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
 
   const send = (headers: Record<string, string>) =>
-    intake.fetch(EDIT, { ...editBody, headers }).then(async (reply) => ({
-      status: reply.status,
-      code: ((await reply.json()) as { code: string }).code,
-      marked: reply.headers.get(UPDATE_REQUIRED_HEADER),
-    }))
+    intake
+      .fetch(EDIT, { ...editBody, headers: { ...editBody.headers, ...headers } })
+      .then(async (reply) => ({
+        status: reply.status,
+        code: ((await reply.json()) as { code: string }).code,
+        marked: reply.headers.get(UPDATE_REQUIRED_HEADER),
+      }))
 
   await expect(send({})).resolves.toEqual({ status: 403, code: 'access_denied', marked: null })
   await expect(send({ 'x-intake-csrf': csrf })).resolves.toEqual({
@@ -505,7 +509,11 @@ test('without a database, a write is refused once bootstrap reports setup requir
   await intake.fetch(`${origin}/api/v1/bootstrap`)
   const refused = await intake.fetch(EDIT, {
     ...editBody,
-    headers: { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) },
+    headers: {
+      ...editBody.headers,
+      'x-intake-csrf': csrf,
+      [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL),
+    },
   })
   expect(refused.status).toBe(403)
   intake.check()
@@ -522,7 +530,11 @@ test('a bootstrap released after a restart cannot change the CSRF token of the s
   const stale = intake.fetch(`${origin}/api/v1/bootstrap`)
   await vi.waitFor(() => expect(intake.requests).toHaveLength(1))
   intake.setPhase('no_database')
-  const headers = { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) }
+  const headers = {
+    ...editBody.headers,
+    'x-intake-csrf': csrf,
+    [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL),
+  }
   // The restarted server has issued this client no token yet.
   expect((await intake.fetch(EDIT, { ...editBody, headers })).status).toBe(403)
 
@@ -560,7 +572,7 @@ test('a reply header that cannot be sent fails the check', async () => {
 test('fetch(request, init) is checked with the body it sends', async () => {
   const intake = fakeIntake({ check: 'manual' })
   intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
-  const original = new Request(EDIT, { method: 'POST', body: editBody.body })
+  const original = new Request(EDIT, editBody)
 
   await intake.fetch(original, { ...editBody, body: JSON.stringify({ change: 5 }) })
   expect(() => intake.check()).toThrow(/invalid request: POST \/api\/v1\/batches\/\{id\}\/edits/)
@@ -648,4 +660,23 @@ test('a relative URL resolves against the page for reads and commands', async ()
     expected_revision: '1',
     change: { kind: 'settings', title: 'A' },
   })
+})
+
+test('a command body sent without the JSON content type fails the check, as the server refuses it', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches', () => captureSnapshot())
+  await intake.fetch(`${origin}/api/v1/batches`, {
+    method: 'POST',
+    body: JSON.stringify({ title: 'Packets', note: '' }),
+  })
+  expect(() => intake.check()).toThrow(
+    /invalid request: POST \/api\/v1\/batches BatchCreate content-type text\/plain/,
+  )
+})
+
+test('without a database, a bootstrap reply other than a 200 body fails the check', async () => {
+  const intake = fakeIntake({ phase: 'no_database', check: 'manual' })
+  intake.on('GET /api/v1/bootstrap', () => fail(503, 'readiness_unavailable', 'wait'))
+  await intake.fetch(`${origin}/api/v1/bootstrap`).catch(() => undefined)
+  expect(() => intake.check()).toThrow(/bootstrap 503 with no database, not a 200 Bootstrap/)
 })

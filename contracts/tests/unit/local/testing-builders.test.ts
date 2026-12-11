@@ -323,9 +323,39 @@ test('batchRecords refuses a misspelt option and a lot group that is not a Map',
     () => batchRecords(capture, { lotGroups: {} as never }),
     /RecordsOptions refuses the built value: \/lotGroups/,
   )
-  assert.doesNotThrow(() =>
-    batchRecords(capture, { datasheetSubjects: [lot], lotGroups: new Map() }),
+  assert.throws(
+    () => batchRecords(capture, { lotGroups: new Map([[lot, testId('6', 1)]]) as never }),
+    /RecordsOptions \/lotGroups .* refuses the built value: \/ids/,
   )
+  assert.throws(
+    () => batchRecords(capture, { lotGroups: new Map([['x', [testId('6', 1)]]]) }),
+    /RecordsOptions \/lotGroups x refuses the built value: \/lot/,
+  )
+  assert.doesNotThrow(() =>
+    batchRecords(capture, {
+      datasheetSubjects: [lot],
+      lotGroups: new Map([[lot, [testId('6', 1)]]]),
+    }),
+  )
+})
+
+test('a builder refuses an overrides or options argument that is not an object', () => {
+  const capture = twoLots()
+  const refusals: [string, () => unknown][] = [
+    ['CaptureNote', () => captureNote(null as never)],
+    ['CaptureLot', () => captureLot([] as never)],
+    ['CaptureSnapshot', () => captureSnapshot(null as never)],
+    ['Bootstrap', () => bootstrapReply(null as never)],
+    ['ProcessingJob', () => processingJob([] as never)],
+    ['ProcessingSnapshot', () => processingSnapshot(capture, null as never)],
+    ['SessionHistoryAttempt', () => sessionAttempt(null as never)],
+  ]
+  for (const [label, build] of refusals) {
+    assert.throws(build, new RegExp(`^Error: ${label} refuses the built value: / is not an object`))
+  }
+  assert.throws(() => liveReady(null as never), /LiveReads refuses the built value/)
+  assert.throws(() => liveChanged(capture, null as never), /LiveTopics refuses the built value/)
+  assert.doesNotThrow(() => liveReady([]))
 })
 
 test('liveReady takes one read per batch, as the server sends one head each', () => {

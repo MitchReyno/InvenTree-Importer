@@ -228,18 +228,21 @@ function noDatabaseReply(method: string, path: string): Reply {
   }
 }
 
-async function bodyOf(input: RequestInfo | URL, init?: RequestInit): Promise<unknown> {
-  // `fetch(request, init)` sends `init`'s body when it gives one, as the browser does.
+/** The body and headers the browser would send: `init` overrides a `Request`'s own, as fetch does. */
+async function sentOf(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<{ body: unknown; headers: Headers }> {
   const request =
     input instanceof Request ? new Request(input.clone(), init) : new Request(input, init)
   const text = await request.text()
   if (!text) {
-    return undefined
+    return { body: undefined, headers: request.headers }
   }
   try {
-    return JSON.parse(text)
+    return { body: JSON.parse(text), headers: request.headers }
   } catch {
-    return text
+    return { body: text, headers: request.headers }
   }
 }
 
@@ -393,6 +396,12 @@ export function fakeIntake(
           return given
         }
         if (request.path === '/api/v1/bootstrap') {
+          // The server always answers bootstrap with a 200 body (`api/server.ts`).
+          if (isReply(given) && given.status !== 200) {
+            const problem = `invalid reply: GET /api/v1/bootstrap ${given.status} with no database, not a 200 Bootstrap`
+            problems.push(problem)
+            throw new Error(`fake_intake_invalid_reply: ${problem}`)
+          }
           return isReply(given) ? given : checkedReply(request, given)
         }
       }
@@ -436,15 +445,16 @@ export function fakeIntake(
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const template = templateOf(method, url.pathname)
     const route = routeOf(method, url.pathname)
+    // A string or URL input is read at its resolved URL, as the browser resolves it.
+    const sent = await sentOf(input instanceof Request ? input : url, init)
     const request: FakeRequest = {
       method,
       path: url.pathname,
       template,
       params: {},
       query: url.searchParams,
-      // A string or URL input is read at its resolved URL, as the browser resolves it.
-      body: await bodyOf(input instanceof Request ? input : url, init),
-      headers: new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)),
+      body: sent.body,
+      headers: sent.headers,
       history,
     }
     requests.push(request)
@@ -455,7 +465,12 @@ export function fakeIntake(
         `invalid request: ${method} ${template} ${operation.requestSchema} body missing`,
       )
     } else if (operation?.requestSchema) {
-      const refused = contractProblem(operation.requestSchema, request.body)
+      // The server parses only JSON bodies; any other media type is refused with 400 (`installContracts`).
+      const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+      const refused =
+        media === 'application/json'
+          ? contractProblem(operation.requestSchema, request.body)
+          : `content-type ${media ?? 'absent'}, not application/json`
       if (refused) {
         problems.push(
           `invalid request: ${method} ${template} ${operation.requestSchema} ${refused}`,

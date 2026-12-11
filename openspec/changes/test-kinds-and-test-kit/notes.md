@@ -2312,3 +2312,31 @@ Removing each fix made a test fail.
 - **`live.ts`.** Read by the builder tests.
 - **`fake-intake.ts`.** Read by frontend tests through `fakeIntake`.
 - **Checks run.** Full frontend and contracts.
+
+### PR-E round 25 (2026-12-12, GPT-6.2 Sol, reviewed `3eaaace3f`)
+
+Four blocking findings, all fixed.
+
+- **#1, content type.** A command body sent without the JSON content type passed the fake, but the server refuses it with 400. The server parses only `application/json` (`installContracts`).
+  - The fake now builds the request once, takes the headers and body from that request, and fails a command whose media type is not `application/json`.
+  - Old fake tests that sent commands without the header were fixed. Binary routes cannot be registered on the fake, so every schema-bearing operation is JSON.
+- **#2, `lotGroups` entries.** Each `lotGroups` key is now checked as an ID, and each value as an array of IDs.
+- **#3, no-database bootstrap.** With no database, a bootstrap handler's non-200 reply now fails the check. The server always answers bootstrap with a 200 body (`api/server.ts`). `raw(...)` stays the way past this check.
+- **#4, override containers.** A shared helper, `checkedArgument`, refuses a `null`, array or primitive overrides argument in every override builder. `liveReady` checks its reads array whole, and `liveChanged` checks its topics.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 26
+
+- **Content type with parameters.** A content type with a charset parameter, or in another case, is accepted, as the server's Fastify media-type parsing accepts it.
+- **Fixtures without a content type.** The full frontend suite was run to find app fixtures that post without one; the real client always sets it.
+- **Online bootstrap failures.** Online, a bootstrap `fail(...)` stays allowed, as for any route's error reply. This is unchanged.
+- **Valid override objects.** These still pass the new argument check, and the existing builder tests cover them.
+
+### PR-E impact check before round 26
+
+- **`checked.ts`.** The new export is used by `capture.ts`, `server.ts`, `processing.ts` and `session.ts`.
+- **`live.ts`.** Now imports `LiveTopic`.
+- **`records.ts`.** Adds `LotGroup`.
+- **`fake-intake.ts`.** `bodyOf` was replaced by `sentOf`. Its only reader is `serve`.
+- **Checks run.** The full frontend suite and contracts.

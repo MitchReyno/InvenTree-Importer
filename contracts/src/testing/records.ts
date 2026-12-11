@@ -7,6 +7,8 @@ import { projectRecords, type RecordsInput } from '../records-projection.ts'
 import { Id, PositivePk } from '../scalars.ts'
 import { checked, checkedPart } from './checked.ts'
 
+const LotGroup = Type.Object({ lot: Id, ids: Type.Array(Id) })
+
 /** Every option `projectRecords` takes besides the Capture read, closed so a misspelt one is refused. */
 const RecordsOptions = Type.Object(
   {
@@ -51,8 +53,14 @@ export function batchRecords(
   checked('CaptureSnapshot', capture)
   checkedPart('RecordsOptions', RecordsOptions, input)
   const groups = input.lotGroups
-  if (groups !== undefined && groups !== null && !(groups instanceof Map)) {
-    throw new Error('RecordsOptions refuses the built value: /lotGroups')
+  if (groups !== undefined && groups !== null) {
+    if (!(groups instanceof Map)) {
+      throw new Error('RecordsOptions refuses the built value: /lotGroups')
+    }
+    // Each lot maps to the evidence groups that set its location.
+    for (const [lot, ids] of groups) {
+      checkedPart(`RecordsOptions /lotGroups ${String(lot)}`, LotGroup, { lot, ids })
+    }
   }
   return checked(
     'BatchRecords',

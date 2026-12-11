@@ -1,5 +1,5 @@
 import type { LiveCursorDto, LiveFrameDto, LiveTopicDto } from '../live.ts'
-import { LIVE_PROTOCOL } from '../live.ts'
+import { LIVE_PROTOCOL, LiveTopic } from '../live.ts'
 import { Type } from '@sinclair/typebox'
 import { CursorSequence, Id } from '../scalars.ts'
 import { checked, checkedPart } from './checked.ts'
@@ -25,6 +25,7 @@ const ReadyOptions = Type.Object(
  */
 export function liveChanged(read: StreamRead, topics: readonly LiveTopicDto[]): LiveFrameDto {
   checkedPart('StreamRead', StreamReadInput, read)
+  checkedPart('LiveTopics', Type.Array(LiveTopic), topics)
   return checked('LiveFrame', {
     type: 'changed',
     protocol: LIVE_PROTOCOL,
@@ -44,7 +45,7 @@ export function liveReady(
   options: { truncated?: boolean; history_id?: string } = {},
 ): LiveFrameDto {
   checkedPart('LiveReadyOptions', ReadyOptions, options)
-  reads.forEach((read) => checkedPart('StreamRead', StreamReadInput, read))
+  checkedPart('LiveReads', Type.Array(StreamReadInput), reads)
   // The server sends one head per batch, each on its own stream (`live/projection.ts`).
   for (const key of [(read: StreamRead) => read.cursor.stream_id, batchOf]) {
     const named = reads.map(key)

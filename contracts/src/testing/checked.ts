@@ -22,6 +22,17 @@ const partValidators = new WeakMap<TSchema, ValidateFunction>()
  * `checked` for a shape that is part of a contract but not a named one, validated as the named
  * contracts are (string lengths count code points, as the server's do).
  */
+/**
+ * Refuses an overrides or options argument that is not a plain object, so `null`, an array or a
+ * primitive is named rather than spread as no overrides.
+ */
+export function checkedArgument<T>(label: string, value: T): T {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${label} refuses the built value: / is not an object`)
+  }
+  return value
+}
+
 export function checkedPart<T>(label: string, schema: TSchema, value: T): T {
   let validate = partValidators.get(schema)
   if (!validate) {

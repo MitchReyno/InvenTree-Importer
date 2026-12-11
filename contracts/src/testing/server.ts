@@ -1,7 +1,7 @@
 import type { BootstrapDto } from '../index.ts'
 import { Bootstrap } from '../index.ts'
 import { Type } from '@sinclair/typebox'
-import { checked, checkedPart } from './checked.ts'
+import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 
 /**
@@ -32,6 +32,7 @@ export function bootstrapReply(
   overrides: Partial<BootstrapDto> = {},
   options: { database?: boolean } = {},
 ): BootstrapDto {
+  checkedArgument('Bootstrap', overrides)
   checkedPart('BootstrapOptions', BootstrapOptions, options)
   const database = options.database ?? true
   const reply: BootstrapDto = {

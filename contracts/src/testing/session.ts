@@ -1,6 +1,6 @@
 import { SessionHistoryAttempt, type SessionHistoryAttemptDto } from '../sessions.ts'
 import { Type } from '@sinclair/typebox'
-import { checkedPart } from './checked.ts'
+import { checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { continuationFor } from './vectors/continuation.ts'
 
@@ -8,6 +8,7 @@ import { continuationFor } from './vectors/continuation.ts'
 export function sessionAttempt(
   overrides: Partial<SessionHistoryAttemptDto> = {},
 ): SessionHistoryAttemptDto {
+  checkedArgument('SessionHistoryAttempt', overrides)
   return checkedPart('SessionHistoryAttempt', SessionHistoryAttempt, {
     id: TEST_IDS.attempt,
     number: 1,
