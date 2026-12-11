@@ -99,6 +99,7 @@ export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDt
 function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   // The contract first, so a malformed field is named before the rules below read it.
   checked('CaptureSnapshot', value)
+  refuseRepeatedRows(value)
   // A batch is created empty at revision 1; adding a lot or Part raises it (`capture/repository.ts`).
   if (value.revision === '1' && (value.lots.length > 0 || value.parts.length > 0)) {
     throw new Error('CaptureSnapshot refuses the built value: /revision holds subjects at creation')
@@ -158,6 +159,19 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
     cursor: { stream_id: TEST_IDS.stream, sequence: '1' },
     ...overrides,
   })
+}
+
+/** Note and observation IDs are primary keys (`migrations/0002_capture.sql`), so a read lists each once. */
+function refuseRepeatedRows(read: CaptureSnapshotDto): void {
+  for (const field of ['notes', 'observations'] as const) {
+    const ids = (read[field] as readonly { id: string }[]).map((row) => row.id)
+    const repeated = ids.find((id, index) => ids.indexOf(id) !== index)
+    if (repeated) {
+      throw new Error(
+        `CaptureSnapshot refuses the built value: /${field} ${repeated} is listed twice`,
+      )
+    }
+  }
 }
 
 /** Fields an edit's content leaves out: the counters, and inventory observations, which raise no revision. */

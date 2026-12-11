@@ -216,6 +216,62 @@ test('a step keeps every earlier note and observation unchanged, as the database
   assert.doesNotThrow(() => nextCapture(observed, { events: 1, batch: 1 }, (read) => read))
 })
 
+test('a read lists each note and observation once, as their primary keys require', () => {
+  const lots = twoLots()
+  const observation = {
+    id: testId('b', 1),
+    model: 'part' as const,
+    pk: '7',
+    target_context_id: TEST_IDS.targetContext,
+    label: 'Resistor',
+    observed_at: lots.updated_at,
+  }
+  const observed = nextCapture(lots, { events: 1 }, (read) => ({
+    ...read,
+    observations: [observation],
+  }))
+  assert.throws(
+    () =>
+      nextCapture(observed, { events: 0 }, (read) => ({
+        ...read,
+        observations: [{ ...observation, pk: '8' }, ...read.observations],
+      })),
+    /\/observations .* is listed twice/,
+  )
+  assert.throws(
+    () =>
+      nextCapture(observed, { events: 1, batch: 1 }, (read) => ({
+        ...read,
+        notes: [{ ...read.notes[0], text: 'copied' }, ...read.notes],
+      })),
+    /\/notes .* is listed twice/,
+  )
+  assert.throws(
+    () => nextCapture({ ...observed, observations: [observation, observation] }, { events: 0 }),
+    /\/observations .* is listed twice/,
+  )
+  assert.throws(
+    () => captureSnapshot({ notes: [captureNote(), captureNote()] }),
+    /\/notes .* is listed twice/,
+  )
+  assert.doesNotThrow(() =>
+    nextCapture(observed, { events: 1 }, (read) => ({
+      ...read,
+      observations: [...read.observations, { ...observation, id: testId('b', 2), pk: '8' }],
+    })),
+  )
+})
+
+test('Processing and Records builders check the Capture read before projecting it', () => {
+  for (const capture of [
+    { ...twoLots(), lots: undefined as never },
+    { ...twoLots(), title: undefined as never },
+  ]) {
+    assert.throws(() => processingSnapshot(capture), /CaptureSnapshot refuses the built value/)
+    assert.throws(() => batchRecords(capture), /CaptureSnapshot refuses the built value/)
+  }
+})
+
 test('a builder checks what the caller supplies before deriving from it', () => {
   assert.throws(
     () => captureSnapshot({ actor_id: 'not-a-uuid' }),

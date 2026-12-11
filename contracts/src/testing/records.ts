@@ -1,7 +1,8 @@
 import type { CaptureSnapshotDto } from '../capture.ts'
 import type { BatchRecordsDto } from '../records.ts'
 import { projectRecords, type RecordsInput } from '../records-projection.ts'
-import { checked } from './checked.ts'
+import { BatchMatch } from '../match.ts'
+import { checked, checkedPart } from './checked.ts'
 
 /**
  * The Records read the server would send for these reads: it runs the same projection the
@@ -11,6 +12,14 @@ export function batchRecords(
   capture: CaptureSnapshotDto,
   input: Partial<Omit<RecordsInput, 'capture'>> = {},
 ): BatchRecordsDto {
+  // Every value the caller supplies is checked before anything is derived from it.
+  checked('CaptureSnapshot', capture)
+  if (input.processing) {
+    checked('ProcessingSnapshot', input.processing)
+  }
+  if (input.match) {
+    checkedPart('BatchMatch', BatchMatch, input.match)
+  }
   return checked(
     'BatchRecords',
     projectRecords({ processing: undefined, lotGroups: null, ...input, capture }),

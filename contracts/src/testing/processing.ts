@@ -41,6 +41,8 @@ export function processingSnapshot(
   capture: CaptureSnapshotDto,
   overrides: Partial<Omit<ProcessingSnapshotDto, 'cursor' | 'capture_revision' | 'batch_id'>> = {},
 ): ProcessingSnapshotDto {
+  // Every value the caller supplies is checked before anything is derived from it.
+  checked('CaptureSnapshot', capture)
   const read: ProcessingSnapshotDto = checked('ProcessingSnapshot', {
     batch_id: capture.id,
     capture_revision: capture.revision,

@@ -2198,3 +2198,31 @@ Every fix has a mutation that fails a test. One test first let a mutation surviv
 
 - **`capture.ts` and `processing.ts`.** Their readers are unchanged. `contentOf` now goes through `sortedJson` with the same behaviour.
 - **`fake-intake.ts`.** It is read by frontend tests through `fakeIntake`. The full frontend suite was run.
+
+### PR-E round 21 (2026-12-12, GPT-6.2 Sol, reviewed `7a716a3aa`)
+
+Two blocking findings, both fixed.
+
+- **#1: duplicate IDs got past the unchanged-row rule.**
+  - The fix: `checkedCapture` refuses a note or observation ID listed twice, because the IDs are primary keys. Every built read and every step result goes through it, including duplicates carried in `before`.
+  - Mutations showed that extra checks inside the step add nothing, so I left them out.
+- **#2: the input-check class again.**
+  - Round 20's search looked at names (`overrides.`, `step.capture`) and missed `processingSnapshot` and `batchRecords`.
+  - This round I searched by parameter type: every exported builder in `contracts/src/testing` that takes a DTO the caller supplies.
+  - Results:
+    - **Now checked before they are read:** the Capture read in `processingSnapshot`, and the Capture read, Processing read and Match read in `batchRecords`.
+    - **Already checked:** the steps.
+    - **Not a builder:** `jobsProblem` and `bootstrapProblem` are the check helpers themselves.
+    - **Not a contract:** `lotGroups` is a Map.
+
+Removing each remaining fix made a test fail.
+
+### PR-E adversarial pass before round 22
+
+- **A valid but impossible Capture read passed to `processingSnapshot`.** `refuseImpossible` still runs, and a read with lots at revision 1 is not refused by the contract check. The domain rules are not applied to caller-supplied reads, and no listed rule promises they are.
+- **`batchRecords` given a Match read the schema refuses.** This is now named through `checkedPart`.
+
+### PR-E impact check before round 22
+
+- **Readers.** `records.ts` is used by the builder tests and the frontend Records tests. The full frontend suite was run.
+- **`capture.ts` and `processing.ts`.** Their readers are as in round 20.
