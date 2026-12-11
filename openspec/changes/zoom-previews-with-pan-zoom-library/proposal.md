@@ -11,7 +11,7 @@ Mitch asked on 2026-12-11 to replace the custom wheel zoom and drag pan with a l
 
 He also decided how a plain scroll behaves. A plain wheel or two-finger swipe over a preview **moves around** a zoomed picture, map style, and scrolls the page when there is nothing left to move. Zoom comes from a pinch, ctrl+scroll, a double-click or the buttons. This reverses the plain-wheel zoom built in `zoom-previews-by-wheel-and-drag`. The browser can't tell a mouse wheel from a two-finger swipe, so one of the two had to give way.
 
-The outcome: both previews zoom and pan with eased animation, momentum and touch gestures from a maintained library, keep the image quality and announcement rules they have now, and hand the wheel to the page whenever the preview has nothing to do with it.
+The outcome: both previews pan, fling, pinch and animate through a maintained library, with eased buttons and double-click and a pinch that follows the fingers, keep the image quality and announcement rules they have now, and hand the wheel to the page whenever the preview has nothing to do with it.
 
 ## Change identity and linked items
 
@@ -45,7 +45,7 @@ The outcome: both previews zoom and pan with eased animation, momentum and touch
 
 **In scope:**
 
-- adopting `react-zoom-pan-pinch` in both previews, with eased zoom for the wheel, the buttons and a double-click, drag momentum, and touch pinch and pan;
+- adopting `react-zoom-pan-pinch` in both previews, for rendering, panning, drag momentum, touch pan and pinch, and eased animation of the buttons and double-click;
 - the new plain-scroll rule (pan, then hand over to the page) and pinch or ctrl+scroll zoom;
 - keeping:
   - the fit sizes;
@@ -66,7 +66,7 @@ The outcome: both previews zoom and pan with eased animation, momentum and touch
 
 **Compatibility:**
 
-- the previews lose native scrollbars while zoomed, because the library pans with a CSS transform. The keyboard pans through the library instead.
+- the previews lose native scrollbars while zoomed, because the library pans with a CSS transform. The arrow keys pan through our own key handling (design D6), which replaces native keyboard scrolling.
 - No server, contract or stored state changes.
 
 ## Reuse and dependency assessment
@@ -75,7 +75,7 @@ Checked on 2026-12-11. The versions and publish dates come from `npm view`. The 
 
 | Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
-| **`react-zoom-pan-pinch` 4.4.0** (MIT, no runtime dependencies, peer `react: *`) | Meets all four complaints:<ul><li>eased zoom (`zoomAnimation`, animated `zoomIn`/`zoomOut`/`setTransform`);</li><li>drag momentum (`velocityAnimation`);</li><li>touch pinch and pan;</li><li>double-click (`doubleClick.mode`);</li><li>trackpad panning (`trackPadPanning`);</li><li>keyboard panning (`keyboard`, opt-in).</li></ul>It also has `fitOnInit`, `limitToBounds`, `suppressClickAfterPan` and `onZoomStop`/`onWheelStop`/`onPinchStop`/`onTransform` reporting the scale. It's React-specific and recently maintained (published 2026-11-19). | <ul><li>**Wheel blocking:** it prevents the browser's default on every wheel event it handles, even at its smallest scale (`handleWheelZoom` and `onWheelPanning` call `preventDefault` before checking for change), so on its own it blocks page scrolling over a preview. A guard must decide first.</li><li>**Mouse versus trackpad:** it tells them apart only by `ctrlKey`.</li><li>**No native scrollbars**, because it pans with a transform.</li><li>**Mouse events, not pointer events:** pen input is untested.</li><li>**Bundle:** about 190 kB of unminified ESM before tree-shaking and minification.</li></ul> | [npm](https://www.npmjs.com/package/react-zoom-pan-pinch), [repository](https://github.com/BetterTyped/react-zoom-pan-pinch); 4.4.0 `index.d.ts` (`ReactZoomPanPinchProps`) and `index.esm.js` (`isWheelAllowed`, `handleWheelZoom`, `onWheelPanning`). | Not yet run in this app. Task 1's proof of fit checks:<ul><li>React 19 StrictMode;</li><li>a document taller than the stage panning at scale 1;</li><li>a capture-phase guard keeping events from the library;</li><li>`sizes` swapping without a flash;</li><li>jsdom testability.</li></ul> |
+| **`react-zoom-pan-pinch` 4.4.0** (MIT, no runtime dependencies, peer `react: *`) | Meets all four complaints:<ul><li>eased zoom (`zoomAnimation`, animated `zoomIn`/`zoomOut`/`setTransform`);</li><li>drag momentum (`velocityAnimation`);</li><li>touch pinch and pan;</li><li>double-click (`doubleClick.mode`);</li><li>trackpad panning (`trackPadPanning`);</li><li>keyboard panning (`keyboard`, opt-in).</li></ul>The design uses its rendering, panning, momentum, touch and animation; it replaces its double-click, keyboard and wheel zoom with our own adapters, which fit the app's contracts (design's source table).It also has `fitOnInit`, `limitToBounds`, `suppressClickAfterPan` and `onZoomStop`/`onWheelStop`/`onPinchStop`/`onTransform` reporting the scale. It's React-specific and recently maintained (published 2026-11-19). | <ul><li>**Wheel blocking:** it prevents the browser's default on every wheel event it handles, even at its smallest scale (`handleWheelZoom` and `onWheelPanning` call `preventDefault` before checking for change), so on its own it blocks page scrolling over a preview. A guard must decide first.</li><li>**Mouse versus trackpad:** it tells them apart only by `ctrlKey`.</li><li>**No native scrollbars**, because it pans with a transform.</li><li>**Mouse events, not pointer events:** pen input is untested.</li><li>**Bundle:** about 190 kB of unminified ESM before tree-shaking and minification.</li></ul> | [npm](https://www.npmjs.com/package/react-zoom-pan-pinch), [repository](https://github.com/BetterTyped/react-zoom-pan-pinch); 4.4.0 `index.d.ts` (`ReactZoomPanPinchProps`) and `index.esm.js` (`isWheelAllowed`, `handleWheelZoom`, `onWheelPanning`). | Not yet run in this app. Task 1's proof of fit checks:<ul><li>React 19 StrictMode;</li><li>a document taller than the stage panning at scale 1;</li><li>a capture-phase guard keeping events from the library;</li><li>a sharper image swapping in without a flash;</li><li>Safari's pinch in WebKit;</li><li>jsdom testability.</li></ul> |
 | `@panzoom/panzoom` 4.6.2 | Framework-free transform pan and zoom with pinch; maintained (2026-04-02). | No React bindings, so we would write the wrapper, the state sync and the callbacks ourselves. No momentum or double-click. The same transform trade-off. | [npm](https://www.npmjs.com/package/@panzoom/panzoom) | Not pursued: less of the polish asked for, and more glue. |
 | `@use-gesture/react` 10.3.1 | Gesture recognition only (drag, pinch, wheel) on our existing scrollers. | No zoom model, animation or momentum, so most of the polish stays custom. Last published 2024-03-21. | [npm](https://www.npmjs.com/package/@use-gesture/react) | Not pursued: it doesn't remove the custom feel. |
 | PhotoSwipe 5.4.4 | A polished full-screen lightbox with zoom and pan. | A lightbox only: it could replace the dialog but not the viewer embedded in Review. Last published 2024-05-24. | [npm](https://www.npmjs.com/package/photoswipe) | Not pursued: it would leave two zoom models. |
@@ -83,13 +83,16 @@ Checked on 2026-12-11. The versions and publish dates come from `npm view`. The 
 
 **Recommendation:** adopt `react-zoom-pan-pinch`. It is the only candidate that supplies all four missing qualities in React.
 
-We keep a small amount of our own code where the library can't take ownership:
+We keep thin adapters of our own where the library doesn't give the contract the app needs (design D2–D9, with the library source lines each relies on):
 
-- **Who owns a wheel gesture:** the library would block page scrolling and can't hand a gesture over at an edge. We keep `wheelOwner` (simplified for the new plain-scroll rule) and `media/wheel-gesture.ts`, as a capture-phase guard in front of the library.
-- **Stepped image requests (`requestZoom`):** the library doesn't know about image sources.
-- **Button levels (`stepZoom`, `settle`)** and the **settled live announcement**.
+- **Who owns a wheel gesture:** the library would block page scrolling and can't hand a gesture over at an edge. We keep `wheelOwner` (rewritten for the new plain-scroll rule) and `media/wheel-gesture.ts`, as a capture-phase adapter in front of the library. Ctrl-wheel zoom is ours too, so it is normalised across wheel and trackpad.
+- **Touch ownership, double-click and double-tap, and the keys:** the library's versions don't hand a touch at Fit to the page, time double-taps loosely, and consume keys with nowhere to move.
+- **The Safari pinch**, with ctrl-wheel twin suppression: the library has none.
+- **Click suppression after a drag released outside the stage**, and a still press focusing the stage.
+- **When a zoom has settled**, which drives the stepped image requests (`requestZoom`), with a stale-safe preload, and the live announcement.
+- **Button levels** (`stepZoom`, `settle`) and bounded targets for the library's `setTransform`.
 
-Everything else in `usePanZoom.ts` is removed: wheel zoom, anchoring, drag, pointer capture, click suppression, the cursor and Safari gesture events.
+What is removed: `usePanZoom.ts`'s scroll-based zoom, anchoring, pointer-capture drag and cursor; `components/ui/pan-cursor.ts`; and `useSettledZoom.ts`.
 
 ## Capabilities
 
@@ -101,18 +104,20 @@ None.
 
 - `photo-framing`: the four zoomable-preview requirements change:
   - **plain scroll pans** and hands over to the page;
-  - **pinch or ctrl+scroll zooms**, with easing;
+  - **pinch or ctrl+scroll zooms**, following the gesture;
   - **drag** gains momentum, with no native scrollbars;
-  - **double-click and touch** are added;
-  - **buttons** animate.
+  - **double-click, double-tap and touch** are added;
+  - **buttons and keys** animate, and the keys hand over to the page when there's nowhere to move;
+  - **Whole photo** keeps the zoom, as now, now stated.
 - `capture-media`: "Media previews fit their surface" changes when the viewer requests a sharper image: once a zoom settles rather than during it.
 
 ## Impact and dependencies
 
 - **Frontend only:**
   - `EvidenceViewer.tsx` and `QuestionFigureDialog.tsx` and their tests;
-  - `media/` (a new wrapper, a slimmer `zoom.ts`, and `usePanZoom.ts` deleted);
-  - `components/ui/pan-cursor.ts`;
+  - a new `components/ui/PanZoomStage.tsx`;
+  - `media/` (the adapters, `useLoadedSource.ts`, a reworked `zoom.ts`; `usePanZoom.ts` and `useSettledZoom.ts` deleted);
+  - `components/ui/pan-cursor.ts`, deleted;
   - `frontend/ARCHITECTURE.md`;
   - a new runtime dependency in `frontend/package.json` and `pnpm-lock.yaml`.
 - **Delivery:** depends on BI-047, merged in #621 and archived in #622.
@@ -123,7 +128,7 @@ None.
 - **Decided by Mitch:** a plain scroll pans; zooming is by pinch, ctrl+scroll, double-click or the buttons.
 - **Assumptions:**
   - Losing native scrollbars while zoomed is acceptable, since Mitch chose a library knowing it zooms by transform.
-  - A double-click toggles between Fit and the next level at the pointer (design D5).
-  - Touch pinch and pan come for free and are tested in a browser only.
+  - A double-click or double-tap toggles between Fit and 200 % at the pointer (design D5).
+  - Touch is tested with Chrome's touch emulation, and on a real phone or tablet manually.
   - Pen input follows the library's mouse handling.
 - **Proof of fit:** task 1 checks the library in the app before anything is removed. If it fails, the change stops and the plan is revised; nothing is half-replaced.

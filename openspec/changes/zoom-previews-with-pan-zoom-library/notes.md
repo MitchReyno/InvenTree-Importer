@@ -35,6 +35,34 @@ None yet.
     - `sizes` describes the requested display width regardless of the transformed layout width;
     - the dialog's arrow keys at Fit don't reach the library while its keyboard is off.
 
+- **2026-12-11T15:44+11:00, plan review round 1 (2c6d5a2c, Codex GPT-6.2-Sol):** twelve blocking findings, all fixed.
+  - **One class, eight findings: the boundary with the library.** The plan trusted library options to meet app contracts without checking each one against the source. The eight findings were wheel ownership, wrapper sizing, scale overshoot, touch lifecycle, mouse press and clicks, keyboard, Safari twins, and claims the source already settles. The shared rule is that every input with an exact app contract is owned by our adapter, and the library is used only for what it does to that contract. The design now has a table of library behaviours with source lines. It owns, through thin adapters:
+    - **Wheel:** every wheel event, observed before any stop and always prevented when the preview owns it. Ctrl-wheel zoom is normalised by `deltaMode`.
+    - **Touch:** ownership is decided on the first move, and `touchcancel` is handled.
+    - **Double-click and double-tap:** both are ours.
+    - **Keys and tab stop:** both are ours.
+    - **Clicks:** click suppression after a drag, anywhere on the page.
+    - **Safari:** the pinch, with twin suppression.
+    - **Sizes and scale:** the wrapper is sized to the stage, overshoot is off, and targets are bounded.
+  - **Lifecycle class: zoom settling and image swaps.** A zoom now settles from an explicit lifecycle, not from a quiet period. The sharper image commits only for its own request generation, using the exact decoded URL.
+  - **Whole photo:** it keeps the zoom, as it does today. It is no longer a remount, and it has a scenario.
+  - **Delivery:** task 1's prototype is throwaway and its results land in PR-A. Task 8 has a sync stop gate. BI-057's statuses have owners. `PanZoomStage` moves to `components/ui/`. The tasks are split so each adapter has its own task.
+  - **Specs:**
+    - the tall-document scenario is split into separate gestures;
+    - new scenarios: Whole photo, a release over a control, keys with nowhere to move;
+    - the double-tap and swipe rules are stated;
+    - the image request example now changes source (250 %, full resolution).
+- **2026-12-11T15:44+11:00, pre-review checks for plan round 2.**
+  - **Impact check:**
+    - searched the change for `releaseAtBounds`, `doubleClick`, `keyboard`, `useSettledZoom`, `media/PanZoomStage`, `eased`, `Safari` and `remount`. The proposal, design, tasks and spec now agree: the library's double-click and keyboard are off, `releaseAtBounds` is unused, `useSettledZoom` is deleted, the component is in `components/ui/`, a ctrl-wheel isn't eased, Safari is kept, and Whole photo doesn't remount;
+    - a script checked every acceptance scenario name in tasks.md against the deltas.
+  - **Adversarial pass:** each new adapter was checked against the source lines in design's table.
+    - A capture listener on the stage, which is the wrapper's parent, runs before the wrapper's own listeners.
+    - Stopping propagation also hides the event from the window tracker's bubble listener, which is why D2 tracks first.
+    - `setTransform` doesn't clamp, so D4 bounds it.
+    - The library's touch double-tap can't be switched off separately from mouse double-click, so both are off and both are ours.
+    - Its `mousedown` `preventDefault` blocks focus, so a still press focuses the stage explicitly.
+
 ## Open items
 
 - Pen input follows the library's mouse handling; manual check only (design risks).
