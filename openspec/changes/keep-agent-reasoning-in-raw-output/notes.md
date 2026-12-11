@@ -55,3 +55,15 @@ Six blocking findings and one non-blocking one, all fixed in the plan:
 7. (non-blocking) The proposal says "much less likely", like BI-058.
 
 **Pre-review impact check.** Readers of the matching view: `Redactor.redact` (frames and stderr), `leaks` (the last check), `cutStart` (stderr of an early-ended turn, which must map its cut through the same view) and `knownForms`. Searched with `grep -n "cutStart\|leaks(\|redact(" raw-output*.ts`: every match is one of these. The `Bearer` reach keeps its own quoting rule; finding the word in the deeper view adds matches, never removes them. The view's work is charged to the work budget like today's decoding. Leak pieces stay on the plain and one-layer forms. The provider-context rule reads the walker's existing `Context`, which `toolOutputKey` already sets.
+
+### Round 3 (2026-12-11, gpt-6.2-sol on 52d2263c)
+
+Five blocking findings and one non-blocking one:
+
+1. and 2. The flat matching view missed a known value spelled only at an intermediate escape layer, and let a `Bearer` reach run past its JSON string into sibling fields. This was the third round in a row to find a redaction that the deleted embedded-JSON walk did. Rather than patch the view again, the design now keeps the walk for secret redaction and deletes only its reasoning parts, so redaction stays as reviewed and merged and the class can't recur. Rounds 1 and 2's view and leak-piece changes are withdrawn; the round-3 probes are added as tests that pass today and must still pass.
+3. The Claude fragment rule ran inside tool results too, and would have sized a `thinking_delta`-shaped tool result. The fragment rule, like the opaque registry, now applies only in the provider's own context.
+4. The stored-byte rule now covers only the kept head, tail and stderr; the live head and working limits count bytes as captured. The record is built only when settlement finalizes the capture.
+5. Task 1.2 measures with the new constants applied in the working tree only, since today's constants can't hold a 1 MiB tail.
+6. (non-blocking) PR-B repeats the timing measurement on its final head (task 2.6).
+
+**Pre-review impact check.** Keeping the walk restores every reader rounds 1 and 2 changed (`printedForms`, `leakPieces`, `cutStart` and `leaks` stay as merged). What PR-B deletes in `toolText`: the cut-JSON check, the residue checks and the `uncovered` text that only they read; `jsonSpans`, `embedded`, the attempt and level limits and the `uninspected` withholding stay. The provider-context gate reads `Context`, which `toolOutputKey` sets and embedded JSON never resets to `plain`. Searched with `grep -n "withheldToolText\|hasReasoningResidue\|hasCutReasoningJson\|fragmentField" raw-output-frames.ts`: each match is in the deletion list or gated by the context.

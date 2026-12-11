@@ -527,7 +527,7 @@ Raw output records replace the provider's own reasoning with a placeholder, thou
 
 - Change: `keep-agent-reasoning-in-raw-output`
 - Status: Proposed — plan being written.
-- Size: M — mostly deleting the tool-output reasoning search, plus one stored-bytes measure shared by the recorder, the contract and storage, in two PRs.
+- Size: M — mostly deleting the reasoning search while keeping secret redaction as it is, plus one stored-bytes measure shared by the recorder, the contract and storage, in two PRs.
 - Prerequisites: BI-029 (`capture-agent-raw-output`, merged with retention on in #704, satisfied).
 - OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/keep-agent-reasoning-in-raw-output/)
 
