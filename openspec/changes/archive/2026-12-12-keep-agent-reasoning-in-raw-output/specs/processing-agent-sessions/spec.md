@@ -36,7 +36,7 @@ For each provider turn that starts a CLI and whose settlement finalizes its capt
 
 #### Scenario: Escaped text is counted as stored
 
-- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not, and whose lines that fit number fewer than the 8,192 held after the head
+- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not, each line's stored form fitting the tail on its own, and whose lines that fit number fewer than the 8,192 held after the head
 - **WHEN** its raw output record is stored
 - **THEN** the tail keeps exactly the newest lines whose stored form fits 512 KiB less the 256 bytes it keeps for its markers, by number, and the stored stdout is at most 576 KiB.
 
@@ -234,7 +234,7 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 #### Scenario: Guest and coordinator with different budgets
 
-- **GIVEN** a guest whose record uses the 512 KiB tail, sent to a coordinator that still checks stdout at 256 KiB, and a guest with the older 256 KiB stdout limit sent to a coordinator with the new budgets
+- **GIVEN** a guest whose record uses the 512 KiB tail, sent to a coordinator that still checks stdout text at 256 KiB of UTF-8, and a guest with the older limit of 256 KiB of UTF-8 stdout text sent to a coordinator with the new budgets
 - **WHEN** each turn finishes
 - **THEN** the first record is dropped if its stdout passes the older limit and retained otherwise, the second is retained whatever its text, and each turn settles from its terminal frame.
 

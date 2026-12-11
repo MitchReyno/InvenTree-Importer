@@ -322,3 +322,8 @@ Found and fixed: the `capture-agent-raw-output` delta's stale copy of the four r
 3. Non-blocking, fixed: the VM compatibility scenario called the older guest's limit a 256 KiB tail; it was a 256 KiB stdout limit (32 KiB head and 224 KiB tail).
 
 Pre-review impact check: the three copies of the requirement are the only readers of these sentences (`git grep` for "candidates for the newest lines" and "256 KiB tail"); the overlap check still reads `capture-agent-raw-output` as already applied; `openspec validate --specs` 38 passed.
+
+### Round 2 (gpt-6.2-sol on `54196afa9`)
+
+1. Blocking, fixed: the stored-bytes scenario still allowed a single frame whose stored form exceeds the whole tail, which the recorder cuts with a marker. This is the second round to find an unstated precondition in that scenario, so its GIVEN now states each one the code depends on: every line fits the tail on its own, and the lines that fit number fewer than 8,192. The other exact claims in the four requirements were checked the same way; the scenario's other limits (8 MiB raw ring, 8 MiB close walk, 16 MiB work) sit far above a 512 KiB tail.
+2. Non-blocking, fixed: the older guest's and coordinator's 256 KiB limits now say they count UTF-8 stdout text, the old validator's measure.
