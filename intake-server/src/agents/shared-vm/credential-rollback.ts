@@ -57,6 +57,7 @@ async function restoreCodex(paths: RollbackPaths, versionId: string | null) {
   const home = join(paths.codexState, 'account')
   await rm(home, { recursive: true, force: true })
   if (!versionId) {
+    // TODO(#645): signed out, so the threads stay in the store, out of the older release's reach.
     return
   }
   await mkdir(home, { recursive: true, mode: 0o700 })

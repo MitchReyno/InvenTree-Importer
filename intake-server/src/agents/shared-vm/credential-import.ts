@@ -217,6 +217,7 @@ async function moveDatabases(home: string, databases: string, move: ThreadMove) 
 }
 
 /** Moves the legacy home's threads and state databases into the durable thread store. */
+// TODO(#646): never deletes, so a thread archived on the older release stays in `sessions` too.
 async function moveThreadsOut(home: string, threads: string, move: ThreadMove) {
   for (const path of CODEX_THREAD_PATHS) {
     if (existsSync(join(home, path))) {
@@ -250,6 +251,7 @@ async function signedOutHomes(codexState: string) {
   const homes = await Promise.all(
     names.map(async (name) => ({ name, changed: (await stat(join(codexState, name))).mtimeMs })),
   )
+  // TODO(#648): an interrupted move can change a home's mtime, and with it this order.
   homes.sort((a, b) => a.changed - b.changed || a.name.localeCompare(b.name))
   return homes.map((home) => join(codexState, home.name))
 }
