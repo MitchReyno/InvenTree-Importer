@@ -14,26 +14,36 @@ const realClearTimeout = globalThis.clearTimeout
 /** How long a test waits for a detail record its turn didn't wait for. */
 export const PUBLICATION_WAIT_MS = 5_000
 
+/** How long a test waits for a reader to arm its poll. */
+export const POLL_WAIT_MS = 5_000
+
 type FileHandle = Awaited<ReturnType<typeof fs.open>>
 
 /**
- * `base`'s journal file operations, each started through `scope`: every open, write, sync, read,
- * close, rename and removal, the directory's sync and close included, is joined in teardown, so
- * no file operation outlives the test or its directory.
+ * `base`'s journal file operations, each started through `scope`. An opened file is joined from
+ * its open until its close settles, so a read or publication is owned whole from its start: no
+ * handle, and no file operation, outlives the test or its directory.
  */
 export function scopedFiles(scope: TestScope, base: JournalFiles = fs): JournalFiles {
-  const handle = (opened: FileHandle): FileHandle =>
+  const handle = (opened: FileHandle, closed: () => void): FileHandle =>
     Object.assign(Object.create(opened) as FileHandle, {
       writeFile: (...args: Parameters<FileHandle['writeFile']>) =>
         scope.start(opened.writeFile(...args)),
       sync: () => scope.start(opened.sync()),
-      close: () => scope.start(opened.close()),
+      close: () => scope.start(opened.close().finally(closed)),
       readFile: (...args: Parameters<FileHandle['readFile']>) =>
         scope.start(opened.readFile(...args)),
       read: (...args: Parameters<FileHandle['read']>) => scope.start(opened.read(...args)),
     })
   return {
-    open: (file, flags, mode) => scope.start(base.open(file, flags, mode)).then(handle),
+    open: (file, flags, mode) => {
+      let closed = () => {}
+      const lifetime = new Promise<void>((resolve) => (closed = resolve))
+      const opening = base.open(file, flags, mode)
+      // A failed open has no handle to close.
+      scope.start(opening.then(() => lifetime))
+      return scope.start(opening).then((opened) => handle(opened, closed))
+    },
     rename: (from, to) => scope.start(base.rename(from, to)),
     unlink: (path) => scope.start(base.unlink(path)),
   }
@@ -113,13 +123,14 @@ export function watchingEntry(path: string, files: JournalFiles = fs) {
  * entry) to the test: each poll registers here and resolves only when `fire` runs, or rejects
  * when its signal ends, so a test gates on the poll actually being armed, not on event-loop turns.
  * Every other `timers/promises` wait keeps real time, and so does every poll once `scope` is
- * released.
+ * released. Wait with `armedBefore`, which also fails when the reader settles without polling.
  */
 export function pollClock(t: TestContext, scope: Pick<TestScope, 'onRelease'>) {
   const original = timersPromises.setTimeout
   let released = false
   const pending = new Set<() => void>()
   const waiters: { count: number; resolve: () => void }[] = []
+  const cancels = new Set<() => void>()
   const polls = {
     /** How many polls have been armed in all. */
     count: 0,
@@ -133,6 +144,37 @@ export function pollClock(t: TestContext, scope: Pick<TestScope, 'onRelease'>) {
           waiters.push({ count: target, resolve })
         }
       })
+    },
+    /**
+     * Resolves once `count` polls have been armed in all, and rejects if `reader` settles first,
+     * if `ms` pass first, or if the scope is released first: a reader that answers or gives up
+     * without polling fails the wait at once instead of leaving it pending.
+     */
+    async armedBefore(count: number, reader: Promise<unknown>, ms = POLL_WAIT_MS): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let cancel = () => {}
+      const failed = new Promise<never>((_, reject) => {
+        timer = realSetTimeout(
+          () => reject(new Error(`poll_not_armed: ${polls.count} of ${count} polls in ${ms} ms`)),
+          ms,
+        )
+        cancel = () => reject(new Error('test_scope_cancelled: the poll wait was released'))
+        cancels.add(cancel)
+        reader.then(
+          () => reject(new Error('poll_not_armed: the reader answered without polling')),
+          // The reader's error is the cause, not the message, so a test matching it still fails.
+          (error: unknown) =>
+            reject(
+              new Error('poll_not_armed: the reader failed without polling', { cause: error }),
+            ),
+        )
+      })
+      try {
+        await Promise.race([polls.armed(count), failed])
+      } finally {
+        realClearTimeout(timer)
+        cancels.delete(cancel)
+      }
     },
     /** Ends every poll armed so far, so its reader reads the entry again. */
     fire() {
@@ -177,6 +219,9 @@ export function pollClock(t: TestContext, scope: Pick<TestScope, 'onRelease'>) {
   // Teardown's first step lets every held poll go, and later ones keep real time.
   scope.onRelease(() => {
     released = true
+    for (const cancel of cancels) {
+      cancel()
+    }
     polls.fire()
   })
   t.after(() => {

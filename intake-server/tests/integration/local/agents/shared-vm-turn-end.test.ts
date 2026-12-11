@@ -650,6 +650,7 @@ test('a Codex rate limit crosses the real worker sender and the isolated guest w
   )
   const root = await guestRoot(scope)
   const turn = await pairedGuestSocket(scope, root)
+  // TODO(#717): started outside the scope; a failed assertion before its await leaves it unjoined.
   const serving = serveGuestTurn(turn.socket, {
     ...guestOptions(scope, root),
     provider: 'codex',
@@ -778,6 +779,7 @@ async function guestEnds(
   }
 
   const turn = await pairedGuestSocket(scope, root)
+  // TODO(#717): started outside the scope; a failed assertion before its await leaves it unjoined.
   const serving = serveGuestTurn(turn.socket, {
     ...guestOptions(scope, root),
     runNative: end,
@@ -798,6 +800,7 @@ async function guestEnds(
   await serving
 
   const probe = await pairedGuestSocket(scope, root)
+  // TODO(#717): started outside the scope; a failed assertion before its await leaves it unjoined.
   const probing = serveGuestTurn(probe.socket, guestOptions(scope, root))
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
@@ -910,7 +913,7 @@ test('a probe waits for an entry its original guest is still completing, then an
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   // The guest read the digest-only entry and armed its poll instead of answering.
-  await polls.armed(1)
+  await polls.armedBefore(1, probing)
   assert.equal(entry.state.reads, 1)
   assert.equal(answered, false)
   // It then appends its outcome line (journal.ts, journalEntry), completing the entry, and
@@ -958,7 +961,7 @@ test("a probe of an abandoned entry ends with the coordinator's connection, with
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   // The guest read the digest-only entry and armed its poll.
-  await polls.armed(1)
+  await polls.armedBefore(1, probing)
   // The coordinator's probe budget ends and closes the connection; the guest stops waiting.
   probe.close()
   assert.equal(await probing, 'turn_requires_reconciliation')

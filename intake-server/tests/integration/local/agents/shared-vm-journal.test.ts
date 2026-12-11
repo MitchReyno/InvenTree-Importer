@@ -175,15 +175,18 @@ function probed(path: string, files?: JournalFiles) {
  */
 async function probedUntilAbandoned(path: string, files?: JournalFiles) {
   const abandoned = new AbortController()
-  const armed = polls.armed()
+  const target = polls.count + 1
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     files,
     signal: abandoned.signal,
   })
   void probe.catch(() => {})
-  await Promise.race([armed, probe])
-  abandoned.abort()
+  try {
+    await polls.armedBefore(target, probe)
+  } finally {
+    abandoned.abort()
+  }
   return probe
 }
 
@@ -673,7 +676,7 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
   })
   scope.start(probe)
   // The probe read the incomplete entry and armed its poll instead of answering.
-  await polls.armed(1)
+  await polls.armedBefore(1, probe)
   assert.equal(entry.state.reads, 1)
   assert.equal(settled, false)
   assert.deepEqual(watched.opened, [])
@@ -724,11 +727,11 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
     void probe.then((value) => (settled = value))
     // Each poll reads the entry again, finds it still incomplete, and arms another.
     for (const count of [1, 2, 3]) {
-      await polls.armed(before + count)
+      await polls.armedBefore(before + count, probe)
       assert.equal(settled, undefined, name + ': still waiting')
       polls.fire()
     }
-    await polls.armed(before + 4)
+    await polls.armedBefore(before + 4, probe)
     // The probe's bound ends while a poll is armed: it gives up.
     bound.abort()
     assert.equal(await probe, 'turn_requires_reconciliation', name)
@@ -767,7 +770,7 @@ test('a probe that arrives while the turn still runs reads the entry it complete
   })
   scope.start(probe)
   // The probe read the digest-only entry and armed its poll.
-  await polls.armed(1)
+  await polls.armedBefore(1, probe)
   assert.equal(settled, false)
   finish.release()
   assert.deepEqual(await writing, { outcome: 'done' })
@@ -805,7 +808,7 @@ test('a probe stops waiting when its signal ends, as the closed connection ends 
     }),
   )
   // The poll is armed; ending the signal interrupts it, and no poll ever fires.
-  await polls.armed(1)
+  await polls.armedBefore(1, probe)
   closed.abort()
   await assert.rejects(probe, /turn_requires_reconciliation/)
   assert.equal(polls.count, 1)

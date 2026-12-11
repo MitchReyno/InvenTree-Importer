@@ -57,3 +57,25 @@ test('work that outlives its released gates and closed sockets fails teardown, a
   })
   assert.equal(disposed, true)
 })
+
+test('work started as joined work settles, after the join saw nothing pending, is joined before disposal', async () => {
+  const { scope, teardown } = scopeUnderTest()
+  const order: string[] = []
+  scope.resource(() => order.push('disposed'))
+  const gate = scope.gate()
+  // Several continuations after the first settles, as a close follows a late read.
+  const first = scope.start(gate.held)
+  void first
+    .then(() => undefined)
+    .then(() => undefined)
+    .then(() => undefined)
+    .then(() => undefined)
+    .then(() => {
+      order.push('second started')
+      scope.start(
+        new Promise((resolve) => setImmediate(resolve)).then(() => order.push('second ended')),
+      )
+    })
+  await teardown()
+  assert.deepEqual(order, ['second started', 'second ended', 'disposed'])
+})

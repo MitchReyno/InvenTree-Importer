@@ -14,6 +14,8 @@
 
 **Blocking bar.** A plan defect that, implemented as written, gives a defect a real operator or caller reaches in normal use on the deployed path (host sessions, VM tool and subscription turns, the journal probe, mixed guest and coordinator versions during an upgrade), or that makes a required test unable to pass or unable to tell the right implementation from a plausible wrong one. The development decoder summary and test fixtures get a lower bar: only a defect that misleads a developer about the stop reason, or a test that can't fail, blocks.
 
+**Test-ownership bar (Mitch's decision, 2026-12-11).** From round 25 on, a test-ownership or missing-notification finding that matters only when a test is already failing is below the bar and filed as a Low known issue. Production findings, and test-correctness problems on passing runs, still block. Round 24 fixed its three findings of this class first, and filed #716 and #717 under this bar.
+
 **Shared classes of finding.** Rounds 1 to 9 kept hitting six classes; the design states each once as a rule under [Plan-wide rules](design.md#plan-wide-rules): unchanged-result claims not checked in every ordering (rounds 2, 6, 8); stale samples of a recorded failure (rounds 7, 8); recovery promised from unconfirmed effects (rounds 4, 6, 7); mixed-version claims not split by hop (rounds 7, 8, 9); tests asserting fields or literals the spec or merge order doesn't fix (rounds 6, 8, 9); a contradicted main-spec requirement without a delta (round 6).
 
 **Open items.** Out-of-bar cases the plan leaves open, registered as known issues for defects in today's code: #422, #423 and #424 (renumbered from draft ids 032, 034 and 043), and trunk's #420, which covers the old draft 033 (see the entries below). One limit of this plan is deferred rather than registered: a real paired guest recovering detail after a dropped connection is untested (task 6.6). Overlapping entries: #390 and #391 (intermittent memory-kill test failures in `agent-child.test.ts` and `session-effort.test.ts`, which PR-B's adapter tests extend) and #392 (an intermittent catalogue test, unrelated to this change's code).
@@ -2741,7 +2743,7 @@ These ran on the working tree that became the round's fix commit:
 
 ## 2026-12-11 — PR-D review round 23 (at 6e92cf1c)
 
-Round 23 found two more tests holding work outside `testScope`. This is the third round in the failure-path ownership class. The shared cause: each test registered what it started itself, while the shared fixtures opened sockets, started workers and ran journal I/O with their own `t.after` hooks, or with nothing. Mitch chose to close the class by construction: every shared fixture the PR's tests use now requires the `TestScope` and registers what it creates when it creates it. A test that bypasses the scope no longer compiles.
+Round 23 found two more tests holding work outside `testScope`. This is the third round in the failure-path ownership class. The shared cause: each test registered what it started itself, while the shared fixtures opened sockets, started workers and ran journal I/O with their own `t.after` hooks, or with nothing. Mitch chose to close the class by construction: every shared fixture the PR's tests use now requires the `TestScope` and registers what it creates when it creates it, so a test can't call a shared fixture without a scope. That doesn't cover work a test starts itself with a fixture's results: a guest turn started outside `scope.start` is still the test's to register (round 24, #717), and `pairedGuestSocket`'s accept wait and timer aren't owned (#716).
 
 ### Findings and fixes
 
@@ -2758,7 +2760,7 @@ Round 23 found two more tests holding work outside `testScope`. This is the thir
 | Fixture | What it registers, at creation |
 | --- | --- |
 | `toolWorkerListening` and `toolWorker` (`vm-hops.ts`) | the run (`start`), the accept's cancellation (`onRelease`), the accepted socket, the upstream's accepted sockets, the supervisor socket, the listener, upstream and proxy, and the directory |
-| `pairedGuestSocket` | the client socket as it is created, and the accepted socket in `secureConnection`. The server and its accept wait (now bounded at 5 s, not an unbounded 10 ms poll) are registered too |
+| `pairedGuestSocket` | the client socket as it is created, the accepted socket in `secureConnection`, and the server as a resource. The accept wait is bounded at 5 s (not an unbounded 10 ms poll) and observed, but neither the wait nor its timer is the scope's (#716) |
 | `bridgeFixture` | the bridge, the directory, and each `guest` and `connectGuest` socket as it is created |
 | `guestRoot` | its directory |
 | `viaProxy` | its socket. A connection closed without a reply fails the request, rather than waiting |
@@ -2842,3 +2844,69 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | The other PG and process files from round 22 | not rerun: none imports a changed module |
 | `pnpm test:intake` | left to CI |
+
+## 2026-12-11 — PR-D review round 24 (at dd4250bc)
+
+Round 24 found three test-only findings, no production defect. All three are the failure-path ownership class again (the fourth round in it): a join that could miss work started as other work settled, a test whose own cleanup ran only on success, and a notification wait with no bound. Mitch decided to fix these three, then lower the bar for the class: see the test-ownership bar in "Review scope and bar" above. Two further findings of the class, below the review's blocking bar, are filed as #716 and #717, and a sibling the impact check found as #718.
+
+### Findings and fixes
+
+1. **The scope could dispose a directory while a registered journal close was pending.** After a late detail read settled in teardown, `boundedRecord`'s `catch` and `close` (`journal.ts:329–334`) registered the close a few microtasks later, after the join had already seen nothing pending. Two changes, each enough on its own:
+   - `testScope`'s join keeps a set of pending operations. After they settle it waits one event-loop turn (`setImmediate`, taken at module load) and checks again, until the set stays empty or the phase's bound passes. The join after closing sockets now always runs, not only when the first one timed out. A join that loses its bound stops at its next check.
+   - `scopedFiles` registers each opened file from its open until its close settles, so a read or a publication is owned whole from the moment it opens its first file.
+   - A new unit case in `test-scope.test.ts` starts work several continuations after the first settles; with the old join it fails with the disposal first. A new case in `scoped-fixtures.test.ts` holds the close after a late read, following `readUpTo`'s loop and `boundedRecord`'s steps; with both old files it fails with `['close started', 'disposed']`, and with either fix alone it passes.
+2. **`scoped-fixtures`' worker test had no cleanup if its setup assertion failed.** Each case now uses a real scope: the worker case runs its setup in a subtest whose own scope tears down automatically, then asserts the worker's rejection and the directory's removal from the parent. The publication case uses `testScope(t)` directly.
+3. **The wire probe test waited for a poll that might never be armed.** `pollClock` gains `armedBefore(count, reader, ms = 5000)`. It races the poll notification against the reader's settlement and a real-timer bound, and rejects on scope release. A reader that answers or fails without polling fails the wait with `poll_not_armed`, carrying the reader's error as its cause, so a test matching that error can't pass by accident. Every journal poll wait uses it: both in `shared-vm-turn-end`, the five in `shared-vm-journal`, and `probedUntilAbandoned`, which no longer accepts a probe that settles before polling.
+
+The round-23 notes said a test that bypasses the scope no longer compiles, and that `pairedGuestSocket`'s accept wait was registered. Both are corrected above: a fixture can't be called without a scope, but work a test starts with its results isn't covered (#717), and the accept wait and its timer aren't the scope's (#716).
+
+### Pre-review impact check
+
+- **Readers of the changed code.** I searched `intake-server/tests` and `src` for `testScope`, `test-scope`, `detail-clock`, `held-clock` and `vm-hops`. They are used in `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output`, `shared-vm-turn-end`, `scoped-fixtures`, `pg/agents/shared-vm-lost-report`, `unit/.../shared-vm-detail-deadline` and `unit/.../test-scope`. All were run.
+- **Siblings of the open-to-close registration.** I searched for `scopedFiles(`, `publicationBarrier(` and `journalFiles:`. `scopedFiles` is composed only by `guestOptions`, `publicationBarrier` and the new test; `faulty` and the detail-budget wrappers wrap `fs` directly. Every handle the journal opens is closed on every path: `readText`, `syncDirectory`, `boundedRecord`, `journalEntry` and `writeSynced` (`journal.ts`). A handle never closed would now fail teardown with `test_scope_unjoined`, which is the intended outcome.
+- **Siblings of the bounded wait.** I searched `tests/` for `.armed(`.
+  - `pollClock.armed` is now called only by `armedBefore`.
+  - `detailClock.armed` in `shared-vm-detail-budget` (eight calls) waits for detail-read and publication timers, not journal polls. It is unbounded too, and filed as #718 (Low) under the new bar, with `TODO(#718)` at `held-clock.ts`.
+- **What moved.** Teardown runs its second join every time, which costs one event-loop turn when nothing is pending. Opens through `scopedFiles` gain one registered promise; the operations' order is unchanged.
+- **Set and cleared.** A pending operation leaves the set when it settles. A file's lifetime ends when its close settles, whether the close succeeds or fails. `armedBefore` clears its timer and its release hook in `finally`.
+
+### Adversarial pass
+
+I made this pass myself on the working tree before the checks:
+
+- **A reader that settles in the same turn the poll arms.** The poll resolves first, and the later rejection is handled by the race.
+- **A probe that answers without polling, and one that fails without polling.** Both fail the wait. The first message version embedded the reader's error, so `probedUntilAbandoned`'s callers matching `/turn_requires_reconciliation/` still passed under the mutation. The error is now the cause instead, and the mutation fails all nine poll sites.
+- **A failed open, or a failed close.** A failed open has no lifetime to end; its rejection is observed. A failed close still ends the lifetime.
+- **Work that keeps starting more work forever.** The join stops at its bound's next check instead of polling on.
+- **Each half of finding 1 on its own.** Either makes the held-close case pass; both are kept, since the join catches work outside the journal files too.
+
+### Injected failures and the mutation
+
+Each was applied to a copy-backed file, the named tests run, then the file restored from the backup and checked with `cmp`.
+
+| Change | Result |
+| --- | --- |
+| `test-scope.ts` at `dd4250bc` | the new mid-join unit case fails: `['second started', 'disposed']` |
+| `test-scope.ts` and `detail-clock.ts` both at `dd4250bc` | the held-close case fails: `['close started', 'disposed']` |
+| Either file alone at `dd4250bc` | the held-close case passes |
+| Production mutation: `awaitRecordedEnd` rejects every incomplete entry at once, instead of polling | `shared-vm-turn-end` and `shared-vm-journal` fail in 12 s in all, 9 tests, each at its poll wait with `poll_not_armed` in under 0.3 s |
+
+### Open items
+
+- [#716](https://github.com/MitchReyno/InvenTree-Importer/issues/716) (Low, Testing): `pairedGuestSocket`'s accept wait and timer aren't owned by the scope. `TODO(#716)` in `vm-hops.ts`.
+- [#717](https://github.com/MitchReyno/InvenTree-Importer/issues/717) (Low, Testing): guest turns started outside the scope in `guestEnds`, another `shared-vm-turn-end` case, and four `shared-vm-raw-output` cases. `TODO(#717)` at each start.
+- [#718](https://github.com/MitchReyno/InvenTree-Importer/issues/718) (Low, Testing): `detailClock`'s `armed()` wait is unbounded. `TODO(#718)` in `held-clock.ts`.
+
+All three are related to #711.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output`, `shared-vm-turn-end`, `scoped-fixtures`, and the `shared-vm-detail-deadline` and `test-scope` unit tests | 121 of 121 each time |
+| `intake-server`'s `test:unit` | 620 of 620 |
+| `integration/pg/agents/shared-vm-lost-report` under `timeout 900` | 5 of 5 |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| `pnpm test:intake` | left to CI: the machine's load was about 14 |

@@ -277,6 +277,8 @@ export async function pairedGuestSocket(scope: TestScope, root: string) {
     ...(await pairing(join(root, 'bench-coordinator'))),
     requestCert: true,
   })
+  // TODO(#716): the accept wait and its timer aren't the scope's, so a failed handshake can
+  // leave the timer running past teardown.
   const accepted = new Promise<TLSSocket>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('paired_accept_timeout')), ACCEPT_WAIT_MS)
     server.on('secureConnection', (socket: TLSSocket) => {

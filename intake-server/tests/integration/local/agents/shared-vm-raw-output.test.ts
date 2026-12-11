@@ -410,6 +410,7 @@ test('the guest offers the trailer and sends it after the final frame when asked
   ] as const) {
     const root = await guestRoot(scope)
     const turn = await pairedGuestSocket(scope, root)
+    // TODO(#717): started outside the scope; a failed assertion before its await leaves it unjoined.
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(scope, root),
       runNative: leaves(capture(), new NativeSessionError('agent_turn_failed')),
@@ -678,6 +679,7 @@ test('the guest sends its final frame before finalizing, and a coordinator that 
   const scope = testScope(t)
   const root = await guestRoot(scope)
   const turn = await pairedGuestSocket(scope, root)
+  // TODO(#717): started outside the scope; a failed assertion before its await leaves it unjoined.
   const serving = serveGuestTurn(turn.socket, {
     ...guestOptions(scope, root),
     // Finalization takes longer than the whole test may.
@@ -754,6 +756,7 @@ test('a turn whose resume is unavailable keeps its outcome and its record across
 
   const root = await guestRoot(scope)
   const turn = await pairedGuestSocket(scope, root)
+  // TODO(#717): started outside the scope; a failed assertion before its await leaves it unjoined.
   const serving = serveGuestTurn(turn.socket, {
     ...guestOptions(scope, root),
     runNative: leaves(capture(), new SessionResumeUnavailable()),
@@ -791,6 +794,7 @@ test("a delayed command counts against each hop's cutoff", async (t) => {
 
   const root = await guestRoot(scope)
   const turn = await pairedGuestSocket(scope, root)
+  // TODO(#717): started outside the scope; a failed assertion before its await leaves it unjoined.
   const serving = serveGuestTurn(turn.socket, {
     ...guestOptions(scope, root),
     runNative: leaves(capture(), undefined, 200),

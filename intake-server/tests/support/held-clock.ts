@@ -54,6 +54,7 @@ export function detailClock(
       ms: number
     }[],
     /** Resolves once `count` detail timers have been armed in all. */
+    // TODO(#718): unbounded, and not raced against the code settling without arming a timer.
     armed(count = 1) {
       return new Promise<void>((resolve) => {
         if (delays.length >= count) {
