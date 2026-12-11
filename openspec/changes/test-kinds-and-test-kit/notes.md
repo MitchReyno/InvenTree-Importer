@@ -1046,3 +1046,11 @@ Impact check: the fixes change only plan text. A search of `design.md`, `tasks.m
 - `ProcessingProof.dom.test.ts` stays near its budget even scaled (3.38 s against 3.51 s), so it joins #671.
 - Impact check: the factor feeds only the per-file check in `evaluate`. Per-test feature budgets and elapsed gates read their budgets directly, and are unchanged. `markdown` shows the factors. The tooling tests that build budgets without `runSpeed` get no scaling, as before.
 
+
+### PR-C adversarial pass before round 2 (on `3932ee55`)
+
+- **A change that slows many files raises the median, and so loosens every file budget.** The unscaled elapsed gates still fail the unit, unit-dom, policy and `test:unit` runs. The component-and-feature gate reports only, so a slowdown across every component file would not fail CI. Before this PR, component files were not enforced at all, so this is a limit, not a regression.
+- **The frontend factor is computed over every kind**, mostly component files, and also scales its unit files. A slow runner slows both.
+- **media-decoder has 7 timed files**, under the 20 needed, so it is not scaled. Its slow unit files are allowed under #643.
+- **No reference median for media-decoder**, and none is needed while it has too few files.
+- **Round 1's fixes change only plan text.** No `design.md`, `tasks.md` or `proposal.md` still points at a renamed file by a line number.
