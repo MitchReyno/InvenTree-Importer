@@ -3,7 +3,7 @@
 // it, and each step can be repeated: a version is found by its content's hash before one is made,
 // and the legacy secret is removed only after the default names its version.
 import { existsSync } from 'node:fs'
-import { cp, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { credentialStore, readClaudeToken } from './claude-credential.ts'
 import { contentHash, type VersionStore } from './credential-versions.ts'
@@ -51,6 +51,25 @@ export async function importLegacyClaude(
   return 'imported'
 }
 
+type Rename = (from: string, to: string) => Promise<void>
+
+/**
+ * Moves one file. The legacy home and the thread store are separate mounts in the management
+ * container, where a rename between them fails with `EXDEV`; the file is then copied and the
+ * original removed. A copy interrupted partway is redone on the next start, which overwrites it.
+ */
+export async function moveFile(from: string, to: string, renameFile: Rename = rename) {
+  try {
+    await renameFile(from, to)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') {
+      throw error
+    }
+    await copyFile(from, to)
+    await rm(from, { force: true })
+  }
+}
+
 /**
  * Moves every file under `from` into `to`, keeping its relative path. A file already in `to` is
  * kept and the legacy copy dropped, so a move interrupted partway finishes on the next start.
@@ -67,7 +86,7 @@ async function mergeMove(from: string, to: string) {
     if (existsSync(target)) {
       await rm(source, { force: true })
     } else {
-      await rename(source, target)
+      await moveFile(source, target)
     }
   }
   await rm(from, { recursive: true, force: true })
@@ -86,7 +105,7 @@ async function moveThreadsOut(home: string, threads: string) {
   await mkdir(join(threads, 'sqlite'), { recursive: true })
   for (const name of await readdir(home)) {
     if (SQLITE_FILE.test(name)) {
-      await rename(join(home, name), join(threads, 'sqlite', name))
+      await moveFile(join(home, name), join(threads, 'sqlite', name))
     }
   }
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { importLegacyClaude, importLegacyCodex } from '#/agents/shared-vm/credential-import.ts'
+import { importLegacyClaude, importLegacyCodex, moveFile } from '#/agents/shared-vm/credential-import.ts'
 import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
 
 const token = 'sk-ant-oat01-import-sentinel-token'
@@ -189,4 +189,24 @@ test('a rollback with no default leaves no token and no sign-in for the older im
   })
   assert.equal(readClaudeToken(g.claudeStore), undefined)
   await assert.rejects(stat(join(g.codexState, 'account')))
+})
+
+test('a file moved between two mounts is copied, then its original removed', async (t) => {
+  const g = await guest(t)
+  const from = join(g.root, 'from.jsonl')
+  const to = join(g.root, 'to.jsonl')
+  await writeFile(from, '{"thread":"a"}\n')
+  // As the kernel answers a rename from the legacy home's mount to the thread store's.
+  const acrossMounts = async () => {
+    throw Object.assign(new Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' })
+  }
+  await moveFile(from, to, acrossMounts)
+  assert.equal(await readFile(to, 'utf8'), '{"thread":"a"}\n')
+  await assert.rejects(stat(from))
+  // Any other failure is not swallowed.
+  await writeFile(from, 'x')
+  const denied = async () => {
+    throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+  }
+  await assert.rejects(moveFile(from, join(g.root, 'other'), denied), /EACCES/)
 })
