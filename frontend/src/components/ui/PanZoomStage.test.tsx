@@ -1,0 +1,902 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { createRef } from 'react'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { libraries, latestLibrary, type LibraryStub } from '#/test/pan-zoom-library'
+import {
+  boundedTransform,
+  panStep,
+  settle,
+  startPlacement,
+  stepZoom,
+  wheelZoom,
+  type Transform,
+} from '#/media/zoom'
+import type { Size } from '#/media/photo-frame'
+import { PanZoomStage, type PanZoomHandle } from './PanZoomStage'
+
+vi.mock('react-zoom-pan-pinch', () => import('#/test/pan-zoom-library'))
+
+const RANGE = { min: 1, max: 3 }
+const LEVELS = [1, 1.5, 2, 2.5, 3]
+const STAGE = { width: 500, height: 400 }
+const LANDSCAPE = { width: 500, height: 375 }
+const DOCUMENT = { width: 500, height: 1290 }
+const GAP = 200
+
+// jsdom has no layout: the stage is 500 × 400 at the page's top left.
+const restorers: (() => void)[] = []
+
+function stubLayout() {
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+  const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+  const rect = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect')
+
+  const isStage = (element: Element) => element.hasAttribute('data-pan-zoom-stage')
+
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isStage(this) ? STAGE.width : 0
+    },
+  })
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isStage(this) ? STAGE.height : 0
+    },
+  })
+  Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value(this: Element) {
+      const size = isStage(this) ? STAGE : { width: 0, height: 0 }
+      return DOMRect.fromRect({ x: 0, y: 0, ...size })
+    },
+  })
+  restorers.push(() => {
+    restore(HTMLElement.prototype, 'clientWidth', width)
+    restore(HTMLElement.prototype, 'clientHeight', height)
+    restore(Element.prototype, 'getBoundingClientRect', rect)
+  })
+}
+
+/** Puts a property back as it was, deleting it where it was inherited. */
+function restore(owner: object, name: string, original: PropertyDescriptor | undefined) {
+  if (original) {
+    Object.defineProperty(owner, name, original)
+  } else {
+    Reflect.deleteProperty(owner, name)
+  }
+}
+
+let clock = 1_000_000
+
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+  })
+  stubLayout()
+  libraries.length = 0
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  for (const restore of restorers.splice(0)) {
+    restore()
+  }
+})
+
+interface WheelOptions {
+  deltaX?: number
+  deltaY?: number
+  ctrlKey?: boolean
+  shiftKey?: boolean
+  cancelable?: boolean
+  /** Milliseconds since the previous wheel event; 200 or more starts a new gesture. */
+  gap?: number
+  x?: number
+  y?: number
+}
+
+/** Dispatches a wheel event after `gap` ms of time, as the tracker and the timers see it. */
+function wheel(target: Element, options: WheelOptions = {}): WheelEvent {
+  const gap = options.gap ?? 16
+  act(() => {
+    vi.advanceTimersByTime(gap)
+  })
+  clock += gap
+  const event = new WheelEvent('wheel', {
+    bubbles: true,
+    cancelable: options.cancelable ?? true,
+    deltaX: options.deltaX ?? 0,
+    deltaY: options.deltaY ?? 0,
+    ctrlKey: options.ctrlKey ?? false,
+    shiftKey: options.shiftKey ?? false,
+    clientX: options.x ?? 250,
+    clientY: options.y ?? 200,
+  })
+  Object.defineProperty(event, 'timeStamp', { value: clock })
+  act(() => {
+    target.dispatchEvent(event)
+  })
+  return event
+}
+
+function gesture(type: string, scale: number, at = 0): Event {
+  clock += 16
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperties(event, {
+    scale: { value: scale },
+    clientX: { value: 250 },
+    clientY: { value: 200 },
+    timeStamp: { value: clock + at },
+  })
+  act(() => {
+    stage().dispatchEvent(event)
+  })
+  return event
+}
+
+/** Runs the next animation frame, and the promise callbacks it leads to. */
+async function nextFrame() {
+  await wait(16)
+}
+
+async function wait(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
+/** Lets the library's animation reach its final frame. */
+async function finish() {
+  await act(async () => {
+    latestLibrary().finish()
+    await Promise.resolve()
+  })
+}
+
+function stage() {
+  return screen.getByTestId('stage')
+}
+
+function picture() {
+  return screen.getByRole('img')
+}
+
+function transformOf(library: LibraryStub): Transform {
+  return { scale: library.state.scale, x: library.state.positionX, y: library.state.positionY }
+}
+
+function asStub(transform: Transform) {
+  return { scale: transform.scale, positionX: transform.x, positionY: transform.y }
+}
+
+interface Setup {
+  content?: Size
+  alignTop?: boolean
+  disabled?: boolean
+  contentKey?: string
+}
+
+function setup({
+  content = LANDSCAPE,
+  alignTop = false,
+  disabled = false,
+  contentKey = 'a',
+}: Setup = {}) {
+  const onZoom = vi.fn<(shown: number, atStart: boolean) => void>()
+  const onSettle = vi.fn<(settled: number) => void>()
+  const handle = createRef<PanZoomHandle>()
+
+  function ui(props: Setup = {}) {
+    return (
+      <PanZoomStage
+        ref={handle}
+        label="Picture"
+        role="group"
+        tabIndex={0}
+        range={RANGE}
+        levels={LEVELS}
+        content={props.content ?? content}
+        contentKey={props.contentKey ?? contentKey}
+        alignTop={props.alignTop ?? alignTop}
+        disabled={props.disabled ?? disabled}
+        onResize={() => undefined}
+        onZoom={onZoom}
+        onSettle={onSettle}
+        data-testid="stage"
+      >
+        <img alt="picture" />
+      </PanZoomStage>
+    )
+  }
+
+  const view = render(ui())
+  const start = startPlacement(STAGE, content, alignTop)
+  act(() => {
+    latestLibrary().start = asStub(start)
+    latestLibrary().move(asStub(start))
+  })
+  return {
+    ...view,
+    onZoom,
+    onSettle,
+    handle,
+    start,
+    rerenderWith: (props: Setup) => view.rerender(ui(props)),
+  }
+}
+
+/** Puts the picture at a transform, as a pan or pinch of the library's own would. */
+function place(transform: Transform) {
+  act(() => {
+    latestLibrary().move(asStub(transform))
+  })
+}
+
+describe('the wheel (design D2)', async () => {
+  test('a plain wheel over a photo shown whole is the page’s: not prevented, never seen by the library', async () => {
+    setup()
+    const event = wheel(picture(), { deltaY: 100, gap: 1000 })
+    expect(event.defaultPrevented).toBe(false)
+    expect(latestLibrary().reached).toEqual([])
+  })
+
+  test('a plain wheel over a tall document pans it, and at its edge only a new gesture is the page’s', async () => {
+    setup({ content: DOCUMENT, alignTop: true })
+    const first = wheel(picture(), { deltaY: 100, gap: 1000 })
+    expect(first.defaultPrevented).toBe(true)
+    expect(latestLibrary().reached).toContain(first)
+    // The library pans it to the bottom while the gesture goes on.
+    place({ scale: 1, x: 0, y: STAGE.height - DOCUMENT.height })
+    const sameGesture = wheel(picture(), { deltaY: 100 })
+    expect(sameGesture.defaultPrevented).toBe(true)
+    const newGesture = wheel(picture(), { deltaY: 100, gap: GAP })
+    expect(newGesture.defaultPrevented).toBe(false)
+    expect(latestLibrary().reached).not.toContain(newGesture)
+    // A new forward gesture at the bottom can move, so it pans again.
+    expect(wheel(picture(), { deltaY: -100, gap: GAP }).defaultPrevented).toBe(true)
+  })
+
+  test('shift turns a vertical wheel sideways, as the library does', async () => {
+    setup()
+    place({ scale: 2, x: 0, y: -175 })
+    expect(wheel(picture(), { deltaY: 100, shiftKey: true, gap: 1000 }).defaultPrevented).toBe(true)
+    expect(wheel(picture(), { deltaY: -100, shiftKey: true, gap: GAP }).defaultPrevented).toBe(
+      false,
+    )
+  })
+
+  test('a page gesture that enters the stage stays the page’s', async () => {
+    setup({ content: DOCUMENT, alignTop: true })
+    wheel(document.body, { deltaY: 100, gap: 1000 })
+    const entering = wheel(picture(), { deltaY: 100 })
+    expect(entering.defaultPrevented).toBe(false)
+    expect(latestLibrary().reached).not.toContain(entering)
+  })
+
+  test('ctrl+wheel is ours at Fit in both directions: prevented, never the library’s', async () => {
+    setup()
+    for (const deltaY of [-50, 50]) {
+      const event = wheel(picture(), { deltaY, ctrlKey: true, gap: 1000 })
+      expect(event.defaultPrevented).toBe(true)
+      expect(latestLibrary().reached).not.toContain(event)
+    }
+  })
+
+  test('two ctrl+wheel events before a frame add up, applied once with a 1 ms animation', async () => {
+    const { start } = setup()
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 0 })
+    expect(latestLibrary().calls).toEqual([])
+    await nextFrame()
+    const expected = wheelZoom(wheelZoom(1, -50, RANGE), -50, RANGE)
+    const once = boundedTransform(
+      start,
+      wheelZoom(1, -50, RANGE),
+      { x: 250, y: 200 },
+      STAGE,
+      LANDSCAPE,
+      RANGE,
+    )
+    const twice = boundedTransform(once, expected, { x: 250, y: 200 }, STAGE, LANDSCAPE, RANGE)
+    expect(latestLibrary().calls).toEqual([
+      { kind: 'setTransform', target: asStub(twice), duration: 1 },
+    ])
+  })
+
+  test('a button pressed before the frame discards the pending zoom and steps from the shown one', async () => {
+    const { handle, start } = setup()
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    act(() => handle.current?.step(1))
+    await nextFrame()
+    const target = boundedTransform(start, 1.5, { x: 250, y: 200 }, STAGE, LANDSCAPE, RANGE)
+    expect(latestLibrary().calls).toEqual([
+      { kind: 'setTransform', target: asStub(target), duration: 200 },
+    ])
+  })
+
+  test('while a zoom gesture is ours, ctrl+wheel off the stage is prevented, until the gesture ends', async () => {
+    setup()
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    expect(wheel(document.body, { deltaY: -50, ctrlKey: true }).defaultPrevented).toBe(true)
+    expect(wheel(document.body, { deltaY: -50, ctrlKey: true, gap: GAP }).defaultPrevented).toBe(
+      false,
+    )
+  })
+
+  test('the holder lets go when the stage unmounts mid-gesture', async () => {
+    const { unmount } = setup()
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    unmount()
+    expect(wheel(document.body, { deltaY: -50, ctrlKey: true }).defaultPrevented).toBe(false)
+  })
+
+  test('an event the browser won’t let us cancel is the page’s', async () => {
+    setup()
+    const event = wheel(picture(), { deltaY: -50, ctrlKey: true, cancelable: false, gap: 1000 })
+    await nextFrame()
+    expect(latestLibrary().calls).toEqual([])
+    expect(latestLibrary().reached).not.toContain(event)
+  })
+
+  test('a disabled stage leaves every wheel to the page', async () => {
+    setup({ disabled: true })
+    expect(wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 }).defaultPrevented).toBe(false)
+    expect(latestLibrary().reached).toEqual([])
+  })
+})
+
+describe('Safari’s pinch (design D2)', async () => {
+  test('zooms by the change in scale, and its ctrl+wheel twins never zoom again or reach the page', async () => {
+    const { start } = setup()
+    expect(gesture('gesturestart', 1).defaultPrevented).toBe(true)
+    gesture('gesturechange', 1.5)
+    const twin = wheel(picture(), { deltaY: -40, ctrlKey: true })
+    const outsideTwin = wheel(document.body, { deltaY: -40, ctrlKey: true, gap: 0 })
+    await nextFrame()
+    const target = boundedTransform(start, 1.5, { x: 250, y: 200 }, STAGE, LANDSCAPE, RANGE)
+    expect(latestLibrary().calls).toEqual([
+      { kind: 'setTransform', target: asStub(target), duration: 1 },
+    ])
+    expect(twin.defaultPrevented).toBe(true)
+    expect(outsideTwin.defaultPrevented).toBe(true)
+    await finish()
+    gesture('gestureend', 1.5)
+    // A trailing twin just after the pinch is still ignored.
+    const trailing = wheel(picture(), { deltaY: -40, ctrlKey: true, gap: 0 })
+    await nextFrame()
+    expect(trailing.defaultPrevented).toBe(true)
+    expect(latestLibrary().calls).toHaveLength(1)
+  })
+
+  test('a twin that arrives before gesturestart zooms, and the pinch carries on from there', async () => {
+    const { start } = setup()
+    wheel(picture(), { deltaY: -40, ctrlKey: true, gap: 1000 })
+    await nextFrame()
+    await finish()
+    const afterTwin = transformOf(latestLibrary())
+    expect(afterTwin.scale).toBeGreaterThan(start.scale)
+    gesture('gesturestart', 1)
+    gesture('gesturechange', 1.2)
+    await nextFrame()
+    expect(latestLibrary().lastCall?.target.scale).toBeCloseTo(afterTwin.scale * 1.2, 6)
+  })
+})
+
+describe('settling (design D3)', async () => {
+  test('a ctrl+wheel gesture settles once, after its gap and the final frame', async () => {
+    const { onSettle } = setup()
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 100 })
+    await nextFrame()
+    await finish()
+    expect(onSettle).not.toHaveBeenCalled()
+    await wait(GAP)
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledTimes(1)
+    expect(onSettle).toHaveBeenCalledWith(latestLibrary().state.scale)
+  })
+
+  test('a touch pinch settles when it stops', async () => {
+    const { onSettle } = setup()
+    act(() => latestLibrary().fire('onPinchStart'))
+    place({ scale: 2.2, x: -300, y: -200 })
+    act(() => latestLibrary().fire('onPinchStop'))
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(2.2)
+  })
+
+  test('touchcancel ends the library’s pinch with a touchend, and settles it', async () => {
+    const { onSettle } = setup()
+    act(() => {
+      latestLibrary().pinching = true
+      latestLibrary().fire('onPinchStart')
+    })
+    place({ scale: 1.8, x: -200, y: -150 })
+    act(() => {
+      stage().dispatchEvent(new Event('touchcancel', { bubbles: true }))
+    })
+    await nextFrame()
+    expect(latestLibrary().reached.map((event) => event.type)).toEqual(['touchend'])
+    expect(latestLibrary().pinching).toBe(false)
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1.8)
+  })
+
+  test('the library’s double-click settles once its animation has finished', async () => {
+    const { onSettle } = setup()
+    act(() => latestLibrary().fire('onZoomStart'))
+    place({ scale: 1.6, x: -150, y: -100 })
+    act(() => latestLibrary().fire('onZoomStop'))
+    // Not until the next frame, after the library's last one.
+    expect(onSettle).not.toHaveBeenCalled()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1.6)
+  })
+
+  test('a double-click back to Fit, with the library’s inner reset pair, settles once', async () => {
+    const { onSettle } = setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => {
+      latestLibrary().fire('onZoomStart')
+      latestLibrary().fire('onZoomStart')
+    })
+    place({ scale: 1, x: 0, y: 12.5 })
+    act(() => {
+      latestLibrary().fire('onZoomStop')
+      latestLibrary().fire('onZoomStop')
+    })
+    await nextFrame()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  test('Fit settles once, and its library zoom pair isn’t a new input', async () => {
+    const { handle, onSettle } = setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => handle.current?.fit())
+    expect(latestLibrary().lastCall?.kind).toBe('resetTransform')
+    await finish()
+    await nextFrame()
+    expect(onSettle).not.toHaveBeenCalled()
+    // The library's onZoomStop comes on a timer after the animation time.
+    await wait(200)
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  test('an older input’s end doesn’t settle once a newer one has started', async () => {
+    const { handle, onSettle } = setup()
+    act(() => handle.current?.step(1))
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    // The wheel's frame cancels the button's animation, whose promise resolves early.
+    await nextFrame()
+    await finish()
+    await nextFrame()
+    await nextFrame()
+    expect(onSettle).not.toHaveBeenCalled()
+    // The wheel gesture's own end settles it, once.
+    await wait(GAP)
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(latestLibrary().state.scale)
+  })
+
+  test('a ctrl+wheel gesture that goes on after a button press settles where it ends', async () => {
+    const { handle, onSettle } = setup()
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    await nextFrame()
+    act(() => handle.current?.step(1))
+    wheel(picture(), { deltaY: -50, ctrlKey: true })
+    await nextFrame()
+    await finish()
+    await wait(GAP)
+    await nextFrame()
+    expect(onSettle).toHaveBeenLastCalledWith(latestLibrary().state.scale)
+  })
+
+  test('a pinch that goes on after a button press settles where it ends', async () => {
+    const { handle, onSettle } = setup()
+    act(() => latestLibrary().fire('onPinchStart'))
+    place({ scale: 1.4, x: -100, y: -60 })
+    act(() => handle.current?.step(1))
+    await finish()
+    place({ scale: 2.4, x: -350, y: -260 })
+    act(() => latestLibrary().fire('onPinchStop'))
+    await nextFrame()
+    expect(onSettle).toHaveBeenLastCalledWith(2.4)
+  })
+
+  test('a double-click zoom that outlasts a cut-short pinch settles where it ends', async () => {
+    const { onSettle } = setup()
+    act(() => {
+      latestLibrary().fire('onZoomStart')
+      latestLibrary().pinching = true
+      latestLibrary().fire('onPinchStart')
+    })
+    place({ scale: 1.3, x: -80, y: -40 })
+    act(() => {
+      stage().dispatchEvent(new Event('touchcancel', { bubbles: true }))
+    })
+    await nextFrame()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => latestLibrary().fire('onZoomStop'))
+    await nextFrame()
+    expect(onSettle).toHaveBeenLastCalledWith(2)
+  })
+
+  test('a pan doesn’t settle anything', async () => {
+    const { onSettle } = setup({ content: DOCUMENT, alignTop: true })
+    act(() => latestLibrary().fire('onPanningStart'))
+    place({ scale: 1, x: 0, y: -300 })
+    act(() => latestLibrary().fire('onPanningStop'))
+    await nextFrame()
+    expect(onSettle).not.toHaveBeenCalled()
+  })
+
+  test('a zoom within half a percentage point of Fit snaps to Fit', async () => {
+    const { onSettle } = setup()
+    act(() => latestLibrary().fire('onPinchStart'))
+    place({ scale: 1.003, x: -1, y: 12 })
+    act(() => latestLibrary().fire('onPinchStop'))
+    await nextFrame()
+    expect(latestLibrary().lastCall).toEqual({
+      kind: 'setTransform',
+      target: asStub(startPlacement(STAGE, LANDSCAPE, false)),
+      duration: 1,
+    })
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  test('nothing settles after unmount', async () => {
+    const { handle, onSettle, unmount } = setup()
+    act(() => handle.current?.step(1))
+    unmount()
+    await nextFrame()
+    await nextFrame()
+    expect(onSettle).not.toHaveBeenCalled()
+  })
+
+  test('new content starts afresh: a zoom begun on the old picture never settles', async () => {
+    const { handle, onSettle, rerenderWith } = setup()
+    act(() => handle.current?.step(1))
+    rerenderWith({ contentKey: 'b' })
+    await nextFrame()
+    await nextFrame()
+    expect(onSettle).not.toHaveBeenCalled()
+    expect(libraries).toHaveLength(2)
+  })
+})
+
+describe('the shown zoom and the cursor', async () => {
+  test('reports the shown zoom and whether the picture is where it started', async () => {
+    const { onZoom } = setup({ content: DOCUMENT, alignTop: true })
+    place({ scale: 1, x: 0, y: -300 })
+    expect(onZoom).toHaveBeenLastCalledWith(1, false)
+    place({ scale: 1, x: 0, y: 0 })
+    expect(onZoom).toHaveBeenLastCalledWith(1, true)
+    place({ scale: 2, x: -250, y: 0 })
+    expect(onZoom).toHaveBeenLastCalledWith(2, false)
+  })
+
+  test('shows an open hand while the picture can move and a closed one during a drag', async () => {
+    setup()
+    expect(stage().dataset.pan).toBeUndefined()
+    place({ scale: 2, x: -250, y: -175 })
+    expect(stage().dataset.pan).toBe('ready')
+    act(() => latestLibrary().fire('onPanningStart'))
+    expect(stage().dataset.pan).toBe('dragging')
+    act(() => latestLibrary().fire('onPanningStop'))
+    expect(stage().dataset.pan).toBe('ready')
+  })
+
+  test('a press on the picture focuses the stage, which the library’s prevented press wouldn’t', async () => {
+    setup()
+    fireEvent.mouseDown(picture(), { button: 0 })
+    expect(stage()).toHaveFocus()
+  })
+})
+
+describe('buttons and keys (design D4, D5)', async () => {
+  test('+ steps from any zoom to the next level around the centre, eased', async () => {
+    const { handle } = setup()
+    const from = boundedTransform(
+      startPlacement(STAGE, LANDSCAPE, false),
+      1.72,
+      { x: 100, y: 100 },
+      STAGE,
+      LANDSCAPE,
+      RANGE,
+    )
+    place(from)
+    act(() => handle.current?.step(1))
+    const target = boundedTransform(
+      from,
+      stepZoom(1.72, LEVELS, 1),
+      { x: 250, y: 200 },
+      STAGE,
+      LANDSCAPE,
+      RANGE,
+    )
+    expect(latestLibrary().lastCall).toEqual({
+      kind: 'setTransform',
+      target: asStub(target),
+      duration: 200,
+    })
+    expect(target.scale).toBe(2)
+  })
+
+  test('Fit resets to the starting placement', async () => {
+    const { handle } = setup({ content: DOCUMENT, alignTop: true })
+    place({ scale: 1, x: 0, y: -400 })
+    act(() => handle.current?.fit())
+    expect(latestLibrary().lastCall).toEqual({
+      kind: 'resetTransform',
+      target: asStub(startPlacement(STAGE, DOCUMENT, true)),
+      duration: 200,
+    })
+  })
+
+  test('arrow keys pan where the picture can move, and are left alone where it can’t', async () => {
+    setup()
+    place({ scale: 2, x: -250, y: -175 })
+    expect(fireEvent.keyDown(stage(), { key: 'ArrowDown' })).toBe(false)
+    expect(latestLibrary().lastCall).toEqual({
+      kind: 'setTransform',
+      target: asStub(panStep({ scale: 2, x: -250, y: -175 }, { x: 0, y: 1 }, STAGE, LANDSCAPE)),
+      duration: 150,
+    })
+    await finish()
+    place({ scale: 2, x: 0, y: -175 })
+    const calls = latestLibrary().calls.length
+    expect(fireEvent.keyDown(stage(), { key: 'ArrowLeft' })).toBe(true)
+    expect(latestLibrary().calls).toHaveLength(calls)
+  })
+
+  test('at Fit no arrow is handled, so the page or the dialog can use it', async () => {
+    setup()
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+      expect(fireEvent.keyDown(stage(), { key })).toBe(true)
+    }
+    expect(latestLibrary().calls).toEqual([])
+  })
+
+  test('+, − and 0 step and fit; keys from inside the stage, or with ctrl, are ignored', async () => {
+    setup()
+    expect(fireEvent.keyDown(stage(), { key: '+' })).toBe(false)
+    expect(latestLibrary().lastCall?.target.scale).toBe(1.5)
+    await finish()
+    expect(fireEvent.keyDown(stage(), { key: '0' })).toBe(false)
+    expect(latestLibrary().lastCall?.kind).toBe('resetTransform')
+    await finish()
+    expect(fireEvent.keyDown(stage(), { key: '+' })).toBe(false)
+    await finish()
+    expect(fireEvent.keyDown(stage(), { key: '-' })).toBe(false)
+    expect(latestLibrary().lastCall?.target.scale).toBe(1)
+    const calls = latestLibrary().calls.length
+    expect(fireEvent.keyDown(picture(), { key: '+' })).toBe(true)
+    expect(fireEvent.keyDown(stage(), { key: '+', ctrlKey: true })).toBe(true)
+    expect(latestLibrary().calls).toHaveLength(calls)
+  })
+})
+
+describe('seeded random sequences', () => {
+  const SEEDS = Array.from({ length: 20 }, (_, index) => 20261211 + index)
+
+  test.each(SEEDS)(
+    'seed %i keeps the range, snapped settles and the settled zoom',
+    async (seed) => {
+      let state = seed >>> 0
+
+      function nextInt(max: number) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+        return state % max
+      }
+
+      const { handle, onSettle, rerenderWith } = setup()
+      const log: string[] = []
+      let pinching = false
+      let doubleClicking = false
+      let panning = false
+      let safariOpen = false
+      let key = 0
+      // Settles before this index belong to content that has gone.
+      let settledFrom = 0
+
+      function libraryZoomTo(scale: number) {
+        const from = transformOf(latestLibrary())
+        place(
+          boundedTransform(
+            from,
+            scale,
+            { x: nextInt(500), y: nextInt(400) },
+            STAGE,
+            LANDSCAPE,
+            RANGE,
+          ),
+        )
+      }
+
+      /** Ends every open gesture and lets every timer, frame and animation run out. */
+      async function quiesce() {
+        if (safariOpen) {
+          safariOpen = false
+          gesture('gestureend', 1)
+        }
+        if (pinching) {
+          pinching = false
+          act(() => latestLibrary().fire('onPinchStop'))
+        }
+        if (doubleClicking) {
+          doubleClicking = false
+          act(() => latestLibrary().fire('onZoomStop'))
+        }
+        if (panning) {
+          panning = false
+          act(() => latestLibrary().fire('onPanningStop'))
+        }
+        for (let round = 0; round < 4; round += 1) {
+          await finish()
+          await wait(GAP)
+          await nextFrame()
+        }
+      }
+
+      const steps: (() => Promise<void> | void)[] = [
+        () => {
+          const deltaY = [-120, -40, 40, 120][nextInt(4)]
+          const gap = [0, 16, 100, 250][nextInt(4)]
+          log.push(`ctrl-wheel ${deltaY} after ${gap}`)
+          wheel(picture(), { deltaY, ctrlKey: true, gap, x: nextInt(500), y: nextInt(400) })
+        },
+        () => {
+          const gap = [16, 250][nextInt(2)]
+          log.push(`wheel after ${gap}`)
+          wheel(nextInt(4) === 0 ? document.body : picture(), {
+            deltaY: nextInt(2) ? 60 : -60,
+            gap,
+          })
+        },
+        () => {
+          log.push('safari pinch')
+          gesture('gesturestart', 1)
+          gesture('gesturechange', [0.6, 1.4, 2.2][nextInt(3)])
+          if (nextInt(2)) {
+            gesture('gestureend', 1)
+            safariOpen = false
+          } else {
+            // Left open until a later end, as a long pinch is.
+            log.push('(left open)')
+            safariOpen = true
+          }
+        },
+        () => {
+          log.push('safari end')
+          gesture('gestureend', 1)
+          safariOpen = false
+        },
+        () => {
+          log.push('library pinch')
+          if (!pinching) {
+            pinching = true
+            act(() => latestLibrary().fire('onPinchStart'))
+          }
+          libraryZoomTo(1 + nextInt(2001) / 1000)
+        },
+        () => {
+          log.push('library pinch stop')
+          if (pinching) {
+            pinching = false
+            act(() => latestLibrary().fire('onPinchStop'))
+          }
+        },
+        () => {
+          log.push('touchcancel')
+          act(() => {
+            latestLibrary().pinching = pinching
+            stage().dispatchEvent(new Event('touchcancel', { bubbles: true }))
+          })
+          pinching = false
+          panning = false
+        },
+        () => {
+          log.push('double-click')
+          if (!doubleClicking) {
+            doubleClicking = true
+            act(() => latestLibrary().fire('onZoomStart'))
+          }
+          libraryZoomTo(latestLibrary().state.scale > 1.5 ? 1 : 2)
+        },
+        () => {
+          log.push('double-click end')
+          if (doubleClicking) {
+            doubleClicking = false
+            act(() => latestLibrary().fire('onZoomStop'))
+          }
+        },
+        () => {
+          log.push('drag')
+          if (!panning) {
+            panning = true
+            act(() => latestLibrary().fire('onPanningStart'))
+          }
+          const from = transformOf(latestLibrary())
+          place({ ...from, x: from.x - nextInt(40), y: from.y - nextInt(40) })
+        },
+        () => {
+          log.push('drag end')
+          if (panning) {
+            panning = false
+            act(() => latestLibrary().fire('onPanningStop'))
+          }
+        },
+        () => {
+          const direction = nextInt(2) ? 1 : -1
+          log.push(`button ${direction}`)
+          act(() => handle.current?.step(direction))
+        },
+        () => {
+          log.push('Fit')
+          act(() => handle.current?.fit())
+        },
+        () => {
+          const name = ['ArrowLeft', 'ArrowDown', '+', '-', '0'][nextInt(5)]
+          log.push(`key ${name}`)
+          fireEvent.keyDown(stage(), { key: name })
+        },
+        async () => {
+          log.push('frame')
+          await nextFrame()
+        },
+        async () => {
+          log.push('animation ends')
+          await finish()
+        },
+        async () => {
+          log.push('gap')
+          await wait(GAP)
+        },
+        () => {
+          log.push('new content')
+          key += 1
+          pinching = false
+          doubleClicking = false
+          panning = false
+          safariOpen = false
+          rerenderWith({ contentKey: `content-${key}` })
+          act(() => {
+            latestLibrary().start = asStub(startPlacement(STAGE, LANDSCAPE, false))
+            latestLibrary().move(latestLibrary().start)
+          })
+          settledFrom = onSettle.mock.calls.length
+        },
+      ]
+
+      try {
+        for (let index = 0; index < 120; index += 1) {
+          await steps[nextInt(steps.length)]()
+          const scale = latestLibrary().state.scale
+          expect(scale).toBeGreaterThanOrEqual(RANGE.min)
+          expect(scale).toBeLessThanOrEqual(RANGE.max)
+          for (const [settled] of onSettle.mock.calls) {
+            expect(settled).toBe(settle(settled, RANGE))
+          }
+          if (!panning) {
+            expect(stage().dataset.pan).not.toBe('dragging')
+          }
+          if (index % 10 === 9) {
+            log.push('quiet')
+            await quiesce()
+            const ours = onSettle.mock.calls.slice(settledFrom)
+            if (ours.length > 0) {
+              expect(ours[ours.length - 1][0]).toBe(latestLibrary().state.scale)
+            }
+          }
+        }
+      } catch (error) {
+        throw new Error(`Seed ${seed} failed after [${log.join(', ')}]: ${String(error)}`, {
+          cause: error,
+        })
+      }
+    },
+  )
+})

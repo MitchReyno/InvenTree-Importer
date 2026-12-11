@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import type { MediaSnapshotDto, ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { F, figure, wornSuffixFigures } from '#/test/question-figures'
@@ -9,7 +9,14 @@ import { questionFigureImage } from '#/media/types'
 import { figureAspect } from '#/processing/question-figures'
 import { batchHref } from '#/navigation/batch-route'
 import type { MediaClient } from '#/media/types'
+import { latestLibrary, libraries, settleLibrary } from '#/test/pan-zoom-library'
 import { QuestionFigures } from './QuestionFigures'
+
+vi.mock('react-zoom-pan-pinch', () => import('#/test/pan-zoom-library'))
+
+beforeEach(() => {
+  libraries.length = 0
+})
 
 const captureHref = batchHref(F.batch, { tab: 'capture' })
 const questionId = Q.question(7)
@@ -299,22 +306,56 @@ test('the larger view names the picture and the question, why it is shown and it
 })
 
 test('zooms in and out from Fit, and Fit returns to the whole view', async () => {
-  const dialog = await openDialog()
-  const zoom = within(dialog).getByRole('group', { name: 'Zoom' })
-  const level = within(zoom).getByText('100%')
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    const zoom = within(dialog).getByRole('group', { name: 'Zoom' })
+    const level = within(zoom).getByText('100%')
 
-  expect(within(zoom).getByRole('button', { name: 'Zoom out' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  )
-  await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
-  expect(level).toHaveTextContent('150%')
-  await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
-  expect(level).toHaveTextContent('200%')
-  await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom out' }))
-  expect(level).toHaveTextContent('150%')
-  await userEvent.click(within(zoom).getByRole('button', { name: 'Fit to the window' }))
-  expect(level).toHaveTextContent('100%')
+    expect(within(zoom).getByRole('button', { name: 'Zoom out' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(level).toHaveTextContent('150%')
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(level).toHaveTextContent('200%')
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom out' }))
+    await settleLibrary()
+    expect(level).toHaveTextContent('150%')
+    expect(within(dialog).getByText('Zoom 150%')).toBeInTheDocument()
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Fit to the window' }))
+    await settleLibrary(250)
+    expect(level).toHaveTextContent('100%')
+  } finally {
+    restore()
+  }
+})
+
+test('Whole photo keeps the zoom, the marks setting and focus, both ways', async () => {
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Show the agent’s marks' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    const library = latestLibrary()
+    const whole = within(dialog).getByRole('button', { name: 'Show the whole original photo' })
+    for (const pressed of ['true', 'false']) {
+      await userEvent.click(whole)
+      expect(whole).toHaveAttribute('aria-pressed', pressed)
+      expect(whole).toHaveFocus()
+      expect(latestLibrary()).toBe(library)
+      expect(within(dialog).getByRole('group', { name: 'Zoom' })).toHaveTextContent('150%')
+      expect(
+        within(dialog).getByRole('switch', { name: 'Show the agent’s marks' }),
+      ).not.toBeChecked()
+    }
+  } finally {
+    restore()
+  }
 })
 
 test('Whole photo shows the page preview with the region outlined', async () => {
@@ -419,25 +460,35 @@ test('Whole photo outlines the window the picture samples, shrunk near the page 
 })
 
 test('a zoomed picture takes focus and keeps the arrow keys for moving around it', async () => {
-  const dialog = await openDialog()
-  const stage = within(dialog).getByTestId('figure-stage')
-  expect(stage).toHaveAttribute('tabindex', '-1')
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    const stage = within(dialog).getByTestId('figure-stage')
+    expect(stage).toHaveAttribute('tabindex', '-1')
 
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
-  expect(stage).toHaveAttribute('tabindex', '0')
-  expect(within(dialog).getByRole('region', { name: /^Picture at 150%/ })).toBe(stage)
-  stage.focus()
-  // The key keeps its default action, so the browser scrolls the zoomed picture.
-  expect(fireEvent.keyDown(stage, { key: 'ArrowRight' })).toBe(true)
-  expect(fireEvent.keyDown(stage, { key: 'ArrowLeft' })).toBe(true)
-  await userEvent.keyboard('{ArrowRight}')
-  expect(dialog).toHaveTextContent('Picture 1 of 4')
-  expect(within(dialog).getByRole('group', { name: 'Zoom' })).toHaveTextContent('150%')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(stage).toHaveAttribute('tabindex', '0')
+    expect(within(dialog).getByRole('region', { name: /^Picture at 150%/ })).toBe(stage)
+    stage.focus()
+    // The portrait picture is taller than the stage at 150%, so the stage pans it down.
+    const calls = latestLibrary().calls.length
+    expect(fireEvent.keyDown(stage, { key: 'ArrowDown' })).toBe(false)
+    expect(latestLibrary().calls).toHaveLength(calls + 1)
+    await settleLibrary()
+    // It's still narrower than the stage, so ArrowRight has no room: it does nothing at all.
+    expect(fireEvent.keyDown(stage, { key: 'ArrowRight' })).toBe(false)
+    expect(latestLibrary().calls).toHaveLength(calls + 1)
+    expect(dialog).toHaveTextContent('Picture 1 of 4')
+    expect(within(dialog).getByRole('group', { name: 'Zoom' })).toHaveTextContent('150%')
 
-  // Elsewhere in the dialog the arrows still move between pictures.
-  within(dialog).getByRole('button', { name: 'Next picture' }).focus()
-  await userEvent.keyboard('{ArrowRight}')
-  expect(dialog).toHaveTextContent('Picture 2 of 4')
+    // Elsewhere in the dialog the arrows still move between pictures.
+    within(dialog).getByRole('button', { name: 'Next picture' }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(dialog).toHaveTextContent('Picture 2 of 4')
+  } finally {
+    restore()
+  }
 })
 
 test('previous and next buttons, thumbnails and arrow keys move between pictures', async () => {
@@ -594,14 +645,14 @@ test('a pinch zooms the picture at Fit in either direction, never the page', asy
     const zoom = within(dialog).getByRole('group', { name: 'Zoom' })
     const inward = wheelOn(stage, 40, true)
     expect(inward.defaultPrevented).toBe(true)
+    await settleLibrary(250)
     expect(zoom).toHaveTextContent('100%')
     const outward = wheelOn(stage, travel(1.72), true)
     expect(outward.defaultPrevented).toBe(true)
+    await settleLibrary(250)
     expect(zoom).toHaveTextContent('172%')
     expect(within(dialog).getByRole('region', { name: /^Picture at 172%; / })).toBe(stage)
-    expect(
-      Number((stage.firstElementChild as HTMLElement).style.getPropertyValue('--zoom')),
-    ).toBeCloseTo(1.72, 5)
+    expect(latestLibrary().state.scale).toBeCloseTo(1.72, 5)
   } finally {
     restore()
   }
@@ -613,13 +664,18 @@ test('the zoom buttons step from a wheel zoom to the next level', async () => {
     const dialog = await openDialog()
     const stage = within(dialog).getByTestId('figure-stage')
     const zoom = within(dialog).getByRole('group', { name: 'Zoom' })
-    wheelOn(stage, travel(1.72))
+    wheelOn(stage, travel(1.72), true)
+    await settleLibrary(250)
     await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
     expect(zoom).toHaveTextContent('200%')
     await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
     expect(zoom).toHaveTextContent('300%')
-    wheelOn(stage, travel(1.72 / 3))
+    wheelOn(stage, travel(1.72 / 3), true)
+    await settleLibrary(250)
     await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom out' }))
+    await settleLibrary()
     expect(zoom).toHaveTextContent('150%')
   } finally {
     restore()
@@ -631,13 +687,17 @@ test('after a wheel zoom a press focuses the picture, whose arrows pan until Fit
   try {
     const dialog = await openDialog()
     const stage = within(dialog).getByTestId('figure-stage')
-    wheelOn(stage, travel(1.72))
+    wheelOn(stage, travel(1.72), true)
+    await settleLibrary(250)
     expect(stage).toHaveAttribute('tabindex', '0')
     await userEvent.click(stage)
     expect(stage).toHaveFocus()
     await userEvent.keyboard('{ArrowRight}')
     expect(dialog).toHaveTextContent('Picture 1 of 4')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Fit to the window' }))
+    await settleLibrary(250)
+    // At Fit the stage is no tab stop, and its arrows change picture.
+    expect(stage).toHaveAttribute('tabindex', '-1')
     stage.focus()
     await userEvent.keyboard('{ArrowRight}')
     expect(dialog).toHaveTextContent('Picture 2 of 4')

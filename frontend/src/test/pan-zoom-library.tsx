@@ -1,0 +1,296 @@
+/**
+ * A stand-in for `react-zoom-pan-pinch` 4.4.0 in jsdom, which has no layout or animation frames
+ * the library could use. It models only what `PanZoomStage` relies on, each behaviour citing the
+ * library's `dist/index.esm.js` or the proof of fit's observations (design O1–O16):
+ *
+ * - it starts at the start placement: centred, or at the top with `initialPositionY: 'top'`
+ *   (`centerOnInit`; design O2), which `resetTransform` returns to;
+ * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2804–2835;
+ *   O4); a ctrl-wheel isn't panned (`isWheelPanningAllowed`, 2072–2097);
+ * - `setTransform` animates to its target without clamping it (1418–1431) and returns a promise
+ *   that resolves after the final frame (`handleSetupAnimation`, 123–162);
+ * - a new animation cancels the running one, whose promise resolves at once (110–121; O10);
+ * - `resetTransform` from anywhere but the start fires `onZoomStart`, and `onZoomStop` on a timer
+ *   once its animation time has passed, even when the animation is cancelled first
+ *   (`runZoomAnimation`, 1107–1124); from the start it resolves at once with no events (1290–1297);
+ * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086);
+ * - unmounting cancels the animation and resolves its promise (2608–2611, 2674–2679).
+ *
+ * A test decides when an animation finishes (`finish`) and drives the library's own gestures
+ * (`move`, `fire`).
+ */
+import { act } from '@testing-library/react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useImperativeHandle,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from 'react'
+import type {
+  ReactZoomPanPinchProps,
+  ReactZoomPanPinchRef,
+  ReactZoomPanPinchContentRef,
+} from 'react-zoom-pan-pinch'
+import { startPlacement } from '#/media/zoom'
+
+export interface StubTransform {
+  scale: number
+  positionX: number
+  positionY: number
+}
+
+export interface StubCall {
+  kind: 'setTransform' | 'resetTransform'
+  target: StubTransform
+  duration: number
+}
+
+type Callback = Exclude<
+  {
+    [K in keyof ReactZoomPanPinchProps]: K extends `on${string}` ? K : never
+  }[keyof ReactZoomPanPinchProps],
+  undefined
+>
+
+interface Animation {
+  target: StubTransform
+  resolve: () => void
+}
+
+export class LibraryStub {
+  props: Omit<ReactZoomPanPinchProps, 'ref' | 'children'> = {}
+  state: StubTransform & { previousScale: number } = {
+    scale: 1,
+    positionX: 0,
+    positionY: 0,
+    previousScale: 1,
+  }
+  /** Where `resetTransform` returns; the library resolves it from the sizes (`initialPosition*`). */
+  start: StubTransform = { scale: 1, positionX: 0, positionY: 0 }
+  calls: StubCall[] = []
+  /** Every event that reached the library's wrapper, in order. */
+  reached: Event[] = []
+  wrapper: HTMLDivElement | null = null
+  /** The content box `TransformComponent` was given. */
+  content: { width: number; height: number } | null = null
+  pinching = false
+  mounted = true
+  private running: Animation | null = null
+
+  readonly handle = {
+    instance: this.instance(),
+    setTransform: (x: number, y: number, scale: number, duration = 300) =>
+      this.animate('setTransform', { scale, positionX: x, positionY: y }, duration),
+    resetTransform: (duration = 200) => {
+      const { scale, positionX, positionY } = this.state
+      const start = this.start
+      if (scale === start.scale && positionX === start.positionX && positionY === start.positionY) {
+        return Promise.resolve()
+      }
+      this.fire('onZoomStart')
+      setTimeout(() => {
+        if (this.mounted) {
+          this.fire('onZoomStop')
+        }
+      }, duration)
+      return this.animate('resetTransform', { ...start }, duration)
+    },
+  } as unknown as ReactZoomPanPinchRef
+
+  private instance() {
+    const state = () => this.state
+
+    const animation = () => (this.running ? () => undefined : null)
+
+    const wrapper = () => this.wrapper
+
+    return {
+      get state() {
+        return state()
+      },
+      get animation() {
+        return animation()
+      },
+      get wrapperComponent() {
+        return wrapper()
+      },
+    }
+  }
+
+  get animating() {
+    return this.running !== null
+  }
+
+  /** The last call's target, or nothing. */
+  get lastCall(): StubCall | undefined {
+    return this.calls[this.calls.length - 1]
+  }
+
+  private animate(kind: StubCall['kind'], target: StubTransform, duration: number): Promise<void> {
+    this.cancel()
+    this.calls.push({ kind, target, duration })
+    return new Promise((resolve) => {
+      this.running = { target, resolve }
+    })
+  }
+
+  /** Cancels the running animation; its promise resolves where it stopped. */
+  cancel() {
+    const running = this.running
+    this.running = null
+    running?.resolve()
+  }
+
+  /** Runs the animation to its final frame, as the library's last step does. */
+  finish() {
+    const running = this.running
+    if (!running) {
+      return
+    }
+    this.running = null
+    this.move(running.target)
+    running.resolve()
+  }
+
+  /** A frame of the library's own: a pan, a fling, a pinch or an alignment. */
+  move(next: StubTransform) {
+    this.state = { ...next, previousScale: this.state.scale }
+    this.props.onTransform?.(this.handle, { ...next })
+  }
+
+  fire(name: Callback) {
+    const callback = this.props[name] as
+      ((ref: ReactZoomPanPinchRef, event: Event) => void) | undefined
+    callback?.(this.handle, new Event(name))
+  }
+
+  unmount() {
+    this.mounted = false
+    this.cancel()
+  }
+
+  /** Places the content where the library's `centerOnInit` does, from the stage's size. */
+  place() {
+    const stage = this.wrapper?.parentElement
+    if (!stage || !this.content) {
+      return
+    }
+    const start = startPlacement(
+      { width: stage.clientWidth, height: stage.clientHeight },
+      this.content,
+      this.props.initialPositionY === 'top',
+    )
+    this.start = { scale: start.scale, positionX: start.x, positionY: start.y }
+    this.state = { ...this.start, previousScale: start.scale }
+  }
+}
+
+/** Every library instance mounted, oldest first; a remount adds one. */
+export const libraries: LibraryStub[] = []
+
+export function latestLibrary(): LibraryStub {
+  const latest = libraries[libraries.length - 1]
+  if (!latest) {
+    throw new Error('no TransformWrapper has mounted')
+  }
+  return latest
+}
+
+/**
+ * For tests on real timers: runs the latest library's animations to their ends and lets the
+ * gesture gap, the settle frames and the library's own zoom timers pass.
+ */
+export async function settleLibrary(ms = 50) {
+  for (let round = 0; round < 3; round += 1) {
+    await act(async () => {
+      libraries[libraries.length - 1]?.finish()
+      await new Promise((resolve) => setTimeout(resolve, ms))
+    })
+  }
+}
+
+const StubContext = createContext<LibraryStub | null>(null)
+
+export function TransformWrapper({
+  ref,
+  children,
+  ...props
+}: ReactZoomPanPinchProps & { children?: ReactNode }) {
+  const [stub] = useState(() => new LibraryStub())
+  stub.props = props
+
+  useImperativeHandle(ref, () => stub.handle, [stub])
+
+  useLayoutEffect(() => {
+    stub.place()
+    libraries.push(stub)
+    return () => stub.unmount()
+  }, [stub])
+
+  const content =
+    typeof children === 'function' ? children(stub.handle as ReactZoomPanPinchContentRef) : children
+  return <StubContext.Provider value={stub}>{content}</StubContext.Provider>
+}
+
+function bindWrapper(stub: LibraryStub, element: HTMLDivElement) {
+  stub.wrapper = element
+
+  function handleWheel(event: WheelEvent) {
+    stub.reached.push(event)
+    const panning = stub.props.trackPadPanning?.disabled === false
+    if (panning && !event.ctrlKey && event.cancelable) {
+      event.preventDefault()
+    }
+  }
+
+  function handleTouchEnd(event: Event) {
+    stub.reached.push(event)
+    stub.fire('onPanningStop')
+    if (stub.pinching) {
+      stub.pinching = false
+      stub.fire('onPinchStop')
+    }
+  }
+
+  element.addEventListener('wheel', handleWheel, { passive: false })
+  element.addEventListener('touchend', handleTouchEnd)
+  return () => {
+    element.removeEventListener('wheel', handleWheel)
+    element.removeEventListener('touchend', handleTouchEnd)
+    if (stub.wrapper === element) {
+      stub.wrapper = null
+    }
+  }
+}
+
+export function TransformComponent({
+  children,
+  wrapperStyle,
+  contentStyle,
+}: {
+  children?: ReactNode
+  wrapperStyle?: React.CSSProperties
+  contentStyle?: React.CSSProperties
+}) {
+  const stub = useContext(StubContext)
+  if (stub) {
+    stub.content = {
+      width: Number(contentStyle?.width ?? 0),
+      height: Number(contentStyle?.height ?? 0),
+    }
+  }
+  const bind = useCallback(
+    (element: HTMLDivElement | null) => (element && stub ? bindWrapper(stub, element) : undefined),
+    [stub],
+  )
+  return (
+    <div ref={bind} className="react-transform-wrapper" style={wrapperStyle}>
+      <div className="react-transform-component" data-library-content style={contentStyle}>
+        {children}
+      </div>
+    </div>
+  )
+}

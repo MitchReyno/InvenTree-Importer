@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
 import {
   media,
   Small,
   Button,
   DebugDetails,
+  PanZoomStage,
   PhotoBackdrop,
-  panCursor,
   photoFocusRing,
+  type PanZoomHandle,
   VisuallyHidden,
 } from '#/components/ui'
 import { ChoicePicker, Label, Select } from '#/forms'
@@ -28,9 +29,7 @@ import { MediaNoteSummary } from '#/components/media/MediaNoteSummary'
 import { batchHref } from '#/navigation/batch-route'
 import { useDevicePixelRatio } from '#/browser/useDevicePixelRatio'
 import { pageShape, STRIP_MIN_STAGE, viewerFit, type Size } from '#/media/photo-frame'
-import { usePanZoom } from '#/media/usePanZoom'
-import { useSettledZoom } from '#/media/useSettledZoom'
-import { requestZoom, stepZoom } from '#/media/zoom'
+import { requestZoom } from '#/media/zoom'
 
 /** The narrowest viewer that places a rail beside a portrait page rather than below it. */
 const RAIL_BESIDE_MIN_WIDTH = 560
@@ -82,6 +81,22 @@ function fitPage(stage: Size, page: Size) {
 
 type Selection = EvidenceSelection
 
+/** The zoom of one page and retry; a new page or retry starts again at Fit. */
+interface ZoomState {
+  key: string
+  shown: number
+  atStart: boolean
+  settled: number
+}
+
+/** The request level of the last source that loaded, for one page and retry (design D6). */
+interface LoadedLevel {
+  key: string
+  level: number
+  /** An upgrade past it failed, so the request stays at it. */
+  capped: boolean
+}
+
 function firstPage(evidence: MediaEvidenceDto, versionId?: string): Selection | null {
   const version = versionId
     ? evidence.versions.find((item) => item.id === versionId)
@@ -132,17 +147,15 @@ export function EvidenceViewer({
     }
     return null
   })
-  const [zoom, setZoom] = useState(1)
-  // The area the image can fill at Fit: the scroller's width (its scrollbar gutter is stable) and
-  // the unshortened sizer's height, never the stage a strip shortens. Measured before paint; the
-  // image waits for the width so its first request is already the right size.
+  const [zoomState, setZoomState] = useState<ZoomState | null>(null)
+  const [loaded, setLoaded] = useState<LoadedLevel | null>(null)
+  const stageHandle = useRef<PanZoomHandle>(null)
+  // The area the image can fill at Fit: the stage's width and the unshortened sizer's height,
+  // never the stage a strip shortens. Measured before paint; the image waits for the width so its
+  // first request is already the right size.
   const [stageWidth, setStageWidth] = useState<number | null>(null)
   const [stageHeight, setStageHeight] = useState(0)
   const [rootWidth, setRootWidth] = useState(0)
-  const measureScroller = useMemo(
-    () => observed((element) => setStageWidth(element.clientWidth)),
-    [],
-  )
   const measureSizer = useMemo(
     () => observed((element) => setStageHeight(element.clientHeight)),
     [],
@@ -175,17 +188,48 @@ export function EvidenceViewer({
   if (rail !== undefined) {
     railPlacement = beside ? 'beside' : 'below'
   }
-  // The browser picks its source by a stepped zoom, so a smooth zoom refetches only at a step.
-  const requested = requestZoom(zoom)
-  const announced = useSettledZoom(zoom)
-  const panZoom = usePanZoom({
-    zoom,
-    onZoom: setZoom,
-    range: ZOOM_RANGE,
-    disabled: !fit || failed,
-    contentKey: page ? `${page.preview_id}:${loadAttempt}` : undefined,
-    alsoRef: measureScroller,
-  })
+  const contentKey = page ? `${page.preview_id}:${loadAttempt}` : ''
+  const zoom =
+    zoomState?.key === contentKey
+      ? zoomState
+      : { key: contentKey, shown: 1, atStart: true, settled: 1 }
+  // The browser picks its source by the settled zoom's step, so a zoom refetches once it ends.
+  const loadedLevel = loaded?.key === contentKey ? loaded : null
+  const requested = loadedLevel?.capped
+    ? Math.min(requestZoom(zoom.settled), loadedLevel.level)
+    : requestZoom(zoom.settled)
+
+  function showZoom(shown: number, atStart: boolean) {
+    setZoomState((current) => ({
+      ...(current?.key === contentKey ? current : zoom),
+      shown,
+      atStart,
+    }))
+  }
+
+  function settleZoom(settled: number) {
+    setZoomState((current) => ({
+      ...(current?.key === contentKey ? current : zoom),
+      settled,
+    }))
+  }
+
+  function handleLoad() {
+    setLoaded((current) =>
+      current?.key === contentKey && current.capped
+        ? current
+        : { key: contentKey, level: requested, capped: false },
+    )
+  }
+
+  function handleError() {
+    // An upgrade that fails keeps the image that loaded; only a page that never loaded fails.
+    if (loadedLevel && page) {
+      setLoaded({ ...loadedLevel, capped: true })
+    } else if (page) {
+      setFailedPreview(page.preview_id)
+    }
+  }
 
   useEffect(() => {
     if (
@@ -228,7 +272,6 @@ export function EvidenceViewer({
         setInvalidLink(linked === null)
         if (JSON.stringify(next) !== JSON.stringify(selected)) {
           setSelected(next)
-          setZoom(1)
           setFailedPreview(null)
         }
       })
@@ -245,7 +288,6 @@ export function EvidenceViewer({
   function selectPage(selection: Selection) {
     setSelected(selection)
     setInvalidLink(false)
-    setZoom(1)
     setFailedPreview(null)
     if (
       lotId &&
@@ -314,27 +356,35 @@ export function EvidenceViewer({
                     decoding="async"
                   />
                 )}
-                <Scroller
-                  // A new page opens at its top, and a stage the rail narrows is measured again
-                  // before it paints.
-                  // TODO(#615): a resize that moves the rail remounts this, losing focus and scroll.
-                  key={`${page.preview_id}:${beside}`}
-                  ref={panZoom}
+                {failed && (
+                  <Missing>
+                    <span aria-hidden="true">▧</span>
+                    {labels.versions.get(version.id) ?? source.label}
+                  </Missing>
+                )}
+                <ViewerStage
+                  // A stage the rail narrows is measured again before it paints.
+                  // TODO(#615): a resize that moves the rail remounts this, losing focus and zoom.
+                  key={String(beside)}
+                  ref={stageHandle}
                   role="group"
                   tabIndex={0}
-                  aria-label="Evidence image; scroll or pinch to zoom, drag to move"
+                  label="Evidence image; pinch or ctrl+scroll to zoom, scroll or drag to move"
+                  range={ZOOM_RANGE}
+                  levels={ZOOM_LEVELS}
+                  content={fit && !failed ? { width: fit.width, height: fit.height } : null}
+                  contentKey={contentKey}
+                  alignTop={shape === 'document'}
+                  disabled={!fit || failed}
+                  onResize={(stage) => setStageWidth(stage.width)}
+                  onZoom={showZoom}
+                  onSettle={settleZoom}
                   data-viewer-scroller
                 >
-                  {failed && (
-                    <Missing>
-                      <span aria-hidden="true">▧</span>
-                      {labels.versions.get(version.id) ?? source.label}
-                    </Missing>
-                  )}
                   {fit && !failed && (
                     <PreviewImage
-                      key={`${page.preview_id}:${loadAttempt}`}
-                      style={{ width: fit.width * zoom, height: fit.height * zoom }}
+                      key={contentKey}
+                      style={{ width: fit.width, height: fit.height }}
                       decoding="async"
                       draggable={false}
                       {...(needsFullResolution(page, fit.width, requested, density)
@@ -346,10 +396,11 @@ export function EvidenceViewer({
                             fit.width ? `${Math.ceil(fit.width * requested)}px` : undefined,
                           ))}
                       alt={`${labels.versions.get(version.id) ?? source.label} · page ${page.page}`}
-                      onError={() => setFailedPreview(page.preview_id)}
+                      onLoad={handleLoad}
+                      onError={handleError}
                     />
                   )}
-                </Scroller>
+                </ViewerStage>
               </Stage>
             </StageArea>
             {failed && (
@@ -420,28 +471,28 @@ export function EvidenceViewer({
             <Zoom aria-label="Evidence zoom">
               <Button
                 type="button"
-                disabled={!available || zoom <= ZOOM_RANGE.min}
-                onClick={() => setZoom(stepZoom(zoom, ZOOM_LEVELS, -1))}
+                disabled={!available || failed || zoom.shown <= ZOOM_RANGE.min}
+                onClick={() => stageHandle.current?.step(-1)}
                 aria-label="Zoom out"
               >
                 −
               </Button>
-              <Small>{Math.round(zoom * 100)}%</Small>
+              <Small>{Math.round(zoom.shown * 100)}%</Small>
               <VisuallyHidden aria-live="polite">
-                Zoom {Math.round(announced * 100)}%
+                Zoom {Math.round(zoom.settled * 100)}%
               </VisuallyHidden>
               <Button
                 type="button"
-                disabled={!available || zoom >= ZOOM_RANGE.max}
-                onClick={() => setZoom(stepZoom(zoom, ZOOM_LEVELS, 1))}
+                disabled={!available || failed || zoom.shown >= ZOOM_RANGE.max}
+                onClick={() => stageHandle.current?.step(1)}
                 aria-label="Zoom in"
               >
                 +
               </Button>
               <Button
                 type="button"
-                disabled={!available || zoom === ZOOM_RANGE.min}
-                onClick={() => setZoom(ZOOM_RANGE.min)}
+                disabled={!available || failed || zoom.atStart}
+                onClick={() => stageHandle.current?.fit()}
               >
                 Fit
               </Button>
@@ -538,11 +589,12 @@ const Zoom = styled.div`
 `
 /** A preview that failed to load: the file's name on the stage, never a broken image. */
 const Missing = styled.div`
+  position: absolute;
+  inset: 0;
   display: grid;
   place-content: center;
   justify-items: center;
   gap: ${space[4]};
-  height: 100%;
   color: ${color.photoFg};
   font-size: ${typeVar.small.size};
   span {
@@ -590,21 +642,15 @@ const Stage = styled.div`
     ${photoFocusRing}
   }
 `
-// The image centres with auto margins, so zoomed overflow stays reachable at the top and left.
-const Scroller = styled.div`
+const ViewerStage = styled(PanZoomStage)`
   position: absolute;
   inset: 0;
-  display: grid;
-  overflow: auto;
-  scrollbar-gutter: stable;
   &:focus-visible {
     outline: none;
   }
-  ${panCursor}
 `
 const PreviewImage = styled.img`
   display: block;
-  margin: auto;
   max-width: none;
   user-select: none;
 `

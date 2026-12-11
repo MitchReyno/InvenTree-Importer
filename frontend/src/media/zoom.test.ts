@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'vitest'
 import {
-  anchorScroll,
-  isHorizontal,
+  boundedTransform,
+  canMove,
+  clampPosition,
+  isStartPlacement,
+  panDirection,
+  panStep,
   requestZoom,
   settle,
+  startPlacement,
   stepZoom,
   wheelDelta,
   wheelOwner,
@@ -15,6 +20,13 @@ import {
 const VIEWER = { min: 1, max: 3 }
 const VIEWER_LEVELS = [1, 1.5, 2, 2.5, 3]
 const DIALOG_LEVELS = [1, 1.5, 2, 3, 4]
+const STAGE = { width: 500, height: 400 }
+/** A landscape photo fitted to the stage's width, centred vertically at Fit. */
+const LANDSCAPE = { width: 500, height: 375 }
+/** A portrait photo fitted to the stage's height, centred horizontally at Fit. */
+const PORTRAIT = { width: 300, height: 400 }
+/** A document fitted to the stage's width, taller than the stage. */
+const DOCUMENT = { width: 500, height: 1290 }
 
 /** Design D2's rows, top to bottom: the first that matches owns the gesture. */
 const OWNER_ROWS: {
@@ -22,25 +34,13 @@ const OWNER_ROWS: {
   matches: (input: WheelOwnerInput) => boolean
   owner: WheelOwner
 }[] = [
-  { row: 1, matches: (input) => !input.originOverStage, owner: 'native' },
-  { row: 2, matches: (input) => input.altOrMeta, owner: 'native' },
-  { row: 3, matches: (input) => input.ctrl, owner: 'preview' },
-  { row: 4, matches: (input) => input.horizontal, owner: 'native' },
-  { row: 5, matches: (input) => !input.atFloor, owner: 'preview' },
-  { row: 6, matches: (input) => input.room, owner: 'native' },
-  { row: 7, matches: (input) => input.forward, owner: 'preview' },
-  { row: 8, matches: () => true, owner: 'native' },
+  { row: 1, matches: (input) => !input.cancelable || input.altOrMeta, owner: 'native' },
+  { row: 2, matches: (input) => input.ctrl, owner: 'zoom' },
+  { row: 3, matches: (input) => input.canMove, owner: 'pan' },
+  { row: 4, matches: () => true, owner: 'native' },
 ]
 
-const INPUT_KEYS = [
-  'originOverStage',
-  'altOrMeta',
-  'ctrl',
-  'horizontal',
-  'forward',
-  'atFloor',
-  'room',
-] as const
+const INPUT_KEYS = ['cancelable', 'altOrMeta', 'ctrl', 'canMove'] as const
 
 function everyInput(): WheelOwnerInput[] {
   const inputs: WheelOwnerInput[] = []
@@ -59,45 +59,116 @@ describe('wheelOwner', () => {
     }
   })
 
-  const plain: WheelOwnerInput = {
-    originOverStage: true,
-    altOrMeta: false,
-    ctrl: false,
-    horizontal: false,
-    forward: true,
-    atFloor: true,
-    room: false,
-  }
+  const plain: WheelOwnerInput = { cancelable: true, altOrMeta: false, ctrl: false, canMove: true }
 
-  test('a pinch over the stage zooms at either end, never the page', () => {
-    expect(wheelOwner({ ...plain, ctrl: true, forward: false })).toBe('preview')
-    expect(wheelOwner({ ...plain, ctrl: true, atFloor: false })).toBe('preview')
+  test('ctrl zooms whether or not the picture can move; a plain wheel pans only where it can', () => {
+    expect(wheelOwner({ ...plain, ctrl: true, canMove: false })).toBe('zoom')
+    expect(wheelOwner(plain)).toBe('pan')
+    expect(wheelOwner({ ...plain, canMove: false })).toBe('native')
   })
 
-  test('at Fit, a tall document scrolls first, then forward zooms and backward scrolls the page', () => {
-    expect(wheelOwner({ ...plain, forward: false, room: true })).toBe('native')
-    expect(wheelOwner({ ...plain, forward: true, room: true })).toBe('native')
-    expect(wheelOwner({ ...plain, forward: true })).toBe('preview')
-    expect(wheelOwner({ ...plain, forward: false })).toBe('native')
-  })
-
-  test('above Fit the wheel zooms both ways, and a sideways swipe scrolls', () => {
-    expect(wheelOwner({ ...plain, atFloor: false, forward: false, room: true })).toBe('preview')
-    expect(wheelOwner({ ...plain, atFloor: false, horizontal: true })).toBe('native')
-  })
-
-  test('a gesture that started elsewhere, or with alt or meta, stays native', () => {
-    expect(wheelOwner({ ...plain, originOverStage: false, ctrl: true })).toBe('native')
-    expect(wheelOwner({ ...plain, altOrMeta: true, ctrl: true })).toBe('native')
+  test('an event the browser will not let us cancel, or one with alt or meta, is the browser’s', () => {
+    expect(wheelOwner({ ...plain, ctrl: true, cancelable: false })).toBe('native')
+    expect(wheelOwner({ ...plain, ctrl: true, altOrMeta: true })).toBe('native')
   })
 })
 
-describe('isHorizontal', () => {
-  test('the dominant axis decides, a tie is vertical, and shift means sideways', () => {
-    expect(isHorizontal(30, 10, false)).toBe(true)
-    expect(isHorizontal(10, 30, false)).toBe(false)
-    expect(isHorizontal(20, 20, false)).toBe(false)
-    expect(isHorizontal(0, 40, true)).toBe(true)
+describe('panDirection', () => {
+  test('follows the deltas; shift with no sideways delta turns vertical travel sideways', () => {
+    expect(panDirection(0, 40, false)).toEqual({ x: 0, y: 40 })
+    expect(panDirection(0, 40, true)).toEqual({ x: 40, y: 0 })
+    expect(panDirection(10, 40, true)).toEqual({ x: 10, y: 40 })
+  })
+})
+
+describe('canMove', () => {
+  const fit = startPlacement(STAGE, LANDSCAPE, false)
+
+  test('a photo shown whole at Fit cannot move in any direction', () => {
+    for (const direction of [
+      { x: 0, y: 1 },
+      { x: 0, y: -1 },
+      { x: 1, y: 0 },
+      { x: -1, y: 0 },
+    ]) {
+      expect(canMove(fit, STAGE, LANDSCAPE, direction)).toBe(false)
+    }
+  })
+
+  test('a document at its top can move down but not up; at its bottom, the reverse', () => {
+    const top = startPlacement(STAGE, DOCUMENT, true)
+    expect(canMove(top, STAGE, DOCUMENT, { x: 0, y: 1 })).toBe(true)
+    expect(canMove(top, STAGE, DOCUMENT, { x: 0, y: -1 })).toBe(false)
+    const bottom = { scale: 1, x: 0, y: STAGE.height - DOCUMENT.height }
+    expect(canMove(bottom, STAGE, DOCUMENT, { x: 0, y: 1 })).toBe(false)
+    expect(canMove(bottom, STAGE, DOCUMENT, { x: 0, y: -1 })).toBe(true)
+  })
+
+  test('a diagonal can move if either part can', () => {
+    const top = startPlacement(STAGE, DOCUMENT, true)
+    expect(canMove(top, STAGE, DOCUMENT, { x: -1, y: 1 })).toBe(true)
+  })
+
+  test('a zoomed photo at its left edge can move right but not left', () => {
+    const zoomed = { scale: 2, x: 0, y: -175 }
+    expect(canMove(zoomed, STAGE, LANDSCAPE, { x: 1, y: 0 })).toBe(true)
+    expect(canMove(zoomed, STAGE, LANDSCAPE, { x: -1, y: 0 })).toBe(false)
+  })
+})
+
+describe('placement', () => {
+  test('a photo starts centred, and a document starts at its top', () => {
+    expect(startPlacement(STAGE, PORTRAIT, false)).toEqual({ scale: 1, x: 100, y: 0 })
+    expect(startPlacement(STAGE, LANDSCAPE, false)).toEqual({ scale: 1, x: 0, y: 12.5 })
+    expect(startPlacement(STAGE, DOCUMENT, true)).toEqual({ scale: 1, x: 0, y: 0 })
+  })
+
+  test('the start placement is recognised within half a pixel, and a pan or zoom leaves it', () => {
+    const start = startPlacement(STAGE, DOCUMENT, true)
+    expect(isStartPlacement({ ...start, y: -0.4 }, start)).toBe(true)
+    expect(isStartPlacement({ ...start, y: -120 }, start)).toBe(false)
+    expect(isStartPlacement({ ...start, scale: 1.01 }, start)).toBe(false)
+  })
+
+  test('a position is centred where the picture is smaller than the stage, and bounded elsewhere', () => {
+    expect(clampPosition(1, 40, -50, STAGE, PORTRAIT)).toEqual({ x: 100, y: 0 })
+    expect(clampPosition(2, 20, -900, STAGE, LANDSCAPE)).toEqual({ x: 0, y: -350 })
+    expect(clampPosition(2, -900, 30, STAGE, LANDSCAPE)).toEqual({ x: -500, y: 0 })
+  })
+})
+
+describe('boundedTransform', () => {
+  test('keeps the point under the pointer where the picture allows', () => {
+    const fit = startPlacement(STAGE, LANDSCAPE, false)
+    // The pointer at the photo's centre: the centre stays put.
+    const centred = boundedTransform(fit, 2, { x: 250, y: 200 }, STAGE, LANDSCAPE, VIEWER)
+    expect(centred).toEqual({ scale: 2, x: -250, y: -175 })
+    // Near the lower right: that image point stays under the pointer.
+    const marking = boundedTransform(fit, 1.5, { x: 400, y: 300 }, STAGE, LANDSCAPE, VIEWER)
+    const imagePoint = { x: (400 - fit.x) / fit.scale, y: (300 - fit.y) / fit.scale }
+    expect(marking.x + imagePoint.x * marking.scale).toBeCloseTo(400, 6)
+    expect(marking.y + imagePoint.y * marking.scale).toBeCloseTo(300, 6)
+  })
+
+  test('never leaves the range, and stays inside the picture’s edges', () => {
+    const fit = startPlacement(STAGE, LANDSCAPE, false)
+    expect(boundedTransform(fit, 9, { x: 0, y: 0 }, STAGE, LANDSCAPE, VIEWER).scale).toBe(3)
+    expect(boundedTransform(fit, 0.2, { x: 0, y: 0 }, STAGE, LANDSCAPE, VIEWER)).toEqual(fit)
+    // Zooming at the top-left corner does not pull the photo's edge inside the stage.
+    const corner = boundedTransform(fit, 2, { x: 0, y: 0 }, STAGE, LANDSCAPE, VIEWER)
+    expect(corner).toEqual({ scale: 2, x: 0, y: 0 })
+  })
+})
+
+describe('panStep', () => {
+  test('moves a tenth of the stage, bounded by the picture’s edge', () => {
+    const zoomed = { scale: 2, x: -250, y: -175 }
+    expect(panStep(zoomed, { x: 0, y: 1 }, STAGE, LANDSCAPE)).toEqual({
+      scale: 2,
+      x: -250,
+      y: -215,
+    })
+    expect(panStep({ ...zoomed, y: -340 }, { x: 0, y: 1 }, STAGE, LANDSCAPE).y).toBe(-350)
   })
 })
 
@@ -114,6 +185,10 @@ describe('wheelZoom', () => {
     const zoomed = wheelZoom(1.5, -100, VIEWER)
     expect(zoomed).toBeCloseTo(1.8, 2)
     expect(wheelZoom(zoomed, 100, VIEWER)).toBeCloseTo(1.5, 5)
+  })
+
+  test('two notches never cross the whole range', () => {
+    expect(wheelZoom(wheelZoom(1, -100, VIEWER), -100, VIEWER)).toBeLessThan(1.5)
   })
 
   test('stays within range and settles at the ends', () => {
@@ -145,48 +220,6 @@ describe('stepZoom', () => {
   test('stays at the ends', () => {
     expect(stepZoom(3, VIEWER_LEVELS, 1)).toBe(3)
     expect(stepZoom(1, VIEWER_LEVELS, -1)).toBe(1)
-  })
-})
-
-describe('anchorScroll', () => {
-  test('keeps the same image point under the pointer once the content overflows', () => {
-    // 400 px content now 800 px wide in a 500 px stage; the pointer was at 75 % of it, 300 px in.
-    expect(
-      anchorScroll({
-        fraction: 0.75,
-        pointer: 300,
-        contentStart: 0,
-        contentSize: 800,
-        maxScroll: 300,
-      }),
-    ).toBe(300)
-  })
-
-  test('content still smaller than the stage stays centred', () => {
-    expect(
-      anchorScroll({
-        fraction: 0.75,
-        pointer: 300,
-        contentStart: 50,
-        contentSize: 400,
-        maxScroll: 0,
-      }),
-    ).toBe(0)
-  })
-
-  test('clamps to the scroll range', () => {
-    expect(
-      anchorScroll({
-        fraction: 0,
-        pointer: 400,
-        contentStart: 0,
-        contentSize: 900,
-        maxScroll: 400,
-      }),
-    ).toBe(0)
-    expect(
-      anchorScroll({ fraction: 1, pointer: 0, contentStart: 0, contentSize: 900, maxScroll: 400 }),
-    ).toBe(400)
   })
 })
 

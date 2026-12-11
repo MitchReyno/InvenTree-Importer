@@ -3,14 +3,22 @@ import { useNavigationGuard } from '#/navigation/useNavigationGuard'
 import { withEvidence } from '#/operator/evidence-location'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
 import { EvidenceViewer } from './EvidenceViewer'
 import { mediaDisplayLabels } from '#/media/identity-labels'
 import { setDebugMode } from '#/test/debug-mode'
 import { listedOptions, picker, pickerText } from '#/test/picker'
+import { latestLibrary, libraries, settleLibrary } from '#/test/pan-zoom-library'
 
+vi.mock('react-zoom-pan-pinch', () => import('#/test/pan-zoom-library'))
+
+beforeEach(() => {
+  libraries.length = 0
+})
 afterEach(() => setDebugMode(false))
+
+const STAGE_LABEL = 'Evidence image; pinch or ctrl+scroll to zoom, scroll or drag to move'
 
 const original: MediaVersionDto = {
   id: '20000000-0000-4000-8000-000000000002',
@@ -59,6 +67,7 @@ test('selects exact document pages, zooms and keeps that page when polling adds 
     '/api/v1/batches/batch/media/previews/40000000-0000-4000-8000-000000000004',
   )
   await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+  await settleLibrary()
   expect(screen.getByText('150%')).toBeVisible()
   rerender(
     <EvidenceViewer
@@ -143,10 +152,40 @@ test('reports unavailable snapshots and retries only the selected failed preview
   expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded')
   // The stage shows the file's name on a glyph, never a broken image.
   expect(screen.queryByRole('img')).not.toBeInTheDocument()
-  expect(screen.getByLabelText(/Evidence image/)).toHaveTextContent('Packing slip')
+  expect(document.querySelector('[data-viewer-stage]')).toHaveTextContent('Packing slip')
   await user.click(screen.getByRole('button', { name: 'Retry selected preview' }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.getByRole('img')).toHaveAttribute('src', source)
+})
+
+test('an upgrade that fails after a load keeps the image at the level that loaded', async () => {
+  const photo: MediaVersionDto = {
+    ...original,
+    media_type: 'image/jpeg',
+    pages: [
+      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
+    ],
+  }
+  const restore = stubLayout(1200, { width: 900, height: 460 })
+  try {
+    const user = userEvent.setup()
+    render(<EvidenceViewer batchId="batch" evidence={[{ ...evidence, versions: [photo] }]} />)
+    fireEvent.load(screen.getByRole('img'))
+    expect(screen.getByRole('img')).toHaveAttribute('sizes', '900px')
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(screen.getByRole('img')).toHaveAttribute('sizes', '1350px')
+    fireEvent.error(screen.getByRole('img'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('img')).toHaveAttribute('sizes', '900px')
+    // It stops upgrading for this page and retry.
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(screen.getByText('200%')).toBeVisible()
+    expect(screen.getByRole('img')).toHaveAttribute('sizes', '900px')
+  } finally {
+    restore()
+  }
 })
 
 test('a new lot lifetime chooses its own evidence and resets zoom', async () => {
@@ -414,9 +453,10 @@ test('the viewer loads the view size, then the full page once zoom and density n
     // 900 px at 1× needs no more than the 2048 px view size.
     expect(screen.getByRole('img')).toHaveAttribute('src', `${full}?size=view`)
     expect(screen.getByRole('img').getAttribute('srcset')).not.toContain(`${full} `)
-    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
-    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
-    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    for (let step = 0; step < 3; step += 1) {
+      await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+      await settleLibrary()
+    }
     // At 250% the image needs 2250 pixels, more than the view size holds.
     expect(screen.getByRole('img')).toHaveAttribute('src', full)
     expect(screen.getByRole('img')).not.toHaveAttribute('srcset')
@@ -465,7 +505,7 @@ test('the viewer re-decides when it moves to a denser display without resizing',
   }
 })
 
-/** Stubs the measured sizes: the viewer's root, the scroller's width and the sizer's height. */
+/** Stubs the measured sizes: the viewer's root, the stage's size and the sizer's height. */
 function stubLayout(root: number, stage: { width: number; height: number }) {
   const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
   const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
@@ -618,17 +658,20 @@ test('opens on a given version', () => {
   )
 })
 
-test('opens another page at its top, not at the last page’s scroll position', () => {
+test('opens another page afresh at Fit, not where the last page was', async () => {
   const restore = stubLayout(680, { width: 340, height: 460 })
-
-  const scroller = () => document.querySelector<HTMLElement>('[data-viewer-scroller]')!
-
   try {
+    const user = userEvent.setup()
     render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
-    // jsdom doesn't scroll; the offset is pinned on this scroller, as the browser keeps it.
-    Object.defineProperty(scroller(), 'scrollTop', { value: 400, configurable: true })
+    expect(latestLibrary().props.initialPositionY).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    const first = latestLibrary()
     fireEvent.change(screen.getByLabelText('Document page'), { target: { value: '2' } })
-    expect(scroller().scrollTop).toBe(0)
+    expect(latestLibrary()).not.toBe(first)
+    expect(latestLibrary().state.scale).toBe(1)
+    expect(screen.getByText('100%')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeDisabled()
   } finally {
     restore()
   }
@@ -636,9 +679,7 @@ test('opens another page at its top, not at the last page’s scroll position', 
 
 test('the image area’s focus ring is the stage’s photo ring, drawn inside the stage', () => {
   render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
-  const scroller = screen.getByRole('group', {
-    name: 'Evidence image; scroll or pinch to zoom, drag to move',
-  })
+  const scroller = screen.getByRole('group', { name: STAGE_LABEL })
   const stage = scroller.closest<HTMLElement>('[data-viewer-stage]')!
   const rules = [...document.styleSheets]
     .flatMap((sheet) => [...sheet.cssRules])
@@ -662,14 +703,15 @@ test('the image area’s focus ring is the stage’s photo ring, drawn inside th
   ).toBe(true)
 })
 
-/** Wheel events far apart in time, so each starts its own gesture. */
+/** Ctrl+wheel events far apart in time, so each starts its own gesture. */
 let wheelClock = 1_000_000
 
-function wheelOver(target: Element, deltaY: number) {
+function ctrlWheelOver(target: Element, deltaY: number) {
   wheelClock += 1000
   const event = new WheelEvent('wheel', {
     bubbles: true,
     cancelable: true,
+    ctrlKey: true,
     deltaY,
     clientX: 450,
     clientY: 200,
@@ -687,56 +729,75 @@ function travelFor(factor: number) {
 }
 
 function viewerScroller() {
-  return screen.getByRole('group', {
-    name: 'Evidence image; scroll or pinch to zoom, drag to move',
-  })
+  return screen.getByRole('group', { name: STAGE_LABEL })
 }
 
-test('the wheel zooms the image, and keeps working after a page change', () => {
+test('ctrl+wheel zooms the image, and keeps working after a page change', async () => {
   const restore = stubLayout(1200, { width: 900, height: 460 })
   try {
     render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
-    const fitted = parseFloat(screen.getByRole('img').style.width)
-    const event = wheelOver(screen.getByRole('img'), travelFor(1.5))
+    const event = ctrlWheelOver(screen.getByRole('img'), travelFor(1.5))
     expect(event.defaultPrevented).toBe(true)
+    await settleLibrary(250)
     expect(screen.getByText('150%')).toBeVisible()
-    expect(parseFloat(screen.getByRole('img').style.width)).toBeCloseTo(fitted * 1.5, 3)
+    expect(latestLibrary().state.scale).toBeCloseTo(1.5, 6)
 
     fireEvent.change(screen.getByLabelText('Document page'), { target: { value: '2' } })
     expect(screen.getByText('100%')).toBeVisible()
-    wheelOver(screen.getByRole('img'), travelFor(1.2))
+    ctrlWheelOver(screen.getByRole('img'), travelFor(1.2))
+    await settleLibrary(250)
     expect(screen.getByText('120%')).toBeVisible()
   } finally {
     restore()
   }
 })
 
-test('the buttons step from a wheel zoom, and the image is requested at the stepped zoom', async () => {
+test('the image is requested at the settled zoom, and the buttons step from a wheel zoom', async () => {
   const restore = stubLayout(1200, { width: 900, height: 460 })
   try {
     const user = userEvent.setup()
     render(<EvidenceViewer batchId="b" evidence={[photoPage(4032, 1008)]} />)
-    wheelOver(screen.getByRole('img'), travelFor(1.72))
+    ctrlWheelOver(screen.getByRole('img'), travelFor(1.72))
+    // Shown as it zooms, but the request waits for the zoom to settle.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      latestLibrary().finish()
+    })
     expect(screen.getByText('172%')).toBeVisible()
-    // 900 px fitted, requested at 2× while shown at 1.72×.
+    expect(screen.getByRole('img')).toHaveAttribute('sizes', '900px')
+    expect(screen.getByText('Zoom 100%')).toBeInTheDocument()
+    await settleLibrary(250)
+    // 900 px fitted, requested at 2× once settled at 1.72×.
     expect(screen.getByRole('img')).toHaveAttribute('sizes', '1800px')
+    expect(screen.getByText('Zoom 172%')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
     expect(screen.getByText('200%')).toBeVisible()
-    wheelOver(screen.getByRole('img'), travelFor(1.72 / 2))
+    ctrlWheelOver(screen.getByRole('img'), travelFor(1.72 / 2))
+    await settleLibrary(250)
     await user.click(screen.getByRole('button', { name: 'Zoom out' }))
+    await settleLibrary()
     expect(screen.getByText('150%')).toBeVisible()
   } finally {
     restore()
   }
 })
 
-test('a wheel zoom within half a percent of Fit settles at Fit', () => {
+test('a document starts at its top, and Fit is offered whenever it has left there, even at 100%', async () => {
   const restore = stubLayout(1200, { width: 900, height: 460 })
   try {
-    render(<EvidenceViewer batchId="b" evidence={[photoPage(4032, 1008)]} />)
-    wheelOver(screen.getByRole('img'), travelFor(1.5))
-    wheelOver(screen.getByRole('img'), travelFor(1.003 / 1.5))
+    const user = userEvent.setup()
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(900, 2400)]} />)
+    expect(latestLibrary().props.initialPositionY).toBe('top')
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeDisabled()
+    // A document taller than the stage, panned down by the library at 100%.
+    act(() => {
+      latestLibrary().move({ scale: 1, positionX: 0, positionY: -200 })
+    })
     expect(screen.getByText('100%')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Fit' }))
+    expect(latestLibrary().lastCall?.kind).toBe('resetTransform')
+    await settleLibrary(250)
     expect(screen.getByRole('button', { name: 'Fit' })).toBeDisabled()
   } finally {
     restore()

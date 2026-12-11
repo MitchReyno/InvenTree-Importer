@@ -1,18 +1,23 @@
 # Implementation notes
 
-Planned; no implementation PR has merged yet.
+The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoom-library`.
 
 ## Changes to the plan
 
-None.
+- **The controller is its own module.** `PanZoomStage` renders the library and the stage; the wheel rule, the Safari pinch, settling, the buttons, the keys and the cursor live in `media/pan-zoom-controller.ts`, a plain object the component creates once and reads its props through. That keeps the component small and lets every listener read the latest props without rebinding.
+- **RED by mutation.** Tasks 2.1, 3.1, 4.1 and 5.1 ask to see the tests fail first. The stage tests were written alongside the controller, so their failure was shown afterwards instead: each guard was removed in turn and a named test failed (the latest-input check, the reset pair, the pending wheel target, the holder's unbind). The viewer and dialog tests did fail first: 18 failed after the wiring and before they were rewritten.
+- **Content before measurement.** `PanZoomStage` shows its children unwrapped until it has a content box, so a stage not laid out yet (a hidden panel, jsdom) still shows its picture. A browser measures before paint, so nothing flashes.
 
 ## Unexpected challenges
 
-None yet.
+- **The library's `onZoomStop` comes on a timer.** `runZoomAnimation` (`dist/index.esm.js` 1107–1124) fires `onZoomStop` once the animation time has passed, even when a newer call cancelled the animation, and a reset already at the start resolves with no events (1290–1297). The stub first fired it at the final frame, which left an input open forever after a cancelled Fit. The stub now follows the source, and the seeded test found it (seed 20261222).
+- **An input outlived by a newer one.** The seeded test found that a ctrl+wheel gesture that carries on after a button press or a content change, and a library pinch or double-click that carries on past a cut-short touch, applied zoom that never settled (seeds 20261228, then again in the double-click case). The rule they share: an input that moves the picture after a newer one started becomes the latest again. The wheel and Safari paths take it on each zoom event; the library's pinch and double-click take it on each frame that changes the scale while none of our own animations is running. Hand-written regressions cover each case.
 
 ## Decisions made during implementation
 
-None yet.
+- **Zoom state is keyed by content.** The viewer and the dialog keep `{key, shown, settled}` and read it only for the current page and retry or picture, so a page change resets the label, the buttons and the request by derivation, with no reset call to forget.
+- **Failed upgrades.** The viewer records the request level of the last source that loaded for the page and retry; an error after it caps the request there for that page and retry (D6).
+- **Bundle size.** The production build's JavaScript is 846,871 bytes gzipped against `main`'s 830,307 (+16.6 kB), and 2,872,374 raw against 2,820,036 (+52.3 kB): the library, less the deleted gesture hook.
 
 ## Review loop
 
