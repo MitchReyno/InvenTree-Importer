@@ -1203,10 +1203,9 @@ test('ESLint allows a type-only pg import in a frontend unit file', async (t) =>
 
 test('lint:tests runs the frontend placement rule on frontend unit files', () => {
   const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
-  assert.match(
-    scripts['lint:tests'],
-    /pnpm --filter @invimport\/frontend exec eslint --max-warnings 0 'src\/\*\*\/\*\.test\.ts'/,
-  )
+  const frontend = JSON.parse(readFileSync(join(root, 'frontend/package.json'), 'utf8')).scripts
+  assert.match(scripts['lint:tests'], /pnpm --filter @invimport\/frontend lint:tests(?:\s|$)/)
+  assert.equal(frontend['lint:tests'], "eslint --max-warnings 0 'src/**/*.test.ts'")
   assert.deepEqual(frontendUnitTestFiles, ['src/**/*.test.ts'])
 })
 

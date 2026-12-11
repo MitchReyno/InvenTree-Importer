@@ -8,6 +8,7 @@
     "build": "node scripts/check-contrast.cjs && tsc -b && vite build",
     "typecheck": "tsc -b",
     "lint": "node scripts/generate-tokens.cjs --check && node scripts/check-contrast.cjs && node scripts/check-literal-colors.cjs && eslint . --max-warnings 0",
+    "lint:tests": "eslint --max-warnings 0 'src/**/*.test.ts'",
     "tokens": "node scripts/generate-tokens.cjs",
     "check:masthead": "node scripts/check-masthead-mask.cjs",
     "check:request-targets": "node scripts/check-request-targets.cjs",
