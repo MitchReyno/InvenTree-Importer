@@ -15,8 +15,8 @@ import {
 
 /**
  * The rule the recorder's redaction cases share: once escapes are undone, no text in the record
- * holds a piece of a known secret, and no reasoning text survives a reasoning field. Each seed
- * builds a turn from the shapes the cases came from, mixed at random.
+ * holds a piece of a known secret, wherever it sits, reasoning included. Each seed builds a turn
+ * from the shapes the cases came from, mixed at random.
  */
 
 const SEEDS = runs('intake/raw-output-property')
@@ -100,7 +100,7 @@ function spelled(random: Random, name: string) {
   return random.pick([name, `${name[0]}${unicodeEscaped(name.slice(1, 2))}${name.slice(2)}`])
 }
 
-/** Tool output text: prose, secrets, and embedded JSON that may carry reasoning. */
+/** Tool output text: prose, secrets, and embedded JSON that may carry reasoning and secrets. */
 function toolText(random: Random, known: readonly { value: string }[], previews: boolean) {
   const printed_ = (value: string) => printed(random, value, previews)
   const parts: string[] = []
@@ -108,7 +108,7 @@ function toolText(random: Random, known: readonly { value: string }[], previews:
     const secret = random.pick(known).value
     const reasoning = {
       [spelled(random, 'type')]: random.pick(['thinking', unicodeEscaped('thinking')]),
-      [spelled(random, 'thinking')]: `${REASONING} ${random.word(8)}`,
+      [spelled(random, 'thinking')]: `${REASONING} ${printed_(secret)}`,
       signature: 's',
     }
     const embedded = { [printed_(secret)]: printed_(secret), block: reasoning }
@@ -123,7 +123,7 @@ function toolText(random: Random, known: readonly { value: string }[], previews:
         JSON.stringify({
           structuredContent: {
             method: 'item/reasoning/textDelta',
-            params: { delta: `${REASONING} x` },
+            params: { delta: `${REASONING} ${printed_(secret)}` },
           },
         }),
       ]),
@@ -152,7 +152,11 @@ function frame(
         type: 'assistant',
         message: {
           content: [
-            { type: 'thinking', thinking: `${REASONING} ${random.word(4)}`, signature: 'sig' },
+            {
+              type: 'thinking',
+              thinking: `${REASONING} ${printed(random, random.pick(known).value, previews)}`,
+              signature: 'sig',
+            },
             { type: 'text', text: `said ${printed(random, random.pick(known).value, previews)}` },
           ],
         },
@@ -251,7 +255,7 @@ async function turnFrom(random: Random, name: string, previews: boolean) {
   return { record, known }
 }
 
-/** No piece of a known secret and no reasoning text in any view of the record. */
+/** No piece of a known secret in any view of the record. */
 function assertNothingLeaked(
   name: string,
   { record, known }: Awaited<ReturnType<typeof turnFrom>>,
@@ -265,10 +269,6 @@ function assertNothingLeaked(
       )
     }
   }
-  assert.ok(
-    !texts.some((text) => text.includes(REASONING)),
-    `${name}: reasoning text reached the record`,
-  )
 }
 
 /** The redaction steps alone kept the rule: the final check withheld no line. */
@@ -277,7 +277,7 @@ function assertNoneWithheld(name: string, { record }: Awaited<ReturnType<typeof 
   assert.ok(!text.includes('line withheld'), `${name}: the final check had to withhold a line`)
 }
 
-test('no piece of a known secret and no reasoning text reaches the record', async () => {
+test('no piece of a known secret reaches the record', async () => {
   const executed = executedTuples('intake/raw-output-property', 'leaks')
   try {
     for (let seed = 1; seed <= SEEDS; seed += 1) {
@@ -305,7 +305,7 @@ test('the redaction steps hold the rule without the final check withholding a li
 // The same two rules, with fast-check choosing every draw, so a failure shrinks to a small turn.
 const TAPE = fc.array(fc.integer({ min: 0, max: 0xffffffff }), { maxLength: 2000, size: 'max' })
 
-test('fast-check: no piece of a known secret and no reasoning text reaches the record', async () => {
+test('fast-check: no piece of a known secret reaches the record', async () => {
   await check('intake/raw-output-property-fc', 'leaks', [TAPE], async (tape) => {
     assertNothingLeaked('tape', await turnFrom(taped(tape), 'tape', true))
   })
@@ -461,13 +461,10 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
       }
       // Existing refusals keep text only as its size before any span is found: tool output whose
       // colour codes leave too many brackets unclosed, and text whose `\uXXXX` escapes nest deeper
-      // than the record's decoder reads, which tool output reports as reasoning not separable.
-      // Otherwise the span shows, or an early end cut it.
-      const withheld = [
-        'too much embedded JSON to inspect',
-        'too deeply escaped',
-        'reasoning not separable',
-      ].some((marker) => kept.includes(marker))
+      // than the record's decoder reads. Otherwise the span shows, or an early end cut it.
+      const withheld = ['too much embedded JSON to inspect', 'too deeply escaped'].some((marker) =>
+        kept.includes(marker),
+      )
       const shown = kept.includes('[redacted: authorization]') || kept.includes('[raw-output: cut:')
       assert.ok(withheld || shown, `${input}: no placeholder shows the span`)
       withheldCount += withheld ? 1 : 0
@@ -665,9 +662,9 @@ function quotingFrame(route: QuotingRoute, content: string) {
   return frames[route]
 }
 
-test('reasoning quoted in any pinned shape, depth or route is never kept', async () => {
+test('reasoning quoted in any pinned shape, depth or route is kept as written', async () => {
   let cut = 0
-  let separated = 0
+  let kept = 0
   const executed = executedTuples('intake/raw-output-property', 'quoted-reasoning')
   try {
     for (let seed = 1; seed <= SEEDS; seed += 1) {
@@ -686,13 +683,13 @@ test('reasoning quoted in any pinned shape, depth or route is never kept', async
         quoted = quoted.slice(0, random.pick([inside, after])) + random.pick(['', ']', '}', ')'])
         cut += 1
       }
-      // Quoted JSON may not parse inside the text, and then the residue check withholds it.
+      // Quoted JSON may not parse inside the text; it is kept as text all the same.
       const layers = random.int(3)
       for (let layer = layers; layer > 0; layer -= 1) {
         quoted = JSON.stringify(quoted)
       }
-      const kept = `kept${random.word(6)}`
-      const content = `${kept} log:\n${quoted}\nend`
+      const prefix = `kept${random.word(6)}`
+      const content = `${prefix} log:\n${quoted}\nend`
       const route = random.pick([
         'Claude tool output',
         'Claude assistant text',
@@ -710,23 +707,24 @@ test('reasoning quoted in any pinned shape, depth or route is never kept', async
       const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
       assert.ok(record, `${input}: no record`)
 
-      assert.ok(!views(record).some((view) => view.includes(REASONING)), `${input}: reasoning kept`)
-      // Only the reasoning goes: the rest is kept unless the whole text is withheld as its size.
-      const withheld = /reasoning not separable|too much embedded JSON|frame not inspected/
-      assert.ok(
-        record.stdout.text.includes(kept) || withheld.test(record.stdout.text),
-        `${input}: ordinary output lost`,
-      )
-      separated += withheld.test(record.stdout.text) ? 0 : 1
-      // A whole line that isn't quoted again parses, so the text around it is kept. One of its
-      // strings may still keep only its size, such as a notification's method (#430).
-      if (whole && !layers) {
-        assert.ok(record.stdout.text.includes(kept), `${input}: a parsed line was withheld`)
-        separated += 1
+      // With no secret in it, the text and its reasoning are kept, escapes read in the one form
+      // the record keeps, unless the frame is kept as its size.
+      const withheld = /too much embedded JSON|frame not inspected/.test(record.stdout.text)
+      if (!withheld) {
+        const texts = views(record)
+        assert.ok(
+          texts.some((view) => view.includes(prefix)),
+          `${input}: ordinary output lost`,
+        )
+        assert.ok(
+          texts.some((view) => view.includes(REASONING)),
+          `${input}: reasoning lost`,
+        )
+        kept += 1
       }
     }
     assert.ok(cut >= SEEDS / 10, `only ${cut} seeds cut a line`)
-    assert.ok(separated >= SEEDS / 10, `only ${separated} seeds parsed a whole line`)
+    assert.ok(kept >= SEEDS / 2, `only ${kept} seeds kept their frame`)
   } finally {
     executed.report()
   }
