@@ -247,6 +247,7 @@ export async function applyPartAttachmentEffect(
     }
   }
 
+  // TODO(#632): under `/3`, an unknown upload whose Part was deleted is offered this verify forever.
   if (recovery?.kind === 'verify_effect') {
     await verify()
     return 'continue'

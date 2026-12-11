@@ -430,6 +430,7 @@ async function verifyDatasheet(
 }
 
 /** An explicit check of the one record an uncertain write could have changed; never a resend. */
+// TODO(#632): an unknown stage effect whose Part was deleted never settles, under `/3` and `/4`.
 async function verifyStageEffect(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
