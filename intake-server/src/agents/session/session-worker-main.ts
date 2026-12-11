@@ -30,6 +30,7 @@ import {
   drainFenceSet,
   drainProgressReporter,
   enterDrain,
+  refuseFenceWithoutDrain,
   parkStrandedAttempts,
   requireDrainComplete,
   stampDrainCompleted,
@@ -236,6 +237,8 @@ async function main() {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
+    // Before the lock and any recovery: nothing is admitted or written.
+    await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
     const lock = await lockAgentSupervisor(db.pool, config)
     // Owned first, so a failed fence write below still releases the lock's connection.
     owner = lock.owner
@@ -700,6 +703,7 @@ main().catch((error: unknown) => {
     'invalid_vm_agent_drain',
     'unsupported_vm_agent_drain',
     'vm_agent_drain_incomplete',
+    'vm_agent_drain_fence_unsupported',
   ]
   let code =
     error instanceof Error && safeCodes.includes(error.message)

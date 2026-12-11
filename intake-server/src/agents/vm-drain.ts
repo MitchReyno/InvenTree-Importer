@@ -327,6 +327,16 @@ export function drainProgressReporter(pool: Pool, actorId: string) {
   }
 }
 
+/**
+ * Refuses a start of a build without the drain on an actor whose fence is set: it could neither
+ * finish the drain nor ignore the fence without queueing `/3` work again. Writes nothing.
+ */
+export async function refuseFenceWithoutDrain(pool: Pool, actorId: string, enabled: boolean) {
+  if (!enabled && (await drainFenceSet(pool, actorId))) {
+    throw new Error('vm_agent_drain_fence_unsupported')
+  }
+}
+
 /** Whether the actor's fence is set, for the worker's drain passes. */
 export async function drainFenceSet(pool: Pool, actorId: string) {
   const rows = await pool.query('SELECT 1 FROM public.agent_vm_drain_fence WHERE actor_id=$1', [

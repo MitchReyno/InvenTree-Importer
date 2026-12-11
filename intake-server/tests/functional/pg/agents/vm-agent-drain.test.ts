@@ -8,6 +8,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { processingFixture } from '../../../support/processing.ts'
 import { legacySessionQuestion, lotSession, seedPhoto } from '../../../support/sessions.ts'
 import { formedBatch } from '../../../support/lot-pipeline.ts'
+import { promptedInbox } from '../../../support/opening-prompt.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { setBatchPause } from '#/agents/pause.ts'
@@ -444,7 +445,7 @@ test('a /3 turn claimed under the fence is given no inbox item, sent before or a
   const during = () => chat(fixture, queued.job, 'Sent while the turn runs.').then(() => undefined)
   const driver = readsInbox(seen, () => lastSeq(fixture, queued.job), during)
   assert.equal(await turn(queued.attempt, driver), 'finished')
-  assert.equal(seen.prompt, 'You have 0 new inbox item(s). Call read_inbox and continue.')
+  assert.equal(promptedInbox(seen.prompt), 0)
   assert.deepEqual(seen.live, [])
   assert.deepEqual(seen.reads, [
     { items: 0, pending: 0 },
@@ -471,7 +472,7 @@ test('a /3 turn claimed before the fence keeps its inbox when the fence is set m
   const driver = readsInbox(seen, () => lastSeq(fixture, queued.job), during)
   assert.equal(await turn(queued.attempt, driver), 'finished')
   assert.equal((await fenceRow(fixture)).length, 1)
-  assert.equal(seen.prompt, 'You have 1 new inbox item(s). Call read_inbox and continue.')
+  assert.equal(promptedInbox(seen.prompt), 1)
   assert.equal(seen.live.length, 1)
   // Read from the start, both are still pending; the second read acknowledges them.
   assert.deepEqual(seen.reads, [
@@ -480,6 +481,31 @@ test('a /3 turn claimed before the fence keeps its inbox when the fence is set m
   ])
   assert.equal(await ackedSeq(fixture, queued.job), await lastSeq(fixture, queued.job))
   assert.equal(await pending(fixture, queued.job), 0)
+})
+
+test('a fresh /3 turn claimed under the fence counts no pending item in its opening; unfenced, it counts them', async (t) => {
+  for (const fencedFirst of [false, true]) {
+    const { fixture, turn } = await drainFixture(t)
+    const capture = await fixture.seedCapture()
+    const queued = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    await chat(fixture, queued.job, 'Sent before the first turn.')
+    await chat(fixture, queued.job, 'And another.')
+    if (fencedFirst) {
+      await fence(fixture)
+    }
+    let opening = ''
+    const firstTurn: SessionDriver = async (provider, context) => {
+      opening = provider.text
+      await quietTurn(provider, context)
+    }
+    await turn(queued.attempt, firstTurn)
+    // The fresh form: the JSON opening, not the resumed sentence.
+    assert.equal(typeof (JSON.parse(opening) as { pending_inbox: unknown }).pending_inbox, 'number')
+    assert.equal(promptedInbox(opening), fencedFirst ? 0 : 2)
+  }
 })
 
 test('a turn settling with unread items under the fence waits on its open question instead of requeueing', async (t) => {
@@ -693,6 +719,102 @@ test('the parking pass waits for a Resume committing on the batch and then leave
   }
   assert.equal((await session(fixture, resumed.attempt)).parked, null)
   assert.equal((await session(fixture, resumed.attempt)).session_state, 'queued')
+})
+
+/** The sessions waiting on a lock `holderPid` holds. */
+async function blockedBy(fixture: Fixture, holderPid: number) {
+  const blocked = await fixture.db.pool.query(
+    `SELECT 1 FROM pg_stat_activity
+      WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))`,
+    [holderPid],
+  )
+  return (blocked.rowCount ?? 0) > 0
+}
+
+test('a claim waits on the session row for a duplicate claim that parks the attempt, then leaves it parked', async (t) => {
+  const { fixture, turn } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  const duplicate = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: VM3_PROFILE,
+  })
+  await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+    duplicate.attempt,
+  ])
+  await fence(fixture)
+  // A duplicate workflow's claim parking the attempt (`runSessionTurn`'s claim in
+  // `src/agents/session/session-runner.ts`): the batch shared, which claims don't contend for,
+  // the session row, then the mark, held open until this claim waits on it.
+  const holder = await fixture.db.pool.connect()
+  let ran = false
+  try {
+    await holder.query('BEGIN')
+    await holder.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR SHARE', [capture.batch.id])
+    await holder.query('SELECT 1 FROM agent_session WHERE attempt_id=$1 FOR UPDATE', [
+      duplicate.attempt,
+    ])
+    await holder.query(
+      "INSERT INTO agent_session_parked(attempt_id,reason) VALUES($1,'unstarted')",
+      [duplicate.attempt],
+    )
+    const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+      .rows[0].pid
+    const claimed = turn(duplicate.attempt, async () => {
+      ran = true
+    })
+    for (let tries = 0; !(await blockedBy(fixture, holderPid)); tries++) {
+      assert.ok(tries < 100, 'the claim never waited on the session row')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await holder.query('COMMIT')
+    assert.equal(await claimed, 'queued')
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined)
+    holder.release()
+  }
+  assert.equal(ran, false)
+  assert.deepEqual(await session(fixture, duplicate.attempt), {
+    session_state: 'queued',
+    turn_count: '1',
+    startup_timeouts: 0,
+    parked: 'unstarted',
+    slot: false,
+  })
+})
+
+test('a claim of a running session refuses without waiting on its row', async (t) => {
+  const { fixture, turn } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  const busy = await lotSession(fixture, capture, capture.packetA, {
+    state: 'running',
+    profile: VM3_PROFILE,
+  })
+  await fence(fixture)
+  // A tool call's transaction holding the running session's row (`appendSessionOutbox` in
+  // `src/agents/tools/outbox.ts`).
+  const holder = await fixture.db.pool.connect()
+  try {
+    await holder.query('BEGIN')
+    await holder.query('SELECT 1 FROM agent_session WHERE attempt_id=$1 FOR UPDATE', [busy.attempt])
+    const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+      .rows[0].pid
+    let outcome: string | undefined
+    const claimed = turn(busy.attempt, async () => undefined).then(
+      (state) => String(state),
+      (error: Error) => error.message,
+    )
+    void claimed.then((value) => {
+      outcome = value
+    })
+    while (outcome === undefined) {
+      assert.equal(await blockedBy(fixture, holderPid), false, 'the claim waited on the row')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(outcome, 'session_not_queued')
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined)
+    holder.release()
+  }
 })
 
 test('the drain completes at once with no unfinished /3 session', async (t) => {

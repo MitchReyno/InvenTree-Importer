@@ -7,10 +7,21 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, type Fixture } from '../../../support/lot-pipeline.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { closeWithin, runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
+import { promptedInbox } from '../../../support/opening-prompt.ts'
+import {
+  closeWithin,
+  runSessionTurn,
+  type SessionDriver,
+  type SessionRunnerDeps,
+} from '#/agents/session/session-runner.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import {
+  executeSessionCommand,
+  SESSION_RESUME_WORKFLOW,
+  wakePendingSessions,
+} from '#/agents/session/session-execution.ts'
+import { dispatchProcessingCommands } from '#/processing/delivery.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
@@ -50,14 +61,111 @@ function generator(seed: number) {
   return { next, pick }
 }
 
-/** A scheduler that records resume enqueues; no workflow is ever live. */
-function recordingScheduler(enqueued: string[]) {
+interface ScheduledWorkflow {
+  workflowID: string
+  workflowName: string
+  queueName: string
+  applicationVersion: string
+  workflowClassName: string
+  input: unknown[]
+  status: 'ENQUEUED' | 'PENDING' | 'SUCCESS' | 'ERROR'
+}
+
+/**
+ * The scheduler as the dispatcher and the sweep use it, over `DBOSClient`
+ * (`@dbos-inc/dbos-sdk` `dist/src/client.js`):
+ * - `enqueue` records an `ENQUEUED` workflow under its ID; an ID already recorded under the same
+ *   name is kept as it is (`initWorkflowStatus`), one under another name refuses.
+ * - `getWorkflow` returns the recorded status, or undefined for an ID never enqueued; the sweep's
+ *   `liveWorkflow` (`src/agents/session/session-execution.ts`) counts `PENDING` and `ENQUEUED`
+ *   as live, and the dispatcher's `workflowConflict` (`src/workers/delivery.ts`) reads the name,
+ *   version, queue and input.
+ * - Only `run` executes a workflow, as the worker's registered `intakeCommand` and
+ *   `sessionResume` do (`src/agents/session/session-worker-main.ts`): `PENDING` while it runs,
+ *   then `SUCCESS`, or `ERROR` if it throws. Statuses are retained, as DBOS retains them.
+ */
+class SequenceScheduler {
+  readonly workflows: ScheduledWorkflow[] = []
+
+  client() {
+    return {
+      enqueue: async (
+        options: {
+          workflowID: string
+          workflowName: string
+          queueName: string
+          appVersion: string
+        },
+        ...input: unknown[]
+      ) => {
+        const existing = this.find(options.workflowID)
+        if (existing) {
+          if (existing.workflowName !== options.workflowName) {
+            throw new Error('conflicting_workflow')
+          }
+          return
+        }
+        this.workflows.push({
+          workflowID: options.workflowID,
+          workflowName: options.workflowName,
+          queueName: options.queueName,
+          applicationVersion: options.appVersion,
+          workflowClassName: '',
+          input,
+          status: 'ENQUEUED',
+        })
+      },
+      getWorkflow: async (workflowID: string) => this.find(workflowID),
+    } as unknown as DBOSClient
+  }
+
+  find(workflowID: string) {
+    return this.workflows.find((workflow) => workflow.workflowID === workflowID)
+  }
+
+  /** Enqueued workflows, oldest first, as the queue hands them out. */
+  enqueued() {
+    return this.workflows.filter((workflow) => workflow.status === 'ENQUEUED')
+  }
+
+  /** The attempt a workflow runs: a command's payload names it, a resume is given it. */
+  static attemptOf(workflow: ScheduledWorkflow) {
+    if (workflow.workflowName === SESSION_RESUME_WORKFLOW) {
+      return workflow.input[0] as string
+    }
+    return (workflow.input[0] as { attempt_id: string }).attempt_id
+  }
+
+  async run(workflow: ScheduledWorkflow, deps: SessionRunnerDeps) {
+    workflow.status = 'PENDING'
+    const signal = new AbortController().signal
+    try {
+      const outcome =
+        workflow.workflowName === SESSION_RESUME_WORKFLOW
+          ? await runSessionTurn(deps, SequenceScheduler.attemptOf(workflow), signal)
+          : await executeSessionCommand(deps, workflow.workflowID, workflow.input[0], signal)
+      workflow.status = 'SUCCESS'
+      return outcome
+    } catch (error) {
+      workflow.status = 'ERROR'
+      throw error
+    }
+  }
+}
+
+/** `Date.now` stepped forward on demand, so the sweep's one-minute wake bucket can turn over. */
+function steppedClock(t: TestContext) {
+  const realNow = Date.now
+  let offset = 0
+  Date.now = () => realNow() + offset
+  t.after(() => {
+    Date.now = realNow
+  })
   return {
-    getWorkflow: async () => undefined,
-    enqueue: async (_options: unknown, attemptId: string) => {
-      enqueued.push(attemptId)
+    advance: (ms: number) => {
+      offset += ms
     },
-  } as unknown as DBOSClient
+  }
 }
 
 /** A session a worker would claim and run: queued, not parked, its attempt still live. */
@@ -150,8 +258,9 @@ async function sequence(t: TestContext, seed: number) {
   const { fixture, batchId } = world
   const other = await fixture.seedCapture()
   const log: string[] = []
-  const enqueued: string[] = []
-  const scheduler = recordingScheduler(enqueued)
+  const scheduled = new SequenceScheduler()
+  const scheduler = scheduled.client()
+  const clock = steppedClock(t)
 
   // What the fence saw: every `/3` attempt, the claimable ones and their turn counts.
   let fenced = false
@@ -195,6 +304,22 @@ async function sequence(t: TestContext, seed: number) {
       names.set(row.attempt_id, await nameOf(row))
     }
     return inOrder(rows, (row) => names.get(row.attempt_id)!)
+  }
+
+  /**
+   * The enqueued workflows in a stable order: the dispatcher sends one Start's commands, which
+   * share a creation time, in command ID order.
+   */
+  async function scheduledInOrder() {
+    const rows = await vm3Rows(fixture)
+    const keys = new Map<ScheduledWorkflow, string>()
+    for (const workflow of scheduled.enqueued()) {
+      const row = rows.find((item) => item.attempt_id === SequenceScheduler.attemptOf(workflow))!
+      // A resume's ID ends in its turn count and wake bucket; a command has one per attempt.
+      const turnAndBucket = workflow.workflowID.split(':').slice(2).join(':')
+      keys.set(workflow, `${await nameOf(row)} ${workflow.workflowName} ${turnAndBucket}`)
+    }
+    return inOrder([...keys.keys()], (workflow) => keys.get(workflow)!)
   }
 
   async function setFence(setBy: 'api' | 'worker') {
@@ -336,8 +461,11 @@ async function sequence(t: TestContext, seed: number) {
       if (fenced) {
         runsAfterFence.set(attemptId, (runsAfterFence.get(attemptId) ?? 0) + 1)
       }
-      const prompted = /You have (\d+) new inbox item/.exec(turn.text)
-      given('its first prompt', Number(prompted?.[1] ?? 0))
+      try {
+        given('its first prompt', promptedInbox(turn.text))
+      } catch (error) {
+        violations.push((error as Error).message)
+      }
       await inject('send')
       if (mode === 'unstarted') {
         throw new SessionCapacityUnavailable()
@@ -401,28 +529,38 @@ async function sequence(t: TestContext, seed: number) {
     return new Map(rows.rows.map((row) => [row.session_lineage_id, row.acked_seq]))
   }
 
+  /** A `/3` session's row by attempt. */
+  async function sessionRow(attemptId: string) {
+    return (await vm3Rows(fixture)).find((row) => row.attempt_id === attemptId)!
+  }
+
   /**
-   * Runs one claim of `row`, injecting at the claim. A turn claimed after the fence acknowledges
-   * nothing: its lineage's cursor is where it was. Review events between its calls never move it.
+   * Runs one scheduled workflow as the worker would, injecting at its claim. A turn claimed after
+   * the fence acknowledges nothing: its lineage's cursor is where it was. Review events between
+   * its calls never move it.
    */
-  async function runTurn(row: SessionRow, mode: TurnMode, injecting = true) {
+  async function runWorkflow(workflow: ScheduledWorkflow, mode: TurnMode, injecting = true) {
     if (injecting) {
       await inject('claim')
     }
+    const row = await sessionRow(SequenceScheduler.attemptOf(workflow))
     const claimedAfterFence = fenced
     const before = await cursors()
     let outcome: string
     try {
-      outcome = await runSessionTurn(
-        { ...world.deps, drivers: { [VM3]: driver(mode, claimedAfterFence) } },
-        row.attempt_id,
-        new AbortController().signal,
-      )
+      outcome = await scheduled.run(workflow, {
+        ...world.deps,
+        drivers: { [VM3]: driver(mode, claimedAfterFence) },
+      })
     } catch (error) {
-      if (!(error instanceof ResearchReapPendingError)) {
+      if (error instanceof ResearchReapPendingError) {
+        outcome = 'reap pending'
+      } else if ((error as Error).message === 'session_not_queued') {
+        // A duplicate or stale workflow's claim refuses; its workflow ends in ERROR.
+        outcome = 'refused: session_not_queued'
+      } else {
         throw error
       }
-      outcome = 'reap pending'
     }
     const after = await cursors()
     if (claimedAfterFence && after.get(row.job_id) !== before.get(row.job_id)) {
@@ -430,7 +568,14 @@ async function sequence(t: TestContext, seed: number) {
         `a turn claimed after the fence acknowledged ${before.get(row.job_id) ?? '0'} to ${after.get(row.job_id)}`,
       )
     }
-    return `turn ${await nameOf(row)} ${mode}${claimedAfterFence ? ' (after the fence)' : ''}: ${outcome}`
+    const kind = workflow.workflowName === SESSION_RESUME_WORKFLOW ? 'resume' : 'command'
+    return `${kind} ${await nameOf(row)} ${mode}${claimedAfterFence ? ' (after the fence)' : ''}: ${outcome}`
+  }
+
+  /** The worker's dispatch: commands for queued attempts, delivered to the scheduler. */
+  async function dispatch() {
+    const sent = await dispatchProcessingCommands(fixture.runner.pool, scheduler, fixture.config)
+    return `dispatch ${sent}`
   }
 
   const events: Record<string, () => Promise<string>> = {
@@ -487,12 +632,13 @@ async function sequence(t: TestContext, seed: number) {
       }
       return `replace ${code}`
     },
+    dispatch,
     turn: async () => {
-      const queued = (await vm3Sessions()).filter((row) => row.session_state === 'queued')
-      if (!queued.length) {
-        return 'turn: none queued'
+      const ready = await scheduledInOrder()
+      if (!ready.length) {
+        return 'turn: none scheduled'
       }
-      const row = random.pick(queued)
+      const workflow = random.pick(ready)
       const mode = random.pick<TurnMode>([
         'run',
         'run',
@@ -501,7 +647,7 @@ async function sequence(t: TestContext, seed: number) {
         'cancelled_confirmed',
         'cancelled_unconfirmed',
       ])
-      return runTurn(row, mode)
+      return runWorkflow(workflow, mode)
     },
     reap: async () => {
       const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
@@ -515,10 +661,9 @@ async function sequence(t: TestContext, seed: number) {
       }
     },
     sweep: async () => {
-      const before = enqueued.length
       const parked = fenced ? await parkStrandedAttempts(fixture.runner.pool, fixture.config) : []
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-      return `sweep: ${enqueued.length - before} woken, ${parked.length} parked`
+      const woken = await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+      return `sweep: ${woken} woken, ${parked.length} parked`
     },
     restart: async () => {
       const drain = random.next() < 0.5
@@ -612,19 +757,31 @@ async function sequence(t: TestContext, seed: number) {
     }
   }
 
+  // A first turn from a real Start, run once the dispatcher schedules it, so the fence can
+  // find a session with turns behind it whose workflow has ended.
+  log.push(`setup: ${await events.start()}`)
+  log.push(`setup: ${await dispatch()}`)
+  const first = (await scheduledInOrder())[0]
+  if (!first) {
+    fail('the dispatcher scheduled no first turn')
+  }
+  log.push(
+    `setup: ${await runWorkflow(first, random.pick<TurnMode>(['run', 'timeout', 'unstarted']), false)}`,
+  )
   for (let step = 0; step < STEPS; step += 1) {
     const name = random.pick(Object.keys(events))
     log.push(`${step}: ${await events[name]()}`)
     await check()
   }
-  // The drain always finishes: the fence, every queued turn run, every slot reaped.
+  // The drain always finishes, running only what the dispatcher or the sweep scheduled: the
+  // fence, the worker's passes, every scheduled workflow run, every slot reaped. A minute passes
+  // between passes, so the sweep's wake bucket turns over as it would.
   await setFence('worker')
   for (let round = 0; round < 12; round += 1) {
+    log.push(`drain: ${await dispatch()}`)
     log.push(`drain: ${await events.sweep()}`)
-    for (const row of await vm3Sessions()) {
-      if (row.session_state === 'queued' && !row.parked) {
-        log.push(`drain: ${await runTurn(row, 'run', false)}`)
-      }
+    for (const workflow of await scheduledInOrder()) {
+      log.push(`drain: ${await runWorkflow(workflow, 'run', false)}`)
     }
     log.push(`drain: ${await events.reap()}`)
     await check()
@@ -634,6 +791,7 @@ async function sequence(t: TestContext, seed: number) {
       }
       return
     }
+    clock.advance(60_000)
   }
   fail('the drain did not complete')
 }

@@ -1010,16 +1010,16 @@ export async function runSessionTurn(
           )
           .where(eq(agentSessions.attemptId, attemptId)),
       )
-      const row = rows[0]
-      const group = row ? await lotGroupOf(client, attemptId) : undefined
-      if (!row || row.lineageId !== (group ? group.lineageId : row.jobId)) {
+      const found = rows[0]
+      const group = found ? await lotGroupOf(client, attemptId) : undefined
+      if (!found || found.lineageId !== (group ? group.lineageId : found.jobId)) {
         throw new Error('session_not_queued')
       }
       // The retained command, not the workflow that delivered the attempt, binds the account.
       if (
-        row.actorId !== config.actorId ||
-        row.targetId !== config.targetId ||
-        row.targetContextId !== config.targetContextId
+        found.actorId !== config.actorId ||
+        found.targetId !== config.targetId ||
+        found.targetContextId !== config.targetContextId
       ) {
         throw new Error('session_command_binding_invalid')
       }
@@ -1028,9 +1028,36 @@ export async function runSessionTurn(
         queryDatabase(client)
           .select({ archived: captureBatches.archived })
           .from(captureBatches)
-          .where(eq(captureBatches.id, row.batchId))
+          .where(eq(captureBatches.id, found.batchId))
           .for('share'),
       )
+      // A session already running is never waited on: its tool calls hold its row.
+      if (
+        (found.state === 'running' || found.state === 'cancelling') &&
+        found.attemptState !== 'superseded' &&
+        found.attemptState !== 'cancelled'
+      ) {
+        throw new Error('session_not_queued')
+      }
+      // The session row next, read afresh: a duplicate claim that parked it, or a settlement
+      // that put it back, has either committed, and the reads below see it, or waits for this one.
+      const locked = await client.query<{
+        session_state: SessionStateDto
+        turn_count: string
+        startup_timeouts: number
+        native_session_id: string | null
+      }>(
+        `SELECT session_state, turn_count::text, startup_timeouts, native_session_id
+         FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE`,
+        [attemptId],
+      )
+      const row = {
+        ...found,
+        state: locked.rows[0].session_state,
+        turnCount: BigInt(locked.rows[0].turn_count),
+        startupTimeouts: locked.rows[0].startup_timeouts,
+        providerSessionId: locked.rows[0].native_session_id,
+      }
       // Parked for the upgrade: never claimed again, whatever changes.
       if (await sessionParked(client, attemptId)) {
         return 'parked' as const

@@ -238,6 +238,20 @@ function requeuedAfterTurn(fixture: Fixture, attemptId: string) {
   ])
 }
 
+/** Everything a start could write about the drain or the actor's `/3` sessions. */
+async function drainState(fixture: Fixture) {
+  const rows = await fixture.db.pool.query(
+    `SELECT
+       (SELECT json_agg(f) FROM agent_vm_drain_fence f) AS fence,
+       (SELECT json_agg(p) FROM agent_session_parked p) AS parked,
+       (SELECT json_agg(d) FROM agent_session_drain_turn d) AS withheld,
+       (SELECT json_agg(l) FROM agent_slot l) AS slots,
+       (SELECT json_agg(json_build_array(s.attempt_id, s.session_state, s.turn_count))
+          FROM agent_session s) AS sessions`,
+  )
+  return rows.rows[0]
+}
+
 /** Whether the attempt's claim found the fence: it withheld that turn's inbox. */
 async function claimedUnderFence(fixture: Fixture, attemptId: string) {
   const rows = await fixture.db.pool.query(
@@ -276,6 +290,36 @@ test(
     await until(async () => webReady(control), Boolean, 'control web_ready')
     await control.stop()
     assert.deepEqual(await fenceRows(fixture), [])
+  },
+)
+
+test(
+  'the shipped build refuses to start either child on an actor whose fence is set, and writes nothing',
+  { timeout: 120_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    const queued = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    // Left by a drain started on a switch-on build, then rolled back to this one.
+    await fixture.db.pool.query(
+      "INSERT INTO agent_vm_drain_fence(actor_id,set_by) VALUES($1,'api')",
+      [fixture.config.actorId],
+    )
+    const before = await drainState(fixture)
+    const off = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' }
+    const api = await startApi(own, fixture, off, false)
+    const worker = startWorker(own, fixture, root, port, off, false)
+    const [[apiCode], [workerCode]] = await Promise.all([api.exited, worker.exited])
+    assert.equal(apiCode, 1, api.output())
+    assert.match(api.output(), /"code":"vm_agent_drain_fence_unsupported"/)
+    assert.equal(webReady(api), false)
+    assert.equal(workerCode, 1, worker.output())
+    assert.match(worker.output(), /"code":"vm_agent_drain_fence_unsupported"/)
+    assert.deepEqual(await drainState(fixture), before)
+    assert.equal((await sessionOf(fixture, queued.attempt)).session_state, 'queued')
   },
 )
 
