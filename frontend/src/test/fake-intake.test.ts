@@ -6,6 +6,8 @@ import {
 } from '@invimport/contracts'
 import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
 import {
+  clientOperation,
+  clientRoutes,
   bootstrapReply,
   captureSnapshot,
   healthReply,
@@ -553,6 +555,26 @@ test('a reply header that cannot be sent fails the check', async () => {
 
   await expect(intake.fetch(EDIT, editBody)).rejects.toThrow()
   expect(() => intake.check()).toThrow(/cannot be sent/)
+})
+
+test('fetch(request, init) is checked with the body it sends', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+  const original = new Request(EDIT, { method: 'POST', body: editBody.body })
+
+  await intake.fetch(original, { ...editBody, body: JSON.stringify({ change: 5 }) })
+  expect(() => intake.check()).toThrow(/invalid request: POST \/api\/v1\/batches\/\{id\}\/edits/)
+})
+
+test('a binary upload route cannot be registered', () => {
+  const intake = fakeIntake()
+  const upload = clientRoutes().find(
+    ({ method, template }) => clientOperation(method, template)?.requestMediaType,
+  )
+  expect(upload).toBeDefined()
+  expect(() => intake.on(`${upload?.method} ${upload?.template}`, () => ({}))).toThrow(
+    /fake_intake_binary_route/,
+  )
 })
 
 test('a header given twice in different case fails the check', async () => {

@@ -15,7 +15,7 @@ export type CaptureNoteDto = CaptureSnapshotDto['notes'][number]
  * text (`note` in `capture/repository.ts`); the default is the batch's creation note.
  */
 export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNoteDto {
-  return checkedPart('CaptureNote', CaptureSnapshot.properties.notes.items, {
+  const note: CaptureNoteDto = checkedPart('CaptureNote', CaptureSnapshot.properties.notes.items, {
     id: TEST_IDS.note,
     subject_id: null,
     text: '',
@@ -24,6 +24,16 @@ export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNot
     producer: 'human',
     ...overrides,
   })
+  if (!isoTime(note.created_at)) {
+    throw new Error(`CaptureNote refuses the built value: /created_at ${note.created_at}`)
+  }
+  return note
+}
+
+/** Whether `time` is written as the repository writes every time, with `toISOString()`. */
+function isoTime(time: string): boolean {
+  const at = new Date(time)
+  return !Number.isNaN(at.getTime()) && at.toISOString() === time
 }
 
 /**
@@ -238,16 +248,11 @@ export function nextCapture(
   const earlier = new Set(before.notes.map((each) => each.id))
 
   // The repository writes every time with `toISOString()`.
-  const iso = (time: string) => {
-    const at = new Date(time)
-    return !Number.isNaN(at.getTime()) && at.toISOString() === time
-  }
-
   const unparsed = [
     before.updated_at,
     after.updated_at,
     ...after.notes.map((each) => each.created_at),
-  ].find((time) => !iso(time))
+  ].find((time) => !isoTime(time))
   if (unparsed !== undefined) {
     throw new Error(`capture_step_note_time: ${unparsed} is not an ISO time`)
   }

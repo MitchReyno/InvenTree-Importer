@@ -222,6 +222,7 @@ export function nextProcessing(
     throw new Error(`processing_step_events: job ${queued.id} was queued without an event`)
   }
   // A new attempt on a job raises its revision and commits an event (`session-replacement.ts`).
+  // TODO(#752): a direct replacement also numbers its attempt one past the prior one.
   const attempts = new Map(before.jobs.map((job) => [job.id, job.attempt_id]))
   const replaced = after.jobs.find(
     (job) => attempts.has(job.id) && attempts.get(job.id) !== job.attempt_id && !jobs[job.id],

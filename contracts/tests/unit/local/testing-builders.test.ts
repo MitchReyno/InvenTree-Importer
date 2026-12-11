@@ -149,7 +149,12 @@ test('a step over several commits keeps each note at its own time between the tw
     }))
   assert.equal(twice('2026-11-02T00:03:00.000Z').notes.length, 3)
   assert.throws(() => twice('2026-11-02T00:06:00.000Z'), /capture_step_note_time/)
-  assert.throws(() => twice('not-a-date'), /not-a-date is not an ISO time/)
+  assert.throws(() => twice('not-a-date'), /created_at not-a-date/)
+})
+
+test('a note or snapshot built directly refuses a time the repository would not write', () => {
+  assert.throws(() => captureNote({ created_at: 'not-a-date' }), /created_at not-a-date/)
+  assert.throws(() => captureSnapshot({ updated_at: '2026-11-02' }), /created_at 2026-11-02/)
 })
 
 test('a snapshot refuses a note another actor wrote, as the repository writes the batch actor', () => {

@@ -2020,3 +2020,33 @@ Nothing consumes the builders until task 7, so nothing blocking is merged.
 - **`bootstrapReply`.** Callers: the fake, the fake tests, the builder tests and frontend bootstrap tests. None passes a history with `database: false`.
 - **`jobsProblem` and `nextProcessing`.** Readers are unchanged from round 12.
 - **The `nextCapture` time check.** Callers are the four frontend files, the builder tests and PG parity.
+
+### PR-E round 14 (2026-12-12, GPT-6.2 Sol, reviewed `4881f5dd0`, final bar)
+
+Four blocking findings under the final bar, each a guarantee the docs listed that could be got round. Each fix closes the guarantee outright instead of modelling more of the server.
+
+- **#1, `fetch(request, init)`.** The fake builds the effective request from both arguments, so `init`'s body is the one checked. It has a conflicting-body regression.
+- **#2, binary uploads.** Registering a binary upload route (`requestMediaType`) now throws, because the fake does not model byte bodies. `frontend/TESTING.md` says so. No test registers one.
+- **#3, times in direct builds.**
+  - `captureNote` refuses a `created_at` the repository would not write.
+  - `captureSnapshot` builds its creation note from `updated_at`, so the same check covers it.
+  - A separate snapshot-level check was tried. It was unreachable behind the note check, so it was removed.
+- **#4, Processing parity.** `contracts/TESTING.md` now says that parity holds for `processingSnapshot` and for steps given `capture`. A step without a Capture read checks only the job shape and the counters.
+- **#5 (Low, fidelity).** A replacement can keep the prior attempt number. Filed as #752, with a TODO at the replacement check.
+
+Removing each of the four fixes failed a test.
+
+### PR-E adversarial pass before round 15
+
+- **`new Request(input.clone(), init)`.**
+  - With no `init`, it is the same request.
+  - With an `init` signal, the effective signal is `init`'s. The fake already reads the signal from `init` first.
+  - A GET `Request` with a body in `init` throws, as `fetch` itself does.
+- **The binary refusal.** It applies to `on()` only. An unrouted upload request still fails as unrouted.
+- **`captureNote` ISO check.** All existing callers pass `.000Z` times or the default.
+
+### PR-E impact check before round 15
+
+- **`bodyOf`.** Its only reader is `serve`.
+- **`on()`.** Callers are the fake tests and the four frontend files. None registers an upload route; the full suite passes.
+- **`captureNote`.** Callers are the builders, the builder tests and the frontend files using notes.

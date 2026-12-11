@@ -225,7 +225,9 @@ function noDatabaseReply(method: string, path: string): Reply {
 }
 
 async function bodyOf(input: RequestInfo | URL, init?: RequestInit): Promise<unknown> {
-  const request = input instanceof Request ? input.clone() : new Request(input, init)
+  // `fetch(request, init)` sends `init`'s body when it gives one, as the browser does.
+  const request =
+    input instanceof Request ? new Request(input.clone(), init) : new Request(input, init)
   const text = await request.text()
   if (!text) {
     return undefined
@@ -555,8 +557,13 @@ export function fakeIntake(
     fetch: fakeFetch,
     on(route, handler) {
       const [method, template] = route.split(' ')
-      if (!clientOperation(method, template)) {
+      const operation = clientOperation(method, template)
+      if (!operation) {
         throw new Error(`fake_intake_unknown_route: ${route} is not in the client's route table`)
+      }
+      // Binary uploads are not modelled: their body is bytes, not a contract-checked document.
+      if (operation.requestMediaType) {
+        throw new Error(`fake_intake_binary_route: ${route} takes ${operation.requestMediaType}`)
       }
       const index = routes.findIndex((each) => each.method === method && each.template === template)
       const entry = { method, template, ...compile(template), handler }
