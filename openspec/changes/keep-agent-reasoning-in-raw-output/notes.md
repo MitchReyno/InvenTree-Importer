@@ -170,3 +170,28 @@ No blocking findings. Three non-blocking items:
 1. (High) Task 1.2's example supplied `runNative`, which bypasses the tool worker. Fixed in the plan: task 1.2 now runs a real worker with `toolWorkerListening` and `isolatedToolTurnAt`.
 2. (Medium, PR-A checklist) `jsonStringBytes` counts the two enclosing quotes; the contract limits are on the escaped payload. Make the subtraction explicit and test an older guest's exact 64 KiB NUL stderr through trailer receipt and the stored-row read.
 3. (Medium, PR-A checklist) The trailer receiver checks the deadline before validation but not after it, so a record whose check ends just past the cutoff can be kept. Add a controlled-clock case and either check again after validation or narrow the spec wording.
+
+## PR-A review
+
+Scope: task 1's outcome and acceptance. That covers the stored-byte measure of the head, tail and stderr budgets; the new constants, contract limits and `CAPTURE_MAX_BYTES`; stderr charged before the stdout walk (#713); each kept line and marker checked before it is measured (#714); the two last-check speed-ups; the trailer's late check after validation; the token-read comments; and compatibility with older guests, coordinators and stored rows. Non-goals: readable reasoning and the audit's other corrections (PR-B), fixing #720, and the open known issues the plan names. Bar: a blocking finding is one a real turn or operator reaches in normal use on a deployed path: a record lost, refused or over its budget, a secret kept on an ordinary path, an outcome changed, or a timing gate missed. Edge-case redaction, speed, weak-test and wording findings are recorded, not blocking, unless they are a real defect on an ordinary path now.
+
+The merge of `origin/main` (`beb9a54cd`) moved the redaction module to `src/redaction/`. The speed-ups were applied there unchanged, and `main`'s new `log-redaction.ts` reads `jwtSpans`, whose early return is exact (its 33 tests pass). The impact pass on the merge was made, but `pnpm impact ack` failed after the commit and could not be recorded; the hook is not installed in this worktree.
+
+### Adversarial pass (2026-12-12, on `beb9a54cd`, before round 1)
+
+What the change does: budgets in stored bytes (`storedTextBytes`, `storedPrefixEnd`, `storedSuffixStart` in contracts); stderr built first, on its own slicer; `checkedLine` before every size in `buildHead`, `buildTail`, `cutLine`, the gap, discarded and stderr markers; stderr's tail cut by stored bytes with its first line checked again; the contract, storage and trailer at the new limits; `jwtSpans` and `leaks` sped up; a late check after trailer validation.
+
+Tried, and what was found:
+
+- Stored size against `JSON.stringify` for DEL, U+2028 and U+2029, NUL, lone and reversed surrogates, a pair, `<`, `&` and `é`: all equal. The seeded test covers mixes of the escaping classes; a seeded cut test checks that each cut is the longest that fits and never splits a pair.
+- A cut that creates a match the whole line didn't have (a `\b`-less pattern or a JWT left by a prefix): `cutLine` checks the kept start again, and stderr checks the partial first line of its tail again and drops it if it now matches. A withheld marker longer than the start it replaces: `cutLine` keeps the marker alone. A marker that itself leaks becomes an empty line counted as 2 bytes.
+- Head overflow lines are checked in `buildHead` and again in `buildTail`. The check is idempotent (a withheld marker passes), so the second check costs time but changes nothing.
+- Order: `learnFinalToken` still runs first, so a token it learns resets the pieces and hashes before any line is checked. Nothing else adds to the redactor during finalize. Stderr now takes its slicer and work-budget charge before stdout's, so the image-echo case keeps stderr (#713 test). A backstop hit during stderr returns no record, as before.
+- Sizes: the largest new record is 64 KiB + 512 KiB + 64 KiB stored, under the contract's 1,536 KiB and 384 KiB, under `CAPTURE_MAX_BYTES` (1,920 KiB of text plus keys < 2 MiB) and under the 4 MiB frame. The contract's worst case (control characters at every limit) passes the trailer, storage and reads.
+- Older and newer peers: an older guest's record (256 KiB / 64 KiB UTF-8, escaped up to six times) passes the new contract; a new 576 KiB record to an older coordinator is dropped as invalid with the outcome intact, the merged behaviour.
+- Rolling hash: windows before the tenth character are skipped; the leaving character's weight is 31^10; a hash hit is confirmed by the set. The seeded equivalence test fails if the cache reset in `add()` is removed or the `eyJ` test is weakened (both mutations tried, file restored from a backup).
+- Trailer: a check ending past the wait kept the record; now dropped as late (controlled-clock test). The read and parse units already checked before starting.
+
+Fixed during the pass: nothing new beyond the trailer late check and the `checkedLines` slicer order, both recorded above.
+
+Tests and checks on `beb9a54cd`: typecheck, `lint:readability`, `contracts:check`, test placement ok; 16 local raw-output and redaction files 343/343; contract raw output 11/11; PG `raw-output-storage` and `raw-output-reads` 55/55; log-redaction files 33/33. On `b1409722b`, before the merge: `pnpm test:intake` (contracts 349, media-decoder 114, intake 1,627); process `shared-vm-raw-output.test.ts` 1/1 on `4cb1e77d0`. Not run locally: the full PG and process tiers (CI), and `shared-vm-raw-output-vm.test.ts`, which needs real VM turns.
