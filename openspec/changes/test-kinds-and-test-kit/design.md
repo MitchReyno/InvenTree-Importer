@@ -125,7 +125,7 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
 The same rule applies to `contracts` and `media-decoder`. Each has only the `local` tier and no area folders.
-- **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage, and only `test:unit` leaves them out.
+- **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage. `test:unit` leaves them out.
 - **media-decoder:** `tests/unit/local/`, `tests/integration/local/` and `tests/functional/local/`, the last for the test of its own entry point.
 
 Rejected:

@@ -990,3 +990,9 @@ The commits after `e42655b2` change only that file's line wrapping and this entr
   | Process, including serial | 175 passed, 16 skipped | 175 passed, 16 skipped | identical |
 
 - **Fast tiers:** compared at `15a859ca` before the merge of `main`; see "PR-B verification and adversarial pass". Since then, tests have only moved between kinds within the `local` tier, and the 11 tests `main` added were placed. The CI head ran 1,599 passing fast intake tests, 3 skipped and none failed.
+
+### PR-B round 12 (2026-12-11, GPT-6.2 Sol, reviewed `94787d02`)
+
+1. **The contracts guide and the design said "only `test:unit`" leaves out the four client tests** (blocking: a false statement). `test:deep` and `test:policy` leave them out too. Both now say that `test` runs them in CI and `test:unit` leaves them out. Coverage is unchanged.
+
+No other finding. The reviewer checked that the three new #643 allow entries match the report's paths, and that an unlisted unit file over budget still fails. It also confirmed that the grid change only rewraps lines. No new placement disagreement beyond #656.

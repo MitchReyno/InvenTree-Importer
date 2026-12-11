@@ -8,7 +8,7 @@ The tests are in the `local` tier, with no area folders:
 
 - `tests/contract/local/` for schema, generated-artifact and validator tests;
 - `tests/unit/local/` for pure logic, and `tests/policy/local/` for checks that read source or generated files as text, which hold none yet;
-- `tests/integration/local/` for the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They are in the normal `test` command, so their wire coverage runs in CI; only `test:unit` leaves them out.
+- `tests/integration/local/` for the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They are in the normal `test` command, so their wire coverage runs in CI. `test:unit` leaves them out.
 
 One slow case has a file of its own: `tests/contract/local/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues` for the contracts in its `ISSUE_CONTRACTS` list. `test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Intake contracts and HTTP` job runs both commands. The corpus helpers it shares with `validation-schemas.test.ts` are in `tests/support/schema-corpus.ts`.
 
