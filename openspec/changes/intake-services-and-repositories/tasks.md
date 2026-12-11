@@ -76,7 +76,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - PR delivery: PR-A.
 - Outcome: The rules are written down; every table has a recorded owner; a policy test enforces ownership with a legacy list that can only shrink; and the shrink check keeps the lists from growing. Behaviour evidence stays with the owner PR gates.
 - Scope and approach:
-  - `intake-server/table-ownership.json` with `owners`, `migratedModules` (empty), `exempt`, `joined` (empty), `fragments` and `legacy`.
+  - `intake-server/table-ownership.json` with `owners`, `migratedModules` (empty), `exempt`, `joined` (empty), `fragments`, `functions` and `legacy`.
   - `intake-server/tests/policy/local/db/table-ownership.test.ts` and its fixtures, built on the TypeScript compiler API as [the check](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) describes.
   - The ESLint layer rules in root `eslint.config.mjs`, with an empty `migratedModules` list.
   - `tooling/data-layer/entries-shrink.cjs` with its tooling tests, in the lint workflow for pull requests.
@@ -129,7 +129,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 2.2 Move the statements into repositories and the use cases into services.
 - [ ] 2.3 Switch `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
 - [ ] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign statements on later owners' tables as carry-overs.
-- [ ] 2.5 Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
+- [ ] 2.5 Update `tests/support/database.ts`'s test-template digest inputs, which hash `operations/migrate.ts` and `operations/migration-files.ts` by path, to hash the runner and every file its migration SQL and lock helpers move into, including BI-033's shared lock helper if it has landed; run `test-databases.test.ts`. Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
 - [ ] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 3. `review` and `operator-review`

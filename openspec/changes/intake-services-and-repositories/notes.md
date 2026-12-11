@@ -259,3 +259,14 @@ Three blocking findings and one minor one, all fixed:
 Impact check before round 15:
 - Siblings of finding 3 (a whole file renamed into one layer): searched tasks.md for "becomes". `processing/commands.ts` "becomes `jobs.service.ts`" had the same problem the other way round (its SQL would stay in a service); it now splits too. `processing/currentness.ts` already becomes a service "over repositories". The design's test example is about tests, not a rename rule.
 - Readers of statement classification: the access rule, the PR assignment rule for joined writes and Task 1.3.6, all now consistent with function write sets.
+
+### Round 15 (2026-12-11, GPT-6.2 Sol, reviewed `39bfc661`, option B bar)
+
+Two blocking findings and one minor one, all fixed:
+
+1. The check classifies in one order: resolve function calls, merge their sets, then decide access and PR; a nonempty write set overrides the outer verb.
+2. PR-B updates the test-template digest inputs in `tests/support/database.ts`, which hash the migration runner's files by path, and runs `test-databases.test.ts`.
+3. Task 1's scope lists `functions` among the map's keys.
+
+Impact check before round 16:
+- Other tests that name source files by path: searched `intake-server/tests` for literal `src/…/*.ts` paths outside imports. Files read from disk: `capture-boundaries.test.ts` (retargeted in PR-D) and `support/database.ts` (PR-B, this round). The rest start `*-main.ts` entry points, which keep their names, name `db/storable-text.ts` (not moved), or load files from a baseline checkout at an older commit (`qualification/media-load.ts`), which this change does not affect. Imports are updated by the standard move.
