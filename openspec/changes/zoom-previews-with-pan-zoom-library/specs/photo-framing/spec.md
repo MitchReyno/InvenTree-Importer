@@ -15,7 +15,7 @@ The evidence viewer and the question picture dialog SHALL zoom with a trackpad p
 
 - **GIVEN** Review › Lots showing a 3024 × 4032 photo at Fit, with a part marking near its lower right
 - **WHEN** the operator pinches out on a trackpad, or scrolls forward holding ctrl, over the marking
-- **THEN** the photo enlarges up to 300 % and the zoom reads the rounded percentage. Once the photo is larger than the stage in a direction, the marking stays under the pointer in that direction; until then the photo stays centred in it.
+- **THEN** the photo enlarges up to 300 % and the zoom reads the rounded percentage. Once the photo is larger than the stage in a direction, the marking stays under the pointer in that direction unless the photo's edge stops it; until then the photo stays centred in it.
 
 #### Scenario: Pinch on a trackpad
 
@@ -95,17 +95,17 @@ Each wheel gesture SHALL have one owner, chosen at its start. A pinch or ctrl+sc
 
 ### Requirement: Zoomable previews pan by dragging
 
-Dragging a zoomable preview's picture with the mouse, or with one finger on a touch screen, SHALL pan it whenever it is larger than its stage, with a grabbing hand while a mouse drags. A released drag SHALL carry on with momentum and ease to a stop within the picture's edges. Only the primary mouse button SHALL pan. A drag SHALL NOT start the browser's own image drag or select text, and the click it ends with SHALL NOT press a control, inside or outside the stage. A press without a drag SHALL focus the stage. A one-finger touch drag that the picture cannot follow, as at Fit, SHALL scroll the page.
+Dragging a zoomable preview's picture with the mouse, or with one finger on a touch screen, SHALL pan it whenever it is larger than its stage, with an open hand over a picture that can move and a grabbing hand while a mouse drags. A released drag SHALL carry on with momentum and ease to a stop within the picture's edges. Only the primary mouse button SHALL pan. A drag SHALL NOT start the browser's own image drag or select text, and the click it ends with SHALL NOT press a control, inside or outside the stage. A press without a drag SHALL focus the stage. A one-finger touch drag whose first movement the picture cannot follow, as at Fit, SHALL scroll the page.
 
 #### Scenario: Drag to pan
 
-- **GIVEN** the evidence viewer at 200 %
+- **GIVEN** the evidence viewer at 200 % on a landscape photo, centred
 - **WHEN** the operator presses on the photo and drags it left
 - **THEN** the photo moves with the pointer, revealing its right side, with no ghost image of the photo following the pointer.
 
 #### Scenario: A released drag carries on
 
-- **GIVEN** the evidence viewer at 300 %
+- **GIVEN** the evidence viewer at 300 % on a landscape photo, centred
 - **WHEN** the operator drags the photo quickly to the left and releases while still moving
 - **THEN** the photo keeps moving left, slows to a stop, and comes to rest with no space showing past its right edge.
 
@@ -141,7 +141,7 @@ Dragging a zoomable preview's picture with the mouse, or with one finger on a to
 
 ### Requirement: Zoom buttons step from any zoom
 
-A zoomable preview's − and + buttons SHALL step to the next fixed level from any zoom, Fit SHALL return to the fitted size, and a zoom within half a percentage point of either end SHALL settle on that end. The − and + buttons SHALL ease the picture to its new zoom around the stage's centre, and Fit SHALL ease it back to where it started: centred, or at the top of a document. On a focused stage, the arrow keys SHALL move the picture when it can move that way. Otherwise the viewer's arrow keys SHALL do what they would without it, the dialog's SHALL change picture at Fit, and above Fit they SHALL do nothing. + and − SHALL step and 0 SHALL fit, by the same levels.
+A zoomable preview's − and + buttons SHALL step to the next fixed level from any zoom, Fit SHALL return to the fitted size, and a zoom within half a percentage point of either end SHALL settle on that end. The − and + buttons SHALL ease the picture to its new zoom around the stage's centre, and Fit SHALL ease it back to where it started: centred, or at the top of a document. Fit SHALL be available whenever the picture is zoomed or moved from where it started. On a focused stage, the arrow keys SHALL move the picture when it can move that way. Otherwise the viewer's arrow keys SHALL do what they would without it, the dialog's SHALL change picture at Fit, and above Fit they SHALL do nothing. + and − SHALL step and 0 SHALL fit, by the same levels.
 
 #### Scenario: Buttons after a wheel zoom
 
@@ -157,7 +157,7 @@ A zoomable preview's − and + buttons SHALL step to the next fixed level from a
 
 #### Scenario: Arrow keys in the viewer
 
-- **GIVEN** the evidence viewer at 200 % with its stage focused
+- **GIVEN** the evidence viewer at 200 % on a landscape photo, centred, with its stage focused
 - **WHEN** the operator presses the down arrow key
 - **THEN** the photo moves to show more of its lower part.
 

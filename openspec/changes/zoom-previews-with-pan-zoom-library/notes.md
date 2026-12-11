@@ -116,6 +116,30 @@ None yet.
     - **Whole photo changing the content size:** the library re-aligns on resize, without a remount.
     - **Dialog arrows above Fit with no room:** D5 says nothing happens, matching today's dialog.
 
+- **2026-12-11T16:05+11:00, plan review round 3 (ba2b3a59, Codex GPT-6.2-Sol):** twelve blocking findings, again mostly in the classes of rounds 1 and 2.
+  - **Decision (Mitch, 2026-12-11): fix, then build.** The concrete defects are fixed in the plan. The remaining event-order questions become required tests in PR-A and rows of a production acceptance matrix run in headless Chrome and WebKit. Codex then reviews the real code. There is no plan round 4.
+  - **Fixed in the plan:**
+    - the grab and grabbing cursor (8);
+    - a failed upgrade keeping the last loaded image (9);
+    - the fit area growing by the old scrollbar gutter, stated as intended (11);
+    - Fit available whenever the picture isn't at its start (10);
+    - pending zoom composed between frames (3);
+    - `touchcancel` delivering a `touchend` to the library (6);
+    - `lint:unused` replacing `test:unused`, and the delivery rationale (12);
+    - the O12 and O16 citations, and D5 in the proposal (5, 12);
+    - the dialog's arrows and tab stop following the shown zoom (10);
+    - settling once per input across the library's reset pair and after the final frame, and the unmount path (5);
+    - the window gesture tracker moved to the capture phase, with page gestures entering the stage staying the page's (1);
+    - Safari twins in both orders and outside the stage (4);
+    - the touch handoff stated as the first move's direction (6);
+    - known starting geometry for the directional scenarios (11).
+  - **Moved to PR-A's tests and acceptance matrix:**
+    - the exact `previewImage` ↔ `fullPreview` transition (9);
+    - swipe followed quickly by a touch (7);
+    - Safari orders (4);
+    - wheel continuation and re-entry (1).
+  - **Accepted:** an uncancelable first ctrl-wheel after a page scroll goes to the browser (2). It's a manual check, with the risk stated in design.
+
 ## Open items
 
 - Pen input follows the library's mouse handling; manual check only (design risks).

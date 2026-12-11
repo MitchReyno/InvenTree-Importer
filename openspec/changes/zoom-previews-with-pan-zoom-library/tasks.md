@@ -30,7 +30,7 @@
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | Plan | The plan, with the prototype's evidence | Task 1 | The design rests on the prototype's observations, so they land with it. The prototype itself is throwaway. | None | `main`; `docs/zoom-previews-with-pan-zoom-library-plan`; `docs(zoom-previews-with-pan-zoom-library): plan the switch to react-zoom-pan-pinch` | Strict validation, Markdown and format checks, local review clean, CI green |
-| PR-A | Both previews zoom and pan through the library and our code; the replaced custom code is gone | Tasks 2–6 | The two zoom models must never mix, and removing `usePanZoom.ts` needs both surfaces switched | Plan merged | `main`; `feat/zoom-previews-with-pan-zoom-library`; `feat(zoom-previews-with-pan-zoom-library): zoom and pan previews with react-zoom-pan-pinch` | Frontend checks, the seeded sequence test, bundle size recorded, browser checks in Chrome and WebKit, captures and a demo recording, local review clean, CI green |
+| PR-A | Both previews zoom and pan through the library and our code; the replaced custom code is gone | Tasks 2–6 | Both previews share the new behaviour, and `usePanZoom.ts` can only be deleted once both have switched | Plan merged | `main`; `feat/zoom-previews-with-pan-zoom-library`; `feat(zoom-previews-with-pan-zoom-library): zoom and pan previews with react-zoom-pan-pinch` | Frontend checks, the seeded sequence test, bundle size recorded, the production acceptance matrix in Chrome and WebKit, captures and a demo recording, local review clean, CI green |
 | PR-Z | Sync the `photo-framing` and `capture-media` deltas and archive | Task 7 | Closes the change | PR-A merged | `main`; `docs/zoom-previews-with-pan-zoom-library-archive`; `docs(zoom-previews-with-pan-zoom-library): sync specs and archive` | Overlap check, strict validation, no pending delta, no unchecked box, review, CI green |
 
 ## 1. Proof of fit
@@ -63,10 +63,15 @@
 - **TDD approach:** tests fail first, on behaviour:
   - the `wheelOwner` rows, `wheelZoom` for each `deltaMode`, and `boundedTransform` at both ends;
   - native events not reaching the library, and zoom and pan events prevented;
+  - a page gesture that enters the stage staying the page's;
+  - two wheel events before a frame adding up, and a button before that frame discarding the pending target;
   - the holder preventing outside ctrl-wheels and unbinding;
   - the edge handoff only on a new gesture;
-  - Safari twins;
-  - each D3 input's end settling, an older input's end not settling, snapping, and a pan not settling;
+  - Safari twins, gesture-first and wheel-first, and a twin outside the stage;
+  - each D3 input's end settling once, an older input's end not settling, our `resetTransform`'s library pair not starting a new input, a toggle back to Fit settling once, `onZoomStop` settling only after the next frame, snapping, a pan not settling, and no settle after unmount;
+  - `touchcancel` delivering a `touchend` to the wrapper and settling;
+  - the grab and grabbing cursor;
+  - `atStart`;
   - a still press focusing the stage.
 - **Verification:**
   - `zoom.test.ts` and `PanZoomStage.test.tsx`, with the library stubbed at the module boundary. Each behaviour the stub models cites its O-row or source lines.
@@ -110,7 +115,8 @@
   - the label following the shown zoom;
   - `sizes` and the full-resolution choice following only the settled zoom;
   - a page change remounting;
-  - the stage disabled on a failed image;
+  - the placeholder only for an error before any load; an error after a load falling back to the last loaded level;
+  - Fit available after a pan at 100 %;
   - the announcement once per settle.
 - **Verification:** the viewer, Images and Review tests. The existing fit, density and `needsFullResolution` tests pass unchanged.
 - **Risks and decisions:** the rail, fit and strip rules don't change.
@@ -130,8 +136,8 @@
 - **Prerequisites:** Task 3.
 - **Acceptance:** the task map's dialog scenarios.
 - **TDD approach:** dialog tests fail first:
-  - arrows at Fit change picture, and above Fit go to the stage;
-  - the tab stop is set only above Fit;
+  - arrows at Fit change picture; above Fit the stage pans with room, and without room the dialog prevents them and does nothing;
+  - the tab stop follows the shown zoom, set only above Fit;
   - Whole photo keeps the zoom, the marks setting and focus, both ways;
   - the label is rounded from the shown zoom.
 - **Verification:** the processing tests.
@@ -152,13 +158,13 @@
 - **Acceptance:** no import of a removed module; the docs match the code; every browser check below passes.
 - **TDD approach:** a deletion. The suite and the unused-code check prove nothing still depends on the removed code.
 - **Verification:**
-  - `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:readability`, `pnpm test:unused`, `pnpm format:check`, `pnpm test:frontend` and `pnpm build`, with the bundle size against `main`;
+  - `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check`, `pnpm test:frontend` and `pnpm build`, with the bundle size against `main`;
   - headless Chrome and WebKit on the fixture pages;
   - a demo recording with the `demo-record` skill (1920 × 1080, silent, title and end cards).
 
 - [ ] 6.1 Delete the replaced modules and exports, then run the checks above and record the bundle size.
 - [ ] 6.2 Update `frontend/ARCHITECTURE.md` for both previews.
-- [ ] 6.3 Check in the browser and attach captures: O2–O15 again on the real previews, plus eased buttons and Fit, momentum, a page scroll passing a preview, the keys in both previews, Whole photo, and touch pan and double-tap.
+- [ ] 6.3 Run design's production acceptance matrix in headless Chrome and WebKit for Review › Lots, the Processing Images viewer and the question dialog, fix any failure, and attach captures.
 - [ ] 6.4 Record the demo and attach it to the PR.
 - [ ] 6.5 List the manual checks in the PR: a trackpad pinch and two-finger pan, a pinch straight after a page scroll, Safari's real pinch, a phone or tablet, and a pen.
 
