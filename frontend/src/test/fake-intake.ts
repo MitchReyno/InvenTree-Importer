@@ -154,6 +154,8 @@ function recorded(error: unknown): object {
   return marked
 }
 
+/** The methods Fastify parses a body for; GET, HEAD and TRACE are never parsed. */
+const BODY_METHODS = new Set(['DELETE', 'OPTIONS', 'PATCH', 'PUT', 'POST', 'QUERY'])
 /** The server's JSON body limit in bytes (`bodyLimit` in `installContracts`). */
 const JSON_BODY_LIMIT = 262144
 
@@ -430,12 +432,6 @@ export function fakeIntake(
           return given
         }
         if (request.path === '/api/v1/bootstrap') {
-          // The server always answers bootstrap with a 200 body (`api/server.ts`).
-          if (isReply(given) && given.status !== 200) {
-            const problem = `invalid reply: GET /api/v1/bootstrap ${given.status} with no database, not a 200 Bootstrap`
-            problems.push(problem)
-            throw recorded(new Error(`fake_intake_invalid_reply: ${problem}`))
-          }
           return isReply(given) ? given : checkedReply(request, given)
         }
       }
@@ -495,10 +491,14 @@ export function fakeIntake(
 
     const operation = template ? clientOperation(method, template) : undefined
     const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    // The server parses every JSON body, whatever the route, then checks the route's request
-    // schema, and refuses with 400 before any handler runs (`installContracts`).
-    const refused =
-      media === 'application/json' && sent.refused
+    // Online, the server parses a JSON body on any method Fastify reads bodies for, then checks
+    // the route's request schema, refusing with 400 before any handler (`installContracts`).
+    // With no database its guards run first and only bodiless setup routes exist, so nothing is
+    // parsed.
+    const parsed = server.phase === 'online' && BODY_METHODS.has(method)
+    const refused = !parsed
+      ? undefined
+      : media === 'application/json' && sent.refused
         ? sent.refused
         : operation?.requestSchema && request.body === undefined && media === undefined
           ? 'body missing'
@@ -545,6 +545,9 @@ export function fakeIntake(
       if (reply.response) {
         return reply.response
       }
+    } else if (request.path === '/api/v1/bootstrap' && reply.status !== 200) {
+      // In either phase the server answers bootstrap with a 200 body (`api/server.ts`).
+      refuse('bootstrap is always a 200 Bootstrap; use raw(...) for another reply')
     } else if (reply.status >= 400) {
       const refused = contractProblem('ErrorDto', reply.body)
       if (!Number.isInteger(reply.status) || reply.status > 599 || refused) {

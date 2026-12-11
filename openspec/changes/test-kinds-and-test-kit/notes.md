@@ -2435,3 +2435,24 @@ Removing each fix made a test fail.
 
 - **`fake-intake.ts`.** All of its users were covered by the full frontend suite.
 - **`checked.ts`.** Every builder reads it. The contracts and parity tests were run.
+
+### PR-E round 30 (2026-12-12, GPT-6.2 Sol, reviewed `90b6e361e`)
+
+Two blocking findings and one Low one, all fixed.
+
+- **#1, no-database order.** With no database, the fake checked the request body before the server's guards. The server answers 403 or 409 from its `onRequest` guards first, and 404 for a route absent in that phase, without parsing a body.
+  - Request parsing and schema checks now run only online.
+- **#2, online bootstrap.** Online, bootstrap accepted a checked non-200 reply. One server handles both phases, and its bootstrap is always 200 (`api/server.ts`), so the 200 rule moved into the shared reply checks and covers both phases. `raw(...)` remains the adverse control.
+- **#3 (Low).** Parsing is limited to the methods Fastify reads bodies for (its `bodywith` set: DELETE, OPTIONS, PATCH, PUT, POST, QUERY). A `GET` with a JSON header is not parsed.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 31
+
+- **App tests that answer bootstrap with a checked error.** The full frontend suite was run; the existing restore test uses its own mock, not the fake.
+- **No-database 404 on a route absent in that phase.** It still adds no request problem.
+- **Bodyless online POSTs.** They are still parsed when they carry the JSON header.
+
+### PR-E impact check before round 31
+
+- **`fake-intake.ts`.** All of its users were covered by the full frontend suite.

@@ -678,11 +678,42 @@ test('a command body sent without the JSON content type fails the check, as the 
   )
 })
 
-test('without a database, a bootstrap reply other than a 200 body fails the check', async () => {
+test('in either phase, a bootstrap reply other than a 200 body fails the check', async () => {
+  for (const phase of ['online', 'no_database'] as const) {
+    const intake = fakeIntake({ phase, check: 'manual' })
+    intake.on('GET /api/v1/bootstrap', () => fail(503, 'readiness_unavailable', 'wait'))
+    await intake.fetch(`${origin}/api/v1/bootstrap`).catch(() => undefined)
+    expect(() => intake.check()).toThrow(/bootstrap 503 .*bootstrap is always a 200 Bootstrap/)
+
+    const adverse = fakeIntake({ phase })
+    adverse.on('GET /api/v1/bootstrap', () => raw({ code: 'down' }, 503))
+    expect((await adverse.fetch(`${origin}/api/v1/bootstrap`)).status).toBe(503)
+  }
+})
+
+test('without a database, a write meets the guards before its body is read, then the 404', async () => {
   const intake = fakeIntake({ phase: 'no_database', check: 'manual' })
-  intake.on('GET /api/v1/bootstrap', () => fail(503, 'readiness_unavailable', 'wait'))
-  await intake.fetch(`${origin}/api/v1/bootstrap`).catch(() => undefined)
-  expect(() => intake.check()).toThrow(/bootstrap 503 with no database, not a 200 Bootstrap/)
+  intake.on('POST /api/v1/batches', () => captureSnapshot())
+
+  const send = (headers: Record<string, string>, body?: string) =>
+    intake.fetch(`${origin}/api/v1/batches`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body,
+    })
+
+  expect((await send({})).status).toBe(403)
+  const guarded = { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) }
+  expect((await send(guarded, '{}')).status).toBe(404)
+  expect(problemsOf(intake)).not.toMatch(/invalid request/)
+})
+
+test('a read with a JSON content type and no body is not parsed, as the server reads none', async () => {
+  const intake = fakeIntake()
+  const health = await intake.fetch(`${origin}/api/v1/health`, {
+    headers: { 'content-type': 'application/json' },
+  })
+  expect(health.status).toBe(200)
 })
 
 test('a JSON body the server parser refuses fails the check, as a repeated key does', async () => {
