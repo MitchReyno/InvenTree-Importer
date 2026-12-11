@@ -10,12 +10,15 @@ const idOf = (kind: number, n: number) =>
 const MAX_MARKING = 256
 const MAX_LOT = 100
 
-/** `count` readings with markings `width` characters long, on `photos` photos in turn. */
+/**
+ * `count` readings with distinct markings `width` characters long, on `photos` photos in turn,
+ * as a lead records them one by one: a batch starts at revision 1 and each write commits the next.
+ */
 const readings = (count: number, width = 8, photos = count) =>
   Array.from({ length: count }, (_, n) => ({
     id: idOf(1, n),
-    marking: 'M'.repeat(width),
-    revision: '1',
+    marking: String(n).padStart(width, 'M'),
+    revision: String(n + 2),
     evidenceId: idOf(2, n % photos),
   }))
 

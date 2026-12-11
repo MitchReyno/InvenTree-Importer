@@ -2943,3 +2943,20 @@ I checked the rest of the code this PR adds for fixtures beyond the contracts:
 - the revision `'1'`, a valid `Revision`.
 
 `withinLimits` takes nothing else.
+
+### PR-F review round 9 (GPT-6.2 Sol, on `b6fd333ae`)
+
+1. **Blocking: every reading in the citation test had revision `'1'`.** In fact each `record_observation` commits the next batch revision. Readings now take consecutive revisions from 2.
+
+**Not converging.** Rounds 7, 8 and 9 each found one more fixture-fidelity case in this one unit test. So I stopped fixing one field at a time and checked the rule directly: every value the test passes to `withinLimits` must be one a real lead can hold at the call in `synthetic-lead.ts` (`selected`).
+
+- `id`: a UUID.
+- `marking`: non-empty, at most 256 characters, and now distinct per reading, as identical markings in a lot would be clustered as one item.
+- `revision`: distinct and increasing per write. The call orders readings counted, then new, kept and earlier, so revision order is free.
+- `evidenceId`: a UUID.
+- A lot holds at most 100 readings.
+- `noteOf` maps each photo to its one note, a UUID, and a note holds at most 8,192 characters (60 × 120 + separators = 7,259).
+
+`withinLimits` reads nothing else.
+
+**Checks.** The three tests pass. `m7`, `m7b` and `m10` each fail exactly their test. tsc and eslint are clean.
