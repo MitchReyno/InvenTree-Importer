@@ -357,17 +357,17 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: the vector table may not express every continuation case in DTO terms. Group cases stay hand-set in the frontend fake, as `continuation.ts` does today, and each is listed in the PR body.
 
-- [ ] 5.1 RED: builder, vector and fake-transport tests, and the tightened #522 and #523 assertions.
+- [x] 5.1 RED: builder, vector and fake-transport tests, and the tightened #522 and #523 assertions.
 
-- [ ] 5.2 GREEN: the builders and the subpath export.
+- [x] 5.2 GREEN: the builders and the subpath export.
 
-- [ ] 5.3 GREEN: the vectors and the server test, including the mutation check.
+- [x] 5.3 GREEN: the vectors and the server test, including the mutation check.
 
-- [ ] 5.4 GREEN: the fake transport, and the frontend continuation copy replaced.
+- [x] 5.4 GREEN: the fake transport, and the frontend continuation copy replaced.
 
-- [ ] 5.5 Rebuild the #522 and #523 fixtures on the builders. `Fixes #522` and `Fixes #523` go in the PR body.
+- [x] 5.5 Rebuild the #522 and #523 fixtures on the builders. `Fixes #522` and `Fixes #523` go in the PR body.
 
-- [ ] 5.6 Update the root `TESTING.md`, `contracts/TESTING.md` (the builders and vectors) and `frontend/TESTING.md` (the fake transport).
+- [x] 5.6 Update the root `TESTING.md`, `contracts/TESTING.md` (the builders and vectors) and `frontend/TESTING.md` (the fake transport).
 
 - [ ] 5.7 Independent exact-head review; fix and re-review until clean.
 

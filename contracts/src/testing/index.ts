@@ -1,0 +1,27 @@
+/** Contract-checked fixtures for tests; production code never imports this entry. */
+export { TEST_IDS, testId } from './ids.ts'
+export { checked, checkedPart, type ContractName } from './checked.ts'
+export {
+  captureLot,
+  captureSnapshot,
+  nextCapture,
+  type CaptureLotDto,
+  type CaptureStep,
+} from './capture.ts'
+export {
+  nextProcessing,
+  processingJob,
+  processingSnapshot,
+  type ProcessingStep,
+} from './processing.ts'
+export { batchRecords } from './records.ts'
+export { liveChanged, liveReady, type StreamRead } from './live.ts'
+export { bootstrapReply, errorReply, healthReply } from './server.ts'
+export { continued, sessionAttempt } from './session.ts'
+export { clientOperation, clientRoutes } from './operations.ts'
+export {
+  CONTINUATION_VECTORS,
+  continuationFor,
+  type ContinuationVector,
+  type ContinuationVectorView,
+} from './vectors/continuation.ts'

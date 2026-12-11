@@ -1,0 +1,151 @@
+import { HISTORY_HEADER } from '@invimport/contracts'
+import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
+import { captureSnapshot, TEST_IDS } from '@invimport/contracts/testing'
+import { expect, test } from 'vitest'
+import { fail, fakeIntake, raw } from './fake-intake'
+
+const origin = 'http://intake.test'
+const csrf = 'c'.repeat(64)
+
+test('a routed read reaches the real client, with its path parameters recorded', async () => {
+  const intake = fakeIntake()
+  const snapshot = captureSnapshot()
+  intake.on('GET /api/v1/batches/{id}', ({ params }) => ({ ...snapshot, id: params.id }))
+
+  const read = await captureClient(origin, csrf, intake.fetch).read(TEST_IDS.batch)
+
+  expect(read).toEqual(snapshot)
+  expect(intake.requests).toEqual([
+    expect.objectContaining({
+      method: 'GET',
+      template: '/api/v1/batches/{id}',
+      params: { id: TEST_IDS.batch },
+    }),
+  ])
+})
+
+test('an unrouted request rejects and fails the check, naming the request', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+
+  await expect(captureClient(origin, csrf, intake.fetch).list()).rejects.toThrow(
+    /fake_intake_unrouted/,
+  )
+  expect(() => intake.check()).toThrow(/unrouted: GET \/api\/v1\/batches/)
+})
+
+test.fails(
+  'a test that leaves an unrouted request fails, even when the app swallows the error',
+  async () => {
+    const intake = fakeIntake()
+    await captureClient(origin, csrf, intake.fetch)
+      .list()
+      .catch(() => undefined)
+  },
+)
+
+test('a reply its contract refuses rejects and fails the check, naming the field', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () => ({ ...captureSnapshot(), title: '' }))
+
+  await expect(captureClient(origin, csrf, intake.fetch).read(TEST_IDS.batch)).rejects.toThrow(
+    /fake_intake_invalid_reply/,
+  )
+  expect(() => intake.check()).toThrow(/CaptureSnapshot.*\/title/)
+})
+
+test('an error reply must be an ErrorDto, and reaches the client as its typed error', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () => fail(409, 'stale_revision', 'refresh'))
+
+  const refused = await captureClient(origin, csrf, intake.fetch)
+    .read(TEST_IDS.batch)
+    .catch((error: unknown) => error)
+  expect(refused).toBeInstanceOf(IntakeRequestError)
+  expect(refused).toMatchObject({ status: 409, code: 'stale_revision' })
+  intake.check()
+
+  expect(() => fail(200, 'stale_revision', 'refresh')).toThrow(/fake_intake_error_status/)
+  expect(() => fail(409, 'Not A Code', 'refresh')).toThrow(/ErrorDto/)
+})
+
+test('a raw reply reaches the client unvalidated, and the failure output lists it', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () => raw({ ...captureSnapshot(), title: '' }))
+
+  // The client's own decoder refuses it: the malformed body reached the real boundary.
+  await expect(captureClient(origin, csrf, intake.fetch).read(TEST_IDS.batch)).rejects.toThrow(
+    'invalid_contract',
+  )
+  expect(intake.raws).toEqual(['GET /api/v1/batches/{id} 200'])
+  intake.check()
+
+  await intake.fetch(`${origin}/api/v1/unknown`).catch(() => undefined)
+  expect(() => intake.check()).toThrow(/raw replies: GET \/api\/v1\/batches\/\{id\} 200/)
+})
+
+test('a request body its contract refuses fails the check', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+
+  await intake
+    .fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}/edits`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'not_an_edit' }),
+    })
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(/invalid request: POST .*CaptureEdit/)
+})
+
+test('a route the client never calls cannot be registered', () => {
+  const intake = fakeIntake()
+  expect(() => intake.on('GET /api/v1/nowhere', () => ({}))).toThrow(/fake_intake_unknown_route/)
+})
+
+test('online, every reply names the history the server serves', async () => {
+  const intake = fakeIntake()
+  const reply = await intake.fetch(`${origin}/api/v1/health`)
+  expect(reply.headers.get(HISTORY_HEADER)).toBe(TEST_IDS.history)
+  const bootstrap = await intakeClient(origin, intake.fetch).bootstrap()
+  expect(bootstrap.history_id).toBe(TEST_IDS.history)
+})
+
+test('without a database, the server answers health and bootstrap only, and 404 elsewhere', async () => {
+  const intake = fakeIntake({ phase: 'no_database' })
+  // A routed read is not served: the server registers no such route without a database.
+  intake.on('GET /api/v1/batches', () => ({ batches: [], truncated: false }))
+  const client = intakeClient(origin, intake.fetch)
+
+  await expect(client.health()).resolves.toEqual({
+    status: 'ok',
+    api_version: 'bench-intake-app/1',
+  })
+  const bootstrap = await client.bootstrap()
+  expect(bootstrap).not.toHaveProperty('history_id')
+  await expect(client.readiness()).rejects.toThrow('intake_request_failed')
+
+  const missing = await captureClient(origin, csrf, intake.fetch)
+    .list()
+    .catch((error: unknown) => error)
+  expect(missing).toMatchObject({ status: 404, code: 'not_found' })
+
+  const reply = await intake.fetch(`${origin}/api/v1/batches`)
+  expect(reply.headers.get(HISTORY_HEADER)).toBe('none')
+  expect(intake.requests.map((request) => request.template ?? request.path)).toEqual([
+    '/api/v1/health',
+    '/api/v1/bootstrap',
+    '/api/v1/readiness',
+    '/api/v1/batches',
+    '/api/v1/batches',
+  ])
+})
+
+test('the phase can change mid-test, as a restore or a database loss does', async () => {
+  const intake = fakeIntake()
+  intake.on('GET /api/v1/batches', () => ({ batches: [], truncated: false }))
+  const client = captureClient(origin, csrf, intake.fetch)
+  await expect(client.list()).resolves.toEqual({ batches: [], truncated: false })
+
+  intake.setPhase('no_database')
+  await expect(client.list()).rejects.toMatchObject({ status: 404 })
+})

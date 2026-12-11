@@ -1,0 +1,22 @@
+/** Fixed IDs for fixtures, so a test's result never depends on random IDs or their order. */
+export const TEST_IDS = {
+  actor: '10000000-0000-4000-8000-000000000001',
+  target: '10000000-0000-4000-8000-000000000002',
+  targetContext: '10000000-0000-4000-8000-000000000003',
+  history: '10000000-0000-4000-8000-000000000004',
+  batch: '20000000-0000-4000-8000-000000000001',
+  source: '20000000-0000-4000-8000-000000000002',
+  stream: '20000000-0000-4000-8000-000000000003',
+  lot: '20000000-0000-4000-8000-00000000000a',
+  contribution: '20000000-0000-4000-8000-000000000010',
+  job: '30000000-0000-4000-8000-000000000001',
+  attempt: '30000000-0000-4000-8000-000000000002',
+} as const
+
+/** The `n`th ID of a family, ordered as `n` is; `family` is one hex digit. */
+export function testId(family: string, n: number): string {
+  if (!/^[0-9a-f]$/.test(family) || !Number.isInteger(n) || n < 0 || n >= 2 ** 48) {
+    throw new Error('test_id_invalid')
+  }
+  return `${family}0000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+}

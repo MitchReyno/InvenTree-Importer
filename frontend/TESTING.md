@@ -33,6 +33,8 @@ CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `componen
 
 ## Helpers
 
+- `src/test/fake-intake.ts` is a contract-checked fake intake server at the client's `fetch` seam. `on('GET /api/v1/batches/{id}', handler)` answers a route from the client's route table; the reply and any request body are checked against that route's contracts, and `fail(...)` builds a checked error reply. An unrouted request or a refused reply rejects, and fails the test when it finishes even if the app swallowed the error. `raw(...)` sends a reply unchecked, for a test of the app's own validation; the failure output lists each one. `fakeIntake({ phase: 'no_database' })`, or `setPhase`, answers as the server does with no database: health, bootstrap without a history, readiness refused and 404 elsewhere.
+- Build contract fixtures with `@invimport/contracts/testing` ([root guide](../TESTING.md#contract-shaped-fixtures)). A session's continuation comes from `continuationFor`; `src/test/continuation.ts` keeps only the hand-set lot-group case, `ALL_HELD`.
 - `src/test/render.tsx` renders a component inside the app's providers with a fixture server scope (`fixtureScope`, `fixtureHistory`).
 - `src/test/deferred.ts` gives a promise the test resolves when it chooses, for in-flight and out-of-order cases.
 - `src/test/viewport.ts` stubs a phone viewport and `IntersectionObserver`.

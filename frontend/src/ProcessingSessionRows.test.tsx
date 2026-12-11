@@ -13,7 +13,9 @@ import {
 } from '@invimport/contracts'
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
+import type { QueryClient } from '@tanstack/react-query'
 import { createServerQueryClient } from './queries/client'
+import { serverQueryKey } from './queries/scope'
 import type { ServerScope } from './queries/scope'
 import type { ProcessingClient, ProcessingView } from './processing/types'
 import { ApiClientsProvider, RetainedPollIntervalContext } from './context'
@@ -22,6 +24,7 @@ import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history } from '#/test/session-history'
 import { invalidateStartFreshReads } from './processing/start-fresh'
 import { deferred } from '#/test/deferred'
+import { nextProcessing } from '@invimport/contracts/testing'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',
@@ -651,18 +654,43 @@ test('a retired lot’s reason holds while the Processing read shows a running a
   )
 })
 
-test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {
-  vi.useFakeTimers()
-  try {
-    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
-    const replacementSnapshot = snapshotWith({
-      ...failedJob(),
-      attempt_id: attempt4Id,
+/**
+ * The Processing read after another tab's Start fresh: replacing the session raises the job's
+ * revision and commits one event (`intake-server/src/processing/session-replacement.ts`).
+ */
+function startedFresh(attemptId: string): ProcessingSnapshotDto {
+  return nextProcessing(snapshotWith(failedJob()), { events: 1, jobs: { [H.job]: 1 } }, (read) => ({
+    ...read,
+    jobs: read.jobs.map((job) => ({
+      ...job,
+      attempt_id: attemptId,
       attempt_number: '4',
       earlier_sessions: 3,
-      state: 'running',
-      session_state: 'running',
-    })
+      state: 'running' as const,
+      session_state: 'running' as const,
+    })),
+  }))
+}
+
+/**
+ * The poll adopted the server's read after Start fresh: replacing the session raised the job's
+ * revision and committed an event, so the stream head moved too.
+ */
+function expectAdopted(cache: QueryClient, replaced: ProcessingSnapshotDto) {
+  const adopted = cache.getQueryData<ProcessingSnapshotDto>(
+    serverQueryKey(scope, 'processing', H.batch),
+  )
+  expect(adopted).toEqual(replaced)
+  expect(BigInt(adopted!.jobs[0].revision)).toBeGreaterThan(BigInt(failedJob().revision))
+  expect(BigInt(adopted!.cursor.sequence)).toBeGreaterThan(BigInt(batch.cursor.sequence))
+}
+
+test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {
+  vi.useFakeTimers()
+  const cache = createServerQueryClient()
+  try {
+    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
+    const replacementSnapshot = startedFresh(attempt4Id)
     const fourAttempts = history([], {
       attempts: [
         attemptHeader({ id: attempt4Id, number: 4, state: 'running', session_state: 'running' }),
@@ -695,7 +723,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     render(
       <RetainedPollIntervalContext.Provider value={15_000}>
-        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+        <ServerStateProvider scope={scope} client={cache}>
           <ApiClientsProvider value={{ agents: api.agents }}>
             <ProcessingWorkspace
               batch={batch}
@@ -738,6 +766,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
 
     expect(api.processing.history).toHaveBeenCalledTimes(2)
     expect(within(details).getByText('3 earlier attempts')).toBeInTheDocument()
+    expectAdopted(cache, replacementSnapshot)
     expect(within(details).getByRole('status')).toHaveTextContent('Loading earlier attempts…')
     expect(within(details).queryAllByRole('listitem')).toHaveLength(0)
 
@@ -784,11 +813,12 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
 
 test('a closed earlier-attempts fold counts a new attempt from Processing, not cached history', async () => {
   vi.useFakeTimers()
+  const cache = createServerQueryClient()
   try {
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     render(
       <RetainedPollIntervalContext.Provider value={15_000}>
-        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+        <ServerStateProvider scope={scope} client={cache}>
           <ApiClientsProvider value={{ agents: api.agents }}>
             <ProcessingWorkspace
               batch={batch}
@@ -821,22 +851,15 @@ test('a closed earlier-attempts fold counts a new attempt from Processing, not c
     })
 
     // Another tab starts attempt 4; only the retained Processing poll sees it.
-    api.processing.read.mockResolvedValue(
-      snapshotWith({
-        ...failedJob(),
-        attempt_id: 'ac000000-0000-4000-8000-00000000000d',
-        attempt_number: '4',
-        earlier_sessions: 3,
-        state: 'running',
-        session_state: 'running',
-      }),
-    )
+    const attempt4 = startedFresh('ac000000-0000-4000-8000-00000000000d')
+    api.processing.read.mockResolvedValue(attempt4)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
 
     expect(api.processing.history).toHaveBeenCalledTimes(1)
     expect(within(outputs).getByText('3 earlier attempts')).toBeInTheDocument()
+    expectAdopted(cache, attempt4)
   } finally {
     vi.useRealTimers()
   }

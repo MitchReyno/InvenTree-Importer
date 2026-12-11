@@ -22,7 +22,7 @@ import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './questi
 import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { heyyySessions, HEYYY_LOT, HEYYY_NAMES } from '#/components/agents/fixtures/heyyy'
 import { modelCatalog } from '#/test/model-catalog'
-import { serverContinuation } from '#/test/continuation'
+import { continuationFor } from '@invimport/contracts/testing'
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
 import { Main, PageContent } from '#/components/AppLayout'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
@@ -738,9 +738,9 @@ function continuationOf(
   sessionState: SessionStateDto | null | undefined,
   current = true,
 ) {
-  return serverContinuation({
-    sessionState,
-    attemptState,
+  return continuationFor({
+    session_state: sessionState ?? null,
+    attempt_state: attemptState,
     current,
     paused: paused.has(batch.id),
   })

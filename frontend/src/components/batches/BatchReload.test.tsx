@@ -5,11 +5,16 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import {
   validate,
   type BatchAttentionDto,
-  type BatchRecordsDto,
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import {
+  batchRecords,
+  captureLot,
+  captureSnapshot,
+  nextCapture,
+} from '@invimport/contracts/testing'
 import type { Client } from '#/capture/client'
 import type { ManualClient } from '#/manual/types'
 import type { MediaClient } from '#/media/types'
@@ -29,38 +34,28 @@ const jobId = '30000000-0000-4000-8000-000000000003'
 const attemptId = '40000000-0000-4000-8000-000000000004'
 const questionId = '50000000-0000-4000-8000-000000000005'
 const cursor = { stream_id: 'b0000000-0000-4000-8000-000000000002', sequence: '8' }
-const saved: CaptureSnapshotDto = {
+const saved = captureSnapshot({
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Packet questions',
   revision: '8',
-  archived: false,
-  updated_at: '2026-11-02T00:00:00Z',
   actor_id: fixtureScope.actorId,
   target_context_id: fixtureScope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
-  parts: [],
-  notes: [],
-  observations: [],
   lots: [
-    {
+    captureLot({
       id: lotId,
-      label: 'Packet A',
       revision: '3',
       contribution_key: 'a0000000-0000-4000-8000-000000000001',
-      part_subject_id: null,
-      quantity: { mode: 'inherit' },
-      location: { mode: 'inherit' },
-    },
+    }),
   ],
   cursor,
-}
-const answered: CaptureSnapshotDto = {
-  ...saved,
+})
+// The answer's edits commit under one event, raising the batch and the lot it set.
+const answered = nextCapture(saved, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
+  ...read,
   title: 'Packet questions, answered',
-  revision: '9',
-  lots: [{ ...saved.lots[0], revision: '4', quantity: { mode: 'set', value: '37' } }],
-}
+  lots: read.lots.map((lot) => ({ ...lot, quantity: { mode: 'set', value: '37' } })),
+}))
 
 function question(id: string, prompt: string) {
   return {
@@ -469,6 +464,13 @@ test('an untracked older batch on a truncated live channel polls Capture every 1
     })
     expect(client.read).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('heading', { name: 'Packet questions, answered' })).toBeInTheDocument()
+    const adopted = cache.getQueryData<CaptureSnapshotDto>(
+      serverQueryKey(fixtureScope, 'capture', batchId),
+    )
+    expect(adopted).toEqual(answered)
+    // The poll adopts the server's later read: its revision and its stream head both moved.
+    expect(BigInt(adopted!.revision)).toBeGreaterThan(BigInt(saved.revision))
+    expect(BigInt(adopted!.cursor.sequence)).toBeGreaterThan(BigInt(saved.cursor.sequence))
   } finally {
     vi.useRealTimers()
   }
@@ -515,13 +517,7 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
       evidence: [{ ...baseMedia.evidence[0], linked_subject_ids: [lotId] }],
     }
     validate('MediaSnapshot', linkedMedia)
-    const recordsSnapshot: BatchRecordsDto = {
-      batch_id: batchId,
-      revision: saved.revision,
-      counts: [],
-      records: [],
-    }
-    validate('BatchRecords', recordsSnapshot)
+    const recordsSnapshot = batchRecords(saved)
     const emptyStep = {
       questions: 0,
       failed: 0,

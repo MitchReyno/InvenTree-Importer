@@ -24,4 +24,12 @@ One slow case has a file of its own: `tests/contract/local/validation-equivalenc
 - **Generated clients.** `tests/client-types.ts`, `client-media-types.ts` and `client-processing-types.ts` are compile-only cases: a changed API must stop an incompatible caller from type-checking.
 - **Fixtures.** `tests/fixtures/` holds recorded documents, such as a capture snapshot in an older form, that a reader must still accept.
 
-Builders that produce valid contract values for other packages' tests arrive with the test kit; they will validate every value they build against its schema.
+## Builders and vectors
+
+`@invimport/contracts/testing` (`src/testing/`) builds fixture values for other packages' tests. Production code does not import it. Its own tests are in `tests/unit/local/testing-builders.test.ts`.
+
+- **Every builder checks its result** against the contract (`checked`), or against the TypeBox schema for a part of one (`checkedPart`), and throws with each refused field's path.
+- **Revisions and the cursor are separate counters.** `nextCapture` and `nextProcessing` take a step: the events it commits and how far each revision rises. One event raises the stream head by one, whatever it raises; an observation raises the head and no revision. A step's `change` callback edits everything else; setting a revision or the cursor in it throws. Each modelled server behaviour is cited beside it, and `intake-server/tests/functional/pg/capture/builder-parity.test.ts` checks the Capture model against the repository.
+- **Records** come from `batchRecords`, which runs `projectRecords`.
+- **Continuation vectors** (`vectors/continuation.ts`) list the continuation the server sends for each view a frontend fixture uses. `continuationFor` throws on a view with no row; add the row, and `intake-server/tests/unit/local/agents/continuation-vectors.test.ts` checks it against `decideContinuation`. Lot-group cases stay hand-set in the frontend.
+- **`clientOperation`** gives the contracts the generated client checks for a route, which the frontend's fake transport uses.

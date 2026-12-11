@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
+PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
 
 ## Changes to the plan
 
@@ -1499,3 +1499,42 @@ No blocking findings, so the loop has converged. It made two Low findings:
 - **4.5.3:** CI's `ci`-profile executed lines match all 20 baseline variants from `74ca5c06` exactly. The intake job prints some lines twice, because its timing step reruns the suite; the repeats are identical. The kit's own tests print probe lines (`quick`, or one seed each), which are not harnesses.
 - **4.8:** `deep` fails only on #722 (frontend), #721 and #664 (local tiers) and #735 (groups cases 12 and 28). Every job reached its executed-tuples summary.
 - **4.10:** round 13 on `eed06b50` had no blocking findings. This commit, which only ticks tasks and adds this record, landed after it.
+
+## PR-E implementation
+
+### Decisions and departures
+
+- **No mirrored helpers in `ProcessingWorkspace.test.tsx`.** The plan's second continuation copy is gone from `main`. The copy that remained was `serverContinuation` in `frontend/src/test/continuation.ts`, used by `session-history.ts`, `InterruptedSessionSurfaces.test.tsx` and the `ProcessingProof` fixture. All three now call `continuationFor`, and `continuation.ts` keeps only `ALL_HELD`. `ALL_HELD` is the one hand-set group case, used by `SessionPanel.test.tsx` and `SessionPage.test.tsx`.
+- **Continuations given as props stay literal.** `SessionChatPanel`, `SessionPageHeader`, `ProcessingJobCard`, `answered-line` and `AnsweredQuestions` tests pass a continuation to the component under test, to test its wording. They take a continuation as input and do not compute one, so they are not copies of the rule. The search was `decideContinuation|action: 'replaced'|action: 'fresh'` over `frontend/src`.
+- **The vector rows are the views the fixtures use.** I logged every `serverContinuation` call in one run of the component, feature and unit-dom projects. That gave 17 distinct views, none paused or archived. The table has those rows, plus four with steps (`resume_agents`, `unarchive`) and the no-session row, so each step rule is checked against the server.
+- **The vector test runs at the DTO level with open gates.** It maps each row to `ContinuationFacts`: `job` is `current` or `moved_on`, `group` and `freshRefusal` are null, and the viewing job's lot reads with no waits.
+- **Records can change at one Capture revision only through Processing or Match.** #523's hook test therefore serves a later read, with a lot added at revision 8, while the hook still holds revision 7. This is the truncated-channel case: `read(batchId)` returns the current state, whatever revision the client keys it by.
+- **Step builders own revisions and the cursor.** A `change` callback that sets either one throws. So does a step that raises a revision with no event, or names a lot or job the read lacks. A lot or job the callback adds must start at revision 1.
+- **Unnamed parts of a contract are checked against their schema.** `SessionHistoryAttempt` is not a named contract, so `sessionAttempt` checks it with TypeBox `Value` (`checkedPart`), as `media.ts` does.
+- **The fake transport routes by the generated client table.** `on()` accepts only a template in `clientOperations` (78 routes), and takes the request and reply contracts from it. A raw-`fetch` caller on a route outside the table cannot be routed yet. Task 7, which moves the 17 stubs onto the fake, will meet any such caller and can extend the fake.
+- **The end-of-test check is `onTestFinished`.** A `test.fails` case proves it fails a test whose app swallowed the error. In a control run with the request routed, Vitest reported "Expect test to fail".
+
+### RED evidence (5.1)
+
+On today's fixtures, the tightened assertions failed five tests, each for its issue's reason:
+
+- `BatchReload` (Capture poll): `expected 8 to be greater than 8`, an unmoved cursor;
+- `ProcessingSessionRows`, both fold tests: `expected 4 to be greater than 4`, an unmoved job revision;
+- `useBatchRecords`: the same payload twice;
+- `BatchReload` (Map -> Records): `counts: []`, which differs from `projectRecords`'s output.
+
+All five pass on the builders. In the Map -> Records test the payload is now `batchRecords(saved)`, so its projection check holds by construction and was removed.
+
+### Mutation checks
+
+- **Vectors.** I dropped `stopped` for a committed cancel in `decideContinuation`. The vector test failed on the `cancelled`/`cancelled`/current row. The file was restored from a copy and its diff is empty.
+- **Builder parity (PG).** I made `nextCapture` raise the cursor by the batch raise instead of the events. `builder-parity.test.ts` failed. The file was restored from a copy, and `diff` with the copy is empty.
+
+### Checks run (uncommitted tree)
+
+- `pnpm --filter @invimport/contracts test`: 355 passed.
+- `intake-server` `pnpm test:unit`: 628 passed.
+- The full frontend Vitest run: 287 files, 3,193 passed, 1 expected failure.
+- `tests/functional/pg/capture/builder-parity.test.ts` alone against the test PostgreSQL: passed.
+- `tsc --noEmit` in contracts, frontend and intake-server: clean.
+- `lint:readability`, `lint:tests` (placement ok), `lint:unused`, `lint:frontend` and `lint:markdown`: clean.

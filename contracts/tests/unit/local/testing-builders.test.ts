@@ -1,0 +1,163 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { projectRecords, validate } from '../../../src/index.ts'
+import {
+  batchRecords,
+  bootstrapReply,
+  captureLot,
+  captureSnapshot,
+  continuationFor,
+  continued,
+  healthReply,
+  liveChanged,
+  liveReady,
+  nextCapture,
+  nextProcessing,
+  processingJob,
+  processingSnapshot,
+  sessionAttempt,
+  TEST_IDS,
+} from '../../../src/testing/index.ts'
+
+const lotA = TEST_IDS.lot
+const lotB = '20000000-0000-4000-8000-00000000000b'
+
+function twoLots() {
+  return captureSnapshot({
+    lots: [
+      captureLot({ id: lotA, label: 'Packet A' }),
+      captureLot({ id: lotB, label: 'Packet B' }),
+    ],
+  })
+}
+
+test('every builder returns a value its contract accepts', () => {
+  const capture = twoLots()
+  const processing = processingSnapshot(capture, { jobs: [processingJob()] })
+  validate('CaptureSnapshot', capture)
+  validate('ProcessingSnapshot', processing)
+  validate('BatchRecords', batchRecords(capture, { processing }))
+  validate('Bootstrap', bootstrapReply())
+  validate('Health', healthReply())
+  validate('LiveFrame', liveChanged(capture, ['capture']))
+  validate('LiveFrame', liveReady([capture]))
+})
+
+test('an override the contract refuses throws, naming the contract and the field', () => {
+  assert.throws(() => captureSnapshot({ title: '' }), /CaptureSnapshot.*title/)
+  assert.throws(() => captureSnapshot({ revision: '0' }), /CaptureSnapshot.*revision/)
+  assert.throws(
+    () => processingSnapshot(captureSnapshot(), { jobs: [processingJob({ revision: '-1' })] }),
+    /ProcessingSnapshot.*revision/,
+  )
+  assert.throws(() => bootstrapReply({ csrf_token: 'short' }), /Bootstrap.*csrf_token/)
+  assert.throws(() => liveChanged(captureSnapshot(), []), /LiveFrame/)
+})
+
+test('an event advances the cursor by one, however many revisions the same step raises', () => {
+  const before = twoLots()
+  const after = nextCapture(before, { events: 1, batch: 1, lots: { [lotA]: 1, [lotB]: 1 } })
+
+  assert.equal(after.cursor.stream_id, before.cursor.stream_id)
+  assert.equal(BigInt(after.cursor.sequence), BigInt(before.cursor.sequence) + 1n)
+  assert.equal(BigInt(after.revision), BigInt(before.revision) + 1n)
+  assert.deepEqual(
+    after.lots.map((lot) => BigInt(lot.revision)),
+    before.lots.map((lot) => BigInt(lot.revision) + 1n),
+  )
+})
+
+test('revisions advance independently of the cursor', () => {
+  const before = twoLots()
+
+  const eventsOnly = nextCapture(before, { events: 2 })
+  assert.equal(BigInt(eventsOnly.cursor.sequence), BigInt(before.cursor.sequence) + 2n)
+  assert.equal(eventsOnly.revision, before.revision)
+  assert.deepEqual(eventsOnly.lots, before.lots)
+
+  const oneLot = nextCapture(before, { events: 1, batch: 1, lots: { [lotB]: 1 } })
+  assert.equal(oneLot.lots[0].revision, before.lots[0].revision)
+  assert.equal(BigInt(oneLot.lots[1].revision), BigInt(before.lots[1].revision) + 1n)
+
+  const job = processingJob()
+  const processing = processingSnapshot(before, { jobs: [job] })
+  const replaced = nextProcessing(processing, { events: 1, jobs: { [job.id]: 1 } }, (read) => ({
+    ...read,
+    jobs: read.jobs.map((each) => ({ ...each, attempt_number: '2' })),
+  }))
+  assert.equal(BigInt(replaced.cursor.sequence), BigInt(processing.cursor.sequence) + 1n)
+  assert.equal(BigInt(replaced.jobs[0].revision), BigInt(job.revision) + 1n)
+  assert.equal(replaced.jobs[0].attempt_number, '2')
+  assert.equal(replaced.capture_revision, processing.capture_revision)
+})
+
+test('a step owns revisions and the cursor: a change that sets one, or a step naming an unknown subject, throws', () => {
+  const before = twoLots()
+  assert.throws(
+    () => nextCapture(before, { events: 1 }, (read) => ({ ...read, revision: '99' })),
+    /capture_step_owns_revisions/,
+  )
+  assert.throws(
+    () =>
+      nextCapture(before, { events: 1 }, (read) => ({
+        ...read,
+        cursor: { ...read.cursor, sequence: '99' },
+      })),
+    /capture_step_owns_revisions/,
+  )
+  assert.throws(
+    () => nextCapture(before, { events: 1, lots: { [TEST_IDS.job]: 1 } }),
+    /capture_step_unknown_lot/,
+  )
+  assert.throws(() => nextCapture(before, { events: -1 }), /step_events_invalid/)
+  assert.throws(
+    () => nextProcessing(processingSnapshot(before), { events: 1, jobs: { [TEST_IDS.job]: 1 } }),
+    /processing_step_unknown_job/,
+  )
+  // A valid control for the same shapes.
+  assert.doesNotThrow(() => nextCapture(before, { events: 0 }))
+})
+
+test('Records come from projectRecords, so an empty batch still counts each record type', () => {
+  const capture = captureSnapshot()
+  const records = batchRecords(capture)
+  assert.deepEqual(records, projectRecords({ capture, processing: undefined, lotGroups: null }))
+  assert.ok(records.counts.length > 0)
+})
+
+test('a live frame names the cursor of the read it reports', () => {
+  const after = nextCapture(twoLots(), { events: 1, batch: 1 })
+  const frame = liveChanged(after, ['capture'])
+  assert.equal(frame.type, 'changed')
+  assert.ok(frame.type === 'changed')
+  assert.equal(frame.batch_id, after.id)
+  assert.deepEqual({ stream_id: frame.stream_id, sequence: frame.sequence }, after.cursor)
+
+  const ready = liveReady([after], { truncated: true })
+  assert.ok(ready.type === 'ready')
+  assert.deepEqual(ready.cursors, [{ ...after.cursor, batch_id: after.id }])
+})
+
+test('a session attempt takes its continuation from the shared vectors', () => {
+  const attempt = sessionAttempt({ state: 'failed', session_state: 'failed' })
+  assert.deepEqual(continued(attempt, { current: true }).continuation, {
+    action: 'fresh',
+    needs: [],
+    stopped: 'failed',
+  })
+  assert.deepEqual(continued(attempt, { current: false }).continuation, {
+    action: 'replaced',
+    needs: [],
+  })
+  assert.deepEqual(
+    continuationFor({ session_state: 'failed', attempt_state: 'failed', current: false }),
+    { action: 'replaced', needs: [] },
+  )
+})
+
+test('a view the vectors do not list throws, naming the table to extend', () => {
+  assert.throws(
+    () => continuationFor({ session_state: 'queued', attempt_state: 'queued', current: false }),
+    /no continuation vector for .*"session_state":"queued".*vectors\/continuation\.ts/,
+  )
+})

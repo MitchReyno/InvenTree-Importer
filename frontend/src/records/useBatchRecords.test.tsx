@@ -3,13 +3,13 @@ import type { ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   MAX_EXISTING_RECORDS,
-  validate,
   type BatchRecordDto,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { batchRecords, captureLot, nextCapture } from '@invimport/contracts/testing'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
@@ -583,16 +583,17 @@ test('values read before a latch that fires while Records is closed are there wh
 
 test('useBatchRecords polls at the retained interval when a truncated live channel skips an older batch', async () => {
   vi.useFakeTimers()
-  const payload: BatchRecordsDto = {
-    batch_id: batchBase.id,
-    revision: '7',
-    counts: [],
-    records: [],
-  }
-  validate('BatchRecords', payload)
-  const read = vi.fn(async () => payload)
+  const payload = batchRecords(batchBase)
+  // Another tab adds a lot; the truncated channel never tells this page, which still holds revision 7.
+  const later = batchRecords(
+    nextCapture(batchBase, { events: 1, batch: 1 }, (read) => ({ ...read, lots: [captureLot()] })),
+  )
+  const read = vi
+    .fn<() => Promise<BatchRecordsDto>>()
+    .mockResolvedValueOnce(payload)
+    .mockResolvedValue(later)
   const client = createServerQueryClient()
-  renderHook(() => useBatchRecords({ read }, batchBase.id, '7'), {
+  const { result } = renderHook(() => useBatchRecords({ read }, batchBase.id, '7'), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <RetainedPollIntervalContext.Provider value={15_000}>
         <ServerStateProvider scope={fixtureScope} client={client}>
@@ -609,4 +610,7 @@ test('useBatchRecords polls at the retained interval when a truncated live chann
     await vi.advanceTimersByTimeAsync(15_000)
   })
   expect(read).toHaveBeenCalledTimes(2)
+  // The poll shows what changed since the first read, not just that the timer fired.
+  expect(later).not.toEqual(payload)
+  expect(result.current.data).toEqual(later)
 })
