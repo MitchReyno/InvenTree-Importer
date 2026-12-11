@@ -27,7 +27,6 @@ import {
   codex,
   codexQuotable,
   codexQuotedReasoning,
-  codexRollout,
   stderr,
   transcriptLine,
 } from '../../../fixtures/raw-output-frames.ts'
@@ -416,29 +415,57 @@ test('base64 of 2 KiB or more becomes a placeholder; shorter base64 is kept', as
 
 // 1.2.5 Reasoning.
 
-test('Claude thinking and redacted thinking keep their type and lose their text', async () => {
+test('Claude thinking is kept; its signature, redacted data and thinking fragments keep their size', async () => {
   const rec = recorder()
   line(rec, claude.thinking)
   line(rec, claude.thinkingDelta)
   line(rec, claude.signatureDelta)
+  line(rec, {
+    type: 'stream_event',
+    event: {
+      type: 'content_block_start',
+      index: 0,
+      content_block: { type: 'thinking', thinking: '', signature: 'STARTSIG01' },
+    },
+  })
+  line(rec, {
+    type: 'assistant',
+    message: { content: [{ type: 'thinking', thinking: 'short', signature: null }] },
+  })
   const record = await finish(rec)
-  const [assistant, delta, signature] = lines(record).map((text) => JSON.parse(text))
+  const [assistant, delta, signature, start, unsigned] = lines(record).map((text) =>
+    JSON.parse(text),
+  )
   assert.deepEqual(assistant.message.content.slice(0, 2), [
-    { type: 'thinking', thinking: '[reasoning: 25 bytes]', signature: '[reasoning: 15 bytes]' },
-    { type: 'redacted_thinking', data: '[reasoning: 19 bytes]' },
+    {
+      type: 'thinking',
+      thinking: 'Private chain of thought.',
+      signature: '[encrypted reasoning: 15 bytes]',
+    },
+    { type: 'redacted_thinking', data: '[encrypted reasoning: 19 bytes]' },
   ])
   assert.equal(assistant.message.content[2].text, 'Reading the label now.')
   assert.deepEqual(delta.event.delta, { type: 'thinking_delta', thinking: '[reasoning: 22 bytes]' })
   assert.deepEqual(signature.event.delta, {
     type: 'signature_delta',
-    signature: '[reasoning: 12 bytes]',
+    signature: '[encrypted reasoning: 12 bytes]',
   })
-  assert.ok(!record.stdout.text.includes('Private chain'))
+  assert.deepEqual(start.event.content_block, {
+    type: 'thinking',
+    thinking: '',
+    signature: '[encrypted reasoning: 10 bytes]',
+  })
+  assert.deepEqual(unsigned.message.content[0], {
+    type: 'thinking',
+    thinking: 'short',
+    signature: null,
+  })
+  assert.ok(!/EqQBCkYI|EmwKAhgB|STARTSIG/.test(record.stdout.text))
 })
 
-test('Codex reasoning items and deltas keep their type and ID and lose their text', async () => {
+test('Codex reasoning items are kept and their deltas keep their size', async () => {
   const rec = recorder({ provider: 'codex' })
-  for (const frame of [
+  const frames = [
     codex.initialized,
     codex.reasoningStarted,
     codex.summaryDelta,
@@ -447,27 +474,258 @@ test('Codex reasoning items and deltas keep their type and ID and lose their tex
     codex.reasoningCompleted,
     codex.agentDelta,
     codex.turnCompleted,
-  ]) {
+  ]
+  for (const frame of frames) {
     line(rec, frame)
   }
   const record = await finish(rec)
   const kept = lines(record).map((text) => JSON.parse(text))
   assert.equal(kept[0].result.userAgent, codex.initialized.result.userAgent)
-  assert.deepEqual(kept[1].params.item, { type: 'reasoning', id: 'rs_1', summary: [], content: [] })
+  assert.deepEqual(kept[1].params.item, codex.reasoningStarted.params.item)
   assert.equal(kept[2].params.delta, '[reasoning: 17 bytes]')
   assert.equal(kept[2].params.itemId, 'rs_1')
   assert.equal(kept[3].params.delta, '[reasoning: 3 bytes]')
   assert.deepEqual(kept[4].params, codex.partAdded.params)
-  assert.deepEqual(kept[5].params.item, {
-    type: 'reasoning',
-    id: 'rs_1',
-    summary: ['[reasoning: 17 bytes]'],
-    content: ['[reasoning: 18 bytes]'],
-  })
+  assert.deepEqual(kept[5].params.item, codex.reasoningCompleted.params.item)
   // A message delta is a fragment; the completed item carries the text.
   assert.equal(kept[6].params.delta, '[text: 5 bytes]')
-  assert.deepEqual(kept[7].params.turn.items[0].summary, ['[reasoning: 12 bytes]'])
-  assert.ok(!/Summary reasoning|Raw reasoning|Turn summary/.test(record.stdout.text))
+  assert.deepEqual(kept[7].params.turn, codex.turnCompleted.params.turn)
+})
+
+test('a known value or a Bearer token inside reasoning is redacted and the rest kept', async () => {
+  const token = 't0k3n'.repeat(6)
+  const rec = recorder()
+  line(rec, {
+    type: 'assistant',
+    message: {
+      content: [
+        {
+          type: 'thinking',
+          thinking: `check ${CANARY.capability} first. Authorization: Bearer ${token}`,
+          signature: 's1',
+        },
+      ],
+    },
+  })
+  const codexRec = recorder({ provider: 'codex' })
+  line(codexRec, {
+    method: 'item/completed',
+    params: {
+      threadId: 'thr_1',
+      turnId: 'turn_1',
+      item: {
+        type: 'reasoning',
+        id: 'rs_2',
+        summary: [`summary uses ${CANARY.capability}`, `then Bearer ${token}`],
+        content: [],
+      },
+    },
+  })
+  const claudeRecord = await finish(rec)
+  const codexRecord = await finish(codexRec)
+  for (const record of [claudeRecord, codexRecord]) {
+    noCanary(record, CANARY.capability)
+    assert.ok(!record.stdout.text.includes(token.slice(0, 10)))
+  }
+  const thinking = JSON.parse(lines(claudeRecord)[0]!).message.content[0].thinking
+  assert.equal(
+    thinking,
+    'check [redacted: INTAKE_TOOL_CAPABILITY] first. Authorization: [redacted: authorization]',
+  )
+  assert.deepEqual(JSON.parse(lines(codexRecord)[0]!).params.item.summary, [
+    'summary uses [redacted: INTAKE_TOOL_CAPABILITY]',
+    'then [redacted: authorization]',
+  ])
+})
+
+test('reasoning shapes outside the provider protocol positions are ordinary text', async () => {
+  const input = {
+    type: 'redacted_thinking',
+    data: 'INPUTDATA01',
+    nested: { type: 'thinking', thinking: 'INPUTTHINK', signature: 'INPUTSIG' },
+    delta: { type: 'thinking_delta', thinking: 'INPUTDELTA' },
+    text: { type: 'text_delta', text: 'INPUTTEXT' },
+  }
+  const toolUseResult = {
+    type: 'thinking_delta',
+    thinking: 'RESULTDELTA',
+    inner: { type: 'signature_delta', signature: 'RESULTSIG' },
+  }
+  const rec = recorder()
+  line(rec, {
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'redacted_thinking', data: 'REALDATA0001' },
+        { type: 'tool_use', id: 'toolu_9', name: 'mcp__intake__note', input },
+      ],
+    },
+  })
+  line(rec, { ...claude.toolResult('done'), tool_use_result: toolUseResult })
+  const structured = {
+    reasoning: {
+      type: 'reasoning',
+      id: 'rs_9',
+      summary: ['MCPSUMMARY'],
+      encrypted_content: 'gAAMCP',
+    },
+    notification: {
+      method: 'item/reasoning/textDelta',
+      params: { itemId: 'rs_1', delta: 'MCPDELTA' },
+    },
+  }
+  const codexRec = recorder({ provider: 'codex' })
+  line(codexRec, {
+    method: 'item/completed',
+    params: {
+      threadId: 't',
+      turnId: 'u',
+      item: { type: 'mcpToolCall', id: 'call_1', result: { structuredContent: structured } },
+    },
+  })
+  const record = await finish(rec)
+  const [assistant, result] = lines(record).map((text) => JSON.parse(text))
+  assert.deepEqual(assistant.message.content[0], {
+    type: 'redacted_thinking',
+    data: '[encrypted reasoning: 12 bytes]',
+  })
+  assert.deepEqual(assistant.message.content[1].input, input)
+  assert.deepEqual(result.tool_use_result, toolUseResult)
+  const codexRecord = await finish(codexRec)
+  const item = JSON.parse(lines(codexRecord)[0]!).params.item
+  assert.deepEqual(item.result.structuredContent, structured)
+})
+
+test('encrypted reasoning quoted in tool output is kept, or marked as base64 when long', async () => {
+  const item = (encrypted: string) =>
+    JSON.stringify({ type: 'reasoning', summary: [], encrypted_content: encrypted })
+  const short = `gAAAAB${'Q'.repeat(40)}`
+  const long = `gAAAAB${'Q'.repeat(2100)}`
+  const rec = recorder({ provider: 'codex' })
+  line(rec, codex.command(item(short)))
+  line(rec, codex.command(item(long)))
+  const record = await finish(rec)
+  const [kept, marked] = lines(record).map(
+    (text) => JSON.parse(text).params.item.aggregatedOutput as string,
+  )
+  assert.equal(kept, item(short))
+  assert.equal(JSON.parse(marked).encrypted_content, `[base64: ${long.length} bytes]`)
+})
+
+test('reasoning in tool output and replies is kept, whole, cut, sorted or escaped', async () => {
+  const notification = JSON.stringify({
+    method: 'item/reasoning/textDelta',
+    params: { itemId: 'rs_1', delta: 'printed codex reasoning' },
+  })
+  const file = JSON.stringify(
+    { notes: 'kept', block: { type: 'reasoning', id: 'r1', summary: ['file reasoning'] } },
+    null,
+    2,
+  )
+  const thinking = JSON.stringify({ type: 'thinking', thinking: 'KEYREASONING', signature: 's' })
+  const outputs = [
+    codexQuotable.map((entry) => JSON.stringify(entry)).join('\n'),
+    ...codexQuotable.map((entry) => {
+      const sorted = JSON.stringify(keysSorted(entry))
+      return `partial log: ${sorted.slice(0, Math.floor(sorted.length * 0.6))}`
+    }),
+    `${transcriptLine}\n${transcriptLine}`,
+    JSON.stringify(JSON.parse(transcriptLine), null, 2),
+    file,
+    notification,
+    `prose first ${notification.replace(/"/g, '\\"')} then more`,
+    'log: {\\"type\\":\\"thinking\\",\\"thinking\\":\\"secret plan',
+    JSON.stringify('{"type":\t"thinking","thinking":"TABTHOUGHT","signature":"s"}'),
+    JSON.stringify({ [thinking]: 1 }),
+    '{"text":"ok"}\nerror: unterminated character class [',
+  ]
+  for (const route of ['Claude tool output', 'Codex reply', 'Codex command output'] as const) {
+    const rec = recorder({ provider: route === 'Claude tool output' ? 'claude' : 'codex' })
+    for (const output of outputs) {
+      if (route === 'Claude tool output') {
+        line(rec, claude.toolResult(output))
+      } else if (route === 'Codex reply') {
+        line(rec, codex.agentMessage(output))
+      } else {
+        line(rec, codex.command(output))
+      }
+    }
+    const record = await finish(rec)
+    const kept = lines(record).map((text) => {
+      const frame = JSON.parse(text)
+      if (route === 'Claude tool output') {
+        return frame.message.content[0].content as string
+      }
+      return (
+        route === 'Codex reply' ? frame.params.item.text : frame.params.item.aggregatedOutput
+      ) as string
+    })
+    assert.deepEqual(kept, outputs, route)
+    for (const text of codexQuotedReasoning) {
+      assert.ok(record.stdout.text.includes(text), `${route}: ${text}`)
+    }
+  }
+})
+
+test('reasoning written with escaped names is kept, and so is a key holding a reasoning block', async () => {
+  const thinking = JSON.stringify({ type: 'thinking', thinking: 'KEYREASONING', signature: 's' })
+  const printed = [
+    { type: '\\u0074hinking', thinking: 'ESCAPEDTYPE', signature: 's' },
+    { type: 'thinking', '\\u0074hinking': 'ESCAPEDKEY', signature: 's' },
+    { method: 'item/reasoning/text\\u0044elta', params: { itemId: 'r', delta: 'ESCAPEDMETHOD' } },
+    { method: 'item/reasoning/textDelta', '\\u0070arams': { '\\u0064elta': 'ESCAPEDPARAMS' } },
+    { 't\\u0079pe': 'thinking', thinking: 'NAMEDTHOUGHT' },
+  ]
+  const rec = recorder()
+  for (const value of printed) {
+    line(rec, toolResult(JSON.stringify(value)))
+  }
+  line(rec, {
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', id: 'u', name: 'x', input: { [thinking]: 1 } }] },
+  })
+  const record = await finish(rec)
+  for (const canary of [
+    'ESCAPEDTYPE',
+    'ESCAPEDKEY',
+    'ESCAPEDMETHOD',
+    'ESCAPEDPARAMS',
+    'NAMEDTHOUGHT',
+    'KEYREASONING',
+  ]) {
+    assert.ok(record.stdout.text.includes(canary), canary)
+  }
+  assert.ok(!/frame not inspected|not separable/.test(record.stdout.text))
+})
+
+test('a known value spelled only inside nested JSON, and a Bearer token beside a sibling, are redacted', async () => {
+  const secret = 'Qx"7\\Zr-nested-value-31'
+  const rec = recorder({ secrets: [{ value: secret, label: 'NESTED_SECRET' }] })
+  const inner = JSON.stringify({ value: secret, keep: 'inner sibling' })
+  line(rec, claude.toolResult(JSON.stringify({ outer: JSON.stringify({ middle: inner }) })))
+  line(
+    rec,
+    claude.toolResult(
+      JSON.stringify({
+        auth: `Bearer ${'b3arer'.repeat(4)}`,
+        note: 'sibling kept after the token',
+      }),
+    ),
+  )
+  const record = await finish(rec)
+  const [nested, bearer] = lines(record).map(
+    (text) => JSON.parse(text).message.content[0].content as string,
+  )
+  const middle = JSON.parse(JSON.parse(nested).outer).middle
+  assert.deepEqual(JSON.parse(middle), {
+    value: '[redacted: NESTED_SECRET]',
+    keep: 'inner sibling',
+  })
+  assert.ok(!record.stdout.text.includes('nested-value'))
+  assert.deepEqual(JSON.parse(bearer), {
+    auth: '[redacted: authorization]',
+    note: 'sibling kept after the token',
+  })
 })
 
 // 1.2.6 Walk limits and layouts.
@@ -550,25 +808,6 @@ test('control replies keep only the fields admission reviews', async () => {
     { name: 'intake', status: 'connected', tools: [{ name: 'status' }] },
   ])
   assert.ok(!record.stdout.text.includes('person@example.test'))
-})
-
-test('reasoning shapes inside tool output are found with whitespace and escaping variants', async () => {
-  const rec = recorder()
-  const pretty = JSON.stringify(JSON.parse(transcriptLine), null, 2)
-  const spaced = transcriptLine.replace(/":/g, '" : ')
-  const nested = JSON.stringify({ type: 'tool_output', body: transcriptLine })
-  line(rec, claude.toolResult(pretty))
-  line(rec, claude.toolResult(spaced))
-  line(rec, claude.toolResult(nested))
-  line(rec, claude.toolResult(`some text\n${pretty}\nmore text`))
-  const record = await finish(rec)
-  assert.ok(!record.stdout.text.includes('transcript reasoning'))
-  const contents = lines(record).map((text) => JSON.parse(text).message.content[0].content)
-  assert.match(contents[0], /\[reasoning: 20 bytes\]/)
-  assert.match(contents[1], /\[reasoning: 20 bytes\]/)
-  assert.match(contents[2], /\[reasoning: 20 bytes\]/)
-  // A pretty-printed block inside prose is found by its brackets and scanned too.
-  assert.match(contents[3], /^some text\n.*\[reasoning: 20 bytes\].*\nmore text$/s)
 })
 
 // 1.2.7 Credential routes.
@@ -691,76 +930,6 @@ test('the live tap never reads the parsed frame; the line is parsed from its byt
 
 // 1.2.10 Tool output.
 
-test('transcript lines and reasoning-shaped files in tool output lose their reasoning', async () => {
-  const rec = recorder()
-  const file = JSON.stringify(
-    { notes: 'kept', block: { type: 'reasoning', id: 'r1', summary: ['file reasoning'] } },
-    null,
-    2,
-  )
-  line(rec, claude.toolResult(`${transcriptLine}\n${transcriptLine}`))
-  line(rec, claude.toolResult([{ type: 'text', text: file }]))
-  line(rec, claude.toolResult('plain output: 42 parts counted'))
-  const record = await finish(rec)
-  const [transcript, reasoningFile, plain] = lines(record).map(
-    (text) => JSON.parse(text).message.content[0].content,
-  )
-  assert.equal(transcript.split('\n').length, 2)
-  assert.ok(transcript.split('\n').every((text: string) => text.includes('[reasoning: 20 bytes]')))
-  const parsedFile = JSON.parse(reasoningFile[0].text)
-  assert.equal(parsedFile.notes, 'kept')
-  assert.deepEqual(parsedFile.block, {
-    type: 'reasoning',
-    id: 'r1',
-    summary: ['[reasoning: 14 bytes]'],
-  })
-  assert.equal(plain, 'plain output: 42 parts counted')
-})
-
-test('Codex command output is scanned as tool output', async () => {
-  const rec = recorder({ provider: 'codex' })
-  line(rec, codex.command(transcriptLine))
-  line(rec, codex.outputDelta(transcriptLine))
-  const record = await finish(rec)
-  assert.ok(!record.stdout.text.includes('transcript reasoning'))
-  assert.equal(lines(record).length, 2)
-})
-
-test('a Codex rollout quoted in a reply or tool output loses every shape of its reasoning', async () => {
-  const rollout = codexQuotable.map((entry) => JSON.stringify(entry)).join('\n')
-  for (const route of ['Claude tool output', 'Codex reply', 'Codex command output'] as const) {
-    const rec = recorder({ provider: route === 'Claude tool output' ? 'claude' : 'codex' })
-    if (route === 'Claude tool output') {
-      line(rec, claude.toolResult(rollout))
-    } else if (route === 'Codex reply') {
-      line(rec, codex.agentMessage(`The session log reads:\n${rollout}`))
-    } else {
-      line(rec, codex.command(rollout))
-    }
-    const record = await finish(rec)
-    for (const text of codexQuotedReasoning) {
-      assert.ok(!record.stdout.text.includes(text), `${route}: ${text}`)
-    }
-    // Each line was parsed and only its reasoning replaced, not withheld whole.
-    assert.ok(record.stdout.text.includes('2026-12-10T09:00:00.400Z'), route)
-    assert.ok(!record.stdout.text.includes('reasoning not separable'), route)
-  }
-})
-
-test('a Codex rollout reasoning line cut short in tool output is withheld', async () => {
-  for (const entry of codexQuotable) {
-    const quoted = JSON.stringify(entry)
-    // Cut inside its first reasoning text, so no parse covers the line.
-    const text = codexQuotedReasoning.find((reasoning) => quoted.includes(reasoning))!
-    const cut = quoted.slice(0, quoted.indexOf(text) + 5)
-    const rec = recorder()
-    line(rec, claude.toolResult(`partial log: ${cut}`))
-    const record = await finish(rec)
-    const kept = JSON.parse(lines(record)[0]!).message.content[0].content as string
-    assert.match(kept, /reasoning not separable/, cut)
-  }
-})
-
 /** A value with every object's keys sorted, as `jq -S` prints it. */
 function keysSorted(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -772,68 +941,6 @@ function keysSorted(value: unknown): unknown {
   }
   return value
 }
-
-test('reasoning cut short before its type, as sorted keys print it, is withheld', async () => {
-  const thinking = { type: 'thinking', thinking: 'sorted thinking reasoning', signature: 's' }
-  const reasoning = [...codexQuotedReasoning, 'sorted thinking reasoning']
-  for (const entry of [...codexQuotable, thinking]) {
-    const sorted = JSON.stringify(keysSorted(entry))
-    const text = reasoning.find((candidate) => sorted.includes(candidate))!
-    const cut = sorted.slice(0, sorted.indexOf(text) + text.length)
-    const rec = recorder({ provider: 'codex' })
-    line(rec, codex.command(`jq -cS . rollout.jsonl | head -c 200:\n${cut}`))
-    const record = await finish(rec)
-    assert.ok(!record.stdout.text.includes(text), cut)
-    assert.match(record.stdout.text, /reasoning not separable/, cut)
-  }
-})
-
-test('cut reasoning with an escaped brace, a parsed params or a wrong closer is withheld', async () => {
-  const escaped = JSON.stringify(
-    keysSorted({ ...codexRollout.agentReasoning.payload, text: 'quote "} then more reasoning' }),
-  )
-  const notification = JSON.stringify({
-    params: { delta: 'params first reasoning', itemId: 'rs_1' },
-    method: 'item/reasoning/summaryTextDelta',
-  })
-  const cuts = [
-    escaped.slice(0, escaped.indexOf('more reasoning') + 4),
-    notification.slice(0, notification.indexOf('},') + 1),
-    // A preview's bracket closes the cut line with the wrong closer.
-    `Preview: [${JSON.stringify(keysSorted(codexRollout.agentReasoning)).split(',"type"')[0]}]`,
-  ]
-  for (const cut of cuts) {
-    const rec = recorder({ provider: 'codex' })
-    line(rec, codex.command(`log:\n${cut}`))
-    const record = await finish(rec)
-    assert.ok(!/more|params first|rollout summary/.test(record.stdout.text), cut)
-    assert.match(record.stdout.text, /reasoning not separable/, cut)
-  }
-})
-
-test('cut JSON with a reasoning field name is withheld; other cut JSON and whole JSON are kept', async () => {
-  const rec = recorder({ provider: 'codex' })
-  // The accepted cost: a field name reasoning also uses is enough, whatever its type.
-  line(rec, codex.command('{"type":"message","text":"ordinary output'))
-  line(rec, codex.command('{"status":"ok","count":3,"items":["a"'))
-  line(rec, codex.command(JSON.stringify(keysSorted(codexRollout.agentReasoning))))
-  // Quoted JSON's brackets read as open, so a quoted object with such a key is withheld too.
-  line(rec, codex.command(JSON.stringify('{"type":"message","text":"ordinary"}')))
-  line(rec, codex.command(JSON.stringify('{"status":"ok"}')))
-  // So is whole JSON with such a key beside a stray bracket.
-  line(rec, codex.command('{"text":"ok"}\nerror: unterminated character class ['))
-  const record = await finish(rec)
-  const [cutText, cutOther, sortedWhole, quotedText, quotedOther, strayBracket] = lines(record).map(
-    (text) => JSON.parse(text).params.item.aggregatedOutput as string,
-  )
-  assert.match(cutText, /reasoning not separable/)
-  assert.equal(cutOther, '{"status":"ok","count":3,"items":["a"')
-  assert.match(quotedText, /reasoning not separable/)
-  assert.equal(quotedOther, '"{\\"status\\":\\"ok\\"}"')
-  assert.match(strayBracket, /reasoning not separable/)
-  assert.ok(sortedWhole.includes('2026-12-10T09:00:00.000Z'))
-  assert.ok(!sortedWhole.includes('rollout summary reasoning'))
-})
 
 test('a plain-text transcript excerpt in tool output is kept, as the documented limit', async () => {
   const rec = recorder()
@@ -991,28 +1098,6 @@ test('embedded JSON with escaped secrets in keys and values is redacted', async 
   assert.match(record.stdout.text, /\[redacted: INTAKE_TOOL_CAPABILITY\]/)
 })
 
-test('a Codex reasoning notification printed in tool output loses its text', async () => {
-  const rec = recorder({ provider: 'codex' })
-  const printed = JSON.stringify({
-    method: 'item/reasoning/textDelta',
-    params: { itemId: 'rs_1', delta: 'hidden codex reasoning' },
-  })
-  line(rec, codex.command(printed))
-  line(rec, codex.command(`prose first ${printed.replace(/"/g, '\\"')} then more`))
-  const record = await finish(rec)
-  assert.ok(!record.stdout.text.includes('hidden codex reasoning'))
-  assert.match(record.stdout.text, /\[reasoning: 22 bytes\]/)
-  assert.match(record.stdout.text, /reasoning not separable/)
-})
-
-test('escaped reasoning discriminators in prose withhold the tool text', async () => {
-  const rec = recorder()
-  line(rec, claude.toolResult('log: {\\"type\\":\\"thinking\\",\\"thinking\\":\\"secret plan'))
-  line(rec, claude.toolResult('log: {"type":"\\u0074hinking","thinking":"secret plan'))
-  const record = await finish(rec)
-  assert.ok(!record.stdout.text.includes('secret plan'))
-})
-
 test('a reap or a refused stderr chunk cuts a half-written secret', async () => {
   for (const end of ['reap', 'refused'] as const) {
     const rec = recorder({ secrets: [{ value: CANARY.opaque, label: 'SECRET_X' }] })
@@ -1129,30 +1214,6 @@ test('a JSON value followed by log text on the same line is still scanned', asyn
   line(rec, claude.toolResult(`[1/3 done {"token": "${escaped}"} trailing`))
   const record = await finish(rec)
   noCanary(record, CANARY.capability)
-})
-
-test('a Codex reasoning notification inside a structured tool result loses its text', async () => {
-  const rec = recorder({ provider: 'codex' })
-  line(rec, {
-    method: 'item/completed',
-    params: {
-      threadId: 't',
-      turnId: 'u',
-      item: {
-        type: 'mcpToolCall',
-        id: 'call_1',
-        result: {
-          structuredContent: {
-            method: 'item/reasoning/textDelta',
-            params: { itemId: 'rs_1', delta: 'structured reasoning' },
-          },
-        },
-      },
-    },
-  })
-  const record = await finish(rec)
-  assert.ok(!record.stdout.text.includes('structured reasoning'))
-  assert.match(record.stdout.text, /\[reasoning: 20 bytes\]/)
 })
 
 test('a credential that begins with a known value is redacted whole', async () => {
@@ -1291,36 +1352,6 @@ test('a long run of token starts with no token in it is scanned within the captu
   assert.ok(performance.now() - started < 500, `took ${performance.now() - started} ms`)
 })
 
-test('an embedded key holding a reasoning block keeps no text from the frame', async () => {
-  const thinking = JSON.stringify({ type: 'thinking', thinking: 'KEYREASONING', signature: 's' })
-  const rec = recorder()
-  line(rec, toolResult(JSON.stringify({ [thinking]: 1 })))
-  line(rec, {
-    type: 'assistant',
-    message: { content: [{ type: 'tool_use', id: 'u', name: 'x', input: { [thinking]: 1 } }] },
-  })
-  const record = (await finish(rec)) as RawOutputCaptureDto
-  assert.ok(!record.stdout.text.includes('KEYREASONING'))
-  assert.equal(lines(record).filter((text) => text.includes('frame not inspected')).length, 2)
-})
-
-test('reasoning is found when its type, key or notification is written with escapes', async () => {
-  const rec = recorder()
-  const printed = [
-    { type: '\\u0074hinking', thinking: 'ESCAPEDTYPE', signature: 's' },
-    { type: 'thinking', '\\u0074hinking': 'ESCAPEDKEY', signature: 's' },
-    { method: 'item/reasoning/text\\u0044elta', params: { itemId: 'r', delta: 'ESCAPEDMETHOD' } },
-    { method: 'item/reasoning/textDelta', '\\u0070arams': { '\\u0064elta': 'ESCAPEDPARAMS' } },
-  ]
-  for (const value of printed) {
-    line(rec, toolResult(JSON.stringify(value)))
-  }
-  const record = (await finish(rec)) as RawOutputCaptureDto
-  for (const canary of ['ESCAPEDTYPE', 'ESCAPEDKEY', 'ESCAPEDMETHOD', 'ESCAPEDPARAMS']) {
-    assert.ok(!record.stdout.text.includes(canary), canary)
-  }
-})
-
 test('a type naming an inherited property leaves capture running', async () => {
   const rec = recorder()
   line(rec, toolResult(JSON.stringify({ type: 'constructor', message: 'public diagnostic' })))
@@ -1350,23 +1381,6 @@ test('finalizing dense frames yields to the capture wait within a slice', async 
   assert.equal(await sink.take(30), undefined)
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(built, undefined, 'finalization ran to the end past the wait')
-})
-
-test('an escaped property name is classified as the name it is kept as', async () => {
-  const rec = recorder()
-  line(rec, toolResult(JSON.stringify({ 't\\u0079pe': 'thinking', thinking: 'NAMEDTHOUGHT' })))
-  line(
-    rec,
-    toolResult(
-      JSON.stringify({
-        'm\\u0065thod': 'item/reasoning/textDelta',
-        params: { delta: 'NAMEDDELTA' },
-      }),
-    ),
-  )
-  const record = (await finish(rec)) as RawOutputCaptureDto
-  assert.ok(!record.stdout.text.includes('NAMEDTHOUGHT'))
-  assert.ok(!record.stdout.text.includes('NAMEDDELTA'))
 })
 
 test('a preview reaching past a token prefix is withheld', async () => {
@@ -1399,27 +1413,6 @@ test('a property name that decodes to __proto__ refuses its frame', async () => 
   const record = (await finish(rec)) as RawOutputCaptureDto
   assert.ok(!record.stdout.text.includes('sibling'))
   assert.match(record.stdout.text, /frame not inspected/)
-})
-
-test('a reasoning block serialized as a JSON string with escaped whitespace is withheld', async () => {
-  const record = JSON.stringify('{"type":\t"thinking","thinking":"TABTHOUGHT","signature":"s"}')
-  const rec = recorder()
-  line(rec, toolResult(`exported ${record}`))
-  const kept = (await finish(rec)) as RawOutputCaptureDto
-  assert.ok(!kept.stdout.text.includes('TABTHOUGHT'))
-})
-
-test('a reasoning block quoted in assistant text or the result is withheld there too', async () => {
-  const block = JSON.stringify({ type: 'thinking', thinking: 'QUOTEDTHOUGHT', signature: 's' })
-  const rec = recorder()
-  line(rec, {
-    type: 'assistant',
-    message: { content: [{ type: 'text', text: `I read ${block}` }] },
-  })
-  line(rec, { ...claude.result, result: `found ${block}` })
-  const kept = (await finish(rec)) as RawOutputCaptureDto
-  assert.ok(!kept.stdout.text.includes('QUOTEDTHOUGHT'))
-  assert.match(kept.stdout.text, /\[reasoning: \d+ bytes\]/)
 })
 
 test('the longest partial ending of a known value is found in one pass', () => {

@@ -473,7 +473,7 @@ While agents work, the browser polls the session list, Settings session totals, 
 
 #### BI-029 — Show raw agent output
 
-Eligible turns keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days, so a failed or surprising turn can be explained without reproducing it by hand; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+Eligible turns keep the start and end of their stdout and the end of their stderr, with secrets and image data redacted where the CLI runs, for 14 days, so a failed or surprising turn can be explained without reproducing it by hand; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
 
 - Change: `capture-agent-raw-output`
 - Status: In progress — PR-A to PR-F merged, with retention on since #704; real VM turns on the merged build (task 7.7) and the archive remain.
@@ -526,7 +526,7 @@ The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drag
 Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 512 KiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
 
 - Change: `keep-agent-reasoning-in-raw-output`
-- Status: Planned — PR-A (budgets) next.
+- Status: In progress — PR-A (budgets) merged in #766; PR-B (readable reasoning) open.
 - Size: M — mostly deleting the reasoning search while keeping secret redaction as it is, plus one stored-bytes measure shared by the recorder, the contract and storage, in two PRs.
 - Prerequisites: BI-029 (`capture-agent-raw-output`, merged with retention on in #704, satisfied).
 - OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/keep-agent-reasoning-in-raw-output/)

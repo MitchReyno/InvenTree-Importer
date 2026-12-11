@@ -766,7 +766,12 @@ if (args[0] === 'app-server') {
           params: {
             threadId,
             turnId,
-            item: { type: 'reasoning', id: 'rs_1', summary: ['canary reasoning'], content: [] },
+            item: {
+              type: 'reasoning',
+              id: 'rs_1',
+              summary: [`canary reasoning ${process.env.INTAKE_TOOL_CAPABILITY}`],
+              content: [],
+            },
           },
         })
         send({
@@ -926,7 +931,11 @@ if (args[0] === 'app-server') {
         type: 'assistant',
         message: {
           content: [
-            { type: 'thinking', thinking: 'canary reasoning', signature: 'sig' },
+            {
+              type: 'thinking',
+              thinking: `canary reasoning ${process.env.INTAKE_TOOL_CAPABILITY}`,
+              signature: 'sig',
+            },
             { type: 'text', text: `printed ${canarySecrets()}` },
           ],
         },

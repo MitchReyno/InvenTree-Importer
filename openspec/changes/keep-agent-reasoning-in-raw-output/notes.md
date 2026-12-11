@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan merged in #738. PR-A (budgets) is in progress; PR-B and PR-Z remain.
+The plan merged in #738. PR-A (budgets) merged in #766. PR-B (readable reasoning) is in progress; PR-Z remains.
 
 ## Changes to the plan
 
@@ -35,6 +35,10 @@ The first version of `checkedLines` took a line from the iterator before asking 
 
 - `docs/agent-sessions.md` and `tooling/deployment/README.md` give no raw output budget figures, so task 1.4's doc update changes only `intake-server/src/agents/ARCHITECTURE.md` (the serialized `capture` limit, now 2 MiB).
 - The contract and storage tests that use 256 KiB and 64 KiB of text keep those sizes on purpose: they stand for an older build's records.
+- PR-B finds Claude's protocol positions by object identity: `claudePositions` collects the recognized frame's own content blocks, start block or delta, and the walk sizes encrypted reasoning and fragments only in those objects. A copy of the same shape anywhere else is a different object, so it stays ordinary text.
+- PR-B charges every sized string before measuring it, Codex text and tool-output deltas included, which were measured uncharged before.
+- `toolText`'s two up-front charges paid for the reasoning reads (the whole-text cut check and the residue readings), so they went with them. The bracket scan and each candidate parse are still charged before they run. JSON nested past four levels is redacted as text, with nothing withheld.
+- The property test's quoted-reasoning case checks that the reasoning and the text around it survive in some view of the record, not byte equality: the redactor already writes nested `\uXXXX` escapes in the one form the record keeps, as merged.
 
 ## PR-A verification
 
@@ -233,3 +237,35 @@ Open items: #720, #763, #764, #765.
 - Closing references failed: task 1.4's text in `tasks.md` spelled the two removed TODO markers, which the check reads as TODOs still open. Reworded.
 - Intake contracts and HTTP: every test passed; the speed report failed on `log-redaction-property.test.ts` (from `main`) at 2.67 s against the 2.6 s unit budget. It ran 1.8–2.3 s on `main`'s last three CI runs; locally it takes 1.53 s on this branch and 1.63 s with `main`'s redaction module, so the change doesn't slow it. Runner variance on a file near its budget; noted on #643, not blocking.
 - All PostgreSQL and process tiers passed.
+
+## PR-B verification
+
+On the working tree over `e6e3c45ed`, before the first commit:
+
+- Task 2.1 baseline on `e6e3c45ed`: `raw-output.test.ts`, `raw-output-property.test.ts` and `raw-output-capture.test.ts`, 158/158 passed.
+- Task 2.2 RED: the seven new or flipped tests in `raw-output.test.ts` failed on today's code (reasoning replaced, opaque fields marked `[reasoning: …]`, quoted reasoning withheld); the nested-JSON control passed.
+- Task 2.3 GREEN: the three files, 148/148 passed. Intake typecheck passed; `eslint` on the changed source and readability lint clean.
+- Task 2.6, same harness and machine as tasks 1.2 and 1.6, 6 runs each: finalize medians (max) 159.6 (172.2), 100.5 (101.2), 174.1 (225.1) and 112.2 (114.7) ms for Claude small, Claude mixed, Codex small and Codex mixed, none incomplete; the three-hop Claude VM path 158.8 (177.1) ms with the full record (512,459 bytes in the tail) accepted, against 263 ms for today's build. The gate is met.
+- Task 2.7: `pnpm test:intake` passed (2,242 tests); `pnpm lint:readability` clean; `pnpm test:known-issues` 19 passed; the changed process files: `shared-vm-raw-output.test.ts` passed, and `shared-vm-raw-output-vm.test.ts` skips off the VM (smoke mode `raw-output`), so its edits run only on a real VM turn.
+- Task 2.8: every PR-B row of the acceptance matrix has its test: "Claude thinking is kept…", "Codex reasoning items are kept…", "a known value or a Bearer token inside reasoning…", the nested-JSON probes beside "embedded JSON with escaped secrets…", "reasoning shapes outside the provider protocol positions…", "reasoning in tool output and replies is kept…" (rollout lines whole and cut, transcript lines, a reasoning-shaped file), "encrypted reasoning quoted in tool output…", the `TODO(#720)` change in the VM test, and the capture test's kept thinking beside its sized signature. The plan review left no other non-blocking item for PR-B.
+- Task 3.2: searched `docs/**/*.md`, every `ARCHITECTURE.md` and `README.md` for `reasoning`, `224 KiB`, `256 KiB` and `768 KiB`. Matches: BI-058's entry (current); the raw output section of `intake-server/src/agents/ARCHITECTURE.md` (now matches the code); `intake-server/src/research/ARCHITECTURE.md`'s 256 KiB research frame and `contracts/README.md`'s 256 KiB strict JSON limit (other limits, unchanged); effort settings (unrelated). The main spec's old sentences change in PR-Z's sync.
+
+## PR-B review
+
+Scope: task 2's outcome and acceptance and task 3's docs: readable reasoning kept through the same redaction; encrypted reasoning and fragments sized only at Claude's protocol positions; Codex reasoning deltas sized; the reasoning search deleted with the embedded-JSON walk kept for redaction; the property test's secret half; the fake CLI and capture tests. Non-goals: the proposal's, and the budgets PR-A merged. Bar (Mitch's narrowed bar): a finding blocks only when a real turn on an ordinary path would keep a secret or credential, lose its record or outcome, or break an older guest, coordinator or stored row; redaction edge cases, wording and test weakness that misses no real defect are non-blocking.
+
+### Adversarial pass (2026-12-12, before round 1)
+
+What the change does: sizes `signature`, `redacted_thinking` `data` and `signature_delta` strings only in the frame's own content blocks, start block and delta (by identity); sizes Claude `thinking_delta` and the two Codex reasoning deltas; keeps every other reasoning string as text through the redactor; deletes the residue, cut-JSON and key checks and the held-notification branch; charges every sized string first.
+
+Tried:
+- Shapes off position: a `redacted_thinking` or `thinking` object in a tool input, a `thinking_delta` and `signature_delta` in `tool_use_result`, Codex structured results with `encrypted_content` and a reasoning notification: kept as text (tests).
+- Positions: a `content_block_start` thinking block with an empty text and a signature; a `null` signature; `message.content` as a string (no positions); a `user` frame (no positions). Each behaves as the delta says.
+- Text the deleted checks withheld: cut JSON, sorted keys, escaped names, quoted JSON strings, a key holding a reasoning block, a stray bracket. All kept; secrets in them still redacted (property test, both halves of the secret rule).
+- Text escaped too deeply to read, which the cut-JSON check used to withhold as reasoning: the redactor keeps it as `too deeply escaped` with its size, so no secret depends on the deleted check.
+- JSON past four levels: redacted as text by the caller.
+- Budget: a refused charge on a sized string or delta ends the walk as a size marker ("work stops at the first refused charge" and the attempts test still pass).
+- Names nothing else reads: `WalkRefused`'s `reasoning_key` reason and the `reasoning not separable` text have no readers outside the module (`git grep`).
+
+Found and fixed: the VM tool-turn test allows the printed line to be withheld whole, and the fake CLI's thinking block shares that line, so "reasoning is kept" now holds only when the line wasn't withheld.
+

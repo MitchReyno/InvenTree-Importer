@@ -47,7 +47,7 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - [x] 1.6 Repeat task 1.2's measurements on the final head, with the new limits and check order; record them in `notes.md`. The gate (design): no case comes back incomplete or lost, and the VM path's median is no slower than today's build on the same harness; missing it stops the PR for Mitch's decision.
 - [x] 1.7 Run intake typecheck, `pnpm test:intake`, the contract tests, `pnpm lint:readability`, and the PG and process files that cover the stored size and the trailer (`tests/functional/pg/agents/raw-output-reads.test.ts`, `tests/integration/pg/agents/raw-output-storage.test.ts`, `tests/system/process/agents/shared-vm-raw-output*.test.ts`).
 - [x] 1.8 Check PR-A's rows of the design's acceptance matrix against the tests and code as written: each fixture has the property its row names, and each test asserts the one expected result. Work through the non-blocking plan-review items in `notes.md` that touch PR-A, and fix or record each.
-- [ ] 1.9 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge.
+- [x] 1.9 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge.
 
 ## 2. Readable reasoning kept
 
@@ -58,14 +58,14 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - Acceptance: the delta's "Raw output is redacted where the CLI runs" and its scenarios "Secrets and images are redacted", "A secret inside nested JSON", "A reasoning-shaped tool result", "Claude reasoning", "Codex reasoning", "Secrets inside reasoning", "A quoted Codex rollout", "Tool output is kept as tool output", "Reasoning inside tool output" and "Plain-text transcript excerpt in tool output".
 - TDD approach: flip the tests that pin removal (the design's verification table names their files) to assert that reasoning is kept, and add the encrypted-reasoning and secrets-inside-reasoning tests. They fail on today's code, which replaces reasoning. Then delete the search code. The seeded property test keeps its secret half, with reasoning shapes kept as carriers of secrets.
 
-- [ ] 2.1 Baseline: run `raw-output.test.ts`, `raw-output-property.test.ts`, `raw-output-capture.test.ts` and record the results.
-- [ ] 2.2 RED: flip the removal tests to "kept"; add the reasoning-shaped and delta-shaped tool result and tool input tests, the opaque-field tests for `signature`, `redacted_thinking` and `signature_delta`, the quoted `encrypted_content` in tool output test (kept, or base64-marked at 2,048 characters or more), and the known-value and `Bearer` inside `thinking` and Codex `summary` tests; confirm each fails as stated. Add the two nested-JSON redaction probes from plan review round 3 as controls (they pass today and must still pass; design, verification).
-- [ ] 2.3 GREEN: reduce the registry and apply it and the fragment rule only at their protocol positions (design); keep the embedded-JSON walk for redaction, deleting only its reasoning parts (design); add the encrypted-reasoning marker, move reasoning deltas to the fragment rule, and delete the reasoning search code and its now-unused helpers.
-- [ ] 2.4 Update the seeded property test: remove the "no reasoning text reaches the record" half and the `reasoning not separable` allowance; keep reasoning shapes as secret carriers.
-- [ ] 2.5 Flip the integration and process tests that assert "canary reasoning" is absent (`raw-output-capture.test.ts`, `shared-vm-raw-output.test.ts`, `shared-vm-raw-output-vm.test.ts`) to assert it is kept. Move a known canary inside the fake CLI's `thinking` text (`session-agent.cjs`) and assert it is redacted there. In `shared-vm-raw-output-vm.test.ts`, drop the unprefixed saved-token body from the redaction assertions, with `TODO(#720)`, since the final store read never sees a token saved during the turn; the prefixed saved tokens stay covered by the `sk-ant-` pattern.
-- [ ] 2.6 Repeat task 1.2's two measurements on PR-B's final head and record them in `notes.md`; the gate is task 1.6's, and missing it stops the PR for Mitch's decision.
-- [ ] 2.7 Run intake typecheck, `pnpm test:intake`, `pnpm lint:readability`, `pnpm test:known-issues`, and the changed process files.
-- [ ] 2.8 Check PR-B's rows of the design's acceptance matrix the same way, and work through the non-blocking plan-review items in `notes.md` that touch PR-B.
+- [x] 2.1 Baseline: run `raw-output.test.ts`, `raw-output-property.test.ts`, `raw-output-capture.test.ts` and record the results.
+- [x] 2.2 RED: flip the removal tests to "kept"; add the reasoning-shaped and delta-shaped tool result and tool input tests, the opaque-field tests for `signature`, `redacted_thinking` and `signature_delta`, the quoted `encrypted_content` in tool output test (kept, or base64-marked at 2,048 characters or more), and the known-value and `Bearer` inside `thinking` and Codex `summary` tests; confirm each fails as stated. Add the two nested-JSON redaction probes from plan review round 3 as controls (they pass today and must still pass; design, verification).
+- [x] 2.3 GREEN: reduce the registry and apply it and the fragment rule only at their protocol positions (design); keep the embedded-JSON walk for redaction, deleting only its reasoning parts (design); add the encrypted-reasoning marker, move reasoning deltas to the fragment rule, and delete the reasoning search code and its now-unused helpers.
+- [x] 2.4 Update the seeded property test: remove the "no reasoning text reaches the record" half and the `reasoning not separable` allowance; keep reasoning shapes as secret carriers.
+- [x] 2.5 Flip the integration and process tests that assert "canary reasoning" is absent (`raw-output-capture.test.ts`, `shared-vm-raw-output.test.ts`, `shared-vm-raw-output-vm.test.ts`) to assert it is kept. Move a known canary inside the fake CLI's `thinking` text (`session-agent.cjs`) and assert it is redacted there. In `shared-vm-raw-output-vm.test.ts`, drop the unprefixed saved-token body from the redaction assertions, with `TODO(#720)`, since the final store read never sees a token saved during the turn; the prefixed saved tokens stay covered by the `sk-ant-` pattern.
+- [x] 2.6 Repeat task 1.2's two measurements on PR-B's final head and record them in `notes.md`; the gate is task 1.6's, and missing it stops the PR for Mitch's decision.
+- [x] 2.7 Run intake typecheck, `pnpm test:intake`, `pnpm lint:readability`, `pnpm test:known-issues`, and the changed process files.
+- [x] 2.8 Check PR-B's rows of the design's acceptance matrix the same way, and work through the non-blocking plan-review items in `notes.md` that touch PR-B.
 - [ ] 2.9 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge with `Fixes #664`, `Fixes #665`, `Fixes #666`, `Fixes #429` and `Fixes #430`.
 
 ## 3. Docs
@@ -77,8 +77,8 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - Acceptance: each sentence matches the delta and the code.
 - TDD approach: not applicable to prose. Verification is a search for `reasoning`, `224 KiB`, `256 KiB` and `768 KiB` over the docs and ARCHITECTURE files, with every match checked against the code.
 
-- [ ] 3.1 Update the documents above.
-- [ ] 3.2 Search and check every match; record the search and its results in `notes.md`.
+- [x] 3.1 Update the documents above.
+- [x] 3.2 Search and check every match; record the search and its results in `notes.md`.
 
 ## 4. Sync and archive
 
