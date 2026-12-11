@@ -498,15 +498,17 @@ export interface ClaudeVersionRunnerOptions {
 
 /**
  * The revision today's app reads and saves at, worked out from the store's epoch and generation,
- * so any change of default makes an older revision stale.
+ * so any change of default makes an older revision stale. It is a name-based (version 5 style)
+ * UUID, because the app's routes check revisions against the `Id` contract.
  */
 export function legacyRevision(state: StoreState) {
   const hex = createHash('sha256').update(`${state.epoch}:${state.generation}`).digest('hex')
+  const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
   return [
     hex.slice(0, 8),
     hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
+    `5${hex.slice(13, 16)}`,
+    `${variant}${hex.slice(17, 20)}`,
     hex.slice(20, 32),
   ].join('-')
 }

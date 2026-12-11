@@ -998,3 +998,27 @@ All four findings were the same interruption class, fixed under decision 3's rul
 - A `sign_out` still held by a turn at a re-upgrade start, followed by another rollback, would convert as signed out and drop a sign-in the older release made. It needs a turn holding a version across a drained rollback.
 - Signed-out homes are ordered by directory mtime, which a stop part-way through moving one can change.
 
+
+## 2026-12-12 — PR-A review round 4 (GPT-6.2 Sol, 272b1723) and the second real-VM run
+
+**Real VM**, on `272b1723`:
+
+- **Refresh.** Setup waited for both management containers' ready files before reopening turns.
+- **Re-upgrade import.** The rollback had restored the old layout, and the import found Mitch's token and sign-in there. It reused their existing versions after the keeper's release. The old `rolled-back` file was folded into `store.json`, and the 95 thread files stayed in the thread store.
+- **Smoke.** The default smoke passed.
+- **Rollback.** `credential-rollback.sh` restored the old layout:
+  - the Claude token is identical to the backup by hash; only its revision changed;
+  - `auth.json` is identical, and all 95 rollout files are there;
+  - both management containers were removed and admission was left closed.
+
+  `main` was then redeployed. The first run's "token-same" check compared empty output, because the VM has no `sqlite3`; the token was rechecked through `node:sqlite` in the runner image.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | `legacyRevision` formatted hash digits as a UUID without version or variant bits. The app's routes check revisions against `Id`, so about 7 in 8 revisions failed and today's dialog broke. | The version nibble is now 5 and the variant bits are set. Test: 4096 revisions all match `Id`'s pattern and are distinct; the old formula fails it. |
+| 2 (Medium) | A Claude save stopped between creating the version and the write that moves the default leaves an unchosen version. | Known issue to file with PR-A: a leak, removable from the list, that matters only near the 32-version limit. |
+| 3 (Medium) | Rolling back while Codex is signed out leaves the threads where the older release, once signed in, can't resume them. | Known issue to file with PR-A: the data stays on disk and needs a restore step without credentials. |
+
+**Impact check.** `legacyRevision` is read by the Claude runner, provider status and the tests. Its value is never stored, so changing the formula only makes revisions issued by an earlier build of this branch stale, and a stale revision gets the existing conflict answer.
+
+**Stopping.** Mitch agreed one round after round 3. A narrow review of this one fix follows. Anything else goes into known issues.
