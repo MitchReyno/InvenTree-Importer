@@ -6,7 +6,7 @@ type Read = 'AgentSessionList' | 'ProcessingSnapshot' | 'SessionHistory'
 /**
  * A schema as builds below read level 3 had it: today's, without `crashed` among the stopped
  * causes and without a continuation's `lot_group`, the two things level 3 added.
- * `tests/read-level-schemas.test.ts` checks the result against the schemas `origin/main` shipped
+ * `tests/unit/local/api/read-level-schemas.test.ts` checks the result against the schemas `origin/main` shipped
  * at levels 1 and 2 (`tests/fixtures/level-1-session-continuation.schema.json`,
  * `tests/fixtures/level-2-reads.schema.json`).
  */

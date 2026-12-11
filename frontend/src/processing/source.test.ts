@@ -318,6 +318,7 @@ describe('step counts of an interrupted session', () => {
         subjects,
         lots,
       ).steps.find((step) => step.step === 'research')
+
     expect(counts({ action: 'fresh', needs: [], stopped: 'crashed' })).toMatchObject({
       failed: 1,
       waiting: 0,

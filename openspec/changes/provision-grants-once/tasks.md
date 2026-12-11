@@ -46,7 +46,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - PR delivery: PR-1.
 - Outcome: a PG test fails whenever any role kind's privileges change, or an object or column-scoped column appears in `public`, so the refactor can't change behaviour unseen.
 - Scope and approach:
-  - `intake-server/tests/pg/access-characterization.test.ts` creates eight fresh logins in one migrated database and grants each today's composition from the design's [role kinds](design.md#role-kinds) table, calling the existing functions exactly as their production callers do.
+  - `intake-server/tests/integration/pg/db/access-characterization.test.ts` creates eight fresh logins in one migrated database and grants each today's composition from the design's [role kinds](design.md#role-kinds) table, calling the existing functions exactly as their production callers do.
   - It reads the catalogue with `aclexplode` (tables, views, sequences, columns with grant options, functions, schema `public`, the database), `pg_auth_members` with its `inherit_option`, `set_option` and `admin_option`, and `pg_db_role_setting`. It replaces login names with kind names and compares the sorted result with `tests/fixtures/access/current-grants.tsv`.
   - The snapshot also lists, separately from the grants:
     - every relation, sequence and function in `public`, with its owner-only state;
@@ -87,12 +87,12 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
     - the marker membership with its options, and role settings;
     - the `fake_*` exception.
   - Translate the [current matrix](design.md#current-matrix) row by row.
-  - Modes `grant` and `check`; schemas `current` and `present-objects`, with column projection; pool (own transaction begun as `READ COMMITTED`) or joined client (refusing `access_transaction_isolation_unsupported` above `READ COMMITTED`); `migrate()`'s lock taken before the ledger read, through one helper shared with `migrate()` that waits up to a 15-minute budget under `SET LOCAL statement_timeout` and then restores the timeout it read (`access_migration_lock_timeout`); race-tolerant marker creation; the cluster-wide login claim in `grant` mode (a per-login transaction advisory lock, then `pg_locks` checked for the same key in any other backend, refusing `access_login_provisioning_concurrent`), taken by kind or by set before any role state is read; the cluster-wide writer checks (`access_login_marked_non_writer`, and `pg_shdepend` for the login and every role it reaches through `pg_auth_members`, plus a refusal when it reaches any role with an OID below 16384, the bootstrap superuser and every predefined role, before any marker grant, by kind or by set); the refusals the spec names.
+  - Modes `grant` and `check`; schemas `current` and `present-objects`, with column projection; pool (own transaction begun as `READ COMMITTED`) or joined client (refusing `access_transaction_isolation_unsupported` above `READ COMMITTED`); `migrate()`'s lock taken before the ledger read, through one helper shared with `migrate()` (add its file to the test-template digest inputs in `intake-server/tests/support/database.ts` and run `test-databases.test.ts`, and the file list in `intake-server/TESTING.md`, as `intake-services-and-repositories` requires of whichever change adds the helper) that waits up to a 15-minute budget under `SET LOCAL statement_timeout` and then restores the timeout it read (`access_migration_lock_timeout`); race-tolerant marker creation; the cluster-wide login claim in `grant` mode (a per-login transaction advisory lock, then `pg_locks` checked for the same key in any other backend, refusing `access_login_provisioning_concurrent`), taken by kind or by set before any role state is read; the cluster-wide writer checks (`access_login_marked_non_writer`, and `pg_shdepend` for the login and every role it reaches through `pg_auth_members`, plus a refusal when it reaches any role with an OID below 16384, the bootstrap superuser and every predefined role, before any marker grant, by kind or by set); the refusals the spec names.
 - Prerequisites: task 1 merged.
 - Acceptance: the spec requirements "One matrix defines every runtime login's privileges", "Provisioning adds by default and refuses unsupported access paths", "The access check reads only" and "Writer logins are dedicated across the cluster"; the design's verification rows for PR-2.
 - TDD approach:
-  - RED first for each behaviour in `tests/pg/access-provisioning.test.ts`, as listed below.
-  - Fast tests for SQL rendering in `tests/access-render.test.ts`.
+  - RED first for each behaviour in `tests/integration/pg/db/access-provisioning.test.ts`, as listed below.
+  - Fast tests for SQL rendering in `tests/unit/local/db/access-render.test.ts`.
   - The equivalence case provisions each kind through `provisionAccess` and compares with the PR-1 snapshot; it fails until every row is translated.
 - Verification: the new files, then `pnpm test:intake`, `pnpm db:intake test`; `pnpm typecheck:intake`; `pnpm lint:readability`; `pnpm format:check`.
 - Risks and decisions:
@@ -153,9 +153,9 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - TDD approach:
   - RED: a PG test provisions a development login with a stray privilege and expects setup's report to name it and leave it in place. It fails because setup reports nothing today.
   - RED: an Apply upgrade test starts from Apply runner and writer logins holding none of their grants. The upgrade gives each its kind, and the catalogue equals the matrix for both. With the writer login also holding the agent-writer marker, the upgrade refuses `access_login_marked_non_writer` and the runner login gains nothing. It fails today because `refreshApplyGrants` refuses nothing and commits the runner's grants first.
-  - Preservation regressions, passing before and after: on a deployment retained from before `0065` and migrated through it, the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation (as `tests/pg/effects-cutover.test.ts:1526-1543` already checks).
+  - Preservation regressions, passing before and after: on a deployment retained from before `0065` and migrated through it, the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation (as `tests/functional/pg/execution/effects-cutover.test.ts:1526-1543` already checks).
   - GREEN with the entry-point changes. `dev-retained-grants` and `dev-agent-writer` move to the new calls and keep their assertions.
-- Verification: the PG and process tiers including `tests/process/serial/`; a manual rerun of development setup against a retained development database created with today's build, recorded on the PR with what `check` reported.
+- Verification: the PG and process tiers including `tests/system/serial/`; a manual rerun of development setup against a retained development database created with today's build, recorded on the PR with what `check` reported.
 - Risks and decisions: none beyond the design's.
 
 - [ ] 4.1 Confirm the Apply gate's current refusals and the setup order at the trunk head.
@@ -265,7 +265,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - Fixtures: `tests/support/processing.ts`, `manual.ts`, `manual-process.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`, and `tests/qualification/media-load.ts`.
   - Tests that call `grant*` directly (listed in the design's [fixtures](design.md#test-fixtures-use-production-kinds) section and found with `grep -rn "grant[A-Z]" tests`): drop the hand-written `grantMedia`/`grantManual` patches the widened API kind now covers, and move deliberate narrow roles onto sets.
   - `scripts/dev-services.cjs` requests `foundation` for `intake_dev_app` as `intake_dev_migrator`. `scripts/capture-setup.cjs` requests `foundation` and `capture` on its transaction client. Neither gains a wider kind.
-  - `tests/pg/executor.test.ts:564` creates its apply role NOLOGIN; when it moves to sets it creates it with LOGIN, since managed entries refuse `access_login_cannot_login`.
+  - `tests/functional/pg/execution/executor.test.ts:564` creates its apply role NOLOGIN; when it moves to sets it creates it with LOGIN, since managed entries refuse `access_login_cannot_login`.
   - Remove every `*/grants.ts` wrapper. Replace the snapshot comparison with the matrix-versus-catalogue and effective-access tests from task 2, keeping the classification test.
 - Prerequisites: tasks 4-6 merged.
 - Acceptance: the design's fixture and cost rows, and the two scripts' rows.

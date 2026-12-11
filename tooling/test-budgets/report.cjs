@@ -173,7 +173,7 @@ function evaluate(files, elapsed, budgets, allow) {
         file.file,
         file.kind,
         `${file.file}: ${file.seconds.toFixed(2)} s over the ${file.kind} budget of ${budget} s`,
-        enforced.has(`file:${file.kind}`),
+        enforced.has(`file:${file.kind}`) || enforced.has(`file:${file.package}:${file.kind}`),
       )
     }
     const testBudget = budgets.perTestSeconds?.[file.kind]
