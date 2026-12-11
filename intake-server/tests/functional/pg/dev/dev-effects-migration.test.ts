@@ -20,8 +20,15 @@ import { readDevState, type FakeDevState } from '#/dev/state.ts'
 import { EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
-import { manualFixture } from '../support/manual.ts'
-import { approved, dispatch, prepared, recover, run, start } from '../support/effects-cutover.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import {
+  approved,
+  dispatch,
+  prepared,
+  recover,
+  run,
+  start,
+} from '../../../support/effects-cutover.ts'
 
 /**
  * A stock `owned-fake-effects/1` development state, as `dev/setup.ts`'s first setup writes it, over

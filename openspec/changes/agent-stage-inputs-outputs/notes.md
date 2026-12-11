@@ -858,6 +858,18 @@ Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, t
 
 Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files passed 93 of 93. The fast suite wasn't rerun: no shared code changed.
 
+### Test placement after #652
+
+`main` now places intake tests by kind, tier and area (#652). Merging it moved this task's three test files, classified by `intake-server/TESTING.md`'s rules:
+
+| Was | Now | Why |
+| --- | --- | --- |
+| `tests/pg/effects-activation.test.ts` | `tests/functional/pg/operations/effects-activation.test.ts` | It drives the HTTP app through the cutover helpers and runs the `apply:activate-effects` main program; it covers `src/operations` |
+| `tests/pg/dev-effects-migration.test.ts` | `tests/functional/pg/dev/dev-effects-migration.test.ts` | It drives the HTTP app through the same helpers; it covers `src/dev` |
+| `tests/process/effects-activation.test.ts` | `tests/system/process/operations/effects-activation.test.ts` | It starts real runner processes, as its sibling `system/process/execution/effects-cutover.test.ts` does |
+
+Earlier review rounds above name the files by their paths at the time. The disabled-command test now finds the workspace root through `tests/support/paths.ts`'s `PACKAGE_ROOT` instead of counting its own depth.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).

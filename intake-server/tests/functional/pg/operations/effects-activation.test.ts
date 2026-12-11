@@ -15,7 +15,6 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { canonical } from '@invimport/contracts/json'
 import { CutoverBlockedError } from '#/execution/cutover.ts'
@@ -30,8 +29,16 @@ import {
 } from '#/operations/effects-activation.ts'
 import { bindManualClaimLocation, requireVerifyOnlySwitched } from '#/review/cutover.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
-import { manualFixture } from '../support/manual.ts'
-import { approved, dispatch, prepared, recover, run, start } from '../support/effects-cutover.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { PACKAGE_ROOT } from '../../../support/paths.ts'
+import {
+  approved,
+  dispatch,
+  prepared,
+  recover,
+  run,
+  start,
+} from '../../../support/effects-cutover.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -155,7 +162,7 @@ test(
           `--actor=${fixture.identity.actor}`,
         ],
         {
-          cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+          cwd: join(PACKAGE_ROOT, '..'),
           env: { ...process.env, INTAKE_OP_DATABASE_URL: fixture.db.url },
         },
       ).then(

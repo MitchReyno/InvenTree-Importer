@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { activateEffectsDeployment } from '#/operations/effects-activation.ts'
-import { manualProcess, until } from '../support/manual-process.ts'
-import { approved, prepared, recover, run, start } from '../support/effects-cutover.ts'
+import { manualProcess, until } from '../../../support/manual-process.ts'
+import { approved, prepared, recover, run, start } from '../../../support/effects-cutover.ts'
 
 test(
   'after the command, the real runner serves the earlier run verify-only from the configuration it wrote, and the /3 runner starts from its own',
