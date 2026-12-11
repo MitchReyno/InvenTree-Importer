@@ -157,8 +157,8 @@ Plan review rounds 4 and 5 found the same two kinds of slip twice: a scenario wh
 | A long turn keeps its start and end | 4,000 lines of plain tool output text, 3 MiB, nothing a rule shortens; fewer lines than the ring's 16,384 | `keep`, `buildHead`, `buildTail` | head ≤ 64 KiB, tail ≤ 1 MiB stored, one gap marker, totals 3 MiB / 4,000 | "a long turn keeps its start and end…" in `raw-output.test.ts`, resized (A) |
 | A first line larger than the head | first line 70 KiB of text; later text lines whose rendered size passes 1 MiB | `buildHead` trim, `tailCandidates` | no head, gap marker first, then the newest lines | "a first line longer than the head…", resized (A) |
 | An oversized frame at the start | first line a 1.5 MiB image echo (over the 1 MiB step limit) | `keep` counts it as its marker | head opens with the size marker, then short lines | "a large head frame that becomes a short marker…" (A) |
-| Escaped text is counted as stored | newest lines mostly control characters, 1 MiB printed (about 6 MiB escaped) | stored-bytes measure in `buildTail` | stdout stored ≤ 1,088 KiB | new (A) |
-| Stdout that spends the work budget | twelve 900 KiB image echoes (each under the step limit, so walked); 100 KB stderr | stderr charged before the stdout walk (#713) | stderr's last 64 KiB with an omission marker | new, the #713 reproduction (A) |
+| Escaped text is counted as stored | numbered valid frames whose tool output is mostly `\u0000` escapes (6 bytes rendered, 7 stored); rendered bytes, measured independently, fit 1 MiB and stored bytes overflow it | stored-bytes measure in `buildTail` | exactly the newest lines whose stored form fits 1 MiB, by number; fails on today's UTF-8 measure | new (A) |
+| Stdout that spends the work budget | twelve 900 KiB image echoes (each under the step limit; the nine the 8 MiB ring holds are walked and spend the budget); stderr of numbered plain-text lines with spaces, no base64 runs, over 64 KiB after redaction | stderr charged before the stdout walk (#713) | newest stderr lines plus an omission marker, together ≤ 64 KiB; fails today with no stderr text or marker | new, the #713 reproduction (A) |
 | A record at every limit | head, tail and stderr each filled with control characters | stored-bytes budgets, `serialize` | serialized under 4 MiB; retained within the wait | new control (A) |
 | Guest and coordinator with different budgets | a plain 512 KiB stdout record (old UTF-8 limit rejects it) and an old-limit record | contract `maxLength`, trailer checks | first dropped by an old coordinator, retained by a new one; second retained | new (A) |
 | Mixed versions | guest or coordinator built before raw output capture | handshake | settles as before, no record | existing (unchanged) |
@@ -175,7 +175,7 @@ Plan review rounds 4 and 5 found the same two kinds of slip twice: a scenario wh
 
 ## Migration, rollout and recovery
 
-No migration. The new limits ship in one build. A guest and coordinator from different builds behave as the compatibility table says. Rolling back restores the old limits: records stored meanwhile that exceed the old limits then read as unavailable, and nothing else changes. `contracts:generate` regenerates the published schema for the new `maxLength` values, and `contracts:check` confirms it.
+No migration. The new limits ship in one build. A guest and coordinator from different builds behave as the compatibility table says. Rolling back restores the old limits. The turn list reads only row metadata, so a record stored meanwhile that exceeds the old limits still shows as saved there, and opening it reads as unavailable, and nothing else changes. `contracts:generate` regenerates the published schema for the new `maxLength` values, and `contracts:check` confirms it.
 
 ## Risks and open decisions
 

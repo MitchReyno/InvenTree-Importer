@@ -95,3 +95,19 @@ Five blocking findings and one non-blocking one:
 **Pre-review impact check.** Removing the Codex registry row: readers are the walker's opaque check (now Claude positions only) and the verification row and task 2.2, both updated; searched `grep -n "encrypted_content" openspec/changes/keep-agent-reasoning-in-raw-output/*.md` and the delta, and each match now says quoted, tool-output or raw-notification. The #720 test change touches only `shared-vm-raw-output-vm.test.ts`, which runs only on real VM turns (capture-agent-raw-output task 7.7), and the fixture's `thinking` text, read by the three tests task 2.5 lists.
 
 **Convergence.** Rounds 4 and 5 found the same two classes twice: a scenario premise that doesn't force its outcome once frames are rendered, and a sentence broader or narrower than the code. The shared rule is now written down and checked directly: the design's acceptance matrix gives each added or changed scenario the fixture property that forces its result, the deciding code, one expected result and its test, and tasks 1.8 and 2.8 check each PR's rows against the code as written. All of round 5's scenarios were re-read against their outcomes while building it; none was found wrong beyond those fixed above.
+
+### Round 6 (2026-12-11, gpt-6.2-sol on 54dab881)
+
+Five blocking findings and two non-blocking ones:
+
+1. The escaped-text fixture could pass on today's tail: it now uses numbered valid frames whose rendered bytes fit 1 MiB and stored bytes don't, and asserts exactly which lines are kept.
+2. The #713 fixture's stderr could shrink under 64 KiB after redaction: it now uses numbered plain-text lines that stay over 64 KiB, and asserts the kept lines and marker fit together.
+3. The timing gate named the direct-route test: task 1.2 now extends `guest-turn.ts` with `isolated: true` (the tool-worker hop) and names the measured interval.
+4. The stderr cutoff is the child's refusal, not any turn failure: stderr printed while a reaped child exits is still kept, with the early-end cut.
+5. A candidate the remaining work budget can't parse or re-serialize replaces only its string; only a refused walk sizes the whole frame.
+6. (non-blocking) Rollback: the list still shows a row over the old limits as saved; opening it reads as unavailable.
+7. (non-blocking) Task 1.4 corrects every comment that says the final read sees the current token, with `TODO(#720)`.
+
+**Pre-review impact check.** Findings 1, 2 and 3 change fixtures and a task, not behaviour; the matrix rows and scenarios were updated together. Findings 4 and 5 change only spec wording to match the merged code (`child-lifecycle.ts` reap and failure paths; `toolText`'s `skipped` and `WalkRefused`). Searched the delta for every "fails" and "work budget" sentence (`grep -n "fails\|work budget" spec.md`): the capture body and the redaction body were the only ones stating a stderr or budget boundary.
+
+**Convergence, again.** Round 6 found fixture-premise and wording slips again (1, 2, 4, 5), despite the matrix. Raised with Mitch before round 7.
