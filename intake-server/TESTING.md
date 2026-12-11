@@ -1,6 +1,23 @@
-# Testing the intake foundation
+# Testing the intake server
 
-Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [implemented architecture](ARCHITECTURE.md) first. This file specializes those rules for the public HTTP, database, target-transport and durable-runtime seams; it is not a second general style policy. Commands run from repository root with the pinned Node/pnpm versions and a frozen install. Never load root `.env`, copy real inventory credentials or contact the protected inventory endpoint for a test, including a supposedly refused-write probe.
+The [root testing guide](../TESTING.md) owns the kinds of test, where a test goes, the placement checks and the speed budgets. This file covers what is particular to the intake server: its layout and scripts, its tiers, the PostgreSQL test server, which decoder a test uses and the cases that tell plausible implementations apart. Read the [implemented architecture](ARCHITECTURE.md) too.
+
+Commands run from the repository root with the pinned Node and pnpm versions and a frozen install. Never load root `.env`, copy real inventory credentials or contact the protected inventory endpoint for a test, including a supposedly refused-write probe.
+
+## Layout and scripts
+
+The tests are still in their old layout. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/<kind>/<tier>/<area>`, for example `tests/unit/local/agents/`, `tests/integration/pg/` and `tests/system/process/`. Until then:
+
+| Where | What runs it | What it holds |
+| --- | --- | --- |
+| `tests/*.test.ts` | `test` (the fast tier) | Unit, functional and policy tests that need no database |
+| `tests/pg/` | `test:pg` | Tests against a real PostgreSQL database |
+| `tests/process/` | `test:process:parallel` | Tests that start real worker processes |
+| `tests/process/serial/` | `test:process:serial` | Process tests that change the checkout or shared host state, or measure wall-clock time |
+| `tests/support/`, `tests/fixtures/` | Imported by the tests | Shared helpers, fixtures and browser fixtures |
+| `tests/qualification/` | Imported by qualification tests | Parity checks such as the host decoder's |
+
+`test:policy` runs the source audits: `tests/policy/` once it exists, plus the audit files it names in the fast tier. `test` also runs `tests/policy/`, so CI's fast job covers them. The placement guard loads with `test` and `test:policy` but acts only on files under `tests/unit/` and `tests/policy/`, so it guards nothing here until the move.
 
 ## Distinct test tiers
 
@@ -58,6 +75,8 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has two behaviours
 - **Recorded routes** (`RECORDED_ROUTES`) answer from the recordings. On them, a request the recordings don't cover gets 501 `fake_unmodelled` rather than a guessed answer. Attachment downloads are the exception: the local stack serves no `/media/`, so the fake serves the uploaded bytes as a media proxy would until task 7 of `write-to-real-inventree` records a real download.
 - **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, record and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs. A Part create stores its tags as recorded.
 - **Every other route** gets 501 `fake_unmodelled`.
+
+Faults on the `fake_control` row exercise the `/4` steps: `drop_response`, `stock_two_rows`, `scan_unreadable`, `key_taken`, `link_lost`, `link_deferred` (the link's reply is lost and it commits only when `fake.commitDeferredLinks()` runs, as InvenTree would on arrival, or never when `fake.dropDeferredLinks()` drops it), `attachment_drop`, `attachment_wrong_bytes` (a download serves other bytes), `attachment_redirect` (a download redirects to another host), `read_unavailable` and `endpoint_not_found` (a stock item or Part read answers the recorded unknown-route 404). `fake.keyItem(pk, data)` puts another writer's barcode on an item, `fake.takeFromItem(pk)` changes its quantity and `fake.deleteItem(pk)` and `fake.deletePart(pk)` delete a record with its attachments. A read of a missing stock item, Part or attachment answers 404 with DRF's "No <model> matches the given query." detail; that reply is unrecorded and cited from DRF and InvenTree's exception handler in the fixture. `pg/fourth-effects-sequence.test.ts` injects these between every pair of calls a `/4` attempt makes, including after a send and before its result is retained (the `response_received` checkpoint), and between attempts, along with a supervisor stop that proves a committed intent unsent, a late link landing between a settle's scan and its record, and changed or deleted items. Every offered recovery that runs without an injected stop, crash or cancel must add to the run's journal (an intent, a receipt or a conflict), and a run holds at most one unknown effect. After the attempts it clears faults, lands every lost link and applies offered recoveries until the run settles, asserting that it does or that only unknowns with no attributed PK remain, which InvenTree alone can settle; verifying a confirmed step and changing or deleting an item are extra events that don't count as progress, and some resends are stopped before they are sent, which must leave the resend offered. `FOURTH_SEQUENCE_SEEDS` widens its seed search, and `FOURTH_SEQUENCE_FIRST_SEED` starts it later, so a wide search can run as several processes. `FOURTH_SEQUENCE_PROFILE=lost_links` keeps every link send lost until a late commit, so seeds reach a lost resend and a label that stops one; run the search in both profiles. `FOURTH_SEQUENCE_TRACE=1` prints each passing seed's events, to check what a profile reaches.
 
 ## Cases that discriminate between plausible implementations
 

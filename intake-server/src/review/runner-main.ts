@@ -1,4 +1,4 @@
-import { DESIGNATED_EFFECTS_BUILD, EFFECTS_VERSIONS } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
 import { bindDesignatedProfile } from '#/execution/designation.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { database } from '#/db/database.ts'
@@ -14,11 +14,9 @@ function runnerBuild(config: ManualRunnerConfig) {
   if (config.profile.kind === 'designated-inventree') {
     return DESIGNATED_EFFECTS_BUILD
   }
-  const effectsVersion = Object.values(EFFECTS_VERSIONS).find(
-    (version) => version.capability === config.profile.effectsCapability,
-  )
-  if (effectsVersion) {
-    return effectsVersion.build
+  const effectsBuild = effectsBuildFor(config.profile.effectsCapability)
+  if (effectsBuild) {
+    return effectsBuild
   }
   return config.profile.attachmentCapability === MEDIA_CAPABILITY
     ? MEDIA_EXECUTOR_BUILD

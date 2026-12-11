@@ -162,3 +162,106 @@ test("each wait above the keeper's drain outlasts it: installer, then host", asy
   // The whole install runs under the host's timeout, with the keeper's start and Docker's restart.
   assert.ok(Number(minutes) * 60_000 > Number(installer) * 1000 + 2 * 150_000)
 })
+
+const VERSION = '0123456789abcdef0123456789abcdef'
+
+async function plainTurn(route, versionId) {
+  const { plainTurn } = await import(SPECS)
+  return plainTurn({ runId: RUN, route, guestDir: GUEST, image: 'runner:test', versionId })
+}
+
+async function toolTurnWith(route, versionId) {
+  const { toolTurn } = await import(SPECS)
+  return toolTurn({
+    runId: RUN,
+    route,
+    guestDir: GUEST,
+    image: 'runner:test',
+    delivery: 'file',
+    turnDir: TURN,
+    versionId,
+  })
+}
+
+/** The `--mount` and `--volume` targets of a container, by destination. */
+function mountsByTarget(args) {
+  const mounts = {}
+  args.forEach((flag, index) => {
+    const value = args[index + 1] ?? ''
+    if (flag === '--mount') {
+      const fields = Object.fromEntries(value.split(',').map((field) => field.split('=')))
+      mounts[fields.dst] = { src: fields.src, readonly: 'readonly' in fields }
+    } else if (flag === '--volume') {
+      const [src, dst, mode] = value.split(':')
+      mounts[dst] = { src, readonly: mode === 'ro' }
+    }
+  })
+  return mounts
+}
+
+/** The credential container of a launch: the plain turn, or the tool worker. */
+async function credentialContainers(route, versionId) {
+  return [
+    (await plainTurn(route, versionId)).create,
+    (await toolTurnWith(route, versionId)).worker.args,
+  ]
+}
+
+test('a Claude turn mounts exactly its token version, read-only, and no store or versions directory', async () => {
+  for (const args of await credentialContainers('claude', VERSION)) {
+    const mounts = mountsByTarget(args)
+    assert.deepEqual(mounts['/run/claude-token'], {
+      src: `${GUEST}/claude-versions/token/${VERSION}`,
+      readonly: true,
+    })
+    const sources = bindSources(args)
+    assert.ok(!sources.some((source) => exposes(source, `${GUEST}/claude-store`)))
+    assert.ok(!sources.some((source) => source === `${GUEST}/claude-versions`))
+    assert.ok(!sources.some((source) => source === `${GUEST}/claude-versions/token`))
+  }
+})
+
+test('a Codex turn mounts its sign-in version at the fixed home, read-write, with the thread store over its thread paths', async () => {
+  const threads = `${GUEST}/codex-threads/subscription`
+  for (const args of await credentialContainers('codex', VERSION)) {
+    const mounts = mountsByTarget(args)
+    assert.deepEqual(mounts['/run/codex-state/account'], {
+      src: `${GUEST}/codex-versions/signin/${VERSION}`,
+      readonly: false,
+    })
+    assert.deepEqual(mounts['/run/codex-threads'], { src: threads, readonly: false })
+    for (const path of ['sessions', 'archived_sessions', 'thread-writer-locks']) {
+      assert.deepEqual(mounts[`/run/codex-state/account/${path}`], {
+        src: `${threads}/${path}`,
+        readonly: false,
+      })
+    }
+    const sources = bindSources(args)
+    assert.ok(!sources.some((source) => exposes(source, `${GUEST}/codex-state`)))
+    assert.ok(!sources.some((source) => source === `${GUEST}/codex-versions/signin`))
+  }
+})
+
+test('a turn with no version mounts no credential', async () => {
+  for (const route of ['claude', 'codex']) {
+    for (const args of await credentialContainers(route, null)) {
+      const sources = bindSources(args)
+      for (const store of ['claude-store', 'claude-versions', 'codex-state', 'codex-versions']) {
+        assert.ok(
+          !sources.some((source) => exposes(source, `${GUEST}/${store}`)),
+          `${route} ${store}`,
+        )
+      }
+    }
+  }
+})
+
+test('a tool peer and egress sidecar mount no credential of their route', async () => {
+  for (const route of ['claude', 'codex']) {
+    const spec = await toolTurnWith(route, VERSION)
+    for (const args of [spec.peer.args, spec.egress.args]) {
+      const sources = bindSources(args)
+      assert.ok(!sources.some((source) => source.includes('-versions/')), route)
+    }
+  }
+})

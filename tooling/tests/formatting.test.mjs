@@ -28,6 +28,12 @@ function fixture(t) {
     '.remarkrc.json',
     'eslint.config.mjs',
     'tooling/eslint/readability.mjs',
+    'tooling/eslint/typed-rules.mjs',
+    'tooling/test-placement/eslint.mjs',
+    // The typed rules need each package's TypeScript project.
+    'intake-server/tsconfig.json',
+    'contracts/tsconfig.json',
+    'media-decoder/tsconfig.json',
   ]) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true })
     cpSync(join(root, file), join(cwd, file))
@@ -35,8 +41,12 @@ function fixture(t) {
   // Reuse installed tools, never install shared hooks or change the source worktree's index.
   symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction')
   symlinkSync(join(root, 'backend'), join(cwd, 'backend'), 'junction')
+  // `backend` is linked from the real tree. Without UV_NO_SYNC, every `uv run` here reinstalls
+  // the project from this fixture's path and points the shared environment's scripts at it.
+  const env = { ...process.env, UV_NO_SYNC: '1' }
+  delete env.VIRTUAL_ENV
   const run = (command, args, status = 0) => {
-    const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 120_000 })
+    const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout: 120_000 })
     assert.equal(result.error, undefined)
     assert.equal(
       result.status,
@@ -203,12 +213,13 @@ test('shared readability hook rejects missing separation without rewriting or st
   write(source, condensed)
   write('intake-server/src/probe.ts', 'export const value = 1\n')
   write('contracts/src/probe.ts', 'export const value = 1\n')
+  write('media-decoder/src/probe.ts', 'export const value = 1\n')
   const preserved = 'export const exactProtocol = {\n'
   write('intake-server/src/fixtures/protocol.ts', preserved)
   write('contracts/src/generated/protocol.ts', preserved)
   git('add', source)
   const output = hook('eslint-readability', 1)
-  assert.ok(output.includes('padding-line-between-statements'))
+  assert.ok(output.includes('padding-line-between-statements'), output)
   assert.equal(read(source), condensed)
   assert.equal(git('show', ':' + source), condensed)
   run('pnpm', ['format:readability'])

@@ -12,7 +12,7 @@ export interface NativeAgentHost {
   guestCodexSubscription?: boolean
   guestClaudeToken?: string
   /** The guest's Claude credential store, read again when a turn's raw output is finalized. */
-  claudeStoreDirectory?: string
+  claudeTokenDirectory?: string
   /** A guest tool worker's container out-of-memory kill count; a host session has none. */
   containerOomKills?: () => number | undefined
 }
@@ -77,7 +77,10 @@ export function agentEnvironment(
     selection.provider === 'codex' &&
     selection.authentication === 'subscription'
   ) {
+    // One fixed home for every sign-in version, since Codex's state database stores absolute
+    // rollout paths; the databases live in the durable thread store (design decision 7).
     env.CODEX_HOME = '/run/codex-state/account'
+    env.CODEX_SQLITE_HOME = '/run/codex-threads/sqlite'
     env.HTTPS_PROXY = 'http://127.0.0.1:14316'
     env.NO_PROXY = '127.0.0.1,localhost'
   }

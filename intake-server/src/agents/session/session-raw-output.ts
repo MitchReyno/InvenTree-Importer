@@ -3,7 +3,7 @@ import type { AgentSelectionDto } from '@invimport/contracts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
 import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
-import { claudeStoreReader } from '#/agents/shared-vm/claude-store-reader.ts'
+import { claudeTokenReader } from '#/agents/shared-vm/claude-token-reader.ts'
 
 /**
  * Where a turn's raw output may keep text. Only routes whose credentials the recorder can know
@@ -21,11 +21,11 @@ export function rawOutputRoute(
   const claudeVmSubscription =
     selection.provider === 'claude' &&
     host.guestClaudeToken !== undefined &&
-    host.claudeStoreDirectory !== undefined
+    host.claudeTokenDirectory !== undefined
   if (claudeVmSubscription) {
     return {
       kind: 'claude_vm_subscription',
-      readStore: claudeStoreReader(host.claudeStoreDirectory!),
+      readStore: claudeTokenReader(host.claudeTokenDirectory!),
     }
   }
   return { kind: 'withheld' }

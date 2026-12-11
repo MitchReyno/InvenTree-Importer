@@ -17,7 +17,13 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
-import { database } from '#/db/database.ts'
+import { database, transaction } from '#/db/database.ts'
+import { reserveApprovedStock } from '#/execution/authority.ts'
+import {
+  buildFourthEffectsPlan,
+  buildStageEffectsPlan,
+} from '#/execution/effects/stage-effects-plan.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
 import { ExternalGate, publishExclusive } from '#/execution/ownership.ts'
 import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/designation.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
@@ -869,6 +875,73 @@ test('the runner binds a designated profile only to its designation and refuses 
     await runner?.close()
     await fixture.db.pool.query(`DROP OWNED BY ${runnerRole}`).catch(() => undefined)
     await fixture.db.pool.query(`DROP ROLE IF EXISTS ${runnerRole}`).catch(() => undefined)
+    await fixture.close()
+  }
+})
+
+test('an earlier effects plan is refused for a designated deployment before anything is reserved', async () => {
+  const fixture = await designationFixture()
+  try {
+    await designate(fixture.db.pool, fixture.input(), identityServer().send)
+    const deployment = (
+      await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE target_id=$1', [
+        fixture.identity.target,
+      ])
+    ).rows[0]
+    const originalSourceKey = randomUUID()
+    const contributionKey = randomUUID()
+    const input = {
+      deploymentId: deployment.id,
+      targetId: deployment.target_id,
+      contextId: deployment.context_id,
+      epoch: deployment.epoch,
+      continuity: deployment.continuity,
+      sourceId: randomUUID(),
+      originalSourceKey,
+      mediaConfigured: false,
+      mediaInputsDigest: 'e'.repeat(64),
+      parts: [],
+      partAttachments: [],
+      locations: [],
+      companies: [],
+      operations: [
+        {
+          operationKey: randomUUID(),
+          contributionKey,
+          part: '144',
+          partOperationKey: null,
+          location: '43',
+          locationOperationKey: null,
+          quantity: '1',
+          barcode: contributionBarcode(originalSourceKey, contributionKey),
+        },
+      ],
+      evidence: [],
+      attachments: [],
+      partImages: [],
+      gapsFills: [],
+    }
+    const reserve = (built: { bytes: Buffer; digest: Buffer }) =>
+      transaction(fixture.db.pool, (client) =>
+        reserveApprovedStock(client, {
+          approvalId: randomUUID(),
+          preparationId: randomUUID(),
+          runId: randomUUID(),
+          commandId: randomUUID(),
+          actorId: fixture.identity.actor,
+          bytes: built.bytes,
+          digest: built.digest,
+        }),
+      )
+    await assert.rejects(reserve(buildStageEffectsPlan(input)), /unsupported_capability/)
+    // A `/4` plan passes the capability check and stops only at the missing source.
+    await assert.rejects(
+      reserve(buildFourthEffectsPlan(input, 'inventree-effects/1')),
+      /original_source_authority_missing/,
+    )
+    const runs = await fixture.db.pool.query('SELECT count(*)::int AS count FROM executor_run')
+    assert.equal(runs.rows[0].count, 0)
+  } finally {
     await fixture.close()
   }
 })

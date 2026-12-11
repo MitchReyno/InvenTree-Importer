@@ -19,9 +19,49 @@ export function attributedPks(value: unknown): string[] {
   return [...pks]
 }
 
+/**
+ * How a create's reply is read. `/1`–`/3` compare sent values exactly. `/4` follows InvenTree
+ * 1.5.0 (design D5): a stock create answers a one-element list, a quantity comes back as a number
+ * and is compared as a decimal, and a model sent as `part` reads back as `part.part`.
+ */
+export interface ReplyRules {
+  real: boolean
+  list: boolean
+}
+export const EXACT_REPLIES: ReplyRules = { real: false, list: false }
+
+/** One decoder per plan version and kind, shared by a create's confirmation and its verification. */
+export function replyRules(version: string, kind: string, verification = false): ReplyRules {
+  const real = version === 'bench-effects-plan/4'
+  // A verification reads the record's detail, which is an object even for stock.
+  return { real, list: real && kind === 'create_stock' && !verification }
+}
+
+/** InvenTree's content-type label for each model a `/4` create names. */
+const MODEL_LABELS: Record<string, string> = { part: 'part.part' }
+
+/** A plan quantity and a reply's number name the same decimal; anything unclear does not. */
+export function sameDecimal(observed: unknown, expected: string) {
+  const text =
+    typeof observed === 'number' && Number.isFinite(observed) ? String(observed) : observed
+  if (typeof text !== 'string' || !/^[0-9]+(\.[0-9]+)?$/.test(text)) {
+    return false
+  }
+
+  const normal = (value: string) => {
+    const [whole, fraction = ''] = value.split('.')
+    const digits = whole.replace(/^0+(?=[0-9])/, '')
+    const decimals = fraction.replace(/0+$/, '')
+    return decimals ? `${digits}.${decimals}` : digits
+  }
+
+  return normal(text) === normal(expected)
+}
+
 export function fieldsMatch(
   value: unknown,
   body: Record<string, string | string[] | null | boolean>,
+  rules: ReplyRules = EXACT_REPLIES,
 ) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return false
@@ -37,6 +77,12 @@ export function fieldsMatch(
     if (key === 'image' && expected === true) {
       return typeof row.image === 'string' && row.image.length > 0
     }
+    if (rules.real && key === 'quantity' && typeof expected === 'string') {
+      return sameDecimal(row.quantity, expected)
+    }
+    if (rules.real && key === 'model_type' && typeof expected === 'string') {
+      return row.model_type === (MODEL_LABELS[expected] ?? expected)
+    }
     const observed =
       typeof row[key] === 'number' && Number.isSafeInteger(row[key]) ? String(row[key]) : row[key]
     return observed === expected
@@ -48,12 +94,20 @@ export function supportedResponseEvidence(
   bytes: Buffer,
   body: Record<string, string | string[] | null | boolean>,
   successStatus = 201,
+  rules: ReplyRules = EXACT_REPLIES,
 ) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   const pks = attributedPks(attributionJson(text))
   let confirmed = false
   try {
-    confirmed = status === successStatus && pks.length === 1 && fieldsMatch(strictJson(text), body)
+    const parsed = strictJson(text)
+    // A list reply confirms only as exactly one row; an empty or longer list stays unknown.
+    const row = rules.list
+      ? Array.isArray(parsed) && parsed.length === 1
+        ? parsed[0]
+        : null
+      : parsed
+    confirmed = status === successStatus && pks.length === 1 && fieldsMatch(row, body, rules)
   } catch {
     /* Loose evidence cannot establish complete output certainty. */
   }

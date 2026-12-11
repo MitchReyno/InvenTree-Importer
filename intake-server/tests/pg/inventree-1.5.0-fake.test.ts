@@ -400,7 +400,6 @@ test('a route or request neither recorded nor in the /3 scope gets 501 fake_unmo
     ['POST', '/api/barcode/unlink/', { stockitem: item }, FAKE_WRITER_TOKEN],
     ['POST', '/api/stock/', ITEM_BODY, FAKE_READER_TOKEN],
     ['POST', '/api/stock/', { ...ITEM_BODY, batch: 'B7' }, FAKE_WRITER_TOKEN],
-    ['GET', '/api/stock/99999/', undefined, FAKE_WRITER_TOKEN],
     [
       'POST',
       '/api/parameter/',
@@ -411,6 +410,21 @@ test('a route or request neither recorded nor in the /3 scope gets 501 fake_unmo
     const reply = await send(method, path, body, token)
     assert.equal(reply.status, 501, `${method} ${path}`)
     assert.ok((reply.body as Json).fake_unmodelled, `${method} ${path}`)
+  }
+})
+
+test('a deleted stock item or Part reads as DRF’s 404', async () => {
+  const item = await createItem()
+  await fake.deleteItem(String(item))
+  await fake.deletePart('144')
+  for (const [path, model] of [
+    [`/api/stock/${item}/`, 'StockItem'],
+    ['/api/stock/99999/', 'StockItem'],
+    ['/api/part/144/', 'Part'],
+  ] as const) {
+    const reply = await send('GET', path)
+    assert.equal(reply.status, 404, path)
+    assert.deepEqual(reply.body, { detail: `No ${model} matches the given query.` }, path)
   }
 })
 

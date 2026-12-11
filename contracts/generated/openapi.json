@@ -46727,6 +46727,14 @@
           {
             "const": "parameter_fill",
             "type": "string"
+          },
+          {
+            "const": "link_stock_barcode",
+            "type": "string"
+          },
+          {
+            "const": "stock_attachment",
+            "type": "string"
           }
         ]
       },
@@ -46750,6 +46758,30 @@
           },
           {
             "const": "parameter_missing",
+            "type": "string"
+          },
+          {
+            "const": "attribution_key_taken",
+            "type": "string"
+          },
+          {
+            "const": "attribution_conflict",
+            "type": "string"
+          },
+          {
+            "const": "attribution_key_unlinked",
+            "type": "string"
+          },
+          {
+            "const": "link_not_attributed",
+            "type": "string"
+          },
+          {
+            "const": "attachment_parent_missing",
+            "type": "string"
+          },
+          {
+            "const": "link_item_missing",
             "type": "string"
           }
         ]
@@ -46818,6 +46850,14 @@
               },
               {
                 "const": "parameter_fill",
+                "type": "string"
+              },
+              {
+                "const": "link_stock_barcode",
+                "type": "string"
+              },
+              {
+                "const": "stock_attachment",
                 "type": "string"
               }
             ]
@@ -46997,6 +47037,14 @@
               {
                 "const": "parameter_fill",
                 "type": "string"
+              },
+              {
+                "const": "link_stock_barcode",
+                "type": "string"
+              },
+              {
+                "const": "stock_attachment",
+                "type": "string"
               }
             ]
           },
@@ -47080,6 +47128,14 @@
               {
                 "const": "verify_effect",
                 "type": "string"
+              },
+              {
+                "const": "resend_link",
+                "type": "string"
+              },
+              {
+                "const": "settle_without_link",
+                "type": "string"
               }
             ]
           },
@@ -47108,12 +47164,50 @@
               {
                 "const": "parameter_missing",
                 "type": "string"
+              },
+              {
+                "const": "attribution_key_taken",
+                "type": "string"
+              },
+              {
+                "const": "attribution_conflict",
+                "type": "string"
+              },
+              {
+                "const": "attribution_key_unlinked",
+                "type": "string"
+              },
+              {
+                "const": "link_not_attributed",
+                "type": "string"
+              },
+              {
+                "const": "attachment_parent_missing",
+                "type": "string"
+              },
+              {
+                "const": "link_item_missing",
+                "type": "string"
               }
             ]
           },
           "manual_inspection": {
             "const": true,
             "type": "boolean"
+          },
+          "key_owner": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "attribution_unreadable": {
+            "const": true,
+            "type": "boolean"
+          },
+          "stock_item": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
           }
         }
       },
@@ -47396,6 +47490,14 @@
               },
               {
                 "const": "owned-fake-effects/3",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/4",
+                "type": "string"
+              },
+              {
+                "const": "inventree-effects/1",
                 "type": "string"
               }
             ]
@@ -47871,7 +47973,7 @@
             "type": "string"
           },
           "supported_effects": {
-            "maxItems": 100,
+            "maxItems": 200,
             "type": "array",
             "items": {
               "additionalProperties": false,
@@ -47937,6 +48039,14 @@
                     },
                     {
                       "const": "parameter_fill",
+                      "type": "string"
+                    },
+                    {
+                      "const": "link_stock_barcode",
+                      "type": "string"
+                    },
+                    {
+                      "const": "stock_attachment",
                       "type": "string"
                     }
                   ]
@@ -48656,6 +48766,14 @@
                       {
                         "const": "owned-fake-effects/3",
                         "type": "string"
+                      },
+                      {
+                        "const": "owned-fake-effects/4",
+                        "type": "string"
+                      },
+                      {
+                        "const": "inventree-effects/1",
+                        "type": "string"
                       }
                     ]
                   },
@@ -49130,7 +49248,7 @@
                     "type": "string"
                   },
                   "supported_effects": {
-                    "maxItems": 100,
+                    "maxItems": 200,
                     "type": "array",
                     "items": {
                       "additionalProperties": false,
@@ -49196,6 +49314,14 @@
                             },
                             {
                               "const": "parameter_fill",
+                              "type": "string"
+                            },
+                            {
+                              "const": "link_stock_barcode",
+                              "type": "string"
+                            },
+                            {
+                              "const": "stock_attachment",
                               "type": "string"
                             }
                           ]
@@ -50219,7 +50345,7 @@
             }
           },
           "supported_effects": {
-            "maxItems": 100,
+            "maxItems": 200,
             "type": "array",
             "items": {
               "additionalProperties": false,
@@ -50289,6 +50415,14 @@
                     },
                     {
                       "const": "parameter_fill",
+                      "type": "string"
+                    },
+                    {
+                      "const": "link_stock_barcode",
+                      "type": "string"
+                    },
+                    {
+                      "const": "stock_attachment",
                       "type": "string"
                     }
                   ]
@@ -50373,6 +50507,14 @@
                     {
                       "const": "verify_effect",
                       "type": "string"
+                    },
+                    {
+                      "const": "resend_link",
+                      "type": "string"
+                    },
+                    {
+                      "const": "settle_without_link",
+                      "type": "string"
                     }
                   ]
                 },
@@ -50401,12 +50543,50 @@
                     {
                       "const": "parameter_missing",
                       "type": "string"
+                    },
+                    {
+                      "const": "attribution_key_taken",
+                      "type": "string"
+                    },
+                    {
+                      "const": "attribution_conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "attribution_key_unlinked",
+                      "type": "string"
+                    },
+                    {
+                      "const": "link_not_attributed",
+                      "type": "string"
+                    },
+                    {
+                      "const": "attachment_parent_missing",
+                      "type": "string"
+                    },
+                    {
+                      "const": "link_item_missing",
+                      "type": "string"
                     }
                   ]
                 },
                 "manual_inspection": {
                   "const": true,
                   "type": "boolean"
+                },
+                "key_owner": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                },
+                "attribution_unreadable": {
+                  "const": true,
+                  "type": "boolean"
+                },
+                "stock_item": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
                 }
               }
             }
@@ -50710,6 +50890,14 @@
                   },
                   {
                     "const": "owned-fake-effects/3",
+                    "type": "string"
+                  },
+                  {
+                    "const": "owned-fake-effects/4",
+                    "type": "string"
+                  },
+                  {
+                    "const": "inventree-effects/1",
                     "type": "string"
                   }
                 ]
@@ -51244,7 +51432,7 @@
                   }
                 },
                 "supported_effects": {
-                  "maxItems": 100,
+                  "maxItems": 200,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
@@ -51314,6 +51502,14 @@
                           },
                           {
                             "const": "parameter_fill",
+                            "type": "string"
+                          },
+                          {
+                            "const": "link_stock_barcode",
+                            "type": "string"
+                          },
+                          {
+                            "const": "stock_attachment",
                             "type": "string"
                           }
                         ]
@@ -51398,6 +51594,14 @@
                           {
                             "const": "verify_effect",
                             "type": "string"
+                          },
+                          {
+                            "const": "resend_link",
+                            "type": "string"
+                          },
+                          {
+                            "const": "settle_without_link",
+                            "type": "string"
                           }
                         ]
                       },
@@ -51426,12 +51630,50 @@
                           {
                             "const": "parameter_missing",
                             "type": "string"
+                          },
+                          {
+                            "const": "attribution_key_taken",
+                            "type": "string"
+                          },
+                          {
+                            "const": "attribution_conflict",
+                            "type": "string"
+                          },
+                          {
+                            "const": "attribution_key_unlinked",
+                            "type": "string"
+                          },
+                          {
+                            "const": "link_not_attributed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "attachment_parent_missing",
+                            "type": "string"
+                          },
+                          {
+                            "const": "link_item_missing",
+                            "type": "string"
                           }
                         ]
                       },
                       "manual_inspection": {
                         "const": true,
                         "type": "boolean"
+                      },
+                      "key_owner": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      "attribution_unreadable": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "stock_item": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
                       }
                     }
                   }
@@ -51762,6 +52004,14 @@
                     },
                     {
                       "const": "owned-fake-effects/3",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/4",
+                      "type": "string"
+                    },
+                    {
+                      "const": "inventree-effects/1",
                       "type": "string"
                     }
                   ]
@@ -52237,7 +52487,7 @@
                   "type": "string"
                 },
                 "supported_effects": {
-                  "maxItems": 100,
+                  "maxItems": 200,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
@@ -52303,6 +52553,14 @@
                           },
                           {
                             "const": "parameter_fill",
+                            "type": "string"
+                          },
+                          {
+                            "const": "link_stock_barcode",
+                            "type": "string"
+                          },
+                          {
+                            "const": "stock_attachment",
                             "type": "string"
                           }
                         ]

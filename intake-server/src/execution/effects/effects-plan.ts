@@ -6,6 +6,7 @@ import {
 } from '#/execution/attachments/part-attachment-plan.ts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
+import { fourthEffects, isFourthEffectKind, type FourthEffectKind } from './fourth-effects-scope.ts'
 import { Quantity, validate, type InventoryPartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
@@ -33,15 +34,28 @@ export const RECORD_EFFECTS_BUILD = 'bench-effects/2'
 export const RECORD_EFFECTS_CAPABILITY = 'owned-fake-effects/2'
 export const STAGE_EFFECTS_BUILD = 'bench-effects/3'
 export const STAGE_EFFECTS_CAPABILITY = 'owned-fake-effects/3'
-/** A designated server's build and capability. No plan version encodes them yet. */
-export const DESIGNATED_EFFECTS_BUILD = 'bench-effects/4'
+/** `bench-effects-plan/4`'s one build, held by the owned fake and by designated servers. */
+export const FOURTH_EFFECTS_BUILD = 'bench-effects/4'
+export const OWNED_FOURTH_EFFECTS_CAPABILITY = 'owned-fake-effects/4'
+export const DESIGNATED_EFFECTS_BUILD = FOURTH_EFFECTS_BUILD
 export const DESIGNATED_EFFECTS_CAPABILITY = 'inventree-effects/1'
+export const FOURTH_EFFECTS_VERSION = 'bench-effects-plan/4'
 export type EffectsVersion =
-  'bench-effects-plan/1' | 'bench-effects-plan/2' | 'bench-effects-plan/3'
+  | 'bench-effects-plan/1'
+  | 'bench-effects-plan/2'
+  | 'bench-effects-plan/3'
+  | typeof FOURTH_EFFECTS_VERSION
 export type EffectsBuild =
-  typeof EFFECTS_BUILD | typeof RECORD_EFFECTS_BUILD | typeof STAGE_EFFECTS_BUILD
+  | typeof EFFECTS_BUILD
+  | typeof RECORD_EFFECTS_BUILD
+  | typeof STAGE_EFFECTS_BUILD
+  | typeof FOURTH_EFFECTS_BUILD
 export type EffectsCapability =
-  typeof EFFECTS_CAPABILITY | typeof RECORD_EFFECTS_CAPABILITY | typeof STAGE_EFFECTS_CAPABILITY
+  | typeof EFFECTS_CAPABILITY
+  | typeof RECORD_EFFECTS_CAPABILITY
+  | typeof STAGE_EFFECTS_CAPABILITY
+  | typeof OWNED_FOURTH_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_EFFECTS_CAPABILITY
 export type EffectKind =
   | 'create_part'
   | 'parameter'
@@ -51,23 +65,57 @@ export type EffectKind =
   | 'create_location'
   | 'create_company'
   | StageEffectKind
+  | FourthEffectKind
 
-/** Each plan version keeps its own build and capability; a deployment and its runner run one. */
+/**
+ * Each plan version keeps its own build and capabilities; a deployment and its runner run one.
+ * `/4` has two capabilities on one build, so the fake runs the executor a real server does.
+ */
 export const EFFECTS_VERSIONS = {
-  'bench-effects-plan/1': { build: EFFECTS_BUILD, capability: EFFECTS_CAPABILITY },
-  'bench-effects-plan/2': { build: RECORD_EFFECTS_BUILD, capability: RECORD_EFFECTS_CAPABILITY },
-  'bench-effects-plan/3': { build: STAGE_EFFECTS_BUILD, capability: STAGE_EFFECTS_CAPABILITY },
-} as const
+  'bench-effects-plan/1': { build: EFFECTS_BUILD, capabilities: [EFFECTS_CAPABILITY] },
+  'bench-effects-plan/2': {
+    build: RECORD_EFFECTS_BUILD,
+    capabilities: [RECORD_EFFECTS_CAPABILITY],
+  },
+  'bench-effects-plan/3': { build: STAGE_EFFECTS_BUILD, capabilities: [STAGE_EFFECTS_CAPABILITY] },
+  [FOURTH_EFFECTS_VERSION]: {
+    build: FOURTH_EFFECTS_BUILD,
+    capabilities: [OWNED_FOURTH_EFFECTS_CAPABILITY, DESIGNATED_EFFECTS_CAPABILITY],
+  },
+} as const satisfies Record<
+  EffectsVersion,
+  { build: EffectsBuild; capabilities: readonly EffectsCapability[] }
+>
+
+function versionHolding(capability: string | undefined) {
+  return (Object.keys(EFFECTS_VERSIONS) as EffectsVersion[]).find((name) =>
+    (EFFECTS_VERSIONS[name].capabilities as readonly string[]).includes(capability ?? ''),
+  )
+}
 
 /** The plan version a deployment's capability prepares. */
 export function effectsVersionFor(capability: EffectsCapability): EffectsVersion {
-  const versions = Object.keys(EFFECTS_VERSIONS) as EffectsVersion[]
-  const version = versions.find((name) => EFFECTS_VERSIONS[name].capability === capability)
+  const version = versionHolding(capability)
   if (!version) {
     throw new Error('effects_plan_version_unavailable')
   }
   return version
 }
+
+/** The build a deployment holding `capability` runs, if it is an effects capability. */
+export function effectsBuildFor(capability: string | undefined): EffectsBuild | undefined {
+  const version = versionHolding(capability)
+  return version ? EFFECTS_VERSIONS[version].build : undefined
+}
+
+/** The manifest a plan seals: its version's for `/1`–`/3`, its capability's for `/4`. */
+function manifestDigest(version: EffectsVersion, capability: EffectsCapability) {
+  return version === FOURTH_EFFECTS_VERSION
+    ? effectsManifestDigestFor(capability as typeof OWNED_FOURTH_EFFECTS_CAPABILITY)
+    : effectsManifestDigestFor(version)
+}
+
+export { manifestDigest as effectsPlanManifestDigest }
 
 export function isEffectsVersion(version: unknown): version is EffectsVersion {
   return typeof version === 'string' && Object.hasOwn(EFFECTS_VERSIONS, version)
@@ -75,11 +123,12 @@ export function isEffectsVersion(version: unknown): version is EffectsVersion {
 
 /** Part, media and Part-attachment support exist under every effects capability. */
 export function effectsCapable(capability: string | undefined) {
-  return (
-    capability === EFFECTS_CAPABILITY ||
-    capability === RECORD_EFFECTS_CAPABILITY ||
-    capability === STAGE_EFFECTS_CAPABILITY
-  )
+  return versionHolding(capability) !== undefined
+}
+
+/** The catalogue effects a plan's budget counts; a `/4` plan's derived stock steps are apart. */
+export function catalogueEffects(plan: Pick<EffectsPlan, 'effects'>) {
+  return plan.effects.filter((effect) => !isFourthEffectKind(effect.kind))
 }
 
 export function isEffectsPlan<T extends { version: string }>(
@@ -282,6 +331,13 @@ export function partEffects(binding: PartBinding): EffectOperation[] {
 export const MAX_PLAN_PARTS = 10
 export const MAX_PLAN_EFFECTS = 100
 export const MAX_PLAN_OPERATIONS = 10
+
+/** A `/4` plan's derived steps: one link per stock line and its uploads. A function, as the
+ * attachment bound's module imports this one. */
+export function maxFourthDerivedEffects() {
+  return MAX_PLAN_OPERATIONS * (1 + MAX_STOCK_ATTACHMENTS_PER_STOCK)
+}
+
 /** Retained evidence versions per plan, each derived crop and its original counted. */
 export const MAX_PLAN_EVIDENCE = 64
 /** Matches the `plan_bytes` check constraint on retained preparations and runs. */
@@ -296,7 +352,8 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   if (!isEffectsVersion(version)) {
     throw new Error('unsupported_effects_plan')
   }
-  const stage = version === 'bench-effects-plan/3'
+  const fourth = version === FOURTH_EFFECTS_VERSION
+  const stage = version === 'bench-effects-plan/3' || fourth
   const records = version === 'bench-effects-plan/2' || stage
   const value = record(parsed, [
     ...(records ? ['locations', 'companies'] : []),
@@ -324,7 +381,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   if (
     canonical(value) !== text ||
     value.build !== EFFECTS_VERSIONS[version].build ||
-    value.capability !== EFFECTS_VERSIONS[version].capability ||
+    !(EFFECTS_VERSIONS[version].capabilities as readonly unknown[]).includes(value.capability) ||
     typeof value.continuity !== 'string' ||
     !value.continuity ||
     value.continuity.length > 256
@@ -334,7 +391,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   if (typeof value.mediaConfigured !== 'boolean') {
     throw new Error('invalid_media_configuration_binding')
   }
-  if (value.manifestDigest !== effectsManifestDigestFor(version)) {
+  if (value.manifestDigest !== manifestDigest(version, value.capability as EffectsCapability)) {
     throw new Error('capability_manifest_mismatch')
   }
   for (const key of [
@@ -351,7 +408,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     !Array.isArray(value.parts) ||
     value.parts.length > MAX_PLAN_PARTS ||
     !Array.isArray(value.effects) ||
-    value.effects.length > MAX_PLAN_EFFECTS ||
+    value.effects.length > MAX_PLAN_EFFECTS + (fourth ? maxFourthDerivedEffects() : 0) ||
     !Array.isArray(value.operations) ||
     !value.operations.length ||
     value.operations.length > MAX_PLAN_OPERATIONS
@@ -609,7 +666,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     )
     expectedEffects.push(...stageEffects(scope.partImages, scope.gapsFills))
   }
-  if (canonical(value.effects) !== canonical(expectedEffects)) {
+  if (!fourth && canonical(value.effects) !== canonical(expectedEffects)) {
     throw new Error('effect_index_mismatch')
   }
   const perStock = new Map<string, Set<string>>()
@@ -652,6 +709,21 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     onStock.add(version.versionId)
     perStock.set(stockOperationKey, onStock)
     artifactKeys.add(artifactKey)
+  }
+  if (fourth) {
+    // `/4`'s links and uploads derive from the stock lines and attachments checked above.
+    expectedEffects.push(
+      ...fourthEffects(
+        value.operations as EffectsStockOperation[],
+        value.attachments as AttachmentOperation[],
+      ),
+    )
+    if (canonical(value.effects) !== canonical(expectedEffects)) {
+      throw new Error('effect_index_mismatch')
+    }
+    if (catalogueEffects(value as unknown as EffectsPlan).length > MAX_PLAN_EFFECTS) {
+      throw new Error('invalid_effects_scope')
+    }
   }
   return value as unknown as EffectsPlan
 }

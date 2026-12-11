@@ -89,7 +89,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           pool,
           scope,
           key,
-          { ...read, source: reader.source, readIn: reader.readIn },
+          { ...read, source: read.source ?? reader.source, readIn: reader.readIn },
           started,
           current,
           now(),
