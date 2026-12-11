@@ -270,6 +270,7 @@ function renderFile(file, limits) {
       `Touched declarations: ${capped(symbols.touched, limits.files * 2, code).join(', ')}`,
     )
   }
+  // TODO(#709): direct importers past the cap are hidden unless the report runs with --full.
   file.importers.forEach((layer, index) => {
     const label = index === 0 ? 'Direct importers' : `Importers ${index + 1} steps away`
     lines.push(

@@ -45,6 +45,7 @@ function scriptSpecifiers(text) {
   const info = compiler().preProcessFile(text, true, true)
   const specifiers = info.importedFiles.map((file) => file.fileName)
   // A cheap prefilter; the syntax tree decides, so comments and `type` between the words are fine.
+  // TODO(#710): a `/*` inside a string is taken for a comment and can hide a re-export.
   const withoutComments = text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ')
   if (/\bexport\b/.test(withoutComments) && /\*\s*as\b/.test(withoutComments)) {
     specifiers.push(...namespaceReExports(text))
