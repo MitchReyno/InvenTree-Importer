@@ -317,7 +317,7 @@ After round 10 the loop was reported as not converging: every round from 6 to 10
 Built on `feat/structured-intake-logging-core`. Departures from the plan:
 
 - **#534 was already fixed.** [#601](https://github.com/MitchReyno/InvenTree-Importer/pull/601) closed it in the capture redactor before delivery began, so PR-A does not say `Fixes #534`. Setting the issue's status to In progress reopened it; it was set back to Done.
-- **34 error classes, not 32.** Two were added on `main` after the plan. Private classes can't be constructed from a test, so the per-class code test covers the 24 exported ones. The abstract `code` makes TypeScript refuse any class, private or not, that has none.
+- **34 error classes, not 32.** Two were added on `main` after the plan. The per-class unit test logs a listed sample of 24 instances (classes private to their module are not in it), each with a code its constructor admits. The abstract `code` makes TypeScript refuse any concrete class, private or not, that has none.
 - **`SyntheticRefusal`** kept its optional tool error under a new name, `toolError`, and its `code` is its refusal name. Its two checks in `synthetic-turn.ts` read `toolError`.
 - **A separate logging redactor.** The capture `Redactor` returns the decoded form, but the logging policy must replace spans in the original text. So `src/redaction/log-redaction.ts` is its own class, reusing the moved engine's `quotingUndone` (now exported), `startOf` and `jwtSpans`. The capture policy is unchanged.
 - **The secret registry is process-wide.** The design says helpers such as `generatePassword()` register with "the process's redactor" and take no redactor argument. So `src/redaction/secrets.ts` holds one module-level redactor, documented as deliberate: a credential is a fact about the process, as its environment is. Tests pass their own `LogRedactor`.
@@ -617,3 +617,12 @@ Adversarial pass (by hand): `/*` is the only catch-all (`rg "'/\*'" src`). Unkno
 Non-blocking, filed: [#724](https://github.com/MitchReyno/InvenTree-Importer/issues/724) (Low). An API miss with a percent-encoded prefix is still recorded as a quiet static request; the site is marked `TODO(#724)`.
 
 Adversarial pass (by hand): documentation and one comment only; `departedRequests` returns early with no keys, so "while any are remembered" matches the code. No code paths changed.
+
+## 2026-12-11 — PR-A review round 12 (GPT-6.2 Sol, at 0fb1ad4e4, narrowed bar): 2 blocking, both documentation
+
+1. **Minor: the class-code coverage still overstated the test.** It logs a listed sample of 24 instances; it does not throw them, and `MatchDeferFailed` is exported, not private. The design, task 1.2.5 and the round 1 note now say TypeScript's abstract `code` is the guarantee and the unit test checks a sample's emitted values.
+2. **Minor: the startup paragraph described the migration test wrongly.** It now says what `operations.test.ts` checks on an incompatible-migration restart: the web child's bounded stderr, the API key, and the fixture's database URL. It also points to `web-process-logging.test.ts` for the real startup refusal and the password check on both streams.
+
+Non-blocking, fixed (test only): three class-code fixtures used codes their constructors don't admit, cast with `as never`. They now use admitted codes (`research_source_unavailable`, `designation_target_unknown`, `timeout`).
+
+Adversarial pass (by hand): documentation, plus three test fixture values; typecheck now holds without the casts, and the class-code test passes.
