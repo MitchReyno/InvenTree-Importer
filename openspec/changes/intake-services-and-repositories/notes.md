@@ -68,3 +68,20 @@ Impact check before round 2:
 - Siblings: `entries-shrink.cjs` compared entries by file, which would have refused carry-overs that move file. It now compares by fingerprint. Listed grant exemptions would have blocked BI-033's new grant code under the shrink rule; privilege statements are now exempt by keyword.
 - Ordering: carry-overs let any owner move first, so the PR order is unchanged.
 - Search used: `grep -n "joinedReads\|shrinking-legacy\|ESLint's module list\|sql-inventory\|test-name"` across the change. Every match was updated.
+
+### Round 2 (2026-12-11, GPT-6.2 Sol, reviewed `83533f4a`)
+
+Eight blocking findings and one minor one, all accepted. Rounds 1 and 2 both found gaps of one class: a static comparison could not prove behaviour unchanged. The cases were bindings outside the literal, nested and assembled fragments, table-free transaction control, and multi-command literals. Following the review-loop rule, the cases were not patched one by one; the design changed instead.
+
+- **Design change.** Behaviour neutrality is now proved from the SQL the tests actually run. A test-only preload traces every query per test file and connection, with bindings tokenised, on the exact base twice and the exact head. Files whose two base runs differ are reported as unstable. The static comparison script is gone. This answers findings 3, 4 and 8, and the trace runs serve as the exact-head test-preservation evidence.
+- Finding 1: a legacy entry records the foreign constants its statement uses, so unchanged joins and carried inserts pass; the `db` repository exception is in both the test and ESLint.
+- Finding 2: a joined write moves in its written table's owner's PR and stays where it is until then. Joined writes are counted by actual write target.
+- Finding 5: views (`processing_lot_work`) are owned relations, with raw and `pgView` use covered.
+- Finding 6: `entries-shrink.cjs` fetches the exact base and fails closed; `joined` and `fragments` additions must transfer one for one from legacy.
+- Finding 7: literals are classified per command; privilege and ownership commands are exempt by keyword, including BI-033's restore step's ownership and comment commands.
+- Finding 9: Task 9's search is narrowed, and Task 10 removes the transitional tools.
+
+Impact check before round 3:
+- Readers of the legacy conditions: the per-owner gates and Task 1's fixtures. The joined-write rule contradicted both conditions, so they now name joined writes waiting for their owner.
+- The trace's readers: the owner gates, test preservation and Task 1. Child processes started with an explicit environment drop `NODE_OPTIONS`; this is now a stated, measured limit.
+- Siblings: `sql-inventory.cjs` was referenced in the design, tasks and evidence list. A search for `sql-inventory` now matches only this history.

@@ -16,7 +16,7 @@ Check off an action only after it is done and verified, and stage that `tasks.md
 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
-| 1. Rules, ownership map and check | Tooling, docs | BI-041 PR-B and PR-D merged | Design: three kinds of file; every table has one owner; other modules use the owner's services; joined statements; the check; SQL is moved, not rewritten. Verification rows 1–3 |
+| 1. Rules, ownership map and check | Tooling, docs | BI-041 PR-B and PR-D merged | Design: three kinds of file; every table has one owner; other modules use the owner's services; joined statements; fragments; carry-overs; the check; behaviour neutrality. Verification rows 1–4 |
 | 2. `execution` and `operations` | Refactor | Task 1 | Design: one PR per table owner; tests move with their code. Verification rows 4–6 |
 | 3. `review` and `operator-review` | Refactor | Task 2 | As task 2 |
 | 4. `capture` | Refactor | Task 3; BI-041 PR-F merged | As task 2 |
@@ -33,7 +33,7 @@ The owner tasks run in sequence. Each one's consumers call services that earlier
 
 | Bundle | Outcome and included work | Task coverage | Why this boundary | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A | <ul><li>the map with every table's owner and reasons</li><li>the policy test and its fixtures</li><li>the generated legacy list</li><li>ESLint layer rules (empty module list)</li><li>`sql-inventory.cjs` and `entries-shrink.cjs`, the latter in the lint workflow</li><li>the fragment inventory</li><li>guideline and architecture sections</li></ul> | 1 | The rules and the check must exist before code moves into them; no production code moves here | BI-041 PR-B and PR-D merged | `main`, `refactor/intake-services-and-repositories-rules`, `refactor(intake-services-and-repositories): add table ownership rules and check` | Policy test and mutation evidence; `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`; independent review; CI green |
+| PR-A | <ul><li>the map with every table's owner and reasons</li><li>the policy test and its fixtures</li><li>the generated legacy list</li><li>ESLint layer rules (empty module list)</li><li>the SQL trace preload, `sql-trace-compare.cjs` and the `sql_trace` workflow input, with the measured unstable files</li><li>`entries-shrink.cjs` in the lint workflow</li><li>the fragment inventory</li><li>guideline and architecture sections</li></ul> | 1 | The rules and the check must exist before code moves into them; no production code moves here | BI-041 PR-B and PR-D merged | `main`, `refactor/intake-services-and-repositories-rules`, `refactor(intake-services-and-repositories): add table ownership rules and check` | Policy test and mutation evidence; `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`; independent review; CI green |
 | PR-B | `execution` repositories and services; `operations`' writes to execution tables through them; `operations`' `history_identity` repository | 2 | One owner and the command that writes its deployment tables | PR-A merged | `main`, `refactor/intake-services-and-repositories-execution`, `refactor(intake-services-and-repositories): split execution into services and repositories` | [Owner PR gates](#owner-pr-gates) |
 | PR-C | `review` and `operator-review` | 3 | `operator-review` owns no tables and reads only review's | PR-B merged | `main`, `refactor/intake-services-and-repositories-review`, `refactor(intake-services-and-repositories): split review into services and repositories` | Owner PR gates |
 | PR-D | `capture`, including `capture/repository.ts` split and every other module's capture SQL | 4 | The largest single file; three modules read its tables | PR-C and BI-041 PR-F merged | `main`, `refactor/intake-services-and-repositories-capture`, `refactor(intake-services-and-repositories): split capture into services and repositories` | Owner PR gates |
@@ -42,13 +42,13 @@ The owner tasks run in sequence. Each one's consumers call services that earlier
 | PR-G | `processing/match`, including `match/commands.ts` | 7 | A cohesive sub-area with its own `schema.ts` | PR-F merged | `main`, `refactor/intake-services-and-repositories-match`, `refactor(intake-services-and-repositories): split match into services and repositories` | Owner PR gates |
 | PR-H | `agents`, including `processing`'s reads and writes of agent tables | 8 | One owner; last because it consumes most others | PR-G merged | `main`, `refactor/intake-services-and-repositories-agents`, `refactor(intake-services-and-repositories): split agents into services and repositories` | Owner PR gates |
 | PR-I | <ul><li>`db` and `research` repositories</li><li>joined-read repositories for `header`, `records`, `live` and `workers`</li><li>an empty legacy list, removed</li><li>ESLint for every module</li></ul> | 9 | Closes enforcement once every owner has moved | PR-H merged | `main`, `refactor/intake-services-and-repositories-finish`, `refactor(intake-services-and-repositories): enforce table ownership everywhere` | Owner PR gates; the legacy list is gone and the test still fails on each fixture |
-| PR-Z | Reconcile tasks, archive the change, update the index | 10 | Closes the change once its work has merged | PR-A to PR-I merged | `main`, `docs/intake-services-and-repositories-archive`, `docs(intake-services-and-repositories): sync specs and archive` | Overlap check; strict validation; no unchecked box; review; CI green |
+| PR-Z | Reconcile tasks, remove the transitional proof tools, archive the change, update the index | 10 | Closes the change once its work has merged | PR-A to PR-I merged | `main`, `docs/intake-services-and-repositories-archive`, `docs(intake-services-and-repositories): sync specs and archive` | Overlap check; strict validation; no unchecked box; review; CI green |
 
 ### Owner PR gates
 
 Every owner PR (PR-B to PR-I) merges only when all of these hold on its exact head:
 
-- `sql-inventory.cjs` matches every statement occurrence on base and head by fingerprint, and the PR body explains each unmatched pair: an exact-duplicate merge, or a renamed parameter shown side by side. A moved occurrence whose connection expression changed is shown to use the same client or pool.
+- The [SQL trace](design.md#behaviour-neutrality-is-proved-from-the-sql-the-tests-run) of the exact head matches the exact base for every stable test file, in the fast tier and in all seven database shards. The PR body lists unstable files and moved statements no test reaches, and review reads each against the old code.
 - The policy test passes with the owner in the map's `migratedModules`, which checks [the owner's legacy conditions](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint): legacy entries naming the owner's tables remain only as joined statements in modules that move later, and the owner's own files keep only carry-overs.
 - `entries-shrink.cjs` passes against the PR's base.
 - The fast tier, `pnpm typecheck`, `pnpm lint` and `pnpm test:policy` pass locally. So do the PG and process files that cover the owner's module, run file by file.
@@ -61,7 +61,7 @@ Every owner PR (PR-B to PR-I) merges only when all of these hold on its exact he
 
 Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist names the owner-specific work.
 
-1. **Inventory.** Run the check to list `O`'s legacy entries, and `sql-inventory.cjs` on the base. Group `O`'s tables into aggregates, and list every function that holds `O`'s SQL, wherever it sits.
+1. **Inventory.** Run the check to list `O`'s legacy entries, and dispatch the base traces. Group `O`'s tables into aggregates, and list every function that holds `O`'s SQL, wherever it sits.
 2. **Repositories.** Move each statement on `O`'s tables into `O/<aggregate>.repository.ts`, unchanged. Name lock functions for the lock they take. Merge exact duplicates only.
 3. **Services.** Move `O`'s use cases into `O/<aggregate or workflow>.service.ts`, keeping the order of every call. Split `O/repository.ts` and `O`'s use-case `commands.ts` into services and repositories, then delete them. Pure logic stays in plain modules.
 4. **Callers.** Switch other modules' reads, locks and writes of `O`'s tables to `O`'s services, adding pass-through service functions where needed.
@@ -79,7 +79,8 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - `intake-server/table-ownership.json` with `owners`, `migratedModules` (empty), `exempt`, `joined` (empty), `fragments` and `legacy`.
   - `intake-server/tests/policy/local/db/table-ownership.test.ts` and its fixtures, built on the TypeScript compiler API as [the check](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) describes.
   - The ESLint layer rules in root `eslint.config.mjs`, with an empty `migratedModules` list.
-  - `tooling/data-layer/sql-inventory.cjs` and `tooling/data-layer/entries-shrink.cjs` with their tooling tests, and `entries-shrink.cjs` in the lint workflow for pull requests.
+  - The SQL trace (`intake-server/tests/support/sql-trace.ts`, `tooling/data-layer/sql-trace-compare.cjs` and an `sql_trace` workflow input), as [behaviour neutrality](design.md#behaviour-neutrality-is-proved-from-the-sql-the-tests-run) describes.
+  - `tooling/data-layer/entries-shrink.cjs` with its tooling tests, in the lint workflow for pull requests.
   - A "Services and repositories" section in `intake-server/CODE_GUIDELINES.md`, and a "Data ownership" section in `intake-server/ARCHITECTURE.md` that replaces the old "do not query sibling SQL" sentences with a pointer to the rules and the map.
 - Prerequisites: BI-041 PR-B and PR-D merged, so the policy test lands at its final path and the test kit exists.
 - Acceptance: design sections on the three kinds of file, owners, services, joined statements, the check and SQL inventory; verification rows 1–3.
@@ -106,7 +107,11 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 1.4 GREEN: implement the check. Generate the `legacy` list from `main` and confirm the test passes on the real tree.
 - [ ] 1.5 Mutate each failing fixture's cause away and confirm the case notices. Record the results for the PR body.
 - [ ] 1.6 Add the ESLint layer rules and fixture-based tooling tests for them; confirm `pnpm lint:readability` passes on the real tree.
-- [ ] 1.7 Add `sql-inventory.cjs` with tooling tests: two commits that differ only in moved code match fully, and a removed `skipLocked`, a changed predicate and a swapped fragment binding each show as unmatched.
+- [ ] 1.7 Add the SQL trace and its comparison.
+  - [ ] 1.7.1 Add `tests/support/sql-trace.ts`, loaded when `INTAKE_SQL_TRACE` is set and passed to child processes through `NODE_OPTIONS`.
+  - [ ] 1.7.2 Add `sql-trace-compare.cjs` with the tooling tests the design's verification table lists, including swapped bindings and a dropped savepoint.
+  - [ ] 1.7.3 Add the `sql_trace` input to `intake-database.yml` and the tier-baseline workflow, uploading each shard's traces with its manifest.
+  - [ ] 1.7.4 Trace `main` twice in CI and record the unstable files in the PR body. If they are too many for the proof to mean much, record it in `notes.md` and ask Mitch before task 2 starts.
 - [ ] 1.8 Add `entries-shrink.cjs` with tooling tests for an added legacy or exempt fingerprint, a raised count, a legacy statement moved to another file (allowed) and a legacy-to-joined move (allowed); wire it into the lint workflow with the PR's base SHA.
 - [ ] 1.9 Write the guideline and architecture sections, including where new SQL goes before its owner's PR. Search for documents that state the old rule and update them.
 - [ ] 1.10 Run `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm test:tooling`, and record the results in the PR body.
@@ -118,7 +123,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Scope and approach: the [standard owner move](#standard-owner-move) for `execution`. Consumers: `review` (5 files), `operations` (2), and one file each in `processing`, `media` and `dev`.
 - Prerequisites: task 1.
 - Acceptance: the owner PR gates, which include the legacy conditions for `execution`.
-- TDD approach: a behaviour-preserving move. The existing PG and process tests are the characterization; `sql-inventory.cjs` and the test preservation comparison replace RED and GREEN.
+- TDD approach: a behaviour-preserving move. The existing PG and process tests are the characterization; the SQL trace and the test preservation comparison replace RED and GREEN.
 - Verification: the owner PR gates.
 - Risks and decisions:
   - The executor's deployment gate is deliberately explicit SQL on a narrow connection port. Its statement moves unchanged, and the port stays as narrow as it is.
@@ -273,7 +278,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - TDD approach: as task 2 for the moves. For the map format change, add a fixture with a `legacy` key and see it fail first.
 - Verification:
   - the owner PR gates;
-  - a search confirming no `legacy` reference remains in tooling or docs.
+  - the map has no `legacy` key, and the guidelines no longer describe legacy allowances. The rejection fixture and `entries-shrink.cjs` still mention it, on purpose.
 - Risks and decisions: `db/authority.ts` holds the advisory lock and stream-head allocation, which the architecture keeps as explicit SQL. The SQL stays explicit inside `db` repositories, and the lock order does not change.
 
 - [ ] 9.1 Inventory the remaining legacy entries.
@@ -294,15 +299,16 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - no unchecked box left in `tasks.md`.
 
 - [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 10.2 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
-- [ ] 10.3 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
+- [ ] 10.2 Remove the transitional tools: the SQL trace preload, `sql-trace-compare.cjs`, the `sql_trace` workflow input and `entries-shrink.cjs` with its lint step, and their tests. Run `pnpm test:tooling` and the lint workflow's checks.
+- [ ] 10.3 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [ ] 10.4 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
 
 ## Delivery evidence and lifecycle follow-up
 
 Each PR's body records:
 
 - the reviewed head SHA;
-- the `sql-inventory.cjs` comparison and the list of merged duplicates;
+- the SQL trace comparison, its unstable files, statements no test reaches, and the list of merged duplicates;
 - the test preservation comparison per tier;
 - the old-to-new function map;
 - CI results.
