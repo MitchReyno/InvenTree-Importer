@@ -17,25 +17,33 @@ start() {
   guest sudo docker run "$@"
 }
 guest test -d "$dir/guest"
-guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/claude-store" "$dir/egress"
+guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/claude-store" "$dir/claude-versions" "$dir/egress"
 # Replaces only this provider's containers, and only when they belong to this installation; the store and egress directories stay.
 bash "$(dirname "$0")/replace-containers.sh" "$vm" "$dir" bench-claude-egress bench-claude-management bench-claude-catalog
 base=(--detach --restart=unless-stopped --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=1000:1000)
 start egress bench-claude-egress "${base[@]}" --tmpfs=/tmp:rw,nosuid,nodev,size=16m --pids-limit=48 --memory=128m --name bench-claude-egress \
   --mount "type=bind,src=$dir/egress,dst=/run/egress" "$image" python3 /opt/guest-tools/guest-egress.py
 # The guest pairing identity authenticates its private status-only endpoint to the coordinator.
-# The management service settles near 150 MiB, so it gets the same cap as the Codex one.
-start credential bench-claude-management "${base[@]}" --tmpfs=/tmp:rw,nosuid,nodev,size=16m --pids-limit=48 --memory=384m \
+# The management service settles near 150 MiB, so it gets the same cap as the Codex one. It has no
+# network: token checks reach Anthropic only through the egress socket, which `fetch` finds by
+# NODE_USE_ENV_PROXY. It owns the token versions, empties today's store into them on every start,
+# and asks the turn keeper to retire a version before deleting it.
+start credential bench-claude-management "${base[@]}" --network=none --tmpfs=/tmp:rw,nosuid,nodev,size=16m --pids-limit=48 --memory=384m \
   --name bench-claude-management \
+  -e NODE_USE_ENV_PROXY=1 -e HTTPS_PROXY=http://127.0.0.1:14316 -e NO_PROXY=127.0.0.1,localhost \
   --mount "type=bind,src=$dir/guest,dst=/run/bench-pair,readonly" \
+  --mount "type=bind,src=$dir/egress,dst=/run/egress,readonly" \
   --mount "type=bind,src=$dir/claude-store,dst=/run/claude-store" \
+  --mount "type=bind,src=$dir/claude-versions,dst=/run/claude-versions" \
+  --mount "type=bind,src=/run/bench-turn-keeper-retire,dst=/run/bench-turn-keeper-retire,readonly" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/credential-main.mjs
-# The model catalogue starts the pinned Claude CLI with the saved token, so like a turn it has no
-# network: only the Anthropic-only egress socket. It reads the store, never writes it, and its
-# pairing identity authenticates the catalogue endpoint. It has room for the CLI, as a turn has.
+# The model catalogue reads the models endpoint with the token version a request names, so like a
+# turn it has no network: only the Anthropic-only egress socket. It reads the versions, never
+# writes them, and its pairing identity authenticates the catalogue endpoint.
 start catalog bench-claude-catalog "${base[@]}" --network=none --tmpfs=/tmp:rw,nosuid,nodev,size=64m --pids-limit=128 \
   --memory=512m --name bench-claude-catalog \
   --mount "type=bind,src=$dir/guest,dst=/run/bench-pair,readonly" \
   --mount "type=bind,src=$dir/egress,dst=/run/egress,readonly" \
-  --mount "type=bind,src=$dir/claude-store,dst=/run/claude-store,readonly" \
+  -e NODE_USE_ENV_PROXY=1 -e HTTPS_PROXY=http://127.0.0.1:14316 -e NO_PROXY=127.0.0.1,localhost \
+  --mount "type=bind,src=$dir/claude-versions,dst=/run/claude-versions,readonly" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/catalog-main.mjs

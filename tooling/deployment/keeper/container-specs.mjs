@@ -30,23 +30,64 @@ function providerFlag(route) {
   return route === 'codex' ? 'INTAKE_VM_CODEX_SUBSCRIPTION=1' : 'INTAKE_VM_CLAUDE_SUBSCRIPTION=1'
 }
 
+/** A credential version's ID, as the guest's versions store makes it. */
+export const VERSION_ID = /^[0-9a-f]{32}$/
+
+/** The paths a Codex turn's thread store covers inside its `CODEX_HOME` (design decision 7). */
+export const CODEX_THREAD_PATHS = ['sessions', 'archived_sessions', 'thread-writer-locks']
+
+/** Where a version of a route's subscription credential lives in the guest directory. */
+export function versionPath(guestDir, route, versionId) {
+  const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+  return `${guestDir}/${kind}/${versionId}`
+}
+
+/** A route's durable thread store, which no version contains. */
+export function codexThreadStore(guestDir) {
+  return `${guestDir}/codex-threads/subscription`
+}
+
+/**
+ * The one version a turn mounts, and nothing else of its route's credentials: Claude's token
+ * read-only; a Codex sign-in home read-write at the fixed `CODEX_HOME`, since Codex refreshes its
+ * tokens there, with the thread store bound over its thread paths. No version mounts nothing.
+ */
+export function versionMounts(guestDir, route, versionId) {
+  if (!versionId || route === 'none') {
+    return []
+  }
+  const version = versionPath(guestDir, route, versionId)
+  if (route === 'claude') {
+    return ['--mount', `type=bind,src=${version},dst=/run/claude-token,readonly`]
+  }
+  const threads = codexThreadStore(guestDir)
+  return [
+    '--mount',
+    `type=bind,src=${version},dst=/run/codex-state/account`,
+    '--mount',
+    `type=bind,src=${threads},dst=/run/codex-threads`,
+    ...CODEX_THREAD_PATHS.flatMap((path) => [
+      '--mount',
+      `type=bind,src=${threads}/${path},dst=/run/codex-state/account/${path}`,
+    ]),
+  ]
+}
+
 /** The plain launch: one container the launcher attaches to, created but not started. */
-export function plainTurn({ runId, route, guestDir, image }) {
+export function plainTurn({ runId, route, guestDir, image, versionId = null }) {
   const { turn } = containerNames(runId, 'plain')
   const providerMounts = {
     codex: [
       '-e',
       'INTAKE_VM_CODEX_SUBSCRIPTION=1',
-      '--mount',
-      `type=bind,src=${guestDir}/codex-state,dst=/run/codex-state`,
+      ...versionMounts(guestDir, 'codex', versionId),
       '--mount',
       `type=bind,src=${guestDir}/codex-egress,dst=/run/egress,readonly`,
     ],
     claude: [
       '-e',
       'INTAKE_VM_CLAUDE_SUBSCRIPTION=1',
-      '--mount',
-      `type=bind,src=${guestDir}/claude-store,dst=/run/claude-store,readonly`,
+      ...versionMounts(guestDir, 'claude', versionId),
       '--mount',
       `type=bind,src=${guestDir}/egress,dst=/run/egress,readonly`,
       '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
@@ -117,6 +158,7 @@ export function toolTurn({
   delivery,
   turnDir,
   seccomp,
+  versionId = null,
 }) {
   const names = containerNames(runId, 'tools')
   const dirs = toolTurnDirectories(turnDir)
@@ -124,8 +166,7 @@ export function toolTurn({
   const credentialMounts =
     route === 'claude'
       ? [
-          '--volume',
-          `${guestDir}/claude-store:/run/claude-store:ro`,
+          ...versionMounts(guestDir, 'claude', versionId),
           '--volume',
           `${dirs.egress}:/run/egress:ro`,
           '--tmpfs',
@@ -134,8 +175,7 @@ export function toolTurn({
           '/home/node/.config:uid=1000,gid=1000,mode=700,size=4m',
         ]
       : [
-          '--volume',
-          `${guestDir}/codex-state:/run/codex-state`,
+          ...versionMounts(guestDir, 'codex', versionId),
           '--volume',
           `${dirs.egress}:/run/egress:ro`,
         ]

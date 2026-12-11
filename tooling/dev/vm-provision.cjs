@@ -34,6 +34,14 @@ const VM_BOOT_TIMEOUT_MS = 180_000
 const GUEST_COMMAND_TIMEOUT_MS = 60_000
 /** How long a freshly provisioned service gets to fail before it is checked as running. */
 const SERVICE_SETTLE_MS = 2000
+/**
+ * How long the management containers get to finish their start-up credential import, which can
+ * copy Codex's threads across mounts, and serve, before admission stays closed.
+ */
+const CREDENTIAL_IMPORT_TIMEOUT_MS = 120_000
+const READY_POLL_INTERVAL_MS = 1000
+/** One readiness probe; a hung `docker exec` counts as not ready. */
+const READY_PROBE_TIMEOUT_MS = 15_000
 /** Each image says which role it was built for, so an app or guest image is never taken as the runner. */
 const ROLE_LABEL = 'org.bench-intake.image-role'
 const PROVISION_TIMEOUT_MS = 5 * 60_000
@@ -58,13 +66,34 @@ const GUEST_SERVICES = {
  */
 const SERVICE_MOUNTS = {
   'bench-claude-egress': ['egress'],
-  // `guest`: the pairing identity that authenticates the status-only endpoint.
-  'bench-claude-management': ['claude-store', 'guest'],
-  // The model catalogue: the store it reads, the Anthropic-only egress and the pairing identity.
-  'bench-claude-catalog': ['claude-store', 'egress', 'guest'],
+  // `guest`: the pairing identity that authenticates the status-only endpoint. `claude-store` is
+  // today's store, which the import empties on every start; `egress` serves the token checks.
+  'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
+  // The model catalogue: the versions it reads, the Anthropic-only egress and the pairing identity.
+  'bench-claude-catalog': ['claude-versions', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress'],
-  'bench-codex-management': ['codex-egress', 'codex-state', 'guest'],
+  'bench-codex-management': [
+    'codex-egress',
+    'codex-state',
+    'codex-threads/subscription',
+    'codex-versions',
+    'guest',
+  ],
 }
+/** The turn keeper's retire socket's directory (design decision 7), outside any installation. */
+const RETIRE_SOCKET_DIRECTORY = '/run/bench-turn-keeper-retire'
+/** The mounts a container has outside the guest directory: only the retire socket, and only for management. */
+const SERVICE_EXTERNAL_MOUNTS = {
+  'bench-claude-management': [RETIRE_SOCKET_DIRECTORY],
+  'bench-codex-management': [RETIRE_SOCKET_DIRECTORY],
+}
+/**
+ * The containers that import legacy credentials when they start. Each writes this file to its
+ * private tmpfs once the import is done and it serves; a restart gets a fresh tmpfs, so the file
+ * is always the running process's.
+ */
+const MANAGEMENT_CONTAINERS = ['bench-claude-management', 'bench-codex-management']
+const MANAGEMENT_READY_FILE = '/tmp/bench-status/ready'
 /** The document reader the guest ran before web access moved to the turn's egress. */
 const RETIRED_CONTAINER = 'bench-public-reader'
 
@@ -966,7 +995,10 @@ async function guestImageId(context) {
 
 /** Whether a container runs this installation's runner image with the mounts its script makes. */
 function serviceMatches(context, name, state, imageId) {
-  const expected = SERVICE_MOUNTS[name].map((entry) => `${context.guestDir}/${entry}`).sort()
+  const expected = [
+    ...SERVICE_MOUNTS[name].map((entry) => `${context.guestDir}/${entry}`),
+    ...(SERVICE_EXTERNAL_MOUNTS[name] ?? []),
+  ].sort()
   return (
     state !== null &&
     imageId !== null &&
@@ -981,8 +1013,10 @@ function serviceMatches(context, name, state, imageId) {
  */
 function checkOwnership(context, name, state) {
   const inside = (source) => source.startsWith(`${context.guestDir}/`)
+  const external = new Set(SERVICE_EXTERNAL_MOUNTS[name] ?? [])
+  const owned = (source) => inside(source) || external.has(source)
   // Ownership needs evidence: a container with no mounts in this directory isn't this one's.
-  if (state !== null && (state.mounts.length === 0 || !state.mounts.every(inside))) {
+  if (state !== null && (!state.mounts.some(inside) || !state.mounts.every(owned))) {
     throw new VmSetupError('vm_guest_service_conflict', name)
   }
 }
@@ -1045,6 +1079,40 @@ async function provisionProvider(context, provider) {
   }
 }
 
+async function managementReady(context, name) {
+  try {
+    await guestCommand(
+      context,
+      ['sudo', 'docker', 'exec', name, 'test', '-s', MANAGEMENT_READY_FILE],
+      READY_PROBE_TIMEOUT_MS,
+    )
+    return true
+  } catch {
+    // Not running, restarting, or still importing.
+    return false
+  }
+}
+
+/**
+ * Waits, within one bounded wait, until each management process has finished its credential
+ * import and serves, so admission never reopens while an import runs. Fails naming the first
+ * container that isn't ready in time.
+ */
+async function awaitCredentialImport(context) {
+  const timeoutMs = context.readyTimeoutMs ?? CREDENTIAL_IMPORT_TIMEOUT_MS
+  const pollMs = context.readyPollMs ?? READY_POLL_INTERVAL_MS
+  const signal = context.signal ?? context.buildSignal
+  const deadline = Date.now() + timeoutMs
+  for (const name of MANAGEMENT_CONTAINERS) {
+    while (!(await managementReady(context, name))) {
+      if (Date.now() >= deadline) {
+        throw new VmSetupError('vm_guest_service_not_ready', name)
+      }
+      await delay(pollMs, undefined, { signal })
+    }
+  }
+}
+
 /** Removes the retired document reader's container, which nothing runs any more. */
 async function removeRetiredReader(context) {
   const reader = await containerState(context, RETIRED_CONTAINER)
@@ -1081,6 +1149,7 @@ async function ensureGuestServices(context) {
 module.exports = {
   GUEST_LOAD,
   VmSetupError,
+  awaitCredentialImport,
   browserPolicyCurrent,
   buildImages,
   checkHostPairingAlone,

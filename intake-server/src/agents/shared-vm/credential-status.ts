@@ -1,6 +1,7 @@
 // Wires a credential process's state into its status-only endpoint (`provider-status.ts`).
-import { readClaudeStatus } from './claude-credential.ts'
 import type { CodexAccount } from './codex-login.ts'
+import { legacyRevision } from './credential-command.ts'
+import { defaultOf, type VersionStore } from './credential-versions.ts'
 import { pairing } from './pair.ts'
 import {
   serveProviderStatus,
@@ -9,19 +10,28 @@ import {
   type StatusReader,
 } from './provider-status.ts'
 
-/** Claude's answer from a read-only connection to the token store. */
-export function claudeStatusReader(directory: string) {
-  return async (): Promise<GuestProviderStatus> => {
-    const status = readClaudeStatus(directory)
-    if (status.configured) {
+/**
+ * Claude's answer from its token versions: about the version asked for, or the default. The
+ * revision is today's app's, so its save and remove still compare against it.
+ */
+export function claudeStatusReader(tokens: VersionStore): StatusReader {
+  return async (_signal, _refresh, versionId): Promise<GuestProviderStatus> => {
+    const listed = await tokens.list()
+    const about = versionId ?? listed.default
+    const version = listed.versions.find((listedVersion) => listedVersion.version_id === about)
+    const revision = legacyRevision(listed)
+    const fact = defaultOf(listed)
+    if (version) {
       return {
         provider: 'claude',
         state: 'saved',
-        revision: status.revision,
-        saved_at: status.saved_at,
+        revision,
+        saved_at: version.created_at,
+        version_id: version.version_id,
+        default: fact,
       }
     }
-    return { provider: 'claude', state: 'not_saved', revision: status.revision }
+    return { provider: 'claude', state: 'not_saved', revision, version_id: null, default: fact }
   }
 }
 
@@ -29,9 +39,10 @@ export function claudeStatusReader(directory: string) {
  * Codex's answer, read without changing a sign-in. It comes at once from the last check, which
  * runs apart from the request: the request's signal only keeps an ended request from starting one.
  */
-export function codexStatusReader(account: CodexAccount): StatusReader {
-  return async (signal, refresh) => {
-    const status = await account.readStatus(refresh, signal)
+export function codexStatusReader(account: CodexAccount, signins: VersionStore): StatusReader {
+  return async (signal, refresh, versionId) => {
+    const fact = defaultOf(await signins.list())
+    const { status, versionId: about } = await account.readVersionStatus(refresh, signal, versionId)
     switch (status.state) {
       case 'signed_in':
       case 'signed_out':
@@ -41,8 +52,11 @@ export function codexStatusReader(account: CodexAccount): StatusReader {
           state: status.state,
           age_ms: Math.round(status.ageMs),
           refreshing: status.refreshing,
+          version_id: about,
+          default: fact,
         }
       case 'checking':
+        return { provider: 'codex', state: status.state, version_id: about, default: fact }
       case 'busy':
       case 'timeout':
       case 'unavailable':

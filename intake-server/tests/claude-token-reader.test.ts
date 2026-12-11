@@ -2,24 +2,21 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { promisify } from 'node:util'
 import type { Worker } from 'node:worker_threads'
-import { credentialStore } from '#/agents/shared-vm/claude-credential.ts'
-import { claudeStoreReader } from '#/agents/shared-vm/claude-store-reader.ts'
+import { claudeTokenReader } from '#/agents/shared-vm/claude-token-reader.ts'
 
 const TOKEN = 'sk-ant-oat01-storeReaderCanary0123456789'
 
-test('the reader returns the stored token', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'claude-store-'))
+test("the reader returns the mounted version's token", async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claude-token-'))
   try {
-    const store = credentialStore(directory)
-    store.change(store.status().revision, TOKEN)
-    store.close()
-    assert.equal(await claudeStoreReader(directory)(2000), TOKEN)
+    await writeFile(join(directory, 'secret'), TOKEN, { mode: 0o600 })
+    assert.equal(await claudeTokenReader(directory)(2000), TOKEN)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
@@ -27,16 +24,16 @@ test('the reader returns the stored token', async () => {
 
 test('a read that throws is reported as failed', async () => {
   await assert.rejects(
-    claudeStoreReader('/nonexistent-claude-store')(2000),
-    /claude_store_read_failed/,
+    claudeTokenReader('/nonexistent-claude-store')(2000),
+    /claude_token_read_failed/,
   )
 })
 
 test('a stalled read is abandoned at its timeout', async () => {
   const started = performance.now()
   await assert.rejects(
-    claudeStoreReader('/nonexistent', 'setInterval(() => {}, 1000)')(50),
-    /claude_store_read_abandoned/,
+    claudeTokenReader('/nonexistent', 'setInterval(() => {}, 1000)')(50),
+    /claude_token_read_abandoned/,
   )
   assert.ok(performance.now() - started < 1000)
 })
@@ -57,8 +54,8 @@ function fakeWorker() {
 test('a worker error after abandonment is discarded, not unhandled', async () => {
   const { worker, calls, spawn } = fakeWorker()
   await assert.rejects(
-    claudeStoreReader('/unused', 'unused', spawn)(10),
-    /claude_store_read_abandoned/,
+    claudeTokenReader('/unused', 'unused', spawn)(10),
+    /claude_token_read_abandoned/,
   )
   // An 'error' event with no listener would throw here.
   worker.emit('error', new Error('late worker error'))
@@ -73,12 +70,12 @@ test('a worker error after abandonment is discarded, not unhandled', async () =>
 test('a discard cancels the read at once', async () => {
   const { calls, spawn } = fakeWorker()
   const discard = new AbortController()
-  const reading = claudeStoreReader('/unused', 'unused', spawn)(60_000, discard.signal)
+  const reading = claudeTokenReader('/unused', 'unused', spawn)(60_000, discard.signal)
   discard.abort()
-  await assert.rejects(reading, /claude_store_read_abandoned/)
+  await assert.rejects(reading, /claude_token_read_abandoned/)
   assert.ok(calls.includes('terminate'))
-  const already = claudeStoreReader('/unused', 'unused', spawn)(60_000, discard.signal)
-  await assert.rejects(already, /claude_store_read_abandoned/)
+  const already = claudeTokenReader('/unused', 'unused', spawn)(60_000, discard.signal)
+  await assert.rejects(already, /claude_token_read_abandoned/)
 })
 
 test('a process with a stalled read still exits, termination pending', async () => {
@@ -88,6 +85,6 @@ test('a process with a stalled read still exits, termination pending', async () 
     ['--import', 'tsx', join(import.meta.dirname, 'fixtures', 'claude-store-stall.ts')],
     { cwd: join(import.meta.dirname, '..'), timeout: 10_000 },
   )
-  assert.equal(stdout.trim(), 'claude_store_read_abandoned')
+  assert.equal(stdout.trim(), 'claude_token_read_abandoned')
   assert.ok(performance.now() - started < 10_000)
 })

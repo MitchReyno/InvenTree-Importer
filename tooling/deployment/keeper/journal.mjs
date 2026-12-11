@@ -2,7 +2,7 @@
 // record per run whose containers are confirmed gone, the admission state and the installed config.
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { RUN_ID } from './container-specs.mjs'
+import { RUN_ID, VERSION_ID } from './container-specs.mjs'
 
 /** How long a run's removal record is kept, so a late probe can still settle its attempt. */
 export const REMOVAL_RECORD_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -52,11 +52,26 @@ export class Journal {
     this.stateDir = stateDir
     this.entriesDir = join(stateDir, 'journal')
     this.recordsDir = join(stateDir, 'runs')
+    this.retiredDir = join(stateDir, 'retired')
   }
 
   async prepare() {
     await mkdir(this.entriesDir, { recursive: true, mode: 0o700 })
     await mkdir(this.recordsDir, { recursive: true, mode: 0o700 })
+    await mkdir(this.retiredDir, { recursive: true, mode: 0o700 })
+  }
+
+  /** The credential versions a delete has retired and not yet released, so none is mounted. */
+  async retirements() {
+    return (await readdir(this.retiredDir)).filter((name) => VERSION_ID.test(name))
+  }
+
+  async retire(versionId) {
+    await writeDurably(join(this.retiredDir, versionId), new Date().toISOString())
+  }
+
+  async release(versionId) {
+    await removeDurably(join(this.retiredDir, versionId))
   }
 
   /**

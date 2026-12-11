@@ -60,7 +60,17 @@ type Fixture = Awaited<ReturnType<typeof fixtureFor>>
 
 /** A guest store the bridge stand-in changes as the real Claude store does. */
 function guestStore() {
-  const store = { revision: randomUUID(), token: undefined as string | undefined }
+  const store = {
+    revision: randomUUID(),
+    token: undefined as string | undefined,
+    generation: 0,
+  }
+  // The guest's version 2 answers report its default; this stand-in keeps one version at a time.
+  const fact = () => ({
+    version_id: store.token === undefined ? null : 'a'.repeat(32),
+    epoch: 'e'.repeat(32),
+    generation: store.generation,
+  })
   const run = async (command: CredentialCommand): Promise<WorkerCommandAnswer> => {
     if (command.provider !== 'claude') {
       return { provider: command.provider, outcome: 'unavailable' }
@@ -71,15 +81,20 @@ function guestStore() {
         outcome: 'read',
         saved: store.token !== undefined,
         revision: store.revision,
+        default: fact(),
       }
+    }
+    if (command.action !== 'save' && command.action !== 'remove') {
+      return { provider: 'claude', outcome: 'unavailable' }
     }
     if (command.revision !== store.revision) {
       return { provider: 'claude', outcome: 'stale' }
     }
     store.revision = randomUUID()
     store.token = command.action === 'save' ? command.token : undefined
+    store.generation += 1
     const outcome = command.action === 'save' ? 'saved' : 'removed'
-    return { provider: 'claude', outcome, revision: store.revision }
+    return { provider: 'claude', outcome, revision: store.revision, default: fact() }
   }
   return { store, run }
 }

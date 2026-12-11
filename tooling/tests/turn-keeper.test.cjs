@@ -145,6 +145,7 @@ async function world(t, options = {}) {
   const turns = await mkdtemp('/tmp/kt-')
   t.after(() => rm(turns, { recursive: true, force: true }))
   const socket = join(root, 'k.sock')
+  const retireSocket = join(root, 'r', 'r.sock')
   const env = {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
@@ -152,7 +153,7 @@ async function world(t, options = {}) {
     BENCH_TURN_KEEPER_SOCKET: socket,
     ...options.env,
   }
-  const w = { root, bin, guestDir, state, socket, turns, env, keeper: undefined }
+  const w = { root, bin, guestDir, state, socket, retireSocket, turns, env, keeper: undefined }
 
   w.startKeeper = async () => {
     const keeper = spawn(
@@ -163,6 +164,8 @@ async function world(t, options = {}) {
         state,
         '--socket',
         socket,
+        '--retire-socket',
+        retireSocket,
         '--turns',
         turns,
         '--docker',
@@ -275,9 +278,9 @@ test('a plain launch is created by the keeper, carries the turn, and is removed 
   assert.deepEqual(verbs.slice(0, 2), ['create', 'start'])
   assert.ok(verbs.includes('rm'))
   const create = (await w.calls())[0]
-  assert.ok(
-    create.includes(`type=bind,src=${w.guestDir}/claude-store,dst=/run/claude-store,readonly`),
-  )
+  // No default yet: the turn mounts no credential, and reads as waiting for login.
+  assert.ok(!create.join(' ').includes('claude-versions'))
+  assert.ok(!create.join(' ').includes('claude-store'))
   assert.equal(create.at(-1), 'dist/guest/guest-main.mjs')
 })
 
@@ -690,4 +693,121 @@ test('a keeper whose log can no longer be written keeps serving and cleaning up'
   await w.until(() => w.removed(id), 'removal')
   assert.equal(w.keeper.exitCode, null, 'the keeper still runs')
   assert.equal((await w.request(['status'])).code, 0)
+})
+
+const VERSION_A = 'a'.repeat(32)
+const VERSION_B = 'b'.repeat(32)
+
+/** A guest versions store for `route` with `versions`, as the management process writes it. */
+async function versionsStore(w, route, versions, chosen) {
+  const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+  const directory = join(w.guestDir, kind)
+  for (const id of versions) {
+    await mkdir(join(directory, id), { recursive: true })
+  }
+  await writeFile(
+    join(directory, 'store.json'),
+    JSON.stringify({ epoch: 'e'.repeat(32), generation: 1, default: chosen }),
+  )
+}
+
+/** One request on the retire socket, as a management container's delete sends it. */
+async function retireRequest(w, body) {
+  const socket = connect(w.retireSocket)
+  await once(socket, 'connect')
+  socket.write(JSON.stringify(body) + '\n')
+  const [line] = await once(socket, 'data')
+  socket.end()
+  return JSON.parse(line)
+}
+
+const mountOf = (args, destination) =>
+  args.find((arg) => arg.startsWith('type=bind,') && arg.includes(`,dst=${destination}`))
+
+test('a turn mounts its route default, resolved and journaled when the keeper starts it', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'claude', [VERSION_A, VERSION_B], VERSION_B)
+  const id = runId(50)
+  const launch = w.launch(id)
+  await w.until(async () => (await w.journal()).includes(`${id}.json`), 'journaled')
+  const entry = JSON.parse(await readFile(join(w.state, 'journal', `${id}.json`), 'utf8'))
+  assert.equal(entry.version_id, VERSION_B)
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+  const create = (await w.calls()).find((args) => args[0] === 'create')
+  assert.equal(
+    mountOf(create, '/run/claude-token'),
+    `type=bind,src=${w.guestDir}/claude-versions/token/${VERSION_B},dst=/run/claude-token,readonly`,
+  )
+})
+
+test('a Codex turn gets its sign-in home and the thread store, with their mount points made', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'codex', [VERSION_A], VERSION_A)
+  const id = runId(51)
+  const launch = w.launch(id, { route: 'codex' })
+  await w.until(async () => (await w.calls()).some((args) => args[0] === 'create'), 'create')
+  const create = (await w.calls()).find((args) => args[0] === 'create')
+  assert.ok(
+    mountOf(create, '/run/codex-state/account').includes(`codex-versions/signin/${VERSION_A}`),
+  )
+  for (const path of ['sessions', 'archived_sessions', 'thread-writer-locks']) {
+    await stat(join(w.guestDir, 'codex-versions/signin', VERSION_A, path))
+    await stat(join(w.guestDir, 'codex-threads/subscription', path))
+  }
+  await stat(join(w.guestDir, 'codex-threads/subscription/sqlite'))
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+})
+
+test('retire refuses a version a run holds, and a retired version is never mounted until released', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'claude', [VERSION_A], VERSION_A)
+  const held = runId(52)
+  const launch = w.launch(held)
+  await w.until(async () => (await w.journal()).includes(`${held}.json`), 'journaled')
+  assert.deepEqual(await retireRequest(w, { op: 'retire', version_id: VERSION_A }), {
+    ok: false,
+    error: 'in_use',
+  })
+  launch.kill('SIGKILL')
+  // Its record is written just before the run leaves the keeper, which holds the version until then.
+  await w.until(async () => (await w.request(['status'])).answer.runs.length === 0, 'no runs')
+  assert.deepEqual(await retireRequest(w, { op: 'retire', version_id: VERSION_A }), {
+    ok: true,
+    retired: true,
+  })
+  // Still the store's default, but retired: a new turn mounts nothing.
+  const later = runId(53)
+  const second = w.launch(later)
+  await w.until(async () => (await w.journal()).includes(`${later}.json`), 'journaled')
+  const entry = JSON.parse(await readFile(join(w.state, 'journal', `${later}.json`), 'utf8'))
+  assert.equal(entry.version_id, null)
+  second.kill('SIGKILL')
+  await w.until(() => w.removed(later), 'removal')
+  // The retirement outlives a keeper restart.
+  w.keeper.kill('SIGKILL')
+  await once(w.keeper, 'close')
+  await w.startKeeper()
+  assert.deepEqual(await readdir(join(w.state, 'retired')), [VERSION_A])
+  assert.deepEqual(await retireRequest(w, { op: 'release', version_id: VERSION_A }), {
+    ok: true,
+    released: true,
+  })
+  assert.deepEqual(await readdir(join(w.state, 'retired')), [])
+})
+
+test('the retire socket answers retire and release only', async (t) => {
+  const w = await openWorld(t)
+  for (const body of [
+    { op: 'start', run_id: runId(54), route: 'claude', kind: 'plain' },
+    { op: 'stop', run_id: runId(54) },
+    { op: 'close' },
+    { op: 'drain', wait_ms: 0 },
+    { op: 'status' },
+    { op: 'retire', version_id: 'not-a-version' },
+  ]) {
+    assert.deepEqual(await retireRequest(w, body), { ok: false, error: 'invalid_request' })
+  }
+  assert.equal((await w.request(['status'])).answer.open, true)
 })
