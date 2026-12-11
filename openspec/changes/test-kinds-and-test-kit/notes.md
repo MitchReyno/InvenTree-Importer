@@ -2989,3 +2989,7 @@ So 6.3 stays ticked, as a rule check added at the lowest level whose inputs are 
    - **Disposition: not blocking.** The stub and `LOT_PAGE` came over unchanged from main, and main's envelope test reaches them the same way.
    - **What the new test checks does not depend on them.** Real revisions add at most 2 bytes per reading: 99 short readings cost about 19.9 KB against the 24 KiB budget, and about 47 KB under `m10`.
    - **Tracked.** Filed as #768 (Testing, Low), with `TODO(#768)` at the stub.
+
+### PR-F review round 12 (GPT-6.2 Sol, on `5d39d01b7`)
+
+No new blocking findings, so the review is clean. The commit that ticks 6.4 changes only `tasks.md` and `notes.md`.

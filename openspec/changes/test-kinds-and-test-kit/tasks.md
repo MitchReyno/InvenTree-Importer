@@ -408,7 +408,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 6.3 Push down the rule checks found while splitting, each with its paired mutation evidence.
 
-- [ ] 6.4 Independent exact-head review; fix and re-review until clean.
+- [x] 6.4 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 6.5 CI green; merge.
 
