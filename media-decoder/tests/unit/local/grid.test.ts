@@ -5,7 +5,13 @@ import { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
 import { decode } from '../../../src/decode.ts'
 import { renderGrid } from '../../../src/grid.ts'
 import type { GridInput, GridResult } from '../../../src/decoder-protocol.ts'
-import { fixtureBytes, parityFixtures, rgbRaster, sha, type GridFixture } from '../../support/parity.ts'
+import {
+  fixtureBytes,
+  parityFixtures,
+  rgbRaster,
+  sha,
+  type GridFixture,
+} from '../../support/parity.ts'
 
 /** grid.py's default preview width. */
 const SCRIPT_DEFAULT_WIDTH = 1000
