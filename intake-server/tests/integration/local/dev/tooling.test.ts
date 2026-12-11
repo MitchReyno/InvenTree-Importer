@@ -12,13 +12,12 @@ import {
   existsSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 
 import { DOCKER_NOT_RUNNING_STATUS } from '#/dev/docker-cli.ts'
+import { FIXTURES, PACKAGE_ROOT } from '../../../support/paths.ts'
 
-const directoryOfTest = fileURLToPath(new URL('.', import.meta.url))
 const owned = { 'bench-intake.owner': 'inventree-dev' }
 const legacy = {
   Names: 'bench-intake-dev-pg',
@@ -62,7 +61,7 @@ function harness() {
   const fakeDocker = resolve(root, 'docker.ts')
   const calls = resolve(root, 'calls.jsonl')
   const scenarioFile = resolve(root, 'scenario.json')
-  copyFileSync(resolve(directoryOfTest, 'fixtures/docker.ts'), fakeDocker)
+  copyFileSync(join(FIXTURES, 'docker.ts'), fakeDocker)
   chmodSync(fakeDocker, 0o700)
   const legacyState = JSON.stringify({ admin: 'e'.repeat(48), migrator: 'f'.repeat(48) })
   writeFileSync(resolve(directory, 'postgres.json'), legacyState, { mode: 0o600 })
@@ -72,22 +71,18 @@ function harness() {
   ) => {
     writeFileSync(scenarioFile, JSON.stringify(scenario))
     writeFileSync(calls, '')
-    return spawnSync(
-      process.execPath,
-      [resolve(directoryOfTest, '../../../../scripts/dev-services.cjs'), action],
-      {
-        encoding: 'utf8',
-        env: {
-          PATH: process.env.PATH,
-          DOCKER_BIN: fakeDocker,
-          INTAKE_ENV_FILE: '',
-          INTAKE_FIXTURE_CALLS: calls,
-          INTAKE_FIXTURE_SCENARIO: scenarioFile,
-          ...env,
-        },
-        timeout: 20000,
+    return spawnSync(process.execPath, [join(PACKAGE_ROOT, 'scripts/dev-services.cjs'), action], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        DOCKER_BIN: fakeDocker,
+        INTAKE_ENV_FILE: '',
+        INTAKE_FIXTURE_CALLS: calls,
+        INTAKE_FIXTURE_SCENARIO: scenarioFile,
+        ...env,
       },
-    )
+      timeout: 20000,
+    })
   }
   const recorded = () =>
     readFileSync(calls, 'utf8')

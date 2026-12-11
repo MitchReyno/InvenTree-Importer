@@ -218,7 +218,7 @@ Rejected: a separate bounded delivery for cancelled VM turns. It would need its 
 
 ### A table of its own, written just after settlement
 
-A new migration, `NNNN_agent_session_raw_output.sql` with the next free number chosen when PR-B is written (`0067` at the time of planning; `tests/migration-names.test.ts` refuses a shared number), adds `agent_session_raw_output`:
+A new migration, `NNNN_agent_session_raw_output.sql` with the next free number chosen when PR-B is written (`0067` at the time of planning; `tests/unit/local/operations/migration-names.test.ts` refuses a shared number), adds `agent_session_raw_output`:
 
 - key: `attempt_id` and `turn_count`. No foreign key to `agent_session`: its key-share lock on the session row, held until the store commits, would make the next turn's settlement (`FOR UPDATE` on that row) wait on a store. The insert checks the session exists instead, sessions are never deleted, and the sweep removes every row after 14 days;
 - `provider`;

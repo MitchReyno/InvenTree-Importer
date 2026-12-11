@@ -3,10 +3,9 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { PACKAGE_ROOT } from '../../../support/paths.ts'
 
-const PACKAGE_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const SCRIPT = join(PACKAGE_ROOT, 'scripts/build-guest.cjs')
 const BUILD_MS = 60_000
 

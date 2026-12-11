@@ -3,20 +3,72 @@
 
 const { readdir } = require('node:fs/promises')
 const { spawn } = require('node:child_process')
-const { resolve } = require('node:path')
+const { existsSync } = require('node:fs')
+const { join, relative, resolve, sep } = require('node:path')
 const { developmentAdmin } = require('#/dev/pg-identity.ts')
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
 
-async function testFiles(directory) {
-  const entries = await readdir(resolve(__dirname, '..', directory), { withFileTypes: true })
-  return entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
-    .map((entry) => `${directory}/${entry.name}`)
-    .sort()
+const PACKAGE = resolve(__dirname, '..')
+
+/** Every test file of one tier, `tests/<kind>/<tier>/**`, as package-relative paths in order. */
+async function tierFiles(tier) {
+  const kinds = await readdir(join(PACKAGE, 'tests'), { withFileTypes: true })
+  const files = []
+  for (const kind of kinds) {
+    const directory = join('tests', kind.name, tier)
+    if (!kind.isDirectory() || !existsSync(join(PACKAGE, directory))) {
+      continue
+    }
+    const entries = await readdir(join(PACKAGE, directory), {
+      recursive: true,
+      withFileTypes: true,
+    })
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith('.test.ts')) {
+        files.push(relative(PACKAGE, join(entry.parentPath, entry.name)).split(sep).join('/'))
+      }
+    }
+  }
+  return files.sort()
+}
+
+const SUITES = {
+  retention: 'tests/integration/pg/media/media.test.ts',
+  renditions: 'tests/integration/pg/media/media-renditions.test.ts',
+  backfill: 'tests/integration/pg/media/media-backfill.test.ts',
+  inputs: 'tests/integration/pg/media/media-input-scopes.test.ts',
+  research: 'tests/integration/pg/research/research.test.ts',
+  'research-processing': 'tests/system/process/research/research-processing.test.ts',
+  executor: 'tests/functional/pg/media/media-executor.test.ts',
+  browser: 'tests/fixtures/media-browser.ts',
+  startup: 'tests/functional/pg/media/media-startup-authority.test.ts',
+  'all-pg': null,
+  'all-process': null,
+  'processing-browser': 'tests/fixtures/processing-browser.ts',
+}
+
+/** The files a suite runs. Serial process tests run after the parallel ones. */
+async function suiteFiles(suite) {
+  if (!Object.hasOwn(SUITES, suite)) {
+    throw new Error('unknown_media_pg_suite')
+  }
+  if (suite === 'all-pg') {
+    return tierFiles('pg')
+  }
+  if (suite === 'all-process') {
+    return [...(await tierFiles('process')), ...(await tierFiles('serial'))]
+  }
+  return [SUITES[suite]]
 }
 
 /** Reuses retained helper credentials silently. Never starts, stops or migrates a service. */
 async function main() {
+  // `--list <suite>` prints the suite's files and runs nothing.
+  if (process.argv[2] === '--list') {
+    const listed = await suiteFiles(process.argv[3] ?? 'retention')
+    process.stdout.write(`${listed.join('\n')}\n`)
+    return
+  }
   const settings = await developmentEnvironment(resolve(__dirname, '../..'))
   const url = await developmentAdmin({ INTAKE_DEV_STATE: settings.INTAKE_DEV_STATE })
   const environment = {
@@ -30,42 +82,18 @@ async function main() {
     }
   }
   const suite = process.argv[3] ?? 'retention'
-  const suites = {
-    retention: 'tests/pg/media.test.ts',
-    renditions: 'tests/pg/media-renditions.test.ts',
-    backfill: 'tests/pg/media-backfill.test.ts',
-    inputs: 'tests/pg/media-input-scopes.test.ts',
-    research: 'tests/pg/research.test.ts',
-    'research-processing': 'tests/process/research-processing.test.ts',
-    executor: 'tests/pg/media-executor.test.ts',
-    browser: 'tests/fixtures/media-browser.ts',
-    startup: 'tests/pg/media-startup-authority.test.ts',
-    'all-pg': 'tests/pg',
-    'all-process': 'tests/process',
-    'processing-browser': 'tests/fixtures/processing-browser.ts',
-  }
-  if (!Object.hasOwn(suites, suite)) {
-    throw new Error('unknown_media_pg_suite')
-  }
   const selectedPattern = process.argv[2]
   const testOptions = selectedPattern ? ['--test-name-pattern', selectedPattern] : []
   const browserSuite = suite === 'browser' || suite === 'processing-browser'
-  let files = [suites[suite]]
-  if (suite === 'all-pg' || suite === 'all-process') {
-    files = await testFiles(suites[suite])
-    if (suite === 'all-process') {
-      // Serial-only process tests live one level down and run after the rest.
-      files.push(...(await testFiles(`${suites[suite]}/serial`)))
-    }
-    if (files.length === 0) {
-      throw new Error('owned_pg_test_suite_empty')
-    }
+  const files = await suiteFiles(suite)
+  if (files.length === 0) {
+    throw new Error('owned_pg_test_suite_empty')
   }
   const childArguments = browserSuite
     ? [require.resolve('tsx/cli'), ...files]
     : [require.resolve('tsx/cli'), '--test', '--test-concurrency=1', ...testOptions, ...files]
   const child = spawn(process.execPath, childArguments, {
-    cwd: resolve(__dirname, '..'),
+    cwd: PACKAGE,
     env: environment,
     stdio: 'inherit',
   })

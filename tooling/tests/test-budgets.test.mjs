@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -100,6 +100,29 @@ test('an enforced budget fails a file over it', () => {
   const budgets = { ...NO_BUDGETS, perFileSeconds: { unit: 0.1 }, enforced: ['file:unit'] }
   const result = evaluate(files, {}, budgets, [])
   assert.equal(result.violations.length, 1)
+})
+
+test("a package's enforced budget fails its own file over it, and no other package's", () => {
+  const files = readJunit(JUNIT, 'intake-server')
+  const own = {
+    ...NO_BUDGETS,
+    perFileSeconds: { unit: 0.1 },
+    enforced: ['file:intake-server:unit'],
+  }
+  assert.equal(evaluate(files, {}, own, []).violations.length, 1)
+  const other = { ...NO_BUDGETS, perFileSeconds: { unit: 0.1 }, enforced: ['file:frontend:unit'] }
+  const result = evaluate(files, {}, other, [])
+  assert.deepEqual(result.violations, [])
+  assert.match(result.notices[0], /\(report only\)/)
+})
+
+test('the enforced unit budget covers the moved packages, not the frontend yet', () => {
+  const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
+  assert.deepEqual(budgets.enforced, [
+    'file:intake-server:unit',
+    'file:contracts:unit',
+    'file:media-decoder:unit',
+  ])
 })
 
 test('an allow entry with its issue keeps an enforced file from failing', () => {
@@ -322,4 +345,12 @@ test('a missing elapsed file is reported as missing, not thrown', () => {
   const missing = join(tmpdir(), `no-elapsed-${process.pid}.json`)
   const { data } = run(['--elapsed-file', missing])
   assert.deepEqual(data.missing, [missing])
+})
+
+test('every allow entry names a file that exists and the issue that tracks it', () => {
+  const allow = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/allow.json'), 'utf8'))
+  for (const entry of allow) {
+    assert.ok(existsSync(join(ROOT, entry.file)), entry.file)
+    assert.ok(Number.isInteger(entry.issue) && entry.issue > 0, entry.file)
+  }
 })

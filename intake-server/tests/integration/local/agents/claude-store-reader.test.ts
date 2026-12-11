@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import type { Worker } from 'node:worker_threads'
 import { credentialStore } from '#/agents/shared-vm/claude-credential.ts'
 import { claudeStoreReader } from '#/agents/shared-vm/claude-store-reader.ts'
+import { FIXTURES, PACKAGE_ROOT } from '../../../support/paths.ts'
 
 const TOKEN = 'sk-ant-oat01-storeReaderCanary0123456789'
 
@@ -85,8 +86,8 @@ test('a process with a stalled read still exits, termination pending', async () 
   const started = performance.now()
   const { stdout } = await promisify(execFile)(
     process.execPath,
-    ['--import', 'tsx', join(import.meta.dirname, 'fixtures', 'claude-store-stall.ts')],
-    { cwd: join(import.meta.dirname, '..'), timeout: 10_000 },
+    ['--import', 'tsx', join(FIXTURES, 'claude-store-stall.ts')],
+    { cwd: PACKAGE_ROOT, timeout: 10_000 },
   )
   assert.equal(stdout.trim(), 'claude_store_read_abandoned')
   assert.ok(performance.now() - started < 10_000)

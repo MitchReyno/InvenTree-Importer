@@ -27,7 +27,10 @@ for (const mode of ['normal', 'web-fetch-agent', 'skills-enabled', 'extra-tool',
       'propose_lot',
       'regroup',
     ]
-    await writeFile(path, await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url)))
+    await writeFile(
+      path,
+      await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url)),
+    )
     await writeFile(join(root, 'fake-session.json'), JSON.stringify({ mode, log, tools }))
     const signal = AbortSignal.timeout(5000)
     const child = new AgentChild(process.execPath, [path], root, {}, signal)
@@ -56,7 +59,10 @@ for (const mode of ['normal', 'web-fetch-agent', 'skills-enabled', 'extra-tool',
 test('a CLI that ends before answering admission is reported as ended, not as a refusal', async () => {
   const root = await mkdtemp(join(tmpdir(), 'claude-admission-'))
   const path = join(root, 'provider.cjs')
-  await writeFile(path, await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url)))
+  await writeFile(
+    path,
+    await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url)),
+  )
   await writeFile(join(root, 'fake-session.json'), JSON.stringify({ mode: 'normal', tools: [] }))
   const signal = AbortSignal.timeout(5000)
   // No transcript was kept for this session, so the CLI can't resume it.

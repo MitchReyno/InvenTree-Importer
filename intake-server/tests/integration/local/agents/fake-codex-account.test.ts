@@ -8,8 +8,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { FIXTURES } from '../../../support/paths.ts'
 
-const FAKE = join(import.meta.dirname, 'fixtures', 'session-agent.cjs')
+const FAKE = join(FIXTURES, 'session-agent.cjs')
 
 async function accountOf(auth: string | undefined) {
   const home = await mkdtemp(join(tmpdir(), 'fake-codex-home-'))

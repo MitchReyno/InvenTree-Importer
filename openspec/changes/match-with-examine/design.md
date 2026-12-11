@@ -86,7 +86,7 @@ It reads in a read-only transaction, takes no Match lock, and returns the questi
 
 Every path that opens a question calls it in the same transaction: a search settling a new question (`settle.ts`), an amendment's question (`identity-work.ts`) and Change (`reopenMatch`). `match-something-else-follow-ups` adds a follow-up reply's reopen. A question kept by an equivalent search keeps its item, since its pins are unchanged.
 
-- A finished lead wakes for it through the existing sweep, which already resumes `finished` sessions with unread items (`tests/pg/stage-outputs.test.ts`). No new wake path is needed.
+- A finished lead wakes for it through the existing sweep, which already resumes `finished` sessions with unread items (`tests/integration/pg/processing/stage-outputs.test.ts`). No new wake path is needed.
 - The lead batches all pending items in one turn, as the board says ("in one turn for the batch").
 - An `operator_only` item invites advice only.
 - Questions that Research owns send nothing (PM-2).

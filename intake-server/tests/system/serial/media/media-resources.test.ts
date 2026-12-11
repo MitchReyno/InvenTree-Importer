@@ -81,7 +81,7 @@ async function newContainerEvents(before: DockerEvent[]) {
 
 async function retainReceipt(receipt: unknown) {
   receipts.push(receipt)
-  const path = fileURLToPath(new URL('../../../../.amp/in/artifacts/', import.meta.url))
+  const path = fileURLToPath(new URL('../../../../../.amp/in/artifacts/', import.meta.url))
   await mkdir(path, { recursive: true })
   await writeFile(
     path + '/T05-decoder-resource-receipt.json',

@@ -46,6 +46,7 @@ import {
 import { configureReadTarget } from '#/inventory/read-target.ts'
 import { inventoryTransport, withoutEcho } from '#/inventory/transport.ts'
 import { clientLevel } from '../../../support/client-level.ts'
+import { PACKAGE_ROOT } from '../../../support/paths.ts'
 
 const ENVIRONMENT_TOKEN = 'environment-token-synthetic'
 // Planted so every response and log line can be searched for it.
@@ -550,7 +551,7 @@ test('the server refuses to start through a planted link to another store', asyn
   await symlink(elsewhere, join(shared, 'secrets'))
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
   const child = spawn(process.execPath, ['--import', tsx, 'src/main.ts'], {
-    cwd: new URL('..', import.meta.url),
+    cwd: PACKAGE_ROOT,
     env: {
       PATH: process.env.PATH,
       INTAKE_ORIGIN: 'http://127.0.0.1:4336',
@@ -1122,7 +1123,7 @@ test('the server refuses to start with a saved token other users can read, witho
   await chmod(join(directory, CREDENTIAL_FILE), 0o644)
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
   const child = spawn(process.execPath, ['--import', tsx, 'src/main.ts'], {
-    cwd: new URL('..', import.meta.url),
+    cwd: PACKAGE_ROOT,
     env: {
       PATH: process.env.PATH,
       INTAKE_ORIGIN: 'http://127.0.0.1:4335',

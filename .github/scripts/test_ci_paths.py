@@ -868,9 +868,9 @@ INTAKE_TYPECHECKS = [
 SOURCE_AUDITS = "pnpm --filter @invimport/intake-server test:policy"
 # The source audits the static-only typecheck job must keep running.
 REQUIRED_AUDITS = {
-    "tests/event-kinds.test.ts",
-    "tests/session-failures.test.ts",
-    "tests/capture-boundaries.test.ts",
+    "tests/policy/local/live/event-kinds.test.ts",
+    "tests/policy/local/agents/session-failures.test.ts",
+    "tests/policy/local/capture/capture-boundaries.test.ts",
 }
 
 
@@ -998,8 +998,8 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
 
     def test_a_policy_script_missing_an_audit_is_caught(self):
-        script = "tsx --test 'tests/policy/**/*.test.ts' tests/event-kinds.test.ts tests/capture-boundaries.test.ts"
-        self.assertEqual(missing_audits(script), ["tests/session-failures.test.ts"])
+        script = "tsx --test 'tests/policy/local/live/*.test.ts' 'tests/policy/local/capture/*.test.ts'"
+        self.assertEqual(missing_audits(script), ["tests/policy/local/agents/session-failures.test.ts"])
 
     @needs_typescript
     def test_classifier_loads_the_pinned_compiler(self):

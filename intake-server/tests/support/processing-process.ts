@@ -43,7 +43,7 @@ export async function processingProcess() {
     )
     output = ''
     diagnostic = ''
-    child = spawn(process.execPath, ['--import', 'tsx', 'tests/process/processing-worker.ts'], {
+    child = spawn(process.execPath, ['--import', 'tsx', 'tests/support/workers/processing-worker.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
         PATH: process.env.PATH,

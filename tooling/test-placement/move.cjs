@@ -144,8 +144,8 @@ function kindOf(pkg, tier, capabilities, source, supportReachesEffect) {
 const OVERRIDES = new Map([
   // Its only `src` reference is a dynamic import; it reads a recorded fixture.
   ['contracts/tests/capture-intent.test.ts', { kind: 'contract' }],
-  // An in-memory lead against fakes; `world.inject` is its own fake, not the HTTP app.
-  ['intake-server/tests/synthetic-lead.test.ts', { kind: 'unit' }],
+  // Its checkpoint is a real file in a temporary directory; `world.inject` is its own fake.
+  ['intake-server/tests/synthetic-lead.test.ts', { kind: 'integration' }],
   // Tests the test-support helper itself, which no `src` area owns.
   ['intake-server/tests/owned-resources.test.ts', { area: 'support' }],
 ])
@@ -207,26 +207,45 @@ function moves() {
 // A relative path literal: `'./x'`, `"../x"`, or a template without substitutions.
 const RELATIVE_LITERAL = /(['"`])(\.\.?\/[^'"`$\n]*)\1/g
 
+// A template's relative directory before its first substitution: `` `../fixtures/${name}` ``.
+const TEMPLATE_DIRECTORY = /`(\.\.?\/[^`$\n]*\/)(?=\$\{)/g
+
 /**
- * Rewrites each relative path literal in a moved file that names an existing file or directory
- * from the file's old location, so it names the same target from the new one.
+ * The path that names, from `newFile`, what `path` named from `oldFile` before the move, or
+ * null when it is not a location: a path naming nothing that exists inside the package's tests
+ * is test data. One leaving them, such as generated output, is a location that may not exist yet.
+ */
+function relocate(path, oldFile, newFile, movedTo) {
+  const oldTarget = resolve(dirname(join(ROOT, oldFile)), path)
+  const tests = join(ROOT, oldFile.split('/')[0], 'tests')
+  const insideTests = oldTarget === tests || oldTarget.startsWith(`${tests}/`)
+  if (!existsSync(oldTarget) && insideTests) {
+    return null
+  }
+  const oldRelative = relative(ROOT, oldTarget).split('\\').join('/')
+  const target = movedTo.get(oldRelative) ?? oldRelative
+  let next = posix.relative(posix.dirname(newFile), target)
+  if (!next.startsWith('.')) {
+    next = `./${next}`
+  }
+  if (path.endsWith('/') && !next.endsWith('/')) {
+    next += '/'
+  }
+  return next
+}
+
+/**
+ * Rewrites each relative path literal, and each template's relative directory, in a moved file
+ * so it names from the new location what it named from the old one.
  */
 function rewriteRelativePaths(text, oldFile, newFile, movedTo) {
-  return text.replace(RELATIVE_LITERAL, (literal, quote, path) => {
-    const oldTarget = resolve(dirname(join(ROOT, oldFile)), path)
-    if (!existsSync(oldTarget)) {
-      return literal
-    }
-    const oldRelative = relative(ROOT, oldTarget).split('\\').join('/')
-    const target = movedTo.get(oldRelative) ?? oldRelative
-    let next = posix.relative(posix.dirname(newFile), target)
-    if (!next.startsWith('.')) {
-      next = `./${next}`
-    }
-    if (path.endsWith('/') && !next.endsWith('/')) {
-      next += '/'
-    }
-    return `${quote}${next}${quote}`
+  const literals = text.replace(RELATIVE_LITERAL, (literal, quote, path) => {
+    const next = relocate(path, oldFile, newFile, movedTo)
+    return next === null ? literal : `${quote}${next}${quote}`
+  })
+  return literals.replace(TEMPLATE_DIRECTORY, (prefix, path) => {
+    const next = relocate(path, oldFile, newFile, movedTo)
+    return next === null ? prefix : `\`${next}`
   })
 }
 

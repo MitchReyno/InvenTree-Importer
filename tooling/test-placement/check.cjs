@@ -56,21 +56,21 @@ const PACKAGES = [
     directory: join(ROOT, 'intake-server'),
     kinds: ['unit', 'integration', 'functional', 'system', 'policy'],
     tiers: ['local', 'pg', 'process', 'serial'],
-    legacyLayout: true,
+    legacyLayout: false,
   },
   {
     name: 'contracts',
     directory: join(ROOT, 'contracts'),
     kinds: ['contract', 'unit', 'policy', 'integration'],
     tiers: ['local'],
-    legacyLayout: true,
+    legacyLayout: false,
   },
   {
     name: 'media-decoder',
     directory: join(ROOT, 'media-decoder'),
     kinds: ['unit', 'integration', 'policy'],
     tiers: ['local'],
-    legacyLayout: true,
+    legacyLayout: false,
   },
 ]
 
@@ -458,14 +458,26 @@ const TEST_LIKE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
 
 /**
  * A package script's file glob as a regular expression over package-relative paths. As in Node's
- * glob and the shell, a wildcard does not match a name that starts with a dot.
+ * glob and the shell, a wildcard does not match a name that starts with a dot. `!(x)` matches
+ * what `x` would not, within one segment, as Node's glob does.
  */
 function globPattern(glob) {
+  return new RegExp(`^${globSource(glob)}$`)
+}
+
+function globSource(glob) {
   let pattern = ''
   for (let index = 0; index < glob.length; index += 1) {
     const char = glob[index]
     const segmentStart = index === 0 || glob[index - 1] === '/'
-    if (glob.startsWith('**/', index)) {
+    if (glob.startsWith('!(', index)) {
+      const close = glob.indexOf(')', index)
+      const slash = glob.indexOf('/', close)
+      const rest = glob.slice(close + 1, slash === -1 ? glob.length : slash)
+      const excluded = globSource(glob.slice(index + 2, close) + rest)
+      pattern += `(?!${excluded}(?:/|$))${segmentStart ? '(?!\\.)' : ''}[^/]*?`
+      index = close
+    } else if (glob.startsWith('**/', index)) {
       pattern += '(?:(?!\\.)[^/]*/)*'
       index += 2
     } else if (char === '*') {
@@ -474,7 +486,7 @@ function globPattern(glob) {
       pattern += char.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
     }
   }
-  return new RegExp(`^${pattern}$`)
+  return pattern
 }
 
 // The CI script that runs each tier's tests.
@@ -487,7 +499,16 @@ const TIER_SCRIPTS = {
 
 // The package scripts CI runs: `test` in the fast job, the rest in the Intake database jobs.
 // `tooling/tests/test-placement.test.mjs` checks each is named in a workflow.
-const CI_TEST_SCRIPTS = ['test', 'test:pg', 'test:process:parallel', 'test:process:serial']
+const CI_TEST_SCRIPTS = [
+  'test',
+  'test:deep',
+  'test:pg',
+  'test:process:parallel',
+  'test:process:serial',
+]
+
+// A deep test is too slow for the local loop: CI runs it through `test:deep`, and `test` leaves it out.
+const DEEP_TEST = /\.deep\.test\.ts$/
 
 /** The test files each script CI runs selects, as patterns over package-relative paths. */
 function collectedPatterns(directory) {
@@ -567,7 +588,8 @@ function checkPackage(pkg, capabilitiesOf, report) {
     }
     // A placed file runs in its tier's CI job and no other.
     const runBy = patterns ? collectors(patterns, relativeFile) : []
-    if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === TIER_SCRIPTS[tier])) {
+    const collector = DEEP_TEST.test(relativeFile) ? 'test:deep' : TIER_SCRIPTS[tier]
+    if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === collector)) {
       report.add('wrong-tier-script', relativeFile)
     }
     // A local file may import the driver to stub it; reaching database support needs a server.
@@ -649,9 +671,11 @@ function checkPackages(packages = PACKAGES, { frontend = packages === PACKAGES }
  * `--import` paths made absolute, so a fixture can run exactly as the script does.
  */
 function scriptRunnerArguments(script, packageDirectory, files) {
-  // Optional `${VAR:+...}` arguments (CI reporters) are left out, as an unset variable would.
+  // Optional `${VAR:+...}` arguments (CI reporters) are left out, and `${VAR:-default}` takes its
+  // default, as with the variable unset.
   const tokens = script
     .replace(/\$\{[A-Z_]+:\+[^}]*\}/g, ' ')
+    .replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1')
     .trim()
     .split(/\s+/)
   if (tokens[0] === 'tsx' || tokens[0] === 'node') {

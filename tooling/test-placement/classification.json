@@ -2042,7 +2042,7 @@
   },
   {
     "from": "intake-server/tests/synthetic-lead.test.ts",
-    "kind": "unit",
+    "kind": "integration",
     "tier": "local",
     "area": "agents"
   },

@@ -114,7 +114,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - app-settings "A provider that lists no models for its sign-in" and "Models listed from each provider" (the stored row and source).
 
 - TDD approach:
-  - Baseline: `intake-server/tests/shared-vm-credential.test.ts`, the Codex login tests and the model-catalogue tests pass.
+  - Baseline: `intake-server/tests/unit/local/agents/shared-vm-credential.test.ts`, the Codex login tests and the model-catalogue tests pass.
   - RED: add failing tests for the cases in 2.2. They fail because the commands don't exist.
   - GREEN: implement until they pass, with the existing tests unchanged.
 

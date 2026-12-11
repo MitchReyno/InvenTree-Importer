@@ -13,6 +13,7 @@ import {
   stopSummary,
   type StopReport,
 } from '#/media/stop-report.ts'
+import { PACKAGE_ROOT } from '../../../support/paths.ts'
 
 /** C0, DEL and C1 controls: none may reach the terminal raw in a summary line. */
 const RAW_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
@@ -460,7 +461,7 @@ test(
       [],
       {
         execArgv: ['--import', 'tsx'],
-        cwd: fileURLToPath(new URL('..', import.meta.url)),
+        cwd: PACKAGE_ROOT,
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         env: { PATH: process.env.PATH },
       },

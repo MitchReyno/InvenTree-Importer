@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { AgentChild } from '#/agents/child.ts'
 import {
   CLAUDE_CATALOG_ARGS,
@@ -13,8 +13,9 @@ import { CatalogReadError, claudeCliModels, codexModels } from '#/agents/model-c
 import { hostClaudeApiReader, hostCodexApiReader } from '#/agents/model-catalog/readers.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
+import { FIXTURES } from '../../../support/paths.ts'
 
-const fakeCli = resolve(import.meta.dirname, 'fixtures/model-catalog-cli.cjs')
+const fakeCli = join(FIXTURES, 'model-catalog-cli.cjs')
 
 async function frames(log: string) {
   return (await readFile(log, 'utf8'))

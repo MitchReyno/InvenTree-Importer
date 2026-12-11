@@ -38,7 +38,10 @@ async function harness(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'session-effort-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'provider.cjs')
-  const source = await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url), 'utf8')
+  const source = await readFile(
+    new URL('../../../fixtures/session-agent.cjs', import.meta.url),
+    'utf8',
+  )
   await writeFile(executable, '#!/usr/bin/env node\n' + source)
   await chmod(executable, 0o755)
   // Every app tool call succeeds with nothing to report.
