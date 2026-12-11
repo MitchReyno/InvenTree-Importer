@@ -15,7 +15,15 @@ const TIME_FIELD = /(?:_at|^at|_since|_time)$/
 const DIGEST_FIELD = /sha256|digest/
 
 /** Arrays whose order the server sets from what a test can't pin (random IDs); compared as sets. */
-const UNORDERED = new Set(['jobs', 'sessions', 'work', 'proposals', 'questions', 'batch_steps'])
+const UNORDERED = new Set([
+  'jobs',
+  'sessions',
+  'work',
+  'proposals',
+  'questions',
+  'batch_steps',
+  'memberOrder',
+])
 
 type Captured = {
   ids: Record<string, string>
@@ -111,6 +119,10 @@ export function fixtureShape(captured: unknown) {
   const sorted = (value: unknown, key = ''): unknown => {
     if (Array.isArray(value)) {
       const items = value.map((item) => sorted(item, key))
+      // A recorded member order: the anchor first, the tied peers after it as a set.
+      if (key === 'jobs' && items.length > 1 && items.every((item) => typeof item === 'string')) {
+        return [items[0], ...items.slice(1).sort(byJson)]
+      }
       if (key === 'lots' && items.length > 1 && isGroupLot(items[0])) {
         // A group's lots: its anchor first, as the server lists them (and the test pins it), then
         // the rest in the order they joined. Lots a claim took together joined at one time and
@@ -142,7 +154,16 @@ export function fixtureShape(captured: unknown) {
  * the same everywhere, and each time keeps its order.
  */
 export function stableFixture(value: unknown): unknown {
-  const ids = new Map<string, string>()
+  // IDs map in their own sorted order, so any order the server sets by ID (tied group peers, by
+  // job ID) holds for the stable IDs too.
+  const ids = new Map(
+    [...new Set(JSON.stringify(value).match(UUID) ?? [])]
+      .sort()
+      .map((id, index) => [
+        id,
+        `00000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, '0')}`,
+      ]),
+  )
   const digests = new Map<string, string>()
   const times: string[] = []
   const collect = (item: unknown, key = '') => {
@@ -171,12 +192,7 @@ export function stableFixture(value: unknown): unknown {
         }
         return digests.get(item)!
       }
-      return item.replace(UUID, (id) => {
-        if (!ids.has(id)) {
-          ids.set(id, `00000000-0000-4000-8000-${(ids.size + 1).toString(16).padStart(12, '0')}`)
-        }
-        return ids.get(id)!
-      })
+      return item.replace(UUID, (id) => ids.get(id)!)
     }
     if (item === null || typeof item !== 'object') {
       return item
@@ -188,19 +204,26 @@ export function stableFixture(value: unknown): unknown {
   return rewrite(value)
 }
 
-/** Fails unless every view of a group in the capture lists its lots in the same order. */
+/**
+ * Fails unless every view of a group lists its lots in the order the server sorts its members by
+ * (`group-members.ts`: the anchor, then join time, then job ID), as the capture recorded it from
+ * the database (`memberOrder`).
+ */
 export function sameGroupOrder(captured: unknown, name: string) {
-  const byGroup = new Map<string, string[]>()
+  const recorded = (captured as { memberOrder?: { attempt: string; jobs: string[] }[] }).memberOrder
+  if (!recorded) {
+    return
+  }
   for (const order of groupLotOrders(captured)) {
-    // One group's lots are its lot jobs, whose IDs no other group shares.
-    const key = [...order].sort().join(',')
-    const seen = byGroup.get(key)
+    const group: { attempt: string; jobs: string[] } | undefined = recorded.find(
+      (entry) => [...entry.jobs].sort().join(',') === [...order].sort().join(','),
+    )
+    assert.ok(group, `${name}.json: a view lists lots no group has`)
     assert.deepEqual(
       order,
-      seen ?? order,
+      group.jobs,
       `${name}.json: a view lists the group's lots in another order`,
     )
-    byGroup.set(key, order)
   }
 }
 

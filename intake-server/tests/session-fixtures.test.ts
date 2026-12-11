@@ -32,3 +32,32 @@ test('the drift check fails a fixture whose held lot names an unrelated lot', as
   lot.lot_id = randomUUID()
   assert.notDeepEqual(fixtureShape(fixture), fixtureShape(await stored()))
 })
+
+test('the drift check fails a fixture whose views swap the two peers after the anchor', async () => {
+  const fixture = await stored()
+  const swapped = JSON.parse(JSON.stringify(fixture)) as unknown
+  let views = 0
+  // Every group lot list in the capture: the list's rows and the history's attempts.
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) {
+      const lots = value as Lot[]
+      if (
+        lots.length === 3 &&
+        lots.every(
+          (lot) =>
+            typeof lot === 'object' && lot !== null && 'job_id' in lot && 'membership' in lot,
+        )
+      ) {
+        ;[lots[1], lots[2]] = [lots[2], lots[1]]
+        views += 1
+      }
+      value.forEach(visit)
+    } else if (value !== null && typeof value === 'object') {
+      Object.values(value).forEach(visit)
+    }
+  }
+  visit(swapped)
+  assert.ok(views >= 2, `swapped ${views} views`)
+  assert.doesNotThrow(() => sameGroupOrder(fixture, 'stored'))
+  assert.throws(() => sameGroupOrder(swapped, 'swapped'), /another order/)
+})

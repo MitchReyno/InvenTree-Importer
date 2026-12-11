@@ -1826,3 +1826,17 @@ The two negative drift tests stand in for mutations of the stored fixture.
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 21 (at ceb28117)
+
+Three Medium findings, from this change or its interaction with current `origin/main`; no runtime change.
+
+### Findings and decisions
+
+1. **Migration number.** Merged `origin/main`, which added `0072_fourth_effects_attribution.sql` and `0073_fourth_link_recovery.sql`, so this branch's crash-streak migration is now `0074_crash_streak.sql`, after main's last, with every reference updated (README rollout, design.md, tasks.md, `agents/ARCHITECTURE.md`, the schema comment, two test comments). `tests/migration-names.test.ts` passes on the merged tree. The merge had no conflicts; in this area, main changed the runner's raw output capture (`session-runner.ts`) and the worker's start (`session-worker-main.ts`), and the crash-streak start check and its `session_role_grants_stale` code are intact there. Contracts regenerate unchanged; both typechecks pass.
+2. **Peer order.** Each capture now records each group's members in the order the server sorts them (`memberOrder`, read from the database: the anchor, then join time, then job ID, as `group-members.ts` orders them), and `sameGroupOrder` checks every view of a group in the capture (the list's rows and the history's attempts) against it, on the fresh capture and on the stored file. Stable IDs are now assigned in the raw IDs' own sorted order, so an order the server sets by job ID holds for the stable IDs too. The fixtures were regenerated; they now hold an order the server can emit. The cross-run comparison still keeps the anchor first and compares tied peers as a set. A negative test swaps the two peers after the anchor in every view of the held-lot capture: it fails.
+3. **Spec.** The group-lot pill and every-lot-held scenarios now apply to a session a message can still continue. A new scenario says a held lot of a stopped group reads Waiting on Match in every view while its card advises Start fresh, refused while Match holds the lot.
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

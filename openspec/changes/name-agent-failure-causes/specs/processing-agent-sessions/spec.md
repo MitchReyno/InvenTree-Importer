@@ -306,13 +306,19 @@ Every surface that says how a session continues SHALL render only the continuati
 
 #### Scenario: A group lot's pill
 
-- **GIVEN** a lot group whose lot Match holds
+- **GIVEN** a lot group whose lot Match holds, whose session a message can still continue
 - **WHEN** the lot's pill is shown from the Processing read and from the session reads
 - **THEN** both read Waiting on Match, and the lot's card says to send the message from a lot still in the session
 
+#### Scenario: A held lot of a stopped group
+
+- **GIVEN** a lot group whose lot Match holds, whose session has reached the crash limit
+- **WHEN** the lot's pill and card are shown from the Processing read, the session list and the history
+- **THEN** each pill reads Waiting on Match, and the card advises Start fresh, refused while Match holds the lot, rather than a message from another lot
+
 #### Scenario: Every lot of a group held
 
-- **GIVEN** a lot group whose every lot Match holds
+- **GIVEN** a lot group whose every lot Match holds, whose session a message can still continue
 - **WHEN** a lot's page or drawer is shown
 - **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 

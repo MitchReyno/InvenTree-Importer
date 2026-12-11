@@ -1079,8 +1079,22 @@ async function captureReads(
     fixture.config as unknown as HeaderReadConfig,
     batchId,
   )
+  // Each group's members in the order the server sorts them (`group-members.ts`), recorded from
+  // the database, so every view's order is checked against it.
+  const members = await fixture.db.pool.query<{ attempt: string; jobs: string[] }>(
+    `SELECT m.attempt_id AS attempt,
+            array_agg(m.job_id::text ORDER BY (m.job_id = a.job_id) DESC, m.joined_at, m.job_id) AS jobs
+       FROM processing_attempt_lot m
+       JOIN processing_attempt a ON a.id = m.attempt_id
+       JOIN processing_job j ON j.id = m.job_id
+      WHERE j.batch_id = $1
+      GROUP BY m.attempt_id
+      ORDER BY m.attempt_id`,
+    [batchId],
+  )
   return {
     ids: { batch: batchId, attempt: attemptId, view: viewJob, ...extra },
+    memberOrder: members.rows,
     // The batch's lots, as Processing labels them.
     batch: {
       id: capture.id,
