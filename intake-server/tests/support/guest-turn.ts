@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from './processing.ts'
 import { pairedCertificates } from './vm-pairing.ts'
 import { lotSession } from './sessions.ts'
@@ -94,17 +94,23 @@ export async function guestTurn(
   const writer = rawOutput
     ? startRawOutputWriter(fixture.runner.pool, AbortSignal.timeout(60_000))
     : undefined
-  const session = runSessionTurn(
-    {
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-      toolUrl: tools.url,
-      drivers: { [runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1']: bridge.driver },
-      ...(writer ? { rawOutputWriter: writer } : {}),
-    },
-    attempt,
-    AbortSignal.timeout(30_000),
+  // Released after the turn that writes through it, and before the fixture.
+  own(async () => {
+    await writer?.close()
+  })
+  const session = ownedTask(own, (signal) =>
+    runSessionTurn(
+      {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+        toolUrl: tools.url,
+        drivers: { [runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1']: bridge.driver },
+        ...(writer ? { rawOutputWriter: writer } : {}),
+      },
+      attempt,
+      AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    ),
   )
   const socket = connect({
     ...(await pairing(join(root, 'bench-guest'))),

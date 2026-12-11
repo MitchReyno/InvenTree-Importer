@@ -345,10 +345,11 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
   let expectedEpoch = 0
   let staleBound = gate.bound(0)
 
+  const steps = runs('frontend/write-gate')
+  let reached = 0
   try {
-    const steps = runs('frontend/write-gate')
-    executedTuples('frontend/write-gate', 'default').add(seed, steps).report()
     for (let step = 0; step < steps; step += 1) {
+      reached = step + 1
       const action = nextInt(7)
       if (action === 0) {
         const id = histories[nextInt(histories.length)]!
@@ -472,6 +473,8 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
     throw new Error(`Seed ${seed} failed after [${log.join(', ')}]: ${String(error)}`, {
       cause: error,
     })
+  } finally {
+    executedTuples('frontend/write-gate', 'default').add(seed, reached).report()
   }
 })
 

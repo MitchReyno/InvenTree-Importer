@@ -81,3 +81,37 @@ export function stoppable(child: ChildProcess, graceMs = STOP_GRACE_MS) {
     }
   }
 }
+
+/** How long a released task gets to settle after it is aborted. */
+const JOIN_MS = 30_000
+
+/**
+ * Starts a task, such as a session turn, owned from its start: once the test ends, its release
+ * aborts the task and waits for it to settle before anything acquired earlier is released. A task
+ * that hasn't settled within `joinMs` throws, which keeps those earlier resources. Its rejection
+ * is observed at once, so a test that fails first reports no unhandled rejection; awaiting the
+ * returned promise still rejects.
+ */
+export function ownedTask<T>(
+  own: Own,
+  start: (signal: AbortSignal) => Promise<T>,
+  joinMs = JOIN_MS,
+): Promise<T> {
+  const abort = new AbortController()
+  const task = start(abort.signal)
+  task.catch(() => {})
+  own(async () => {
+    abort.abort()
+    const joined = await Promise.race([
+      task.then(
+        () => true,
+        () => true,
+      ),
+      delay(joinMs).then(() => false),
+    ])
+    if (!joined) {
+      throw new Error('task_not_joined')
+    }
+  })
+  return task
+}

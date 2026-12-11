@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
@@ -93,10 +93,8 @@ test(
       imageOperations: operations,
     })
     own(() => server.close())
-    await runSessionTurn(
-      { ...batch.deps, toolUrl: server.url },
-      images.attempt_id,
-      new AbortController().signal,
+    await ownedTask(own, (signal) =>
+      runSessionTurn({ ...batch.deps, toolUrl: server.url }, images.attempt_id, signal),
     )
     const review = await readImagesReview(fixture.api.pool, fixture.config, batch.batchId)
     const published = review.proposals.find((proposal) => proposal.lot_id === lot.id)

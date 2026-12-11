@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources, type Own } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
@@ -43,7 +43,7 @@ interface GuestOptions {
   admitMs?: number
 }
 
-/** How long cleanup waits for the relay to exit and for each outstanding turn to settle. */
+/** How long cleanup waits for the relay to exit. */
 const STOP_MS = 30_000
 
 /** Resolves true once `settled` settles, or false after `ms`. */
@@ -130,36 +130,28 @@ async function twoSessions(t: TestContext, guest: GuestOptions) {
     bridge.close()
   })
   startRelay(own, root, port, guest)
-  // Released first: a test that fails while a turn is held stops and joins it before the fixture
-  // whose pool it uses is disposed.
-  const turns = new Set<{ abort: AbortController; turn: Promise<unknown> }>()
-  own(async () => {
-    for (const { abort } of turns) {
-      abort.abort()
-    }
-    const all = Promise.allSettled([...turns].map(({ turn }) => turn))
-    if (!(await within(all, STOP_MS))) {
-      throw new Error('turn_not_joined')
-    }
-  })
-
-  const run = (attemptId: string) => {
-    const abort = new AbortController()
-    const turn = runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/3': bridge.driver },
-        turnCapacity: bridge.turnCapacity,
-      },
-      attemptId,
-      abort.signal,
+  // Each turn is owned from its start, so a failing test stops and joins it before the relay,
+  // the bridge and the fixture whose pool it uses are released.
+  const run = (attemptId: string) =>
+    ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/3': bridge.driver },
+          turnCapacity: bridge.turnCapacity,
+        },
+        attemptId,
+        signal,
+      ),
     )
-    turns.add({ abort, turn })
-    return turn
-  }
 
   return { root, fixture, sessions, run, port }
 }

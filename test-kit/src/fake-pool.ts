@@ -58,9 +58,6 @@ export function fakePool(routes: readonly Route[], { max = 10 }: { max?: number 
 
   const pool = Object.assign(new EventEmitter(), {
     options: { max },
-    get totalCount() {
-      return clients.length
-    },
     query: (text: string | { text: string; values?: unknown[] }, values?: unknown[]) =>
       run('pool', text, values),
     connect: async () => {
@@ -77,6 +74,8 @@ export function fakePool(routes: readonly Route[], { max = 10 }: { max?: number 
     },
     end: async () => undefined,
   })
+  // Defined on the pool itself: `Object.assign` would copy the getter's first value.
+  Object.defineProperty(pool, 'totalCount', { get: () => clients.length })
 
   return { pool: pool as unknown as Pool, queries, unknown, releases, clients }
 }

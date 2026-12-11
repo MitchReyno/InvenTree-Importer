@@ -111,6 +111,11 @@ export async function check<Ts extends [unknown, ...unknown[]]>(
       path: replay.path,
       endOnFailure: true,
     })
+    if (!reached) {
+      throw new Error(
+        `sequence_replay_unresolved: ${harness} (${variant}) has no case at path ${replay.path}`,
+      )
+    }
     const executed = executedTuples(harness, variant, env).add(replay.seed, 1).report()
     if (!replayed.failed) {
       return executed

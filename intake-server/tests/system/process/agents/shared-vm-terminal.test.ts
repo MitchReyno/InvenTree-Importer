@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { lotSession } from '../../../support/sessions.ts'
@@ -40,16 +40,23 @@ test(
         settingsRevision: '1',
       },
     })
-    const session = runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/1': bridge.driver },
-      },
-      attempt,
-      AbortSignal.timeout(30000),
+    const session = ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/1': bridge.driver },
+        },
+        attempt,
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      ),
     )
     const peer = async (terminalProbe = true) => {
       const socket = connect({
@@ -124,21 +131,23 @@ for (const [reported, retained] of [
           settingsRevision: '1',
         },
       })
-      const session = runSessionTurn(
-        {
-          pool: fixture.runner.pool,
-          config: fixture.config,
-          host: {
-            stateRoot: root,
-            env: {},
-            claudeExecutable: '/unused',
-            codexExecutable: '/unused',
+      const session = ownedTask(own, (signal) =>
+        runSessionTurn(
+          {
+            pool: fixture.runner.pool,
+            config: fixture.config,
+            host: {
+              stateRoot: root,
+              env: {},
+              claudeExecutable: '/unused',
+              codexExecutable: '/unused',
+            },
+            toolUrl: 'http://127.0.0.1:1',
+            drivers: { 'shared-vm-agent/1': bridge.driver },
           },
-          toolUrl: 'http://127.0.0.1:1',
-          drivers: { 'shared-vm-agent/1': bridge.driver },
-        },
-        attempt,
-        AbortSignal.timeout(30000),
+          attempt,
+          AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+        ),
       )
       const socket = connect({
         ...(await pairing(join(root, 'bench-guest'))),

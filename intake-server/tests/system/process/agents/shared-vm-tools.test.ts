@@ -8,7 +8,7 @@ import { leadSession, lotSession } from '../../../support/sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 
 type Provider = 'claude' | 'codex'
 type Fields = Map<string, string>
@@ -223,16 +223,18 @@ for (const provider of ['claude', 'codex'] as const) {
           },
           context,
         )
-      const result = await runSessionTurn(
-        {
-          pool: fixture.runner.pool,
-          config: fixture.config,
-          host: { stateRoot, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-          toolUrl: server.url,
-          drivers: { 'shared-vm-agent/3': driver },
-        },
-        attempt,
-        AbortSignal.timeout(390000),
+      const result = await ownedTask(own, (signal) =>
+        runSessionTurn(
+          {
+            pool: fixture.runner.pool,
+            config: fixture.config,
+            host: { stateRoot, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+            toolUrl: server.url,
+            drivers: { 'shared-vm-agent/3': driver },
+          },
+          attempt,
+          AbortSignal.any([signal, AbortSignal.timeout(390000)]),
+        ),
       )
       const failures = await fixture.db.pool.query(
         `SELECT diagnostic->>'code' AS code, diagnostic->>'stage' AS stage, diagnostic->'causes' AS causes

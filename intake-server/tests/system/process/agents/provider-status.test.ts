@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ProviderStatusDto } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources, type Own } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { declaredString } from '../../../support/declared-constant.ts'
@@ -272,16 +272,23 @@ test(
         settingsRevision: '1',
       },
     })
-    const session = runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/1': bridge.driver },
-      },
-      attempt,
-      AbortSignal.timeout(30000),
+    const session = ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/1': bridge.driver },
+        },
+        attempt,
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      ),
     )
     const socket = connect({
       ...(await pairing(join(root, 'bench-guest'))),

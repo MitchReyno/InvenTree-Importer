@@ -8,7 +8,7 @@ Unit tests are in `tests/unit/local/` and cover the pure exports. `tests/integra
 
 - `pnpm --filter @invimport/test-kit test` runs every test. `pnpm test:intake` runs it with the other intake packages.
 - `pnpm --filter @invimport/test-kit test:unit` runs the unit tests alone.
-- `pnpm --filter @invimport/test-kit typecheck` type-checks the sources, tests and scripts.
+- `pnpm --filter @invimport/test-kit typecheck` type-checks the sources and tests. `scripts/executed-summary.cjs` is plain CommonJS and is linted, not type-checked.
 
 ## Rules
 

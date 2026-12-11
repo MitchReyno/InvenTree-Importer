@@ -9,7 +9,7 @@ Test helpers that the intake server, the media decoder and the frontend share. I
 | `@invimport/test-kit` | `selectedProfile`, `runs`, `seedsFrom`, `fullCorpus`, the pinned `CI_COUNTS` table; `executedTuples`; `sha256Hex`, `deferred` | None; a unit test may import it |
 | `@invimport/test-kit/sequence` | `check`, which runs a fast-check property at the profile's count, and `fc` | None |
 | `@invimport/test-kit/fake-pool` | `fakePool(routes)`: a `pg` pool stand-in that answers known statements and rejects any other | None |
-| `@invimport/test-kit/owned` | `ownedResources(t)`, which releases a test's resources in reverse order, and `stoppable(child)` | Stops processes |
+| `@invimport/test-kit/owned` | `ownedResources(t)`, which releases a test's resources in reverse order; `ownedTask(own, start)`, which owns a task such as a session turn from its start and aborts and joins it on release; and `stoppable(child)` | Stops processes |
 | `@invimport/test-kit/io` | `freePort()` and `until(what, read, done)` | Opens sockets and waits on time; the placement check refuses it in `tests/unit/` |
 
 ## Run profiles
@@ -24,7 +24,7 @@ A new harness adds its row to `CI_COUNTS` and to the table test in `tests/unit/l
 
 ## Executed lines
 
-`executedTuples(harness, variant)` collects the (seed, steps) tuples a harness ran; `.report()` prints them as one line. Call it in a `finally`, so a failing run still reports the tuples it reached:
+`executedTuples(harness, variant)` collects the (seed, steps) tuples a harness ran; `.report()` prints them as one line. Call it in a `finally`, adding each tuple as its run starts, so a failing run reports exactly the tuples it reached. A harness that runs one seed for many steps adds the steps it reached:
 
 ```text
 test-kit executed {"harness":"intake/synthetic-lead","variant":"mode6","profile":"ci","count":150,"tuples":"1-150@8"}

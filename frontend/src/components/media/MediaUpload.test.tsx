@@ -908,10 +908,11 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
   let view = mountQueue()
   const unsaved = new Set(['waiting', 'uploading', 'preparing', 'paused', 'unconfirmed', 'unread'])
   const log: string[] = []
+  const steps = runs('frontend/media-upload')
+  let reached = 0
   try {
-    const steps = runs('frontend/media-upload')
-    executedTuples('frontend/media-upload', 'default').add(seed, steps).report()
     for (let step = 0; step < steps; step += 1) {
+      reached = step + 1
       if (pending.length > 0 && nextInt(100) < 55) {
         const nextPending = pending.shift()!
         const roll = nextInt(100)
@@ -1024,6 +1025,7 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
       expect(settledPhases).toEqual(new Set(['rev', 'upload', 'finish']))
     }
   } finally {
+    executedTuples('frontend/media-upload', 'default').add(seed, reached).report()
     view.unmount()
   }
 })

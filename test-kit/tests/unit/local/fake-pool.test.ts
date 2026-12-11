@@ -12,7 +12,9 @@ test('the fake pool answers its routes and records each query with where it ran'
   assert.deepEqual(read.rows, [{ one: 1 }])
   assert.equal(read.rowCount, 1)
 
+  assert.equal(fake.pool.totalCount, 0)
   const client = await fake.pool.connect()
+  assert.equal(fake.pool.totalCount, 1)
   const write = await client.query('UPDATE batch SET title = $1 WHERE id = $2', ['A', 9])
   assert.equal(write.rowCount, 2)
   client.release(true)

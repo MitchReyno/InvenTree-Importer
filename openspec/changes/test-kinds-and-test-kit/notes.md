@@ -1261,3 +1261,57 @@ Five blocking findings and one non-blocking. All six are fixed in this change.
   - Killing an exited group throws `ESRCH`, which is caught.
   - Aborting a finished turn does nothing.
 - **Nothing new found** beyond the frontend `let` scoping above.
+
+### PR-D round 2 (2026-12-11, GPT-6.2 Sol, reviewed `bbe11cb4`)
+
+Four blocking findings and one non-blocking. Three repeat round 1's classes, so the loop was not converging on case-by-case fixes. Each class now has one rule, enforced in one place and tested directly.
+
+- **Turns outliving their fixture (#425's class).** Rule: a task that uses a fixture's pools is owned from its start, and its release aborts and joins it before anything acquired earlier is released.
+  - `ownedTask(own, start)` in `@invimport/test-kit/owned` enforces it. Its tests cover three cases: a task still running when its test ends settles before its fixture goes; a task that ignores the abort keeps the fixture and fails the release with `task_not_joined`; and a finished task releases at once. Removing the abort fails the first and third.
+  - Every turn in #425's files now starts through `ownedTask`: `guest-turn.ts`, `provider-status`, `shared-vm-terminal` (twice), `shared-vm-policy` (three times), `step-instructions`, `image-tools`, `shared-vm-tools` and `concurrent-relay-turns`, whose round-1 turn set it replaces.
+  - `guest-turn`'s raw-output writer, another pool user, is now owned too.
+  - About 200 turns in 39 other files are awaited at once, so they race only on a timeout. They are filed as #726 (Testing, Low), and `intake-server/TESTING.md` states the rule and names #726.
+- **Replay running other than one case.** Rule: a replay runs the predicate on exactly one case, or fails. A path that resolves to no case now throws `sequence_replay_unresolved` instead of passing with `count: 1`. The regression appends a segment past the last shrink, and removing the check fails it.
+- **Executed lines claiming unrun tuples.** Rule: a line names exactly the tuples whose run started, and is printed in `finally`.
+  - The three harnesses that reported their plan up front now count what they reached: the one-lot continuation counts cases, and `write-gate` and `MediaUpload` count steps. On a passing run the count equals the plan, so the baseline is unchanged; both frontend lines match it.
+  - The README and `TESTING.md` state the rule.
+- **Docs.**
+  - `TESTING.md` and `deep.yml` say the profile scales the harnesses registered in `CI_COUNTS`.
+  - `test-kit/TESTING.md` says the typecheck covers sources and tests; the `.cjs` script is linted.
+- **Non-blocking: the fake pool's `totalCount` was frozen at 0.** It is now a live getter defined on the pool, and the test checks it after `connect()`.
+
+### PR-D impact check before round 3
+
+- **Readers of `owned`.** `ownedTask` is new; `ownedResources` and `stoppable` are unchanged. Its callers are the ten sites above.
+  - Where a turn's start used to carry a deadline, the call passes `AbortSignal.any([signal, <old signal>])`, so the deadline and the test's own `stop` signal still apply.
+  - Each turn's release is registered at its start, so sockets opened after the turn are released before it, and the bridge, relay, tool server and fixture after it.
+- **Readers of `guest-turn.ts`.** A search for `guest-turn.ts` lists its callers. The writer release calls `close()`, which is idempotent: it sets a flag, stops and awaits the run. So the success path's own `idle()` and `close()` still work.
+- **Siblings of the report rule.** The same search as round 1 (`executedTuples(` and `.report()`):
+  - every harness site now reports in `finally`;
+  - the groups continuation reports after subtests, which run in full even when one fails.
+- **Siblings of the replay rule.** `check` is the only replay path.
+- **Tests run.**
+  - Kit: 33/33.
+  - Frontend: `write-gate` and `MediaUpload`, 69/69, with tuples matching the baseline under `ci`.
+  - Both typechecks pass.
+  - PG and process files are below.
+
+### PR-D adversarial pass before round 3
+
+- **`ownedTask`.**
+  - A start function that throws synchronously throws before any release is registered, the same as a direct call.
+  - Two releases racing cannot happen: `ownedResources` runs releases one at a time.
+  - A turn awaited directly in the test body (`await ownedTask(…)`) is joined at once on release.
+  - `AbortSignal.any` keeps each source's reason.
+- **Report rule.**
+  - `reached` is set before each step's body runs, so a step that throws is counted.
+  - A run that fails before its first step reports `seed@0`. That is a true line, and it differs from a passing run's.
+- **Replay.** A path that resolves only for some arbitraries is still checked by `reached`.
+- **Nothing new found.**
+
+**Round 2 fixes: PG and process files run one at a time.**
+- **Passed:**
+  - `session-continuation` under `ci`; its tuple matches the baseline.
+  - `shared-vm-terminal`, `shared-vm-policy`, `provider-status`, `concurrent-relay-turns`, `step-instructions` and `shared-vm-tools`: 63 passed in all, apart from `shared-vm-tools`' own skips.
+  - `provider-status`' docker test, with a local decoder image.
+- **`image-tools`** fails locally at "the Images session published images/1". It fails the same way with the file as it was before round 2, against that 4-day-old image, so the image is the cause, not the change. CI builds its own image for this job.

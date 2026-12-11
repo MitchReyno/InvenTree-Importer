@@ -1,6 +1,6 @@
 name: Deep
 
-# The deep profile: every seeded harness at ten times its ci count. Nightly and on demand; a pull
+# The deep profile: every harness registered in the test kit's CI_COUNTS at ten times its ci count. Nightly and on demand; a pull
 # request that changes this workflow or the test kit runs it too, so a change proves it before
 # merge. A nightly failure opens nothing; read the run's summary.
 on:

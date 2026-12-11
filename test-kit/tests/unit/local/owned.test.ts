@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { deferred } from '../../../src/helpers.ts'
-import { ownedResources } from '../../../src/owned.ts'
+import { ownedResources, ownedTask } from '../../../src/owned.ts'
 
 /** A fixture, and a user of it that is still running when its test ends. */
 function fixtureWithLateUser() {
@@ -32,4 +32,61 @@ test('a fixture registered before its user is released after it', async (t) => {
     own(stopUser)
   })
   assert.deepEqual(events, ['user stopped', 'fixture disposed'])
+})
+
+test('an owned task still running when its test fails is aborted and joined before its fixture goes', async (t) => {
+  const events: string[] = []
+  let task: Promise<string> | undefined
+  await t.test(
+    'acquires a fixture and starts a task on it, still running when the test ends',
+    async (inner) => {
+      const own = ownedResources(inner)
+      own(async () => {
+        events.push('fixture disposed')
+      })
+      task = ownedTask(own, (signal) => {
+        const settled = deferred<string>()
+        signal.addEventListener('abort', () => {
+          setTimeout(() => {
+            events.push('task settled')
+            settled.reject(new Error('aborted'))
+          }, 20)
+        })
+        return settled.promise
+      })
+    },
+  )
+  assert.deepEqual(events, ['task settled', 'fixture disposed'])
+  await assert.rejects(task!, /aborted/)
+})
+
+test('an owned task that ignores its abort keeps what was acquired before it', async () => {
+  const events: string[] = []
+  let release: (() => Promise<void>) | undefined
+  const own = ownedResources({ after: (fn) => (release = fn) })
+  own(async () => {
+    events.push('fixture disposed')
+  })
+  ownedTask(own, () => new Promise<never>(() => {}), 20)
+  await assert.rejects(release!(), (error: Error) => {
+    assert.match(error.message, /^test_cleanup_stopped: 1 earlier resources kept$/)
+    assert.equal((error.cause as Error).message, 'task_not_joined')
+    return true
+  })
+  assert.deepEqual(events, [])
+})
+
+test('an owned task that already finished releases at once', async (t) => {
+  let aborted = false
+  await t.test('runs a task to completion', async (inner) => {
+    const own = ownedResources(inner)
+    const value = await ownedTask(own, async (signal) => {
+      signal.addEventListener('abort', () => {
+        aborted = true
+      })
+      return 7
+    })
+    assert.equal(value, 7)
+  })
+  assert.equal(aborted, true)
 })

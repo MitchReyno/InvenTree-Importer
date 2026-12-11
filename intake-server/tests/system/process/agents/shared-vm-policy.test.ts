@@ -16,7 +16,7 @@ import { processingFixture } from '../../../support/processing.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import sharp from 'sharp'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { transaction } from '#/db/database.ts'
@@ -77,16 +77,18 @@ async function pairedToolTurn(
   own(async () => {
     bridge.close()
   })
-  const session = runSessionTurn(
-    {
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-      toolUrl: toolServer?.url ?? 'http://127.0.0.1:1',
-      drivers: { 'shared-vm-agent/3': bridge.driver },
-    },
-    attempt,
-    AbortSignal.timeout(30000),
+  const session = ownedTask(own, (signal) =>
+    runSessionTurn(
+      {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+        toolUrl: toolServer?.url ?? 'http://127.0.0.1:1',
+        drivers: { 'shared-vm-agent/3': bridge.driver },
+      },
+      attempt,
+      AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    ),
   )
   const socket = connect({
     ...(await pairing(join(root, 'bench-guest'))),
@@ -413,16 +415,23 @@ test(
         settingsRevision: '1',
       },
     })
-    const result = await runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/3': bridge.driver },
-      },
-      attempt,
-      AbortSignal.timeout(30000),
+    const result = await ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/3': bridge.driver },
+        },
+        attempt,
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      ),
     )
     const {
       rows: [retained],
@@ -469,16 +478,23 @@ test(
       },
     })
     const stop = new AbortController()
-    const session = runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/3': bridge.driver },
-      },
-      attempt,
-      AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
+    const session = ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/3': bridge.driver },
+        },
+        attempt,
+        AbortSignal.any([signal, stop.signal, AbortSignal.timeout(30000)]),
+      ),
     )
     const socket = connect({
       ...(await pairing(join(root, 'bench-guest'))),

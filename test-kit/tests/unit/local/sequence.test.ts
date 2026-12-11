@@ -84,6 +84,28 @@ test('a replay runs only its case, even once that case passes', async () => {
   }
 })
 
+test('a replay whose path names no case fails instead of passing', async () => {
+  const failed = await failure(
+    check('intake/turn-error', 'gone', INTEGER, (value) => value < 500, { TEST_PROFILE: 'ci' }),
+  )
+  const replay = JSON.parse(replayOf(failed)) as { path: string }
+  let runs = 0
+  await assert.rejects(
+    check(
+      'intake/turn-error',
+      'gone',
+      INTEGER,
+      () => {
+        runs += 1
+        return true
+      },
+      { [REPLAY_VARIABLE]: JSON.stringify({ ...replay, path: `${replay.path}:99999999` }) },
+    ),
+    { message: /^sequence_replay_unresolved: intake\/turn-error \(gone\) has no case at path / },
+  )
+  assert.equal(runs, 0)
+})
+
 test('a replay for another harness or variant leaves this check to search as usual', async () => {
   const failed = await failure(
     check('intake/turn-error', 'one', INTEGER, (value) => value < 500, { TEST_PROFILE: 'ci' }),
