@@ -62,11 +62,16 @@ export function installRequestRecorder(
       }
     }
 
+    // A refused upgrade sent no HTTP answer of its own, so its record has no status.
     const completed = (status: number | null, upgradeRefused = false) =>
       once(() =>
         log.write(
           events.completed,
-          { ...base(), status, ...(upgradeRefused ? { upgrade_refused: true } : {}) },
+          {
+            ...base(),
+            ...(status === null ? {} : { status }),
+            ...(upgradeRefused ? { upgrade_refused: true } : {}),
+          },
           { level },
         ),
       )

@@ -246,6 +246,7 @@ function jsonRecord(line) {
 }
 
 /** The server's log envelope: an event, a known level and a role. */
+// TODO(#706): checks a normalized level, so a legacy `lvl` line passes as an envelope.
 function isEnvelope(value, event, level) {
   return event !== null && level !== null && typeof value.role === 'string'
 }

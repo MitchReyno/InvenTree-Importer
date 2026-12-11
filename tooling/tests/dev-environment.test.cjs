@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdtemp, writeFile, symlink } = require('node:fs/promises')
+const { mkdtemp, rm, writeFile, symlink } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { execFileSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
@@ -174,8 +174,9 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
   assert.equal(resolved.vm, null)
 })
 
-test("the services' log level loads from the file; an undocumented variable does not", async () => {
+test("the services' log level loads from the file; an undocumented variable does not", async (t) => {
   const repository = await mkdtemp(join(tmpdir(), 'intake-dev-env-'))
+  t.after(() => rm(repository, { recursive: true, force: true }))
   await writeFile(join(repository, '.env'), 'INTAKE_LOG_LEVEL=debug\nUNRELATED_SETTING=never\n')
   const env = await developmentEnvironment(repository, { PATH: '/bin' }, repository)
   assert.equal(env.INTAKE_LOG_LEVEL, 'debug')

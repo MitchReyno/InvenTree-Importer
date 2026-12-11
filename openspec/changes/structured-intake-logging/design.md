@@ -215,13 +215,13 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 2. The deepest causes are reduced to their `type`, `name` and `code`.
 3. The leading error keeps `type`, `name`, `code`, its message clipped to 1,024 characters and its stack clipped to 4,096.
 4. Other fields are dropped and counted in `dropped_fields`.
-5. If it still doesn't fit, a fixed small record is written instead (the one case where causes are not kept, and the spec names it): the envelope, the event, the leading error's identity and `record_omitted: { bytes, errors }`.
+5. If it still doesn't fit, a fixed small record is written instead, the one case where causes are not kept: `time`, `level`, `role`, the event, the leading error's identity and `record_omitted: { bytes, errors }`, without the child's bindings. The spec's cap requirement does not name this exception; it is a design limit.
 
 Before these steps, the tree itself is bounded: at most 20 error nodes in all (causes and aggregate children counted together, with `more_errors: N` for the rest), and identity strings (`type`, `name`, `code`) clipped to 256 characters. Step 5 always fits, so the cap is guaranteed. Every hop that frames lines (the VM relay and the launcher) holds a JSON line whole up to that bound.
 
 **Writing a whole line.** A single `fs.writeSync` to a pipe can write only part of a long line: a Node 24 probe in review round 7 wrote 65,536 of 123,033 bytes with no error. `log.ts` therefore loops until every byte of the line, newline included, is written. On `EAGAIN` it waits (`Atomics.wait`, 5 ms) and retries for as long as it takes: once a line has started it is always finished, so no reader ever sees a fragment, and interface markers are always written whole. A reader that stops reading therefore blocks the writing process, just as a blocked terminal does today; that is accepted, since the readers are the launcher, the relay and the deployment's log collector, all of which read continuously. A record is never interleaved with another, because writes are synchronous and one process writes one line at a time. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
 
-Redaction is not this function's job; Rule 1 applies it to the whole line.
+Redaction is not this function's job. `log.ts` redacts each string value of the built record before capping and serializing it, and redacts the fixed small record's strings too (Rule 1). Redacting whole lines is the launcher's separate job, in the later task that saves dev logs.
 
 **Rationale.** The full message, `detail` and stack are what a developer needs to diagnose a failure without reproducing it. Mitch is the only reader of these logs. An earlier draft kept only codes and source locations, which lost the explanation for most failures.
 

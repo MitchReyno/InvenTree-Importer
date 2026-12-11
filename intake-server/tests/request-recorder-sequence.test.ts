@@ -17,7 +17,12 @@ const WAIT = '/api/v1/test/wait/:key'
 const ECHO = '/api/v1/test/echo'
 
 /** A record reduced to what a scenario can predict: event, route, status and upgrade refusal. */
-type Expected = readonly [event: string, route: string, status?: number | null, refused?: boolean]
+type Expected = readonly [
+  event: string,
+  route: string,
+  status?: number | 'no status',
+  refused?: boolean,
+]
 
 function mulberry32(seed: number) {
   let state = seed >>> 0
@@ -201,7 +206,7 @@ const SCENARIOS: Record<string, (context: Context) => Promise<Expected[]>> = {
   },
   async handshakeRefusesMalformedKey({ server }) {
     await closed(await request(server, upgradeText(server, LIVE, { key: 'not-a-key' })))
-    return [['request_completed', LIVE, null, true]]
+    return [['request_completed', LIVE, 'no status', true]]
   },
   async upgradeToOrdinaryRoute({ server }) {
     await closed(await request(server, upgradeText(server, OK)))
@@ -237,7 +242,9 @@ function reduced(record: LogRecord): Expected {
     : ([
         String(record.event),
         String(record.route),
-        ...(record.event === 'request_completed' ? [record.status as number | null] : []),
+        ...(record.event === 'request_completed'
+          ? ['status' in record ? (record.status as number) : 'no status']
+          : []),
         ...(record.upgrade_refused ? [true] : []),
       ] as unknown as Expected)
 }

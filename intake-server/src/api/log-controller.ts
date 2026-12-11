@@ -12,6 +12,7 @@ export class SilentLogController extends LogController {
 
   override defaultErrorLog() {}
 
+  // TODO(#707): a stream error after headers is dropped here; forward non-routine ones.
   override streamError() {}
 
   override routeNotFound() {}

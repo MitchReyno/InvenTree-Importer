@@ -2,7 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
-import { requireHeaderContext, scopedConnectionStatus } from '#/header/binding.ts'
+import { recordingLog } from '#/events/log.ts'
+import {
+  requireHeaderContext,
+  scopedConnectionStatus,
+  targetHealthReport,
+} from '#/header/binding.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
 
 test('the scheduler recovers without a browser and scoped snapshots survive a saturated ordinary pool', async (t) => {
@@ -150,4 +155,59 @@ test('manual recovery restores the healthy cadence and a cached check cannot pos
     t.mock.timers.reset()
     await db.dispose()
   }
+})
+
+test('a failing scope read reaches the health log with its cause, and the next good poll recovers it', async (t) => {
+  const db = await isolatedDatabase()
+  const identity = await seedAuthority(db.pool)
+  const health = database(db.url, 1)
+  let down = true
+  // Fails only the scope read's query, as a dropped database connection would.
+  const pool = new Proxy(health.pool, {
+    get(target, property, receiver) {
+      if (property === 'query' && down) {
+        return () => Promise.reject(new Error('scope database unreachable'))
+      }
+      const value = Reflect.get(target, property, receiver) as unknown
+      return typeof value === 'function' ? (value as Function).bind(target) : value
+    },
+  })
+  const log = recordingLog()
+  const status = scopedConnectionStatus(
+    pool,
+    { actorId: identity.actor, targetId: identity.target, targetContextId: identity.context },
+    'https://inventory.example.invalid',
+    async () => Response.json({}),
+    undefined,
+    undefined,
+    targetHealthReport(log),
+  )
+  const scopeEvents = () =>
+    log.records.filter((record) => String(record.event).startsWith('target_health_scope'))
+  const waitFor = async (count: number) => {
+    const deadline = performance.now() + 10_000
+    while (log.records.filter((record) => record.event === 'target_health').length < count) {
+      assert.ok(performance.now() < deadline, `no health poll ${count} within 10 s`)
+      await delay(20)
+    }
+  }
+  t.after(async () => {
+    status.stop()
+    await health.close()
+    await db.dispose()
+  })
+  status.start()
+  await waitFor(1)
+  assert.deepEqual(
+    scopeEvents().map((record) => record.event),
+    ['target_health_scope_failed'],
+  )
+  assert.match(JSON.stringify(scopeEvents()[0]!.error), /scope database unreachable/)
+  down = false
+  await waitFor(2)
+  assert.deepEqual(
+    scopeEvents().map((record) => record.event),
+    ['target_health_scope_failed', 'target_health_scope_recovered'],
+  )
+  assert.equal(log.records.at(-1)!.outcome, 'reachable')
 })

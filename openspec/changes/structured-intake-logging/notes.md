@@ -542,3 +542,16 @@ Non-blocking:
 - A static file stream that fails after its headers loses its cause (Medium).
 
 Rounds 2–5 each found new cases of the test-strength class, so patching one case at a time is not converging. Mitch was asked how to proceed before more fixes.
+
+### Decision and round 5 fixes
+
+Mitch chose to narrow the bar: a test that misses a mutation blocks only if the code has that defect now. The remaining weak tests are filed together as [#705](https://github.com/MitchReyno/InvenTree-Importer/issues/705) (Testing, Medium), a checklist of findings 1, 2 and 4–8. Fixed in this PR:
+
+- **Finding 9:** a refused upgrade's `request_completed` now leaves `status` out, matching the spec and design, and the sequence test asserts its absence. All 25 seeds pass.
+- **Finding 3** (the production-path half): a PG test drives the real poll through a pool whose scope read fails, then recovers. It asserts the warning carries the original error, and that recovery comes with the next reachable poll. Control: the poll not passing its scope error fails it.
+- **Finding 10:** the design now says the fixed small record leaves out the bindings, that the spec doesn't name that exception, and that `log.ts` redacts each value while whole-line redaction belongs to the saved-logs task.
+- **Finding 11:** the env-file launcher test removes its fixture.
+
+Non-blocking, filed: [#706](https://github.com/MitchReyno/InvenTree-Importer/issues/706) (Low, a legacy line renders as an envelope) and [#707](https://github.com/MitchReyno/InvenTree-Importer/issues/707) (Medium, a static stream error after headers loses its cause), each with its `TODO(#n)`.
+
+Adversarial pass (by hand): omitting `status` changes only the refused-upgrade record. The catalogue fields are optional (`upgrade_refused` is already left out the same way), and the launcher renders fields generically, so it simply shows no status. The new PG test owns its database and stops the poll in `t.after`. The poll's first run happens on `start()`, and the second about 4 s later, inside the 10 s wait.
