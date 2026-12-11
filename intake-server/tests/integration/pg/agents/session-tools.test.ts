@@ -7,14 +7,14 @@ import {
   type AgentSessionListDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { legacySessionQuestion, lotSession, oneStepAsk } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { legacySessionQuestion, lotSession, oneStepAsk } from '../../../support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { clientLevel, outdatedLevels } from '../support/client-level.ts'
+import { clientLevel, outdatedLevels } from '../../../support/client-level.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>

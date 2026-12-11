@@ -19,7 +19,7 @@ import {
   retiredLotIds,
 } from '#/processing/steps.ts'
 import { processingHeaderWork } from '#/header/processing.ts'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>

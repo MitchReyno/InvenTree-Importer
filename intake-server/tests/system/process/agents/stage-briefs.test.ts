@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
-import { seedPhoto } from '../support/sessions.ts'
-import { ownedResources, stoppable } from '../support/owned-resources.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { seedPhoto } from '../../../support/sessions.ts'
+import { ownedResources, stoppable } from '../../../support/owned-resources.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -56,10 +56,10 @@ async function startWorker(
     [
       '--import',
       'tsx',
-      fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
+      fileURLToPath(new URL('../../../../src/agents/session/session-worker-main.ts', import.meta.url)),
     ],
     {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+      cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
       env: {
         PATH: process.env.PATH,
         HOME: root,

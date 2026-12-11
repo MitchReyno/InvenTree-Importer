@@ -86,7 +86,7 @@ test('every import form that reaches operator review fails the audit', () => {
 })
 
 test('record edits change review state through Part material, not by calling operator review', async () => {
-  const path = new URL('../src/capture/repository.ts', import.meta.url)
+  const path = new URL('../../../../src/capture/repository.ts', import.meta.url)
   const text = await readFile(path, 'utf8')
   assert.ok(importedModules(path.pathname, text).length > 0)
   assert.deepEqual(forbiddenModules(path.pathname, text), [])

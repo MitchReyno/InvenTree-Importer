@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import zlib from 'node:zlib'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
-import { decode, pngChunksIntact } from '../src/decode.ts'
-import { renderLitCrop } from '../src/lit-crop.ts'
-import { MONTAGE_GEOMETRY, renderPreview } from '../src/preview.ts'
-import type { PreviewCropOutcome, PreviewInput } from '../src/decoder-protocol.ts'
+import { decode, pngChunksIntact } from '../../../src/decode.ts'
+import { renderLitCrop } from '../../../src/lit-crop.ts'
+import { MONTAGE_GEOMETRY, renderPreview } from '../../../src/preview.ts'
+import type { PreviewCropOutcome, PreviewInput } from '../../../src/decoder-protocol.ts'
 import {
   difference,
   fixtureBytes,
@@ -17,7 +17,7 @@ import {
   sha,
   sourceOf,
   type Raster,
-} from './support/parity.ts'
+} from '../../support/parity.ts'
 
 async function benchPage() {
   const fixtures = await parityFixtures()

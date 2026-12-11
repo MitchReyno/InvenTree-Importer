@@ -25,7 +25,7 @@ import { designate, DesignationRefusal, type DesignationInput } from '#/operatio
 import { designationRefusalLine } from '#/operations/designate-input.ts'
 import { grantManual } from '#/review/grants.ts'
 import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 
 const LOCAL = 'http://127.0.0.1:4320'
 const EXTERNAL = 'https://inventory.example'

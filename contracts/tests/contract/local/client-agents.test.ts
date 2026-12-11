@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentsClient, IntakeRequestError } from '../generated/client.ts'
-import { validate } from '../src/index.ts'
-import type { AgentSettingsDto, AgentSettingsUpdateDto } from '../src/agents.ts'
+import { agentsClient, IntakeRequestError } from '../../../generated/client.ts'
+import { validate } from '../../../src/index.ts'
+import type { AgentSettingsDto, AgentSettingsUpdateDto } from '../../../src/agents.ts'
 
 const saveId = '10000000-0000-4000-8000-000000000001'
 const fields: Omit<AgentSettingsDto, 'revision'> = {

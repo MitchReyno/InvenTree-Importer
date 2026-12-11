@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '../support/processing.ts'
-import { processingMediaFixture } from '../support/processing-media.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { processingMediaFixture } from '../../../support/processing-media.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
 import { decodeMediaInputs } from '#/media/inputs.ts'
 import { readCommandMediaInputs } from '#/media/command-inputs.ts'
 import { transaction } from '#/db/database.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 

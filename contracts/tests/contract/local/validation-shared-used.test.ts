@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { Ajv2020 } from 'ajv/dist/2020.js'
-import { schemas, validate } from '../src/index.ts'
+import { schemas, validate } from '../../../src/index.ts'
 
 const SHARED_ID = 'urn:bench-intake:schema:'
 

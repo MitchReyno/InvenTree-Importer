@@ -5,8 +5,8 @@ import { test } from 'node:test'
 import {
   ProcessingFixtureHttpError,
   requestProcessingFixtureJson,
-} from './support/processing-http.ts'
-import { clientLevel } from './support/client-level.ts'
+} from '../../../support/processing-http.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 test('fixture socket-close reports the request phase and sends exactly one uncertain POST', async () => {
   let posts = 0

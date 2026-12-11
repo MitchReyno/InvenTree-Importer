@@ -147,7 +147,7 @@ mediaTest('unsupported and malformed documents never produce ready previews', as
 })
 
 mediaTest('encrypted original remains an honest retained password-required state', async () => {
-  const bytes = await readFile(new URL('../fixtures/media/encrypted.pdf', import.meta.url))
+  const bytes = await readFile(new URL('../../../fixtures/media/encrypted.pdf', import.meta.url))
   const result = await decodeIsolated(decoderImage(), input(bytes))
   assert.equal(result.state, 'encrypted')
   assert.deepEqual(result.pages, [])
@@ -157,7 +157,7 @@ mediaTest(
   'actual PDF bytes are rejected at page and pixel budgets before raster allocation',
   async () => {
     for (const fixture of ['too-many-pages.pdf', 'too-many-pixels.pdf']) {
-      const bytes = await readFile(new URL(`../fixtures/media/${fixture}`, import.meta.url))
+      const bytes = await readFile(new URL(`../../../fixtures/media/${fixture}`, import.meta.url))
       const result = await decodeIsolated(decoderImage(), input(bytes))
       assert.equal(result.state, 'limit_exceeded', fixture)
       assert.deepEqual(result.pages, [])

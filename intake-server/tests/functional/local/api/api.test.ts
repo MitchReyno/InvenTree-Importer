@@ -13,7 +13,7 @@ import { createServer, installContracts } from '#/api/server.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { devConfig, processingConfig } from '#/config.ts'
-import { clientLevel, outdatedLevels } from './support/client-level.ts'
+import { clientLevel, outdatedLevels } from '../../../support/client-level.ts'
 
 const id = '00000000-0000-4000-8000-000000000001'
 const secondId = '00000000-0000-4000-8000-000000000002'

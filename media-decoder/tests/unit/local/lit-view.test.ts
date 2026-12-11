@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { viewLayout, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
-import { decode } from '../src/decode.ts'
-import { renderLitCrop } from '../src/lit-crop.ts'
+import { decode } from '../../../src/decode.ts'
+import { renderLitCrop } from '../../../src/lit-crop.ts'
 import {
   difference,
   fixtureBytes,
@@ -16,7 +16,7 @@ import {
   sha,
   type CropFixture,
   type Raster,
-} from './support/parity.ts'
+} from '../../support/parity.ts'
 
 /**
  * Straightened crops are judged against ground truth: the scene rendered directly onto the crop's

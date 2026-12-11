@@ -20,7 +20,7 @@ test(
     async function boot() {
       const child = spawn(
         process.execPath,
-        ['--import', 'tsx', fileURLToPath(new URL('../src/main.ts', import.meta.url))],
+        ['--import', 'tsx', fileURLToPath(new URL('../../../../src/main.ts', import.meta.url))],
         {
           env: {
             PATH: process.env.PATH,

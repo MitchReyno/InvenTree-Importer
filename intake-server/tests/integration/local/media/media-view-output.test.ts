@@ -15,7 +15,7 @@ import { parseViewOutput } from '#/media/decoder-output.ts'
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 const DECODER_MAIN = fileURLToPath(
-  new URL('../../media-decoder/src/decoder-main.ts', import.meta.url),
+  new URL('../../../../../media-decoder/src/decoder-main.ts', import.meta.url),
 )
 
 const recipe: MediaViewRecipeDto = {

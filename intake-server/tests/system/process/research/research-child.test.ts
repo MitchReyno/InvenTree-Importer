@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { controlledResearchSession } from '#/research/child-transport.ts'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import type { ProcessingEnvelopeDto } from '@invimport/contracts'
-import { researchInputFixture } from '../support/research-input.ts'
+import { researchInputFixture } from '../../../support/research-input.ts'
 import { validateProposalSources } from '#/processing/provenance.ts'
 
-const fixtureScript = new URL('../fixtures/research-protocol-child.cjs', import.meta.url)
+const fixtureScript = new URL('../../../fixtures/research-protocol-child.cjs', import.meta.url)
 
 test(
   'stalled publication cannot prevent actual child reap on deadline or cancellation',

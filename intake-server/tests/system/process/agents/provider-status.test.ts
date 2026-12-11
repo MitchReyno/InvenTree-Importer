@@ -10,11 +10,11 @@ import { connect as connectNet } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ProviderStatusDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { freePort } from '../support/free-port.ts'
-import { pairedCertificates } from '../support/vm-pairing.ts'
-import { declaredString } from '../support/declared-constant.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { freePort } from '../../../support/free-port.ts'
+import { pairedCertificates } from '../../../support/vm-pairing.ts'
+import { declaredString } from '../../../support/declared-constant.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
@@ -30,7 +30,7 @@ import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts
 import { claudeCommandRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
 import { lastSignInFailures } from '#/agents/sign-in-failures.ts'
 
-const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
+const relay = resolve(import.meta.dirname, '../../../../../tooling/deployment/bridge/relay.mjs')
 
 // Stands in for Lima and the guest engine: `docker exec` into a management container runs the
 // relay's pump here against that container's test socket; a turn container just waits.

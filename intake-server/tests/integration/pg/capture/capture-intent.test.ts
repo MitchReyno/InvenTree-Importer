@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
@@ -607,7 +607,7 @@ test('migration 0014 upgrades a legacy batch without rewriting choices, then ret
   const db = await isolatedDatabase({ migrate: false })
   try {
     await db.pool.query('CREATE TABLE schema_migration(name text PRIMARY KEY,sha256 text NOT NULL)')
-    const directory = new URL('../../migrations/', import.meta.url)
+    const directory = new URL('../../../../migrations/', import.meta.url)
     for (const name of (await readdir(directory))
       .filter((name) => /^\d{4}_.*\.sql$/.test(name) && name < '0014')
       .sort()) {

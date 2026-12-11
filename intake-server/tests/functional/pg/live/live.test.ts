@@ -11,8 +11,8 @@ import {
   validate,
   type LiveFrameDto,
 } from '@invimport/contracts'
-import { manualFixture } from '../support/manual.ts'
-import { until } from '../support/manual-process.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { until } from '../../../support/manual-process.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { liveProjection } from '#/live/projection.ts'
 import { isEventKind } from '#/live/topics.ts'

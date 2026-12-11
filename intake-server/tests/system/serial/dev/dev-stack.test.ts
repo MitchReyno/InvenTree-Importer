@@ -1,4 +1,4 @@
-import { until } from '../../support/manual-process.ts'
+import { until } from '../../../support/manual-process.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -13,12 +13,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 import WebSocket from 'ws'
 import sharp from 'sharp'
 import { HISTORY_HEADER, LIVE_PROTOCOL } from '@invimport/contracts'
-import { processingCheckpoint } from '../../support/processing-process.ts'
+import { processingCheckpoint } from '../../../support/processing-process.ts'
 import { database } from '#/db/database.ts'
-import { provisionLegacyDevApi } from '../../support/dev-legacy.ts'
-import { clientLevel } from '../../support/client-level.ts'
+import { provisionLegacyDevApi } from '../../../support/dev-legacy.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
-const repository = fileURLToPath(new URL('../../../../', import.meta.url))
+const repository = fileURLToPath(new URL('../../../../../', import.meta.url))
 type Running = { supervisor: number; origin: string; children: { name: string; pid: number }[] }
 
 async function freePort() {

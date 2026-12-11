@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
 
-const MIGRATIONS = new URL('../migrations/', import.meta.url)
+const MIGRATIONS = new URL('../../../../migrations/', import.meta.url)
 
 /**
  * Numbers that two applied migrations already share. The runner records migrations by file name,

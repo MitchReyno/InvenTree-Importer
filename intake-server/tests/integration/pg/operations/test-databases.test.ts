@@ -9,15 +9,15 @@ import {
   isolatedDatabase,
   migratedTemplateName,
   testAdminUrl,
-} from '../support/database.ts'
+} from '../../../support/database.ts'
 import {
   STALE_ALLOCATION_POLICY,
   sweepStaleAllocations,
   withAdvisoryLock,
-} from '../support/stale-allocations.ts'
+} from '../../../support/stale-allocations.ts'
 
 async function migrationFiles() {
-  const names = await readdir(new URL('../../migrations/', import.meta.url))
+  const names = await readdir(new URL('../../../../migrations/', import.meta.url))
   return names.filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name)).sort()
 }
 

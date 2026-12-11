@@ -8,7 +8,7 @@ import type {
   OperatorReviewDto,
   RestructureResultDto,
 } from '@invimport/contracts'
-import { manualFixture } from '../support/manual.ts'
+import { manualFixture } from '../../../support/manual.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 

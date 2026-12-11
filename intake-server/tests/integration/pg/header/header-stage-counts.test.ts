@@ -14,8 +14,8 @@ import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startProcessing } from '#/processing/commands.ts'
-import { processingFixture } from '../support/processing.ts'
-import { leadSession, lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { leadSession, lotSession } from '../../../support/sessions.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>

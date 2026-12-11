@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validate } from '../src/index.ts'
+import { validate } from '../../../src/index.ts'
 
 const id = (n: number) => `5a1e2f30-41bc-4d7e-a9f0-${n.toString(16).padStart(12, '0')}`
 const digest = (c: string) => c.repeat(64)

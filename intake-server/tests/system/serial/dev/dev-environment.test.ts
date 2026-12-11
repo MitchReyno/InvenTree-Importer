@@ -1,4 +1,4 @@
-import { until } from '../../support/manual-process.ts'
+import { until } from '../../../support/manual-process.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
@@ -12,10 +12,10 @@ import { fileURLToPath } from 'node:url'
 import { createServer as portServer } from 'node:net'
 import { HISTORY_HEADER } from '@invimport/contracts'
 import { database } from '#/db/database.ts'
-import { processingCheckpoint } from '../../support/processing-process.ts'
-import { clientLevel } from '../../support/client-level.ts'
+import { processingCheckpoint } from '../../../support/processing-process.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
-const repository = fileURLToPath(new URL('../../../../', import.meta.url))
+const repository = fileURLToPath(new URL('../../../../../', import.meta.url))
 
 async function freePort() {
   const server = portServer()

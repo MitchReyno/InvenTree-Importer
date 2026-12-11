@@ -28,7 +28,7 @@ import {
   insertScopeCommand,
   mediaScopeFixture,
   type ScopeEvidence,
-} from '../support/media-input-scopes.ts'
+} from '../../../support/media-input-scopes.ts'
 
 // Independent published byte budget, not imported from the implementation guard.
 const PUBLISHED_INPUT_MAX_BYTES = 256 * 1024

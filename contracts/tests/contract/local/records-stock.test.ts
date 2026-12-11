@@ -7,8 +7,8 @@ import {
   type BatchRecordsDto,
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
-} from '../src/index.ts'
-import { UNDECIDED } from '../src/records-stock.ts'
+} from '../../../src/index.ts'
+import { UNDECIDED } from '../../../src/records-stock.ts'
 
 const context = '1c6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
 const id = (n: number) => `1c6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`

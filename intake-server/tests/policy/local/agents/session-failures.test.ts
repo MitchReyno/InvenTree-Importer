@@ -50,7 +50,7 @@ test('bounded causes handle cycles and unknown provider payloads', () => {
   assert.equal(diagnostic.truncated, true)
 })
 test('every typed session failure code has a category', () => {
-  const root = join(import.meta.dirname, '../src/agents')
+  const root = join(import.meta.dirname, '../../../../src/agents')
   const codes = new Set<string>()
   for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.ts')) continue

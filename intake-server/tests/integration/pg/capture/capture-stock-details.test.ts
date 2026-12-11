@@ -12,7 +12,7 @@ import {
   type ProcessingSnapshotDto,
   type RestructureDto,
 } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { captureRepository, lockCaptureForOperatorCommand } from '#/capture/repository.ts'
 import { applyRestructure } from '#/capture/operator-commands.ts'
 import { transaction } from '#/db/database.ts'

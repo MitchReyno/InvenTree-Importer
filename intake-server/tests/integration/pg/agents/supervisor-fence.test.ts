@@ -7,9 +7,9 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { strictJson } from '@invimport/contracts/json'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
-import { singleProvider } from '../support/agent-settings.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,

@@ -4,7 +4,7 @@ import { validate } from '@invimport/contracts'
 import { mediaInputManifest, researchInputManifest, sealed } from '#/processing/model.ts'
 import { processingInputIsCurrent } from '#/processing/authority.ts'
 import { processingProfiles } from '#/processing/policy.ts'
-import { manualInputFixture, emptyProcessingMedia } from './support/processing-input.ts'
+import { manualInputFixture, emptyProcessingMedia } from '../../../support/processing-input.ts'
 
 test('restricted input is additive and seals canonical admitted URLs without changing metadata-only input', () => {
   const capture = manualInputFixture()

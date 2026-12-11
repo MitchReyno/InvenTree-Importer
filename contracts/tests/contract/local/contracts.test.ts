@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canonical, strictJson } from '../src/json.ts'
-import { schemas, validate, validationIssues } from '../src/index.ts'
+import { canonical, strictJson } from '../../../src/json.ts'
+import { schemas, validate, validationIssues } from '../../../src/index.ts'
 
 test('strict JSON rejects duplicate escaped keys, unsafe numbers, nonfinite, trailing syntax and prototype keys', () => {
   for (const input of [

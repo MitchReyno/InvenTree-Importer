@@ -24,9 +24,9 @@ import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
-import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
-import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
-import { running } from '../support/stage-sessions.ts'
+import { inventoryFake, type MatchFakeRecords } from '../../../fixtures/inventory-fake.ts'
+import { formedBatch, settleMatch, type Fixture } from '../../../support/lot-pipeline.ts'
+import { running } from '../../../support/stage-sessions.ts'
 
 /** A reel the label names only by the distributor's house number, which the note resolves. */
 const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'

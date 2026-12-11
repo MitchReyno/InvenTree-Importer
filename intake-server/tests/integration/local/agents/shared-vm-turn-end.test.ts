@@ -34,7 +34,7 @@ import {
   bridgeFixture,
   coordinatorContext,
   coordinatorTurn,
-} from './support/vm-hops.ts'
+} from '../../../support/vm-hops.ts'
 
 // Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }

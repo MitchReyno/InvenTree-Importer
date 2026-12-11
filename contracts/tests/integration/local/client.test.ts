@@ -7,10 +7,10 @@ import {
   intakeClient,
   manualClient,
   IntakeRequestError,
-} from '../generated/client.ts'
-import { compatibleTransport } from '../src/client-policy.ts'
-import { CLIENT_LEVEL, READ_LEVEL } from '../src/client-level.ts'
-import type { CaptureSnapshot } from '../generated/api.d.ts'
+} from '../../../generated/client.ts'
+import { compatibleTransport } from '../../../src/client-policy.ts'
+import { CLIENT_LEVEL, READ_LEVEL } from '../../../src/client-level.ts'
+import type { CaptureSnapshot } from '../../../generated/api.d.ts'
 
 const id = '10000000-0000-4000-8000-000000000001'
 const key = '20000000-0000-4000-8000-000000000002'

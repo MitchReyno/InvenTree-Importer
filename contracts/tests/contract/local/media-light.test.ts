@@ -9,7 +9,7 @@ import {
   MEDIA_TOOLCHAIN,
   viewLayout,
   type MediaLitViewRecipeDto,
-} from '../src/media.ts'
+} from '../../../src/media.ts'
 
 const digest = 'a'.repeat(64)
 

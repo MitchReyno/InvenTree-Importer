@@ -10,7 +10,7 @@ import {
 import { captureRepository } from '#/capture/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 import { materializeWithMedia } from '#/review/media-material.ts'
-import { mediaScopeFixture } from '../support/media-input-scopes.ts'
+import { mediaScopeFixture } from '../../../support/media-input-scopes.ts'
 
 type Fixture = Awaited<ReturnType<typeof mediaScopeFixture>>
 

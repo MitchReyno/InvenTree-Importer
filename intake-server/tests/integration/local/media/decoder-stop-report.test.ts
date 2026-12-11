@@ -274,7 +274,7 @@ async function runDevelopmentDecoder(
 ): Promise<DecoderRun> {
   const preloads = preload.flatMap((fixture) => [
     '--import',
-    fileURLToPath(new URL(`./fixtures/${fixture}`, import.meta.url)),
+    fileURLToPath(new URL(`../../../fixtures/${fixture}`, import.meta.url)),
   ])
   const child = spawn(
     process.execPath,
@@ -282,7 +282,7 @@ async function runDevelopmentDecoder(
       '--import',
       'tsx',
       ...preloads,
-      fileURLToPath(new URL('../src/dev/media-main.ts', import.meta.url)),
+      fileURLToPath(new URL('../../../../src/dev/media-main.ts', import.meta.url)),
     ],
     { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
   )
@@ -456,7 +456,7 @@ test(
   { timeout: 20_000 },
   async () => {
     const child = fork(
-      fileURLToPath(new URL('../src/media/local-dispatcher-main.ts', import.meta.url)),
+      fileURLToPath(new URL('../../../../src/media/local-dispatcher-main.ts', import.meta.url)),
       [],
       {
         execArgv: ['--import', 'tsx'],

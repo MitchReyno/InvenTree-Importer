@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { lotItemCount, type CaptureSnapshotDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { leadSession, oneStepAsk, seedPhoto } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { leadSession, oneStepAsk, seedPhoto } from '../../../support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
 import { inboxProjection } from '#/inbox/projection.ts'
@@ -494,7 +494,7 @@ test('lot-forming tools are for the lead session only, and their writes reach it
   const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client')
   const { startSessionToolServer } = await import('#/agents/tools/server.ts')
   const { issueSessionCapability } = await import('#/agents/tools/capability.ts')
-  const { lotSession } = await import('../support/sessions.ts')
+  const { lotSession } = await import('../../../support/sessions.ts')
   const fixture = await processingFixture()
   const server = await startSessionToolServer({
     pool: fixture.runner.pool,
@@ -687,11 +687,11 @@ test('an operator split and merge carry observations, and the lead session then 
 test('the observation migration upgrades a database already at the session migration', async () => {
   const { readdir, readFile } = await import('node:fs/promises')
   const { createHash } = await import('node:crypto')
-  const { isolatedDatabase } = await import('../support/database.ts')
+  const { isolatedDatabase } = await import('../../../support/database.ts')
   const { migrate } = await import('#/operations/migrate.ts')
   const db = await isolatedDatabase({ migrate: false })
   try {
-    const directory = new URL('../../migrations/', import.meta.url)
+    const directory = new URL('../../../../migrations/', import.meta.url)
     const names = (await readdir(directory))
       .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name))
       .sort()

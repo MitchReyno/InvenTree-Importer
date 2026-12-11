@@ -11,12 +11,12 @@ import {
   assertMediaViewOutputHeader,
 } from '@invimport/contracts/media'
 import sharp from 'sharp'
-import { decode } from '../src/decode.ts'
-import { MONTAGE_GEOMETRY } from '../src/preview.ts'
-import { renderView } from '../src/view.ts'
-import { fixtureBytes, NO_LIGHT, parityFixtures, recipeForCrop, sha } from './support/parity.ts'
+import { decode } from '../../../src/decode.ts'
+import { MONTAGE_GEOMETRY } from '../../../src/preview.ts'
+import { renderView } from '../../../src/view.ts'
+import { fixtureBytes, NO_LIGHT, parityFixtures, recipeForCrop, sha } from '../../support/parity.ts'
 
-const DECODER_MAIN = fileURLToPath(new URL('../src/decoder-main.ts', import.meta.url))
+const DECODER_MAIN = fileURLToPath(new URL('../../../src/decoder-main.ts', import.meta.url))
 
 /** Runs the container entry point on raw stdin bytes. */
 async function spawnDecoder(input: Buffer) {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentsClient } from '../generated/client.ts'
-import { validate } from '../src/index.ts'
-import { PROVIDER_STATUS_UNKNOWN_REASONS, type ProviderStatusDto } from '../src/agents.ts'
+import { agentsClient } from '../../../generated/client.ts'
+import { validate } from '../../../src/index.ts'
+import { PROVIDER_STATUS_UNKNOWN_REASONS, type ProviderStatusDto } from '../../../src/agents.ts'
 
 const failure = {
   attempt_id: '20000000-0000-4000-8000-000000000002',

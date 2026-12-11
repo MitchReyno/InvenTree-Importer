@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import sharp from 'sharp'
 import { mediaRepository } from '#/media/repository.ts'
-import { manualFixture } from '../support/manual.ts'
-import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { decodeQueuedMedia } from '../../../support/media-decode.ts'
 import {
   HOST_TEST_DECODER_IMAGE,
   hostLauncher,
   installHostDecoder,
   type DecoderLaunch,
-} from '../support/host-decoder.ts'
+} from '../../../support/host-decoder.ts'
 
 /** Uploads a known-good PNG, decodes it with `launch` behind a host dispatcher, and reads it back. */
 async function decodeUpload(launch?: DecoderLaunch) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { schemas, validate, validationIssues } from '../src/index.ts'
+import { schemas, validate, validationIssues } from '../../../src/index.ts'
 
 // Its own file: the registry gains the contract before this process validates anything.
 test('a rewrite that fails leaves every contract on its original schema', () => {

@@ -3,15 +3,15 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 import {
   leadSession,
   lotSession,
   nextSessionAttempt,
   oneStepAsk,
   seedPhoto,
-} from '../support/sessions.ts'
-import { mediaEditor } from '../support/media-removal.ts'
+} from '../../../support/sessions.ts'
+import { mediaEditor } from '../../../support/media-removal.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { sealed } from '#/processing/model.ts'
@@ -1347,7 +1347,7 @@ test('a message to a fresh session after an unended one is in the fresh sessionâ
 })
 
 test('a lot identity revised by the lead session reaches Research as the appâ€™s notice', async (t) => {
-  const { formedBatch, photoWithNote } = await import('../support/lot-pipeline.ts')
+  const { formedBatch, photoWithNote } = await import('../../../support/lot-pipeline.ts')
   const { triggerExamine } = await import('#/processing/examine-trigger.ts')
   const { queueSessionResume, runSessionTurn } = await import('#/agents/session/session-runner.ts')
   const { fixture, deps, batchId, leadJob, leadAttempt, lot, successors } = await formedBatch(t)

@@ -6,15 +6,15 @@ import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import type { ManualRunDto, ManualPreviewDto } from '@invimport/contracts'
-import { manualProcess, until } from '../support/manual-process.ts'
-import { manualFixture } from '../support/manual.ts'
-import { commitAckProxy } from '../fixtures/commit-ack-proxy.ts'
+import { manualProcess, until } from '../../../support/manual-process.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { commitAckProxy } from '../../../fixtures/commit-ack-proxy.ts'
 import { database } from '#/db/database.ts'
 import { approvePreparation } from '#/review/approve-preparation.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { ExternalGate } from '#/execution/ownership.ts'
-import { seedPartAttachment, PART_ATTACHMENT_PNG } from '../support/part-attachment.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { seedPartAttachment, PART_ATTACHMENT_PNG } from '../../../support/part-attachment.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
@@ -369,7 +369,7 @@ test(
         approval(preview),
       )
       assert.equal(accepted.status, 200)
-      child = fork(fileURLToPath(new URL('./executor-worker.ts', import.meta.url)), [], {
+      child = fork(fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)), [], {
         execArgv: ['--import', 'tsx'],
         env: { PATH: process.env.PATH },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

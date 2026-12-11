@@ -6,8 +6,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
-import { singleProvider } from '../support/agent-settings.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 
 for (const route of ['claude', 'codex', 'personal-subscription', 'chatgpt-subscription'] as const) {

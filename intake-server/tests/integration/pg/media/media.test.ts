@@ -32,9 +32,9 @@ import { editMedia } from '#/media/edit.ts'
 import sharp from 'sharp'
 import { grantCapture } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { decodeQueuedMedia, expectNoQueuedMedia } from '../support/media-decode.ts'
-import { clientLevel } from '../support/client-level.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { decodeQueuedMedia, expectNoQueuedMedia } from '../../../support/media-decode.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 function captureValue(value: unknown): CaptureSnapshotDto {
   validate('CaptureSnapshot', value)
@@ -732,7 +732,7 @@ test('SELECT-only GC CLI collects one aged orphan and preserves retained bytes a
     }
     async function collect(digest: string) {
       const result = await run(process.execPath, ['--import', 'tsx', 'src/media/gc-main.ts'], {
-        cwd: new URL('../../', import.meta.url),
+        cwd: new URL('../../../../', import.meta.url),
         timeout: 5000,
         maxBuffer: 8192,
         env: {

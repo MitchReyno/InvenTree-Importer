@@ -6,7 +6,7 @@ import type {
   CatalogueModelDto,
   CatalogueRecordDto,
 } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
@@ -17,7 +17,7 @@ import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
 import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
 import { inputManifest } from '#/processing/model.ts'
 import { materialize } from '#/review/model.ts'
-import { clientLevel } from '../support/client-level.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 const records: Record<CatalogueModelDto, Map<string, CatalogueRecordDto>> = {
   location: new Map([

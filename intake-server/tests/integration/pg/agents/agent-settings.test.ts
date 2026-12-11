@@ -9,10 +9,10 @@ import type {
   AgentSettingsUpdateDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { seedPhoto } from '../support/sessions.ts'
-import { singleProvider } from '../support/agent-settings.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { seedPhoto } from '../../../support/sessions.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import {
   lotsPerSession,
   readAgentSettings,
@@ -390,7 +390,7 @@ test('the Examine lead session uses the examine step choice', async () => {
 const SETTINGS_MIGRATION = '0032_settings_debug_mode.sql'
 
 async function migrateBeforeSettings(pool: import('pg').Pool) {
-  const directory = new URL('../../migrations/', import.meta.url)
+  const directory = new URL('../../../../migrations/', import.meta.url)
   await pool.query(
     'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
   )

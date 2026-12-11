@@ -8,10 +8,10 @@ import {
   validate,
   type CaptureContextDto,
   type CaptureSnapshotDto,
-} from '../src/index.ts'
+} from '../../../src/index.ts'
 
 const legacy = JSON.parse(
-  readFileSync(new URL('./fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
 ) as CaptureSnapshotDto
 
 const supplierRef = {
@@ -235,7 +235,7 @@ test('snapshot exposes retained intent, current notes and drafts only as optiona
 })
 
 test('unrelated intent saves keep retained legacy modes; only changed fields are rederived', async () => {
-  const { nextLegacyContext } = await import('../src/index.ts')
+  const { nextLegacyContext } = await import('../../../src/index.ts')
   const current: CaptureContextDto = {
     supplier: { mode: 'unknown' },
     purchase_date: { mode: 'unknown' },

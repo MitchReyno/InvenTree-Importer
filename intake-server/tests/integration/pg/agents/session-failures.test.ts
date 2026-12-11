@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { smokeWorld } from '../support/vm-smoke-world.ts'
+import { smokeWorld } from '../../../support/vm-smoke-world.ts'
 import {
   assertionPassed,
   before,
@@ -16,7 +16,7 @@ import {
   smokeMode,
   within,
   writeSessionFile,
-} from '../support/vm-smoke.ts'
+} from '../../../support/vm-smoke.ts'
 
 /**
  * `smoke.sh` mode `raw-output` on the `controlled-provider` runner: a tool turn's raw output

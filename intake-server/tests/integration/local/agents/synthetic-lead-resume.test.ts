@@ -18,7 +18,7 @@ import {
   type LeadBatch,
   type Photo,
   type Reply,
-} from './support/synthetic-lead-batch.ts'
+} from '../../../support/synthetic-lead-batch.ts'
 
 type Checkpoint = Record<string, unknown>
 
@@ -1207,7 +1207,7 @@ test("an earlier release's identity key, with the set version only, is stated ag
 const twoKeysScenario = async (): Promise<Scenario> => {
   const fixture = JSON.parse(
     await readFile(
-      new URL('./fixtures/synthetic-lead-4c0ca4e3-two-keys.json', import.meta.url),
+      new URL('../../../fixtures/synthetic-lead-4c0ca4e3-two-keys.json', import.meta.url),
       'utf8',
     ),
   ) as { checkpoint: Checkpoint; batch: BatchSnapshot }

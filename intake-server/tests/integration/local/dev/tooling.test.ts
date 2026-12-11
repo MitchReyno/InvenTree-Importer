@@ -74,7 +74,7 @@ function harness() {
     writeFileSync(calls, '')
     return spawnSync(
       process.execPath,
-      [resolve(directoryOfTest, '../scripts/dev-services.cjs'), action],
+      [resolve(directoryOfTest, '../../../../scripts/dev-services.cjs'), action],
       {
         encoding: 'utf8',
         env: {

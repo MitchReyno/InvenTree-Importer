@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { Pool } from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import {
   runSessionTurn,
   type RawOutputTurn,

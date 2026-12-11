@@ -3,19 +3,19 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { processingFixture } from '../support/processing.ts'
-import { freePort } from '../support/free-port.ts'
-import { pairedCertificates } from '../support/vm-pairing.ts'
-import { singleProvider } from '../support/agent-settings.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { freePort } from '../../../support/free-port.ts'
+import { pairedCertificates } from '../../../support/vm-pairing.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
-const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
-const fakeGuest = resolve(import.meta.dirname, '../support/fake-vm-guest.ts')
+const relay = resolve(import.meta.dirname, '../../../../../tooling/deployment/bridge/relay.mjs')
+const fakeGuest = resolve(import.meta.dirname, '../../../support/fake-vm-guest.ts')
 
 // Stands in for Lima: a launch through the turn keeper runs the fake paired guest, a stop succeeds and
 // the status and catalogue pumps fail, which the relay retries apart from its turns.

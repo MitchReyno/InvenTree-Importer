@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import { validate } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession, leadSession, seedPhoto } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession, leadSession, seedPhoto } from '../../../support/sessions.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { transaction } from '#/db/database.ts'
@@ -17,7 +17,7 @@ import {
   sessionTools,
   type SessionToolOutput,
 } from '#/agents/tools/handlers.ts'
-import { mediaEditor } from '../support/media-removal.ts'
+import { mediaEditor } from '../../../support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')

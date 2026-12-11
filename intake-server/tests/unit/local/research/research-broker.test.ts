@@ -6,7 +6,7 @@ import type { ResearchReceiptRepository, ResearchSourceBody } from '#/research/r
 import { stagedEvidenceReader } from '#/research/evidence.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
-import { researchInputFixture } from './support/research-input.ts'
+import { researchInputFixture } from '../../../support/research-input.ts'
 
 function memoryReceipts() {
   const rows = new Map<string, { receipt: ResearchReceiptDto; bytes: Buffer }>()

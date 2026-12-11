@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isolatedDatabase } from '../support/database.ts'
+import { isolatedDatabase } from '../../../support/database.ts'
 import { ensureAgentWriter, AGENT_WRITER_FILE } from '#/dev/agent-writer.ts'
 
 test(

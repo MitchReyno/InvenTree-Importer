@@ -10,8 +10,8 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { manualFixture } from '../support/manual.ts'
-import { leadSession, legacySessionQuestion, lotSession } from '../support/sessions.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { leadSession, legacySessionQuestion, lotSession } from '../../../support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'

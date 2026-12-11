@@ -7,13 +7,13 @@ import type {
   SessionHistoryDto,
   SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, type Fixture } from '../support/lot-pipeline.ts'
+import { formedBatch, type Fixture } from '../../../support/lot-pipeline.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
-import { call, running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
+import { call, running, withClients, type StageToolResult } from '../../../support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
-import { childImageOperations } from '../support/decoder-child.ts'
+import { childImageOperations } from '../../../support/decoder-child.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'

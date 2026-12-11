@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import WebSocket from 'ws'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
-import { captureProcess } from '../support/capture-process.ts'
+import { captureProcess } from '../../../support/capture-process.ts'
 import { LIVE_PROJECTION_APPLICATION, PROJECTION_DEADLINE_MS } from '#/live/projection-gate.ts'
 
 async function freePort() {

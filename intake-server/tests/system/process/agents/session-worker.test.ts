@@ -1,4 +1,4 @@
-import { singleProvider } from '../support/agent-settings.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
-import { ownedResources, stoppable } from '../support/owned-resources.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { ownedResources, stoppable } from '../../../support/owned-resources.ts'
 
 type Job = {
   id: string
@@ -46,10 +46,10 @@ test(
       [
         '--import',
         'tsx',
-        fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
+        fileURLToPath(new URL('../../../../src/agents/session/session-worker-main.ts', import.meta.url)),
       ],
       {
-        cwd: fileURLToPath(new URL('../../', import.meta.url)),
+        cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
         env: {
           INTAKE_VM_PAIR: process.env.INTAKE_VM_PAIR,
           INTAKE_VM_PORT: process.env.INTAKE_VM_PORT,
@@ -220,7 +220,7 @@ test(
     await writeFile(
       executable,
       "#!/usr/bin/env node\nconst FORCED_MODE = 'hold'\n" +
-        (await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')),
+        (await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url), 'utf8')),
       { mode: 0o700 },
     )
     const stateRoot = join(root, 'state')
@@ -230,10 +230,10 @@ test(
       [
         '--import',
         'tsx',
-        fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
+        fileURLToPath(new URL('../../../../src/agents/session/session-worker-main.ts', import.meta.url)),
       ],
       {
-        cwd: fileURLToPath(new URL('../../', import.meta.url)),
+        cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
         env: {
           PATH: process.env.PATH,
           HOME: root,

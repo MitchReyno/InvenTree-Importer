@@ -12,16 +12,16 @@ import { connect as netConnect, createServer, type AddressInfo, type Socket } fr
 import { setTimeout as delay } from 'node:timers/promises'
 import { connect, type TLSSocket } from 'node:tls'
 import { fileURLToPath } from 'node:url'
-import { processingFixture } from '../support/processing.ts'
-import { freePort } from '../support/free-port.ts'
-import { pairedCertificates } from '../support/vm-pairing.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { freePort } from '../../../support/free-port.ts'
+import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import sharp from 'sharp'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { transaction } from '#/db/database.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { lotSession, seedPhoto } from '../support/sessions.ts'
+import { lotSession, seedPhoto } from '../../../support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { sealed } from '#/processing/model.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -870,11 +870,11 @@ for (const misconfiguration of misconfigurations) {
           '--import',
           'tsx',
           fileURLToPath(
-            new URL('../../src/agents/session/session-worker-main.ts', import.meta.url),
+            new URL('../../../../src/agents/session/session-worker-main.ts', import.meta.url),
           ),
         ],
         {
-          cwd: fileURLToPath(new URL('../../', import.meta.url)),
+          cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
           env: {
             PATH: process.env.PATH,
             HOME: root,

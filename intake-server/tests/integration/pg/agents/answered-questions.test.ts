@@ -9,8 +9,8 @@ import {
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '../support/processing.ts'
-import { legacySessionQuestion, lotSession, nextSessionAttempt } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { legacySessionQuestion, lotSession, nextSessionAttempt } from '../../../support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
@@ -311,7 +311,7 @@ test('an answer acknowledged before read times were kept still reads with no tim
     )
     // The migration's own baseline statement, run over that retained cursor.
     const migration = await readFile(
-      new URL('../../migrations/0037_answered_question_delivery.sql', import.meta.url),
+      new URL('../../../../migrations/0037_answered_question_delivery.sql', import.meta.url),
       'utf8',
     )
     await fixture.db.pool.query(/INSERT INTO agent_session_ack[\s\S]*?;/.exec(migration)![0])

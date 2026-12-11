@@ -7,8 +7,8 @@ import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { strictJson } from '@invimport/contracts/json'
-import { executorFixture } from '../support/executor.ts'
-import { commitAckProxy } from '../fixtures/commit-ack-proxy.ts'
+import { executorFixture } from '../../../support/executor.ts'
+import { commitAckProxy } from '../../../fixtures/commit-ack-proxy.ts'
 import { database } from '#/db/database.ts'
 import { executorTransaction as transaction } from '#/execution/transaction.ts'
 import { cancelRun, reserveApprovedStock, selectRecovery, snapshot } from '#/execution/authority.ts'
@@ -186,7 +186,7 @@ test(
       const claim = await f.gate.claim()
       try {
         const run = await f.reserve()
-        child = fork(fileURLToPath(new URL('./executor-worker.ts', import.meta.url)), [], {
+        child = fork(fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)), [], {
           execArgv: ['--import', 'tsx'],
           env: { PATH: process.env.PATH },
           stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -240,7 +240,7 @@ test(
     let child: ChildProcess | undefined
     try {
       const run = await f.reserve()
-      child = fork(fileURLToPath(new URL('./executor-worker.ts', import.meta.url)), [], {
+      child = fork(fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)), [], {
         execArgv: ['--import', 'tsx'],
         env: { PATH: process.env.PATH },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -380,7 +380,7 @@ test(
     try {
       const run = await f.reserve()
       await f.fake.fault('hold_response')
-      supervisor = fork(fileURLToPath(new URL('./executor-supervisor.ts', import.meta.url)), [], {
+      supervisor = fork(fileURLToPath(new URL('../../../support/workers/executor-supervisor.ts', import.meta.url)), [], {
         execArgv: ['--import', 'tsx'],
         env: { PATH: process.env.PATH },
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

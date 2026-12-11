@@ -7,7 +7,7 @@ import type {
   CaptureObservationDto,
 } from '@invimport/contracts'
 import { randomUUID } from 'node:crypto'
-import { manualFixture } from '../support/manual.ts'
+import { manualFixture } from '../../../support/manual.ts'
 import { loadRun } from '#/execution/authority.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { sentCreateBody } from '#/execution/effects/effects-sent-body.ts'
@@ -17,8 +17,8 @@ import { priorPartTransfer } from '#/execution/attachments/part-attachment-index
 import { executeManualDispatch } from '#/review/runner.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
-import { decodeQueuedMedia } from '../support/media-decode.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { decodeQueuedMedia } from '../../../support/media-decode.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 

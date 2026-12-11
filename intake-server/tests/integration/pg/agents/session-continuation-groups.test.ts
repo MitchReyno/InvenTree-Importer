@@ -8,7 +8,7 @@ import {
   type SessionContinuationWait,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { formedBatch, settleClear, type Fixture } from '../support/lot-pipeline.ts'
+import { formedBatch, settleClear, type Fixture } from '../../../support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
@@ -32,9 +32,9 @@ import {
   readContinuation,
   assertAgrees,
   key,
-} from '../support/continuation.ts'
+} from '../../../support/continuation.ts'
 
-/** Lot groups' continuations against their gates; see `../support/continuation.ts`. */
+/** Lot groups' continuations against their gates; see `../../../support/continuation.ts`. */
 type GroupBatch = Awaited<ReturnType<typeof formedBatch>>
 
 /** The research lots of a group batch and the attempt holding them, in job order. */

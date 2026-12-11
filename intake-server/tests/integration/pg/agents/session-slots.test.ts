@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
 import { acquireAgentSupervisor } from '#/agents/worker.ts'
-import { singleProvider } from '../support/agent-settings.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>

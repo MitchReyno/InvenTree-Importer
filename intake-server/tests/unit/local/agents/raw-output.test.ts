@@ -27,7 +27,7 @@ import {
   codex,
   stderr,
   transcriptLine,
-} from './fixtures/raw-output-frames.ts'
+} from '../../../fixtures/raw-output-frames.ts'
 
 const KIB = 1024
 

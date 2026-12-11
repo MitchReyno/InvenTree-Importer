@@ -14,7 +14,7 @@ import {
   interruptProcessing,
   type ResearchCommand,
 } from '#/processing/runner.ts'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>

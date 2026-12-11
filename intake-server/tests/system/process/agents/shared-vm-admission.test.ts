@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
-import { DEFAULT_TURN_TIMING, smokeWorld, type SmokeSession } from '../support/vm-smoke-world.ts'
+import { DEFAULT_TURN_TIMING, smokeWorld, type SmokeSession } from '../../../support/vm-smoke-world.ts'
 import {
   assertionPassed,
   before,
@@ -21,7 +21,7 @@ import {
   vmNow,
   within,
   writeSessionFile,
-} from '../support/vm-smoke.ts'
+} from '../../../support/vm-smoke.ts'
 
 /**
  * `smoke.sh` mode `admission` on the `controlled-provider` runner. The fake CLI runs in its

@@ -10,12 +10,12 @@ import {
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { researchProcessingFixture } from '../support/research-processing.ts'
-import { literalResearchPdf } from '../support/research-input.ts'
-import { processingCheckpoint } from '../support/processing-process.ts'
-import { decodeQueuedMedia } from '../support/media-decode.ts'
-import { clientLevel } from '../support/client-level.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { researchProcessingFixture } from '../../../support/research-processing.ts'
+import { literalResearchPdf } from '../../../support/research-input.ts'
+import { processingCheckpoint } from '../../../support/processing-process.ts'
+import { decodeQueuedMedia } from '../../../support/media-decode.ts'
+import { clientLevel } from '../../../support/client-level.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 

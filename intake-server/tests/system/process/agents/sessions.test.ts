@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { validate, type SessionHistoryDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { sealed } from '#/processing/model.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
@@ -22,7 +22,7 @@ import {
 import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import { TurnEnding } from '#/agents/session/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
-import { holdItemWrite, loggedBlocking } from '../support/held-write.ts'
+import { holdItemWrite, loggedBlocking } from '../../../support/held-write.ts'
 
 type Provider = 'claude' | 'codex'
 
@@ -38,7 +38,7 @@ async function sessionHarness(provider: Provider, { guestTools = false } = {}) {
   await writeFile(
     executable,
     '#!/usr/bin/env node\n' +
-      (await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')),
+      (await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url), 'utf8')),
     { mode: 0o700 },
   )
   const stateRoot = join(root, 'state')

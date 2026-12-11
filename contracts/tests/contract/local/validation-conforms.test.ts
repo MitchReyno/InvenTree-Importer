@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { Ajv2020 } from 'ajv/dist/2020.js'
-import { conforms, schemas, validationIssues } from '../src/index.ts'
+import { conforms, schemas, validationIssues } from '../../../src/index.ts'
 
 // Its own file, so nothing has compiled `SessionStageProposeArgs` before.
 test('conforms rejects with the shared validator alone; only listing issues compiles the inlined one', () => {

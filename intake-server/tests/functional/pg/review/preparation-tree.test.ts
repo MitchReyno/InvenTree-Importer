@@ -7,7 +7,7 @@ import type {
   ManualPreviewDto,
   PreparationTreeDto,
 } from '@invimport/contracts'
-import { manualFixture } from '../support/manual.ts'
+import { manualFixture } from '../../../support/manual.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 

@@ -4,8 +4,8 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { HISTORY_HEADER } from '@invimport/contracts'
-import { captureProcess } from '../support/capture-process.ts'
-import { clientLevel } from '../support/client-level.ts'
+import { captureProcess } from '../../../support/capture-process.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 test('actual capture web process restart retains two same-Part lots and rotates command token', async () => {
   const reservation = createServer()

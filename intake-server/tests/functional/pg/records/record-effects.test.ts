@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
-import { manualFixture } from '../support/manual.ts'
+import { manualFixture } from '../../../support/manual.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { createHash } from 'node:crypto'
 import { mediaRepository } from '#/media/repository.ts'
@@ -13,8 +13,8 @@ const png = Buffer.from(
   'base64',
 )
 import { companyCreateKey, locationCreateKey } from '#/execution/effects/effects-plan.ts'
-import { decodeQueuedMedia } from '../support/media-decode.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { decodeQueuedMedia } from '../../../support/media-decode.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 

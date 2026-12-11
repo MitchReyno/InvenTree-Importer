@@ -23,9 +23,9 @@ import { operatorRepository } from '#/operator-review/repository.ts'
 import { imageSelections } from '#/media/image-selections.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.ts'
 import { database, transaction } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { mediaEditor, seedStoredPhoto } from '../support/media-removal.ts'
-import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { mediaEditor, seedStoredPhoto } from '../../../support/media-removal.ts'
+import { decodeQueuedMedia } from '../../../support/media-decode.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skipDecoder = image ? false : 'Explicit decoder image needed for PG/decoder boundary'

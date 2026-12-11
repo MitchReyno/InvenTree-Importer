@@ -51,8 +51,8 @@ import {
   manualPreparationLots,
   manualPreparationMedia,
 } from '#/review/schema.ts'
-import { isolatedDatabase } from '../support/database.ts'
-import { manualFixture } from '../support/manual.ts'
+import { isolatedDatabase } from '../../../support/database.ts'
+import { manualFixture } from '../../../support/manual.ts'
 import { stockDeployment } from '#/execution/source.ts'
 
 test('domain driver mappings match the migrated PostgreSQL columns, keys and defaults', async () => {

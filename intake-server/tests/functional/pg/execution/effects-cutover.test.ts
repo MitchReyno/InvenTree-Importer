@@ -22,7 +22,7 @@ import { migrate } from '#/operations/migrate.ts'
 import { upgradeRetainedApply } from '#/operations/retained-apply.ts'
 import { bindRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
-import { isolatedDatabase, migrateBefore } from '../support/database.ts'
+import { isolatedDatabase, migrateBefore } from '../../../support/database.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
 import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
@@ -36,8 +36,8 @@ import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-en
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { executeRun, requireRunProfile } from '#/execution/apply.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
-import { seedReadyVersion } from '../support/stage-effects.ts'
-import { manualFixture } from '../support/manual.ts'
+import { seedReadyVersion } from '../../../support/stage-effects.ts'
+import { manualFixture } from '../../../support/manual.ts'
 import {
   approval,
   approved,
@@ -48,7 +48,7 @@ import {
   run,
   start,
   stockAttachment,
-} from '../support/effects-cutover.ts'
+} from '../../../support/effects-cutover.ts'
 
 async function blockers(promise: Promise<unknown>) {
   try {

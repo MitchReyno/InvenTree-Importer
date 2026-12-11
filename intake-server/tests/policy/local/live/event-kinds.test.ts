@@ -6,7 +6,7 @@ import { LIVE_TOPICS } from '@invimport/contracts'
 import { inStreamOrder } from '#/db/authority.ts'
 import { EVENT_KIND_TOPICS, isEventKind } from '#/live/topics.ts'
 
-const SOURCE = join(import.meta.dirname, '../src')
+const SOURCE = join(import.meta.dirname, '../../../../src')
 
 async function sourceFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true, recursive: true })

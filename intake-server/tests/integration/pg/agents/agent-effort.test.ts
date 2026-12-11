@@ -11,8 +11,8 @@ import {
   type SessionHistoryDto,
   type SessionInputDto,
 } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
@@ -288,7 +288,7 @@ async function runSealedTurn(t: TestContext, agent: AgentSelectionDto, mode = 'n
   })
   release(() => server.close())
   const executable = join(stateRoot, 'provider.cjs')
-  const source = await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')
+  const source = await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url), 'utf8')
   await writeFile(executable, '#!/usr/bin/env node\n' + source)
   await chmod(executable, 0o755)
   const capture = await fixture.seedCapture()

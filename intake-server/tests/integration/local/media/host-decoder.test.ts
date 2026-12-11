@@ -19,24 +19,24 @@ import {
   runDecoderChild,
   type DecoderChildLimits,
   type DecoderGroups,
-} from './support/decoder-child.ts'
+} from '../../../support/decoder-child.ts'
 import {
   completeSummary,
   decodeSummary,
   decoderSamples,
   type DecoderRequest,
-} from './support/decoder-samples.ts'
+} from '../../../support/decoder-samples.ts'
 import {
   HOST_TEST_DECODER_IMAGE,
   hostLaunch,
   hostLauncher,
   installHostDecoder,
-} from './support/host-decoder.ts'
+} from '../../../support/host-decoder.ts'
 import {
   checkedProcessGroup,
   killProcessGroup,
   processGroupAlive,
-} from './support/process-group.ts'
+} from '../../../support/process-group.ts'
 
 /** What the decoder container gives for each sample (`tests/qualification/host-decoder-parity.ts`). */
 const EXPECTED = {
@@ -64,10 +64,10 @@ const REAP_WINDOW_MS = 2_000
 /** How long cleanup waits for a dispatcher to shut down once its decoders have been ended. */
 const CLEANUP_BOUND_MS = 5_000
 
-const STALLED_RESTORE = fileURLToPath(new URL('./fixtures/stalled-restore.ts', import.meta.url))
-const PACKAGE = fileURLToPath(new URL('../', import.meta.url))
-const SUPERVISOR = fileURLToPath(new URL('./support/host-decoder-supervisor.ts', import.meta.url))
-const BOOTSTRAP = fileURLToPath(new URL('./support/host-decoder-bootstrap.ts', import.meta.url))
+const STALLED_RESTORE = fileURLToPath(new URL('../../../fixtures/stalled-restore.ts', import.meta.url))
+const PACKAGE = fileURLToPath(new URL('../../../../', import.meta.url))
+const SUPERVISOR = fileURLToPath(new URL('../../../support/host-decoder-supervisor.ts', import.meta.url))
+const BOOTSTRAP = fileURLToPath(new URL('../../../support/host-decoder-bootstrap.ts', import.meta.url))
 /** Long enough for a decoder that was not held back to have started and recorded itself. */
 const UNHELD_START_MS = 1_000
 

@@ -6,7 +6,7 @@ import {
   rotatedMediaRegion,
   viewLayout,
   type RotatedMediaRecipeDto,
-} from '../src/media.ts'
+} from '../../../src/media.ts'
 
 const recipe: RotatedMediaRecipeDto = {
   version: 'documentary-rotated-region/1',

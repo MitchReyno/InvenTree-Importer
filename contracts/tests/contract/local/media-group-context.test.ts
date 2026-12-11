@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { validate } from '../src/index.ts'
-import { assertMediaInputManifest } from '../src/media.ts'
+import { validate } from '../../../src/index.ts'
+import { assertMediaInputManifest } from '../../../src/media.ts'
 
 test('bulk moves reject duplicate or empty selection and group context integers stay exact under interpreted validation', () => {
   const id = randomUUID()

@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { validate, type CaptureSnapshotDto } from '../src/index.ts'
+import { validate, type CaptureSnapshotDto } from '../../../src/index.ts'
 
 const legacy = JSON.parse(
-  readFileSync(new URL('./fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
 ) as CaptureSnapshotDto
 const lotId = legacy.lots[0].id
 

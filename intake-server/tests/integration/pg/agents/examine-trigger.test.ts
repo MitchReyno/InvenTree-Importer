@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
 import assert from 'node:assert/strict'
-import { processingFixture } from '../support/processing.ts'
-import { seedPhoto } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { seedPhoto } from '../../../support/sessions.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>

@@ -15,8 +15,8 @@ import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { processMediaCommand } from '#/media/worker.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { standInDispatcher } from '../support/stand-in-dispatcher.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { standInDispatcher } from '../../../support/stand-in-dispatcher.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skip = image ? false : 'Explicit decoder image needed for PG/decoder boundary'

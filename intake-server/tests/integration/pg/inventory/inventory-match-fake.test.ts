@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isolatedDatabase } from '../support/database.ts'
-import { inventoryFake } from '../fixtures/inventory-fake.ts'
+import { isolatedDatabase } from '../../../support/database.ts'
+import { inventoryFake } from '../../../fixtures/inventory-fake.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 

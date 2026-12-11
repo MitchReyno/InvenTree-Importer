@@ -14,7 +14,7 @@ import { guestCatalogAnswer } from '#/agents/shared-vm/model-catalog.ts'
 
 function fixture(name: string) {
   return JSON.parse(
-    readFileSync(new URL(`./fixtures/model-catalog/${name}`, import.meta.url), 'utf8'),
+    readFileSync(new URL(`../../../fixtures/model-catalog/${name}`, import.meta.url), 'utf8'),
   ) as Record<string, unknown>
 }
 

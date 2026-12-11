@@ -4,11 +4,11 @@ import { randomUUID } from 'node:crypto'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingProcess, processingCheckpoint } from '../support/processing-process.ts'
+import { processingProcess, processingCheckpoint } from '../../../support/processing-process.ts'
 import { interruptProcessing } from '#/processing/runner.ts'
-import { processingMediaFixture } from '../support/processing-media.ts'
+import { processingMediaFixture } from '../../../support/processing-media.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 

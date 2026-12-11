@@ -11,8 +11,8 @@ import type { ResearchProtocolSession } from '#/research/protocol.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
 import { researchBroker } from '#/research/broker.ts'
-import { researchInputFixture } from './support/research-input.ts'
-import { emptyProcessingMedia, manualInputFixture } from './support/processing-input.ts'
+import { researchInputFixture } from '../../../support/research-input.ts'
+import { emptyProcessingMedia, manualInputFixture } from '../../../support/processing-input.ts'
 
 function inputFixture(): ResearchInput {
   const capture = manualInputFixture()

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createRequire } from 'node:module'
 
-const { clientPolicies } = createRequire(import.meta.url)('../scripts/generate.cjs')
+const { clientPolicies } = createRequire(import.meta.url)('../../../scripts/generate.cjs')
 
 function resource() {
   return {
@@ -76,7 +76,7 @@ test('JSON operations require registered runtime schemas and explicit bounded po
 test('a question figure route declares its position and size, not IDs', async () => {
   const { readFile } = await import('node:fs/promises')
   const document = JSON.parse(
-    await readFile(new URL('../generated/openapi.json', import.meta.url), 'utf8'),
+    await readFile(new URL('../../../generated/openapi.json', import.meta.url), 'utf8'),
   ) as { paths: Record<string, { parameters?: { name: string; schema: unknown }[] }> }
   const route =
     document.paths[

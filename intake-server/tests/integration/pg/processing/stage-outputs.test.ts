@@ -1,4 +1,4 @@
-import { receiptAttempts } from '../support/stage-sessions.ts'
+import { receiptAttempts } from '../../../support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,8 +11,8 @@ import {
   type SessionInboxItemDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, photoWithNote, type Fixture, settleClear } from '../support/lot-pipeline.ts'
-import { requeueLot, running, type StageToolResult } from '../support/stage-sessions.ts'
+import { formedBatch, photoWithNote, type Fixture, settleClear } from '../../../support/lot-pipeline.ts'
+import { requeueLot, running, type StageToolResult } from '../../../support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.ts'

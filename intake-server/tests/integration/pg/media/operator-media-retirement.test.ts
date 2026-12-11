@@ -15,8 +15,8 @@ import { CaptureError } from '#/capture/model.ts'
 import { operatorRepository } from '#/operator-review/repository.ts'
 import { createServer } from '#/api/server.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { clientLevel } from '../support/client-level.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 function captureValue(value: unknown): CaptureSnapshotDto {
   validate('CaptureSnapshot', value)

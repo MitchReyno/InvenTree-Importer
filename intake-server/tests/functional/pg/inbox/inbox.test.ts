@@ -2,10 +2,10 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, InboxListDto } from '@invimport/contracts'
-import { manualFixture } from '../support/manual.ts'
-import { seedAuthority } from '../support/database.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { seedAuthority } from '../../../support/database.ts'
 import { captureRepository } from '#/capture/repository.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 const list = (value: unknown) => value as InboxListDto
 
@@ -142,7 +142,7 @@ test('inbox publishes only a ready retained original preview and never sends an 
   const fixture = await manualFixture({ media: true })
   try {
     const { mediaRepository } = await import('#/media/repository.ts')
-    const { decodeQueuedMedia } = await import('../support/media-decode.ts')
+    const { decodeQueuedMedia } = await import('../../../support/media-decode.ts')
     const sharp = (await import('sharp')).default
     const seeded = await fixture.seedCapture()
     assert.ok(fixture.store)
@@ -175,7 +175,7 @@ test('inbox publishes only a ready retained original preview and never sends an 
 })
 
 test('inbox question and active-job totals match Processing currentness after human dependency edits', async () => {
-  const { processingFixture } = await import('../support/processing.ts')
+  const { processingFixture } = await import('../../../support/processing.ts')
   const { claimProcessingCommand, acceptEnvelope } = await import('#/processing/runner.ts')
   const { inboxProjection } = await import('#/inbox/projection.ts')
   const { strictJson } = await import('@invimport/contracts/json')

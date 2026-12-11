@@ -10,7 +10,7 @@ import {
   sequences,
   type RecordedCase,
   type RecordedStep,
-} from './support/inventree-recordings.ts'
+} from '../../../support/inventree-recordings.ts'
 
 // Recorded replies from the local InvenTree 1.5.0 that bench-effects-plan/5 and its fake are
 // built on (import-parity-with-cli task 1). The schema and leak checks for single cases run in

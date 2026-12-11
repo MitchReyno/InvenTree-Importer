@@ -10,10 +10,10 @@ import type {
   ProcessingInputV7Dto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { formedBatch } from '../support/lot-pipeline.ts'
-import { processingFixture } from '../support/processing.ts'
-import { singleProvider } from '../support/agent-settings.ts'
-import { seedPhoto } from '../support/sessions.ts'
+import { formedBatch } from '../../../support/lot-pipeline.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
+import { seedPhoto } from '../../../support/sessions.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
 import { captureInTransaction } from '#/capture/repository.ts'

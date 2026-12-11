@@ -45,7 +45,7 @@ import {
 } from '#/inventory/credential-routes.ts'
 import { configureReadTarget } from '#/inventory/read-target.ts'
 import { inventoryTransport, withoutEcho } from '#/inventory/transport.ts'
-import { clientLevel } from './support/client-level.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 const ENVIRONMENT_TOKEN = 'environment-token-synthetic'
 // Planted so every response and log line can be searched for it.

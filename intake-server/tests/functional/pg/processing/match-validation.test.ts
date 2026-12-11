@@ -22,8 +22,8 @@ import {
 } from '#/processing/match/validation.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { journalledReader } from '#/review/match-gate.ts'
-import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
-import { manualFixture } from '../support/manual.ts'
+import type { MatchFakeRecords } from '../../../fixtures/inventory-fake.ts'
+import { manualFixture } from '../../../support/manual.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 

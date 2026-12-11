@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import {
   appendEvent,
@@ -231,7 +231,7 @@ test('real PG numeric(19,6) fidelity after boundary validation and retained UTF-
     )
     const vector = JSON.parse(
       await readFile(
-        new URL('../../../contracts/vectors/canonical-v1.json', import.meta.url),
+        new URL('../../../../../contracts/vectors/canonical-v1.json', import.meta.url),
         'utf8',
       ),
     )

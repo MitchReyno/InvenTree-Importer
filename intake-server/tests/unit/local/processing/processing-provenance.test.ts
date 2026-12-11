@@ -13,7 +13,7 @@ import {
 } from '#/processing/model.ts'
 import { catalogueSources, validateProposalSources } from '#/processing/provenance.ts'
 import { AUTOMATION_NOTE_TEXT, automationNoteId } from '#/capture/context-input.ts'
-import { manualInputFixture } from './support/processing-input.ts'
+import { manualInputFixture } from '../../../support/processing-input.ts'
 
 /** Descriptor fixture only; no decoder, media bytes, model or provider is invoked. */
 function mediaFixture(batchId: string, subjectId: string) {

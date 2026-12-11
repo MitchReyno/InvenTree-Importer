@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { strictJson, attributionJson, canonical } from '../src/json.ts'
+import { strictJson, attributionJson, canonical } from '../../../src/json.ts'
 
 test('evidence parser shares structural guards while strict scalar and canonical authority remain unchanged', () => {
   const input = '[{"pk":"9007199254740993"},{"pk":9007199254740993},{"invalid":1e999},{"pk":17}]'

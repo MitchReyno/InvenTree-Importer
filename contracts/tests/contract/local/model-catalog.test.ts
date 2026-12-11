@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentsClient } from '../generated/client.ts'
-import { validate, validationIssues } from '../src/index.ts'
+import { agentsClient } from '../../../generated/client.ts'
+import { validate, validationIssues } from '../../../src/index.ts'
 import {
   BUILT_IN_MODEL_CATALOG,
   CATALOG_FAILURES,
@@ -10,7 +10,7 @@ import {
   MAX_CATALOG_MODELS,
   type AgentCatalogModelDto,
   type AgentModelCatalogDto,
-} from '../src/agent-model-catalog.ts'
+} from '../../../src/agent-model-catalog.ts'
 
 const opus: AgentCatalogModelDto = {
   id: 'claude-opus-4-6',

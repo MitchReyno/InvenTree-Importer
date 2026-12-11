@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { database, transaction } from '#/db/database.ts'
@@ -14,7 +14,7 @@ import {
   type CaptureEditDto,
   type CaptureObservationDto,
 } from '@invimport/contracts'
-import { clientLevel } from '../support/client-level.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 test('capture public HTTP/PG: distinct contributions, history, revisions, observations, defaults, restart and restricted authority', async () => {
   const db = await isolatedDatabase()

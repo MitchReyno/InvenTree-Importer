@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { executorFixture, STOCK_WIRE, BARCODE } from '../support/executor.ts'
+import { executorFixture, STOCK_WIRE, BARCODE } from '../../../support/executor.ts'
 import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import {

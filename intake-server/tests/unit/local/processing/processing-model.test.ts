@@ -15,7 +15,7 @@ import { processingInputIsCurrent } from '#/processing/authority.ts'
 import { canonicalMedia } from '#/media/encoding.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.ts'
 import { sha256 } from '#/db/authority.ts'
-import { manualInputFixture, emptyProcessingMedia } from './support/processing-input.ts'
+import { manualInputFixture, emptyProcessingMedia } from '../../../support/processing-input.ts'
 
 test('immutable manual input retains exact human values and explicit stage dependencies', () => {
   const capture = manualInputFixture()

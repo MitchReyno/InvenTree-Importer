@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks'
 import { Writable } from 'node:stream'
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output.ts'
-import { AgentChild as ParentAgentChild } from './support/parent-agent-child.ts'
+import { AgentChild as ParentAgentChild } from '../../../support/parent-agent-child.ts'
 
 /**
  * The lifecycle machine against the parent's `AgentChild`, kept verbatim in

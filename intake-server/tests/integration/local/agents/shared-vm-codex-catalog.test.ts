@@ -16,7 +16,7 @@ const device = {
 }
 const page = JSON.parse(
   await readFile(
-    new URL('./fixtures/model-catalog/codex-model-list-0.166.0.json', import.meta.url),
+    new URL('../../../fixtures/model-catalog/codex-model-list-0.166.0.json', import.meta.url),
     'utf8',
   ),
 ) as Record<string, unknown>

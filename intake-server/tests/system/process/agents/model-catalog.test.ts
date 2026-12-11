@@ -6,8 +6,8 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { connect } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
-import { freePort } from '../support/free-port.ts'
-import { pairedCertificates } from '../support/vm-pairing.ts'
+import { freePort } from '../../../support/free-port.ts'
+import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { startSessionBridge, type BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
@@ -17,8 +17,8 @@ import { claudeCatalogReader, startCatalogService } from '#/agents/shared-vm/cre
 import { CATALOG_PROTOCOL, type GuestCatalogReader } from '#/agents/shared-vm/model-catalog.ts'
 import { claudeCliModels } from '#/agents/model-catalog/normalise.ts'
 
-const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
-const fakeCli = resolve(import.meta.dirname, '../fixtures/model-catalog-cli.cjs')
+const relay = resolve(import.meta.dirname, '../../../../../tooling/deployment/bridge/relay.mjs')
+const fakeCli = resolve(import.meta.dirname, '../../../fixtures/model-catalog-cli.cjs')
 
 // Stands in for Lima and the guest engine, as in the provider status test: each `docker exec`
 // pump runs here against the named container's test socket for the status or catalogue socket.

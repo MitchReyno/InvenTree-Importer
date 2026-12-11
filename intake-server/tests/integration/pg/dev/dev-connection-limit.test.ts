@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
-import { isolatedDatabase } from '../support/database.ts'
+import { isolatedDatabase } from '../../../support/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
 import { raiseConnectionLimit } from '#/dev/connection-limit.ts'
 

@@ -1,8 +1,8 @@
 import { test, mock } from 'node:test'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import assert from 'node:assert/strict'
-import { schemas, validate, validationIssues } from '../src/index.ts'
-import { sharedValidationSchemas } from '../src/validation-schemas.ts'
+import { schemas, validate, validationIssues } from '../../../src/index.ts'
+import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'
 
 // Its own file: the registry gains a contract before this process validates anything.
 test('a contract left out of the rewrite validates apart, even with an id a shared schema takes', () => {

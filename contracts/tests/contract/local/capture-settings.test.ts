@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validate } from '../src/index.ts'
+import { validate } from '../../../src/index.ts'
 
 const context = {
   supplier: { mode: 'unset' },

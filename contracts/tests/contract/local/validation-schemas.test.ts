@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 import { Type } from '@sinclair/typebox'
-import { LIVE_PROTOCOL, schemas, validate, validationIssues } from '../src/index.ts'
-import { validInt64 } from '../src/scalars.ts'
-import { copyValidationIssues } from '../src/validation-issues.ts'
-import { sharedValidationSchemas } from '../src/validation-schemas.ts'
+import { LIVE_PROTOCOL, schemas, validate, validationIssues } from '../../../src/index.ts'
+import { validInt64 } from '../../../src/scalars.ts'
+import { copyValidationIssues } from '../../../src/validation-issues.ts'
+import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type SchemaNode = Record<string, unknown>
@@ -1174,7 +1174,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
     rewrittenAjv.addSchema(schema)
   }
   const fixture = JSON.parse(
-    readFileSync(new URL('./fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../../fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
   ) as Json
 
   let compared = 0

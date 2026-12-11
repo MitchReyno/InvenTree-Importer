@@ -2,7 +2,7 @@
 // coordinator and runner: the direct route's API key and capability are redacted, its text kept.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { guestTurn } from '../support/guest-turn.ts'
+import { guestTurn } from '../../../support/guest-turn.ts'
 
 test('a direct VM turn stores its record with its credentials redacted and its text kept', async (t) => {
   const turn = await guestTurn(t, { mode: 'raw-output-canary', rawOutput: true })

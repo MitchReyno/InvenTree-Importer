@@ -24,9 +24,9 @@ import { commandScope } from '#/review/selection.ts'
 import type { PreparationIssuePageDto } from '@invimport/contracts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
-import { manualFixture } from '../support/manual.ts'
-import { seedStoredPhoto } from '../support/media-removal.ts'
+import type { MatchFakeRecords } from '../../../fixtures/inventory-fake.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { seedStoredPhoto } from '../../../support/media-removal.ts'
 import {
   confirmImages,
   crops,
@@ -34,7 +34,7 @@ import {
   seedDecodedCrop,
   seedOriginal,
   type Original,
-} from '../support/stage-images.ts'
+} from '../../../support/stage-images.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 

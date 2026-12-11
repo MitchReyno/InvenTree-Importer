@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Pool } from 'pg'
-import { processingFixture, type ProcessingFixtureAllocation } from '../support/processing.ts'
-import { ProcessingFixtureHttpError } from '../support/processing-http.ts'
+import { processingFixture, type ProcessingFixtureAllocation } from '../../../support/processing.ts'
+import { ProcessingFixtureHttpError } from '../../../support/processing-http.ts'
 
 async function allocationExists(audit: Pool, allocation: ProcessingFixtureAllocation) {
   const databases = await audit.query('SELECT datname FROM pg_database WHERE datname=$1', [

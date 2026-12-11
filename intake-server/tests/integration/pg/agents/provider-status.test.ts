@@ -8,8 +8,8 @@ import {
   type ProviderSignInFailuresDto,
   type ProviderStatusDto,
 } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { NativeSessionError, type ProviderErrorDto } from '#/agents/failure-model.ts'
 import {

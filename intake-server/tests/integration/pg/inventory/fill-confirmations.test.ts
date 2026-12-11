@@ -9,8 +9,8 @@ import { recordsReader } from '#/records/reader.ts'
 import { confirmedFills, fillConfirmations } from '#/records/fills.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
-import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
-import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
+import { inventoryFake, type MatchFakeRecords } from '../../../fixtures/inventory-fake.ts'
+import { formedBatch, settleMatch, type Fixture } from '../../../support/lot-pipeline.ts'
 
 /** A reel whose note names its MPN and maker, so Match searches it with a strong key. */
 const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'

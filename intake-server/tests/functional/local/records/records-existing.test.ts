@@ -13,7 +13,7 @@ import { fail } from '#/capture/model.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { registerRecords } from '#/records/routes.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
-import { clientLevel, outdatedLevels } from './support/client-level.ts'
+import { clientLevel, outdatedLevels } from '../../../support/client-level.ts'
 
 const context = '00000000-0000-4000-8000-0000000000c1'
 const mappedRecord = (key: string, model: string, pk: string) =>

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import type { PoolClient } from 'pg'
-import { processingFixture } from '../support/processing.ts'
-import { isolatedDatabase } from '../support/database.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { isolatedDatabase } from '../../../support/database.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
@@ -452,7 +452,7 @@ test('runtime roles get only their side of the session tables', async () => {
 test('the session migration upgrades a database already at the previous migration', async () => {
   const db = await isolatedDatabase({ migrate: false })
   try {
-    const directory = new URL('../../migrations/', import.meta.url)
+    const directory = new URL('../../../../migrations/', import.meta.url)
     const names = (await readdir(directory))
       .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name))
       .sort()

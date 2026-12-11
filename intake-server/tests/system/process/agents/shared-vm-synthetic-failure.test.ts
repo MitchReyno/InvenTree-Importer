@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { guestTurn } from '../support/guest-turn.ts'
+import { guestTurn } from '../../../support/guest-turn.ts'
 
 test(
   'a synthetic turn that throws in the guest is journaled and reported as a failed turn',

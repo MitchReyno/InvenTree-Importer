@@ -7,8 +7,8 @@ import {
   MEDIA_TOOLCHAIN,
   renditionDimensions,
 } from '@invimport/contracts/media'
-import { decode, LimitError, rendered, renderRetained } from '../src/decode.ts'
-import type { DecodeInput } from '../src/decoder-protocol.ts'
+import { decode, LimitError, rendered, renderRetained } from '../../../src/decode.ts'
+import type { DecodeInput } from '../../../src/decoder-protocol.ts'
 
 /** Reads a rendition's size with sharp, independently of the server's WebP header parser. */
 async function webpSize(bytes: Buffer) {

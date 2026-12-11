@@ -1,11 +1,11 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { inventoryFake } from '../fixtures/inventory-fake.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-fake.ts'
-import { manualFixture } from '../support/manual.ts'
-import { caseNamed, sequenceNamed, type RecordedStep } from '../support/inventree-recordings.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { inventoryFake } from '../../../fixtures/inventory-fake.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../../../fixtures/inventree-1.5.0-fake.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { caseNamed, sequenceNamed, type RecordedStep } from '../../../support/inventree-recordings.ts'
 
 // Replays the task 1 recordings (`tests/fixtures/inventree-1.5.0/`) against the owned fake in its
 // InvenTree 1.5.0 behaviour, so the fake cannot drift from what the real server answered. PKs

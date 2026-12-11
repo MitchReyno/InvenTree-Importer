@@ -2,12 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
-import { clientLevel } from '../support/client-level.ts'
-import { levelZeroIssues } from '../support/read-level-zero.ts'
-import { legacySessionQuestion, lotSession, nextSessionAttempt } from '../support/sessions.ts'
-import { type Fixture } from '../support/lot-pipeline.ts'
+import { clientLevel } from '../../../support/client-level.ts'
+import { levelZeroIssues } from '../../../support/read-level-zero.ts'
+import { legacySessionQuestion, lotSession, nextSessionAttempt } from '../../../support/sessions.ts'
+import { type Fixture } from '../../../support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
@@ -36,9 +36,9 @@ import {
   readContinuation,
   assertAgrees,
   key,
-} from '../support/continuation.ts'
+} from '../../../support/continuation.ts'
 
-/** One-lot sessions' continuations against their gates; see `../support/continuation.ts`. */
+/** One-lot sessions' continuations against their gates; see `../../../support/continuation.ts`. */
 type SingleCase = {
   outcome: Outcome
   job: 'current' | 'moved_on' | 'unclaimed'

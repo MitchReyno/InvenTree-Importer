@@ -4,7 +4,7 @@ import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@
 import {
   readSessionTrace,
   retainedChatTime,
-} from '../scripts/native-session-qualification/trace.ts'
+} from '../../../../scripts/native-session-qualification/trace.ts'
 
 const job = '30000000-0000-4000-8000-000000000003'
 const first = '40000000-0000-4000-8000-000000000004'

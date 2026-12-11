@@ -10,8 +10,8 @@ import {
   partImageKey,
 } from '#/execution/effects/stage-effects-plan.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { manualFixture } from '../support/manual.ts'
-import { stageEffectsFixture } from '../support/stage-effects.ts'
+import { manualFixture } from '../../../support/manual.ts'
+import { stageEffectsFixture } from '../../../support/stage-effects.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 
 const pdf = (label: string) => Buffer.from(`%PDF-1.7\n% ${label}\n%%EOF\n`)

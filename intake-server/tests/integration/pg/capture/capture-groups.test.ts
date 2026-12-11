@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   chatHandled,
   type QualificationTrace,
-} from '../scripts/native-session-qualification/chat.ts'
+} from '../../../../scripts/native-session-qualification/chat.ts'
 
 const session = '10000000-0000-4000-8000-000000000001'
 const other = '10000000-0000-4000-8000-000000000002'

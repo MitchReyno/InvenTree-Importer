@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
 import { requireHeaderContext, scopedConnectionStatus } from '#/header/binding.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 
 test('the scheduler recovers without a browser and scoped snapshots survive a saturated ordinary pool', async (t) => {
   const db = await isolatedDatabase()

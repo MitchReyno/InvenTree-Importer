@@ -16,7 +16,7 @@ import {
   stockCurrencyRefusal,
   validate,
   type CaptureStockDetailsDto,
-} from '../src/index.ts'
+} from '../../../src/index.ts'
 
 const lot = '1c6f9a52-4e1d-4c1a-9f65-000000000101'
 const other = '1c6f9a52-4e1d-4c1a-9f65-000000000102'

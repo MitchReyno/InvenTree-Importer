@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { barrier } from './support/test-barrier.ts'
+import { barrier } from '../../../support/test-barrier.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'

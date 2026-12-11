@@ -17,9 +17,9 @@ import {
   requireMatchValidations,
   runValidations,
 } from '#/review/match-gate.ts'
-import { inventoryFake } from '../fixtures/inventory-fake.ts'
-import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
-import { running } from '../support/stage-sessions.ts'
+import { inventoryFake } from '../../../fixtures/inventory-fake.ts'
+import { formedBatch, settleMatch, type Fixture } from '../../../support/lot-pipeline.ts'
+import { running } from '../../../support/stage-sessions.ts'
 
 /** A reel with nothing on it that names the part. */
 const UNKNOWN = 'Reel TK-0000'

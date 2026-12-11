@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ChildProcess, spawn } from 'node:child_process'
-import { ownedResources, stoppable } from './support/owned-resources.ts'
+import { ownedResources, stoppable } from '../../../support/owned-resources.ts'
 
 /** Resolves after pending callbacks and promise jobs have had a turn. */
 const settle = () => new Promise((resolve) => setImmediate(resolve))

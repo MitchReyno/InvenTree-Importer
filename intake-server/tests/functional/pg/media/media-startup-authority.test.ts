@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { freePort, until } from '../support/manual-process.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { freePort, until } from '../../../support/manual-process.ts'
 
 async function startMain(
   url: string,
@@ -16,7 +16,7 @@ async function startMain(
 ) {
   const origin = `http://127.0.0.1:${await freePort()}`
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
-    cwd: fileURLToPath(new URL('../../', import.meta.url)),
+    cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
     env: {
       PATH: process.env.PATH,
       INTAKE_DATABASE_URL: url,

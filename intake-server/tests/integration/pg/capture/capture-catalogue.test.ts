@@ -8,7 +8,7 @@ import {
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { validate } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
@@ -17,7 +17,7 @@ import { registerCapture } from '#/capture/routes.ts'
 import { captureRead } from '#/capture/read.ts'
 import { catalogueReader } from '#/capture/catalogue.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { clientLevel } from '../support/client-level.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 type Handler = (url: URL, response: ServerResponse) => void | Promise<void>
 

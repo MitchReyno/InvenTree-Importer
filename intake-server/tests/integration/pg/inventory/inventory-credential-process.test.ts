@@ -6,8 +6,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HISTORY_HEADER } from '@invimport/contracts'
-import { captureProcess } from '../support/capture-process.ts'
-import { clientLevel } from '../support/client-level.ts'
+import { captureProcess } from '../../../support/capture-process.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 const PLANTED = 'planted-replacement-0123456789abcdef'
 

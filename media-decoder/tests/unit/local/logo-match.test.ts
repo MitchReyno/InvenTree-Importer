@@ -7,11 +7,11 @@ import {
   MEDIA_TOOLCHAIN,
   type MediaViewGeometryDto,
 } from '@invimport/contracts/media'
-import { LOGO_SET_DIRECTORY, matchLogo, SHEET_GEOMETRY } from '../src/logo-match.ts'
-import type { LogoMatchInput } from '../src/decoder-protocol.ts'
-import { fixtureBytes, parityFixtures, sha } from './support/parity.ts'
+import { LOGO_SET_DIRECTORY, matchLogo, SHEET_GEOMETRY } from '../../../src/logo-match.ts'
+import type { LogoMatchInput } from '../../../src/decoder-protocol.ts'
+import { fixtureBytes, parityFixtures, sha } from '../../support/parity.ts'
 
-const SKILL_DATA = new URL('../../.claude/skills/chip-logo-identification/data/', import.meta.url)
+const SKILL_DATA = new URL('../../../../.claude/skills/chip-logo-identification/data/', import.meta.url)
 
 async function logoInput(
   bytes: Buffer,

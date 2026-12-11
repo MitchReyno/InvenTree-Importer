@@ -1,5 +1,5 @@
-import { receiptAttempts } from '../support/stage-sessions.ts'
-import { seedPhoto } from '../support/sessions.ts'
+import { receiptAttempts } from '../../../support/stage-sessions.ts'
+import { seedPhoto } from '../../../support/sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -14,7 +14,7 @@ import type {
   SessionBriefPageDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { formedBatch, photoWithNote, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
+import { formedBatch, photoWithNote, settleMatch, type Fixture } from '../../../support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { editMedia } from '#/media/edit.ts'
@@ -881,7 +881,7 @@ async function stageInputsOf(fixture: Fixture, attemptIds: readonly string[]) {
 }
 
 test('Start before a lead follows the configuration on both synthetic routes', async (t) => {
-  const { processingFixture } = await import('../support/processing.ts')
+  const { processingFixture } = await import('../../../support/processing.ts')
   for (const route of ['local', 'bridge'] as const) {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     t.after(() => fixture.dispose())
@@ -2122,7 +2122,7 @@ test('a sealed brief keeps a group’s instruction after the ungroup; its curren
 })
 
 test('a lineage’s first /7 attempt doesn’t inherit a /6 attempt’s pending retired-group instruction', async (t) => {
-  const { processingFixture } = await import('../support/processing.ts')
+  const { processingFixture } = await import('../../../support/processing.ts')
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   t.after(() => fixture.dispose())
   const capture = await fixture.seedCapture()

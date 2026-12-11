@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { singleProvider } from '../support/agent-settings.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
 import { readModelCatalog, refreshModelCatalog } from '#/agents/model-catalog/api.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
@@ -30,7 +30,7 @@ import { nativeAgentHost } from '#/agents/environment.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
-const fakeCli = resolve(import.meta.dirname, '../fixtures/model-catalog-cli.cjs')
+const fakeCli = resolve(import.meta.dirname, '../../../fixtures/model-catalog-cli.cjs')
 
 const opus: AgentCatalogModelDto = {
   id: 'claude-opus-5-5',
@@ -230,7 +230,7 @@ test('a failed read keeps the last list and records a fixed code; it is retried 
 function recordedClaude(name: string) {
   return (
     JSON.parse(
-      readFileSync(new URL(`../fixtures/model-catalog/${name}`, import.meta.url), 'utf8'),
+      readFileSync(new URL(`../../../fixtures/model-catalog/${name}`, import.meta.url), 'utf8'),
     ) as { models: unknown }
   ).models
 }

@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
-import { manualProcess, until } from '../support/manual-process.ts'
+import { manualProcess, until } from '../../../support/manual-process.ts'
 import {
   approved,
   cutoverFixture,
@@ -12,7 +12,7 @@ import {
   recover,
   run,
   start,
-} from '../support/effects-cutover.ts'
+} from '../../../support/effects-cutover.ts'
 
 async function drainSwitchAndVerify(options: { retainedIpv6?: boolean }) {
   const fixture = await manualProcess(undefined, { records: true, ...options })

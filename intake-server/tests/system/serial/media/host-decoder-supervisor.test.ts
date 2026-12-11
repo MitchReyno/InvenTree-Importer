@@ -8,11 +8,11 @@ import type { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import type { DecoderGroups } from '../../support/decoder-child.ts'
-import { killProcessGroup, processGroupAlive } from '../../support/process-group.ts'
+import type { DecoderGroups } from '../../../support/decoder-child.ts'
+import { killProcessGroup, processGroupAlive } from '../../../support/process-group.ts'
 
-const PARENT = fileURLToPath(new URL('../../fixtures/host-decoder-parent.ts', import.meta.url))
-const PACKAGE = fileURLToPath(new URL('../../../', import.meta.url))
+const PARENT = fileURLToPath(new URL('../../../fixtures/host-decoder-parent.ts', import.meta.url))
+const PACKAGE = fileURLToPath(new URL('../../../../', import.meta.url))
 
 /** Long enough that only the supervisor's parent check can end the decoder within the window. */
 const DECODE_DEADLINE_MS = 60_000

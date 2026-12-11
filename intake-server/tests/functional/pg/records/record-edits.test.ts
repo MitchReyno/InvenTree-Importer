@@ -11,7 +11,7 @@ import {
   type RecordChangeDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
-import { manualFixture } from '../support/manual.ts'
+import { manualFixture } from '../../../support/manual.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 type Model = 'category' | 'parameter_template' | 'category_parameter' | 'company'

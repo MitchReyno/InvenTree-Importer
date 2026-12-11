@@ -9,10 +9,10 @@ import {
   type SessionFailureDto,
   type SessionStateDto,
 } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
-import { singleProvider } from '../support/agent-settings.ts'
-import { processingMediaFixture } from '../support/processing-media.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
+import { processingMediaFixture } from '../../../support/processing-media.ts'
 import { transaction } from '#/db/database.ts'
 import { listAgentSessions } from '#/agents/session/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -777,7 +777,7 @@ test('a step whose provider was disabled after the attempt is refused, and the c
 })
 
 test('an otherwise eligible session whose new input would be too large is refused', async () => {
-  const { seedPhoto } = await import('../support/sessions.ts')
+  const { seedPhoto } = await import('../../../support/sessions.ts')
   const f = await processingFixture({ profileId: 'synthetic-session/1' })
   try {
     const capture = await f.seedCapture()
@@ -812,7 +812,7 @@ test('an otherwise eligible session whose new input would be too large is refuse
 })
 
 test('a stale pinned identity makes Start fresh wait', async (t) => {
-  const { formedBatch } = await import('../support/lot-pipeline.ts')
+  const { formedBatch } = await import('../../../support/lot-pipeline.ts')
   const { fixture, lot, successors, identities } = await formedBatch(t)
   const formed = await lot('led 0603 red')
   const [identity] = await identities(formed.id)
@@ -848,8 +848,8 @@ test('a stale pinned identity makes Start fresh wait', async (t) => {
 })
 
 test('a session whose sealed input the app would refuse is ineligible while every read still works', async () => {
-  const { mediaEditor } = await import('../support/media-removal.ts')
-  const { seedPhoto } = await import('../support/sessions.ts')
+  const { mediaEditor } = await import('../../../support/media-removal.ts')
+  const { seedPhoto } = await import('../../../support/sessions.ts')
   const { grantMedia } = await import('#/media/grants.ts')
   const f = await processingFixture({ profileId: 'synthetic-session/1' })
   try {

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
-import { smokeWorld } from '../support/vm-smoke-world.ts'
+import { smokeWorld } from '../../../support/vm-smoke-world.ts'
 import {
   assertionPassed,
   before,
@@ -21,7 +21,7 @@ import {
   vmNow,
   within,
   writeSessionFile,
-} from '../support/vm-smoke.ts'
+} from '../../../support/vm-smoke.ts'
 
 /** How long the second turn's driver is watched for a guest launch, then how long settling may take. */
 const WINDOW_MS = 15_000

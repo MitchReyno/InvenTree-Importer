@@ -12,8 +12,8 @@ import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
 import { renderFigureStep, sweepFigureRenders } from '#/media/figure-renders.ts'
 import { readImagesReview } from '#/processing/images-review.ts'
-import { formedBatch } from '../support/lot-pipeline.ts'
-import { running } from '../support/stage-sessions.ts'
+import { formedBatch } from '../../../support/lot-pipeline.ts'
+import { running } from '../../../support/stage-sessions.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skip = image ? false : 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image'

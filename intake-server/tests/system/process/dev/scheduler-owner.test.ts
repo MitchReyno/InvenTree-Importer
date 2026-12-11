@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { isolatedDatabase } from '../support/database.ts'
+import { isolatedDatabase } from '../../../support/database.ts'
 import { reownProcessingRows } from '#/dev/scheduler-owner.ts'
 import { processingApplication } from '#/processing/queue.ts'
 
@@ -12,7 +12,7 @@ const run = promisify(execFile)
 async function register(url: string, name: string) {
   const { stdout } = await run(
     process.execPath,
-    ['--import', 'tsx', fileURLToPath(new URL('./queue-owner-worker.ts', import.meta.url))],
+    ['--import', 'tsx', fileURLToPath(new URL('../../../support/workers/queue-owner-worker.ts', import.meta.url))],
     {
       env: {
         PATH: process.env.PATH,

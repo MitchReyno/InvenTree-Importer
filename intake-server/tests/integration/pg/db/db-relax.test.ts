@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'
 
 test('a relaxed pool gives its slots back before the next login, at the role limit', async (t) => {

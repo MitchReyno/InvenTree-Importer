@@ -2,10 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { manualFixture } from '../support/manual.ts'
+import { manualFixture } from '../../../support/manual.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 
 async function reviewedPreparation(
@@ -716,7 +716,7 @@ test('0004 upgrades retained native capture identity unchanged and rejects every
     try {
       for (const name of ['0001_foundation.sql', '0002_capture.sql', '0003_executor.sql']) {
         await db.pool.query(
-          await readFile(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'),
+          await readFile(new URL(`../../../../migrations/${name}`, import.meta.url), 'utf8'),
         )
       }
       const identity = await seedAuthority(db.pool)
@@ -762,7 +762,7 @@ test('0004 upgrades retained native capture identity unchanged and rejects every
         ])
       }
       const migration = await readFile(
-        new URL('../../migrations/0004_manual_review.sql', import.meta.url),
+        new URL('../../../../migrations/0004_manual_review.sql', import.meta.url),
         'utf8',
       )
       const client = await db.pool.connect()

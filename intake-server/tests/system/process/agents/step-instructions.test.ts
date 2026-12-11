@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
-import { guestTurn } from '../support/guest-turn.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
+import { guestTurn } from '../../../support/guest-turn.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 
@@ -30,7 +30,7 @@ async function hostOpening(
   const root = await mkdtemp(join(tmpdir(), 'step-instructions-process-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'provider.cjs')
-  const source = await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')
+  const source = await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url), 'utf8')
   await writeFile(executable, `#!/usr/bin/env node\n${source}`, { mode: 0o700 })
   const capture = await fixture.seedCapture()
   const session = await lotSession(fixture, capture, capture.packetA, {

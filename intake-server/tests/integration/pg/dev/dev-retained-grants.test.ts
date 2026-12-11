@@ -5,7 +5,7 @@ import { migrate } from '#/operations/migrate.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
-import { isolatedDatabase, migrateBefore } from '../support/database.ts'
+import { isolatedDatabase, migrateBefore } from '../../../support/database.ts'
 
 test(
   'retained setup regrants the manual runner and apply roles for tables a later migration adds',

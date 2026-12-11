@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import { randomUUID } from 'node:crypto'
 import {
   interruptSession,
@@ -15,7 +15,7 @@ import { claimSessionSlot } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
-import { singleProvider } from '../support/agent-settings.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 

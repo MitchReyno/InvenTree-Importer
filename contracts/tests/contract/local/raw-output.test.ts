@@ -7,7 +7,7 @@ import {
   RAW_OUTPUT_STDERR_MAX_BYTES,
   RAW_OUTPUT_STDOUT_MAX_BYTES,
   type RawOutputCaptureDto,
-} from '../src/index.ts'
+} from '../../../src/index.ts'
 
 const totals = { bytes_read: 10, bytes_kept: 10, bytes_omitted: 0, bytes_refused: 0 }
 

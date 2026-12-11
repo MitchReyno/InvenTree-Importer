@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { guestTurn } from '../support/guest-turn.ts'
+import { guestTurn } from '../../../support/guest-turn.ts'
 
 test(
   "a guest turn passes its sealed effort to the CLI, and the guest's report is recorded",

@@ -11,7 +11,7 @@ import type {
   ResearchReceiptDto,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 import {
   claimProcessingCommand,
   acceptEnvelope,

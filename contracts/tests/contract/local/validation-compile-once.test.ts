@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { Ajv2020 } from 'ajv/dist/2020.js'
-import { validationIssues } from '../src/index.ts'
+import { validationIssues } from '../../../src/index.ts'
 
 // Its own file, so nothing has compiled `Health` before.
 test('a contract that reaches no shared schema compiles once, even to report issues', () => {

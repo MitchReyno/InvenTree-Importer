@@ -40,7 +40,7 @@ import {
   pairedGuestSocket,
   toolWorkerListening,
   wire,
-} from './support/vm-hops.ts'
+} from '../../../support/vm-hops.ts'
 
 function capture(text = 'hello'): RawOutputCaptureDto {
   const bytes = Buffer.byteLength(text)

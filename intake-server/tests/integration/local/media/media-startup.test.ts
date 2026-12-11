@@ -15,7 +15,7 @@ test(
     const root = join(parent, 'must-not-be-created')
     const child = spawn(
       process.execPath,
-      ['--import', 'tsx', fileURLToPath(new URL('../src/main.ts', import.meta.url))],
+      ['--import', 'tsx', fileURLToPath(new URL('../../../../src/main.ts', import.meta.url))],
       {
         env: { PATH: process.env.PATH, INTAKE_BLOB_ROOT: root },
         stdio: ['ignore', 'pipe', 'pipe'],

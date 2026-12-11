@@ -8,8 +8,8 @@ import {
   validationIssues,
   type ProcessingAnswerV2Dto,
   type ProcessingQuestionDto,
-} from '../src/index.ts'
-import { IntakeRequestError, processingClient } from '../generated/client.ts'
+} from '../../../src/index.ts'
+import { IntakeRequestError, processingClient } from '../../../generated/client.ts'
 
 const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`
 const digest = (c: string) => c.repeat(64)

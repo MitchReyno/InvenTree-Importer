@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { smokeWorld, type SmokeSession } from '../support/vm-smoke-world.ts'
+import { smokeWorld, type SmokeSession } from '../../../support/vm-smoke-world.ts'
 import {
   assertionPassed,
   before,
@@ -14,7 +14,7 @@ import {
   smokeControl,
   smokeMode,
   within,
-} from '../support/vm-smoke.ts'
+} from '../../../support/vm-smoke.ts'
 
 /**
  * `smoke.sh` mode `capacity` on the `controlled-lifecycle` runner, one case per binding limit,

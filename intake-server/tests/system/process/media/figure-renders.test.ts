@@ -10,10 +10,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { processingCheckpoint } from '../support/processing-process.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { lotSession } from '../support/sessions.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { processingCheckpoint } from '../../../support/processing-process.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { lotSession } from '../../../support/sessions.ts'
 import {
   expectedLayout,
   figure,
@@ -22,7 +22,7 @@ import {
   mediaRole,
   patternedPage,
   seedPages,
-} from '../support/question-figures.ts'
+} from '../../../support/question-figures.ts'
 import { database, transaction } from '#/db/database.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -38,7 +38,7 @@ import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skip = image ? false : 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image'
-const serverRoot = fileURLToPath(new URL('../../', import.meta.url))
+const serverRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 
 /** Run the deployed dispatcher protocol against the pinned decoder on a private test socket. */
 async function startDispatcher(pinned: string) {

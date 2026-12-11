@@ -18,8 +18,8 @@ import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
+import { decodeQueuedMedia } from '../../../support/media-decode.ts'
 
 const run = promisify(execFile)
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
@@ -142,7 +142,7 @@ test(
       const digest = rows.rows[0].digest
       await utimes(join(root, 'objects', digest.slice(0, 2), digest), aged, aged)
       const result = await run(process.execPath, ['--import', 'tsx', 'src/media/gc-main.ts'], {
-        cwd: new URL('../../', import.meta.url),
+        cwd: new URL('../../../../', import.meta.url),
         timeout: 5000,
         maxBuffer: 8192,
         env: {

@@ -15,7 +15,7 @@ import {
 import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { clientLevel } from './support/client-level.ts'
+import { clientLevel } from '../../../support/client-level.ts'
 
 const config = devConfig({
   INTAKE_ORIGIN: 'http://127.0.0.1:4333',

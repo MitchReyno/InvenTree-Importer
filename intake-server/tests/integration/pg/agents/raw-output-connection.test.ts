@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 import {
   RAW_OUTPUT_APPLICATION,
   RawOutputConnection,

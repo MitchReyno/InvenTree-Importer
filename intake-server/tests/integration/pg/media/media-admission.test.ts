@@ -1,4 +1,4 @@
-import { barrier } from '../support/test-barrier.ts'
+import { barrier } from '../../../support/test-barrier.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -19,7 +19,7 @@ import { mediaRepository } from '#/media/repository.ts'
 import { processMediaCommand } from '#/media/worker.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 
@@ -85,7 +85,7 @@ test(
       try {
         const cli = (endpoint: string) =>
           promisify(execFile)(process.execPath, ['--import', 'tsx', 'src/media/worker-main.ts'], {
-            cwd: fileURLToPath(new URL('../../', import.meta.url)),
+            cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
             timeout: 15000,
             env: {
               PATH: process.env.PATH,

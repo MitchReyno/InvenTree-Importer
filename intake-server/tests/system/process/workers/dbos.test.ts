@@ -5,7 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
@@ -32,7 +32,7 @@ async function stop(child: ChildProcess, signal: NodeJS.Signals) {
 async function worker(url: string, version: string): Promise<ChildProcess> {
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', fileURLToPath(new URL('./dbos-worker.ts', import.meta.url))],
+    ['--import', 'tsx', fileURLToPath(new URL('../../../support/workers/dbos-worker.ts', import.meta.url))],
     {
       env: {
         PATH: process.env.PATH,

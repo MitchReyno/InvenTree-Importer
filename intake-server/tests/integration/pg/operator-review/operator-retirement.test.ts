@@ -9,7 +9,7 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '../support/processing.ts'
+import { processingFixture } from '../../../support/processing.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
 import { operatorRepository } from '#/operator-review/repository.ts'
 import { sha256 } from '#/db/authority.ts'

@@ -8,7 +8,7 @@ import {
   VECTOR_LOT_B,
   VECTOR_MEDIA_DIGESTS,
   VECTOR_PART,
-} from './support/review-vectors.ts'
+} from '../../../support/review-vectors.ts'
 
 // Produced by the pre-T08 materialize at be3be4c for the same fixture.
 const LEGACY = {

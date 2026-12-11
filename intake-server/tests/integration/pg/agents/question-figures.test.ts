@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import pg, { type Pool, type PoolClient } from 'pg'
 import { validate, type ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { processingFixture } from '../support/processing.ts'
-import { lotSession } from '../support/sessions.ts'
-import { mediaEditor } from '../support/media-removal.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { lotSession } from '../../../support/sessions.ts'
+import { mediaEditor } from '../../../support/media-removal.ts'
 import {
   fakeRenderer,
   figure,
@@ -23,8 +23,8 @@ import {
   seedPages,
   storedFigures,
   type FigureSpec,
-} from '../support/question-figures.ts'
-import { seedAuthority } from '../support/database.ts'
+} from '../../../support/question-figures.ts'
+import { seedAuthority } from '../../../support/database.ts'
 import { BlobStore, lockBlob } from '#/media/blob-store.ts'
 import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'

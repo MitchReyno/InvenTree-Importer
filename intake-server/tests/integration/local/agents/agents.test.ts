@@ -19,7 +19,7 @@ async function fixture(mode = 'success') {
   await mkdir(join(root, 'codex'), { mode: 0o700 })
   await mkdir(join(root, 'codex-api'), { mode: 0o700 })
   const executable = join(root, 'provider.cjs')
-  const code = await readFile(new URL('./fixtures/native-agent.cjs', import.meta.url), 'utf8')
+  const code = await readFile(new URL('../../../fixtures/native-agent.cjs', import.meta.url), 'utf8')
   await writeFile(
     executable,
     '#!/usr/bin/env node\nprocess.argv.splice(2, 0, "--stub-mode", ' +

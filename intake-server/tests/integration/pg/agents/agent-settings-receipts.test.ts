@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { HISTORY_HEADER, type AgentSettingsUpdateDto } from '@invimport/contracts'
 import { agentsClient, IntakeRequestError } from '@invimport/contracts/client'
-import { processingFixture } from '../support/processing.ts'
-import { requestProcessingFixtureJson } from '../support/processing-http.ts'
-import { singleProvider } from '../support/agent-settings.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { requestProcessingFixtureJson } from '../../../support/processing-http.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>

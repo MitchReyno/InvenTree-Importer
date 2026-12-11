@@ -8,7 +8,7 @@ import {
   failureCauseText,
   validate,
   type AgentSessionListDto,
-} from '../src/index.ts'
+} from '../../../src/index.ts'
 
 const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`
 const at = '2026-11-24T08:17:00.000Z'

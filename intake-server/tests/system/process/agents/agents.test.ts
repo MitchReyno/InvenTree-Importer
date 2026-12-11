@@ -1,4 +1,4 @@
-import { processingMediaFixture } from '../support/processing-media.ts'
+import { processingMediaFixture } from '../../../support/processing-media.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -7,12 +7,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
-import { singleProvider } from '../support/agent-settings.ts'
+import { processingFixture } from '../../../support/processing.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { listAgentSessions } from '#/agents/session/sessions.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { installHostDecoder } from '../support/host-decoder.ts'
+import { installHostDecoder } from '../../../support/host-decoder.ts'
 
 let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
@@ -41,7 +41,7 @@ for (const provider of ['codex', 'claude'] as const) {
       await writeFile(
         executable,
         '#!/usr/bin/env node\n' +
-          (await readFile(new URL('../fixtures/native-agent.cjs', import.meta.url), 'utf8')),
+          (await readFile(new URL('../../../fixtures/native-agent.cjs', import.meta.url), 'utf8')),
         { mode: 0o700 },
       )
       const stateRoot = join(root, 'state')
@@ -51,10 +51,10 @@ for (const provider of ['codex', 'claude'] as const) {
         [
           '--import',
           'tsx',
-          fileURLToPath(new URL('../../src/agents/worker-main.ts', import.meta.url)),
+          fileURLToPath(new URL('../../../../src/agents/worker-main.ts', import.meta.url)),
         ],
         {
-          cwd: fileURLToPath(new URL('../../', import.meta.url)),
+          cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
           env: {
             PATH: process.env.PATH,
             HOME: root,

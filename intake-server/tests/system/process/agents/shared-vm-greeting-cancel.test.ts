@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
-import { smokeWorld } from '../support/vm-smoke-world.ts'
+import { smokeWorld } from '../../../support/vm-smoke-world.ts'
 import {
   assertionPassed,
   before,
@@ -18,7 +18,7 @@ import {
   smokeMode,
   vmNow,
   within,
-} from '../support/vm-smoke.ts'
+} from '../../../support/vm-smoke.ts'
 
 /** Cancellation comes within this of the held turn's driver entry, and removal within the next. */
 const CANCEL_BY_MS = 15_000

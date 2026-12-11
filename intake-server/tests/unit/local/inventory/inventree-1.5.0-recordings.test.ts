@@ -11,7 +11,7 @@ import {
   sequenceNamed,
   sequences,
   type RecordedStep,
-} from './support/inventree-recordings.ts'
+} from '../../../support/inventree-recordings.ts'
 
 // Recorded replies from the local InvenTree 1.5.0 that the /4 executor and fake are built on.
 // Each single request in the folder is checked to be a schema operation whose success status the

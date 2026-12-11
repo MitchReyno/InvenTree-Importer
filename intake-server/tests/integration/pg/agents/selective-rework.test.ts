@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formedBatch, photoWithNote } from '../support/lot-pipeline.ts'
+import { formedBatch, photoWithNote } from '../../../support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'

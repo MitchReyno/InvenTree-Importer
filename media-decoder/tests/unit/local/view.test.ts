@@ -10,10 +10,10 @@ import {
   type MediaViewMarkDto,
   type MediaViewRecipeDto,
 } from '@invimport/contracts/media'
-import { decode } from '../src/decode.ts'
-import { renderLitCrop } from '../src/lit-crop.ts'
-import { MARK_FONT_FAMILY, renderView, markFont } from '../src/view.ts'
-import type { ViewInput } from '../src/decoder-protocol.ts'
+import { decode } from '../../../src/decode.ts'
+import { renderLitCrop } from '../../../src/lit-crop.ts'
+import { MARK_FONT_FAMILY, renderView, markFont } from '../../../src/view.ts'
+import type { ViewInput } from '../../../src/decoder-protocol.ts'
 
 type Colour = readonly [number, number, number]
 
