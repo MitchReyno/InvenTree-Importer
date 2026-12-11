@@ -97,18 +97,20 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - [ ] 1.2.1 Decide each candidate in the design's ownership table and record the reason.
   - [ ] 1.2.2 List the exempt statements (archive's dynamic relation lock and any other DDL-only statement), each by file and fingerprint with a reason. Confirm that privilege, ownership and catalogue-reference commands, and command-line arguments, are recognised by rule and need no entries.
   - [ ] 1.2.3 Inventory SQL fragment producers (exported functions, private functions and module-scope constants) and their consumers into `fragments`, starting from `media/removal.ts` `versionRemovedSql()`, `media/figure-renders.ts` `VIEW_REFERENCED` and `processing/match/held.ts` `attemptNotHeld()`.
+  - [ ] 1.2.4 Generate and review the `functions` entries: every stored SQL function the application calls, with the relations it reads and writes, from the migrations.
 - [ ] 1.3 RED: add fixtures and cases for each failure the design lists, plus the cases that must pass, and see each failing case fail against a stub.
   - [ ] 1.3.1 An unmapped table, and a mapped table with no migration.
   - [ ] 1.3.2 A foreign read, a foreign write and a foreign value import of a table constant.
   - [ ] 1.3.3 A value import of another module's `*.repository.ts`.
   - [ ] 1.3.4 Stale legacy, joined-read and exempt entries.
   - [ ] 1.3.5 Passing cases: a type-only import, a grant in an exempt file, a listed joined read, and an owner's own repository.
+  - [ ] 1.3.6 A statement calling a stored function that reads another owner's tables is classified as joined, and a called function with no `functions` entry fails.
 - [ ] 1.4 GREEN: implement the check. Generate the `legacy` list from `main` and confirm the test passes on the real tree.
 - [ ] 1.5 Mutate each failing fixture's cause away and confirm the case notices. Record the results for the PR body.
-- [ ] 1.6 Add the ESLint layer rules and fixture-based tooling tests for them; confirm `pnpm lint:readability` passes on the real tree.
+- [ ] 1.6 Add the ESLint layer rules and fixture-based tooling tests for them; confirm `pnpm lint:readability` passes on the real tree. ESLint now loads the ownership map, so add the map and any new config helper to BI-041's formatting fixture (`tooling/tests/formatting.test.mjs`), keep a missing map an error in the real checkout, and run `pnpm test:formatting`.
 - [ ] 1.7 Add `entries-shrink.cjs` with tooling tests for an added legacy or exempt fingerprint, a raised count, a second occurrence under an existing joined fingerprint, a new fragment consumer, an unreadable base (fails), a legacy statement moved to another file (allowed), a relocated fragment consumer (allowed), a fragment edge whose consuming statement moves to another function in the same module or to another module (allowed), a module-scope consumer (allowed), and a moved consumer that leaves a copy behind (fails) and a legacy-to-joined move (allowed); wire it into the lint workflow with the PR's base SHA.
 - [ ] 1.8 Write the guideline and architecture sections, including where new SQL goes before its owner's PR. Search for documents that state the old rule and update them.
-- [ ] 1.9 Run `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm test:tooling`, and record the results in the PR body.
+- [ ] 1.9 Run `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling` and `pnpm test:formatting`, and record the results in the PR body.
 
 ## 2. `execution` and `operations`
 
@@ -184,7 +186,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 5.3 Move the use cases into services, and delete `media/repository.ts` and `media/commands.ts`.
 - [ ] 5.4 Switch consumers to media services.
 - [ ] 5.5 Update tests, the map's `migratedModules` and cited paths.
-- [ ] 5.6 Confirm `media/local-dispatcher-main.ts`'s SQLite lock is unchanged, and that `media/figure-render-consumer.ts` stays a channel adapter with its `LISTEN`/`UNLISTEN` connection and order unchanged. The `pg_notify` sent inside `media/figure-renders.ts`'s transaction becomes a repository primitive called at the same point. Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [ ] 5.6 Confirm `media/local-dispatcher-main.ts`'s SQLite lock is unchanged, and that `media/figure-render-consumer.ts` stays a channel adapter with its listen, unsubscribe-and-release and discard paths unchanged. The `pg_notify` sent inside `media/figure-renders.ts`'s transaction becomes a repository primitive called at the same point, on the caller's client. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 6. `processing` without `match`
 
@@ -251,7 +253,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 8.3 Switch `processing`, `header`, `media`, `capture` and `operations` to agent services.
 - [ ] 8.4 List agents' joined reads, with reasons.
 - [ ] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
-- [ ] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters: the first subscribes before `pg_notify` and cleans up within its deadline, and the second keeps its `LISTEN` connection and relisten loop. Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [ ] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters, checked as the design's [channel adapter list](design.md#three-kinds-of-file-named-by-suffix) describes for each. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 9. `db`, `research`, modules without tables, final enforcement
 

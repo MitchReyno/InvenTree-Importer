@@ -233,3 +233,16 @@ Two blocking findings and one minor one, all fixed:
 Impact check before round 13:
 - Readers of the layer table: the guideline section Task 1 writes (it copies the table) and the services rule. The services rule did not mention channels; it is unchanged.
 - A search for `LISTEN|pg_notify|NOTIFY` in `intake-server/src` found three channel adapters (`media/figure-render-consumer.ts`, `agents/provider-status-channel.ts`, `agents/credential-command-channel.ts`), one notification sent inside a transaction (`media/figure-renders.ts`, now a repository primitive), and two non-matches (a comment in `agents/session/session-worker-main.ts` and an HTTP port in `dev/listen.ts`). All are now covered.
+
+### Round 13 (2026-12-11, GPT-6.2 Sol, reviewed `10db8937`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. Stored SQL functions hide their own reads (`processing_match_binding()` reads capture tables). The map gains `functions` entries generated from the migrations; a call counts as access to the function's relations, and calls stay inline.
+2. ESLint loading the map would break BI-041's formatting fixture; PR-A adds the map to it and runs `pnpm test:formatting`.
+3. Channel adapter checks are now specific to each file's real behaviour, including `notifyBefore()`'s separate checkout and the figure consumer's discard path.
+4. The plain-module examples are pure files; `capture/stock-details.ts` is named as mixed.
+
+Impact check before round 14:
+- Readers of statement classification: the fingerprint, the legacy and joined rules and Task 1's fixtures. A function call adds relations to a statement, which can turn a single-owner statement into a joined one; the joined rules already handle that. Task 1.3 should include a function-call case, added below.
+- The migrations define 119 functions, most of them triggers. Only those the application calls get entries.
