@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { connect, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -309,15 +310,87 @@ test(
       [fixture.config.actorId],
     )
     const before = await drainState(fixture)
+    // Local state each child would open: the secrets directory (claiming it writes a lock) and
+    // the blob root (initializing it binds the store), both empty, and an agent state root that
+    // doesn't exist yet.
+    const secrets = join(root, 'secrets')
+    // The store refuses a root reached through a symlink, as the temporary directory may be.
+    const blobs = join(await realpath(root), 'blobs')
+    await mkdir(secrets, { mode: 0o700 })
+    await mkdir(blobs, { mode: 0o700 })
+    const secretsBefore = await stat(secrets)
+    const blobsBefore = await stat(blobs)
+    const state = join(root, 'refused-state')
     const off = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' }
-    const api = await startApi(own, fixture, off, false)
-    const worker = startWorker(own, fixture, root, port, off, false)
+    const api = await startApi(
+      own,
+      fixture,
+      { ...off, INTAKE_SECRETS_DIR: secrets, INTAKE_BLOB_ROOT: blobs },
+      false,
+    )
+    const worker = startWorker(
+      own,
+      fixture,
+      root,
+      port,
+      { ...off, INTAKE_AGENT_STATE_ROOT: state },
+      false,
+    )
     const [[apiCode], [workerCode]] = await Promise.all([api.exited, worker.exited])
     assert.equal(apiCode, 1, api.output())
     assert.match(api.output(), /"code":"vm_agent_drain_fence_unsupported"/)
     assert.equal(webReady(api), false)
     assert.equal(workerCode, 1, worker.output())
     assert.match(worker.output(), /"code":"vm_agent_drain_fence_unsupported"/)
+    assert.deepEqual(await drainState(fixture), before)
+    assert.equal((await sessionOf(fixture, queued.attempt)).session_state, 'queued')
+    assert.deepEqual(await readdir(secrets), [])
+    assert.equal((await stat(secrets)).mtimeMs, secretsBefore.mtimeMs)
+    assert.deepEqual(await readdir(blobs), [])
+    assert.equal((await stat(blobs)).mtimeMs, blobsBefore.mtimeMs)
+    assert.equal(existsSync(state), false)
+  },
+)
+
+test(
+  'the recover-only check sets no fence with the drain setting on, and the shipped build still refuses a fenced actor',
+  { timeout: 120_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    const queued = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    const recover = {
+      INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
+      INTAKE_AGENT_RECOVER_ONLY: '1',
+    }
+
+    // A switch-on build given the drain setting only checks held capacity.
+    const checker = startWorker(
+      own,
+      fixture,
+      root,
+      port,
+      { ...recover, INTAKE_VM_AGENT_DRAIN: 'true' },
+      true,
+    )
+    const [checkerCode] = await checker.exited
+    assert.equal(checkerCode, 0, checker.output())
+    assert.match(checker.output(), /"event":"held_capacity_checked","released":0/)
+    assert.deepEqual(await fenceRows(fixture), [])
+
+    // A fence left by a drain launch: the shipped build's check refuses and changes nothing.
+    await fixture.db.pool.query(
+      "INSERT INTO agent_vm_drain_fence(actor_id,set_by) VALUES($1,'api')",
+      [fixture.config.actorId],
+    )
+    const before = await drainState(fixture)
+    const refused = startWorker(own, fixture, root, port, recover, false)
+    const [refusedCode] = await refused.exited
+    assert.equal(refusedCode, 1, refused.output())
+    assert.match(refused.output(), /"code":"vm_agent_drain_fence_unsupported"/)
     assert.deepEqual(await drainState(fixture), before)
     assert.equal((await sessionOf(fixture, queued.attempt)).session_state, 'queued')
   },

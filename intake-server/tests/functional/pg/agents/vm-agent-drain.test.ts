@@ -17,6 +17,7 @@ import {
   closeWithin,
   queueSessionResume,
   runSessionTurn,
+  settleCancelledIdleSessions,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
@@ -731,7 +732,7 @@ async function blockedBy(fixture: Fixture, holderPid: number) {
   return (blocked.rowCount ?? 0) > 0
 }
 
-test('a claim waits on the session row for a duplicate claim that parks the attempt, then leaves it parked', async (t) => {
+test('a claim waits for a duplicate claim that parks the attempt, then leaves it parked', async (t) => {
   const { fixture, turn } = await drainFixture(t)
   const capture = await fixture.seedCapture()
   const duplicate = await lotSession(fixture, capture, capture.packetA, {
@@ -744,12 +745,16 @@ test('a claim waits on the session row for a duplicate claim that parks the atte
   await fence(fixture)
   // A duplicate workflow's claim parking the attempt (`runSessionTurn`'s claim in
   // `src/agents/session/session-runner.ts`): the batch shared, which claims don't contend for,
-  // the session row, then the mark, held open until this claim waits on it.
+  // the job, attempt and session rows, then the mark, held open until this claim waits on it.
   const holder = await fixture.db.pool.connect()
   let ran = false
   try {
     await holder.query('BEGIN')
     await holder.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR SHARE', [capture.batch.id])
+    await holder.query('SELECT 1 FROM processing_job WHERE id=$1 FOR UPDATE', [duplicate.job])
+    await holder.query('SELECT 1 FROM processing_attempt WHERE id=$1 FOR UPDATE', [
+      duplicate.attempt,
+    ])
     await holder.query('SELECT 1 FROM agent_session WHERE attempt_id=$1 FOR UPDATE', [
       duplicate.attempt,
     ])
@@ -763,7 +768,7 @@ test('a claim waits on the session row for a duplicate claim that parks the atte
       ran = true
     })
     for (let tries = 0; !(await blockedBy(fixture, holderPid)); tries++) {
-      assert.ok(tries < 100, 'the claim never waited on the session row')
+      assert.ok(tries < 100, 'the claim never waited on the duplicate')
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     await holder.query('COMMIT')
@@ -782,7 +787,7 @@ test('a claim waits on the session row for a duplicate claim that parks the atte
   })
 })
 
-test('a claim of a running session refuses without waiting on its row', async (t) => {
+test('a claim of a running session refuses without waiting on its locks', async (t) => {
   const { fixture, turn } = await drainFixture(t)
   const capture = await fixture.seedCapture()
   const busy = await lotSession(fixture, capture, capture.packetA, {
@@ -790,11 +795,13 @@ test('a claim of a running session refuses without waiting on its row', async (t
     profile: VM3_PROFILE,
   })
   await fence(fixture)
-  // A tool call's transaction holding the running session's row (`appendSessionOutbox` in
-  // `src/agents/tools/outbox.ts`).
+  // A tool call's transaction on the running session (`requireRunningSession` in
+  // `src/agents/tools/handlers.ts`): the job, attempt and session rows.
   const holder = await fixture.db.pool.connect()
   try {
     await holder.query('BEGIN')
+    await holder.query('SELECT 1 FROM processing_job WHERE id=$1 FOR UPDATE', [busy.job])
+    await holder.query('SELECT 1 FROM processing_attempt WHERE id=$1 FOR UPDATE', [busy.attempt])
     await holder.query('SELECT 1 FROM agent_session WHERE attempt_id=$1 FOR UPDATE', [busy.attempt])
     const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
       .rows[0].pid
@@ -807,7 +814,7 @@ test('a claim of a running session refuses without waiting on its row', async (t
       outcome = value
     })
     while (outcome === undefined) {
-      assert.equal(await blockedBy(fixture, holderPid), false, 'the claim waited on the row')
+      assert.equal(await blockedBy(fixture, holderPid), false, 'the claim waited')
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(outcome, 'session_not_queued')
@@ -815,6 +822,66 @@ test('a claim of a running session refuses without waiting on its row', async (t
     await holder.query('ROLLBACK').catch(() => undefined)
     holder.release()
   }
+})
+
+test('a claim and the cancellation sweep on one cancelled queued attempt take its locks in one order', async (t) => {
+  const { fixture, turn } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  const cancelled = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: VM3_PROFILE,
+  })
+  // Cancelled after its workflow was dispatched, before the claim.
+  await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
+    cancelled.attempt,
+  ])
+  // Something holding the job row (as every session transition takes it) lines the two up: the
+  // real sweep waits on the job first, then the claim, so the sweep takes the job and attempt
+  // first once the holder commits.
+  const holder = await fixture.db.pool.connect()
+  let ran = false
+  try {
+    await holder.query('BEGIN')
+    await holder.query('SELECT 1 FROM processing_job WHERE id=$1 FOR UPDATE', [cancelled.job])
+    const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+      .rows[0].pid
+    // A second waiter on one row queues behind the first, so it is blocked by the first.
+    const waiters = async () =>
+      (
+        await fixture.db.pool.query(
+          `SELECT 1 FROM pg_stat_activity
+            WHERE datname=current_database() AND pid<>$1
+              AND cardinality(pg_blocking_pids(pid)) > 0`,
+          [holderPid],
+        )
+      ).rowCount ?? 0
+    const swept = settleCancelledIdleSessions(fixture.runner.pool, fixture.config).then(
+      (count) => String(count),
+      (error: Error) => error.message,
+    )
+    for (let tries = 0; (await waiters()) < 1; tries++) {
+      assert.ok(tries < 100, 'the sweep never waited on the job')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const claimed = turn(cancelled.attempt, async () => {
+      ran = true
+    }).then(
+      (state) => String(state),
+      (error: Error) => error.message,
+    )
+    for (let tries = 0; (await waiters()) < 2; tries++) {
+      assert.ok(tries < 100, 'the claim never waited')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await holder.query('COMMIT')
+    assert.equal(await swept, '1')
+    assert.equal(await claimed, 'cancelled')
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined)
+    holder.release()
+  }
+  assert.equal(ran, false)
+  assert.equal((await session(fixture, cancelled.attempt)).session_state, 'cancelled')
 })
 
 test('the drain completes at once with no unfinished /3 session', async (t) => {

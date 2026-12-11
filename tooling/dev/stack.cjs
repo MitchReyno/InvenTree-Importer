@@ -184,8 +184,15 @@ function supervisedEnv(shared, scope, extra) {
   return { ...rest, ...scope, ...extra }
 }
 
+/** The recover-only check (`pnpm agents:reap`) is never a drain launch, whatever the settings say. */
+function recoverOnlyEnv(shared, scope, agentEnv) {
+  const { INTAKE_VM_AGENT_DRAIN: _drain, ...env } = supervisedEnv(shared, scope, agentEnv)
+  return { ...env, INTAKE_AGENT_RECOVER_ONLY: '1' }
+}
+
 module.exports = {
   agentChildEnvironment,
+  recoverOnlyEnv,
   apiChildEnvironment,
   supervisedEnv,
   prepareDevelopment,

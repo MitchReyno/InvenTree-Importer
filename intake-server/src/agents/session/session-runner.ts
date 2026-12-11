@@ -1039,8 +1039,11 @@ export async function runSessionTurn(
       ) {
         throw new Error('session_not_queued')
       }
-      // The session row next, read afresh: a duplicate claim that parked it, or a settlement
-      // that put it back, has either committed, and the reads below see it, or waits for this one.
+      // Then the order every session transition takes (`setSessionState`): a lot group's jobs,
+      // the job and attempt, and the session row, each read afresh. A duplicate claim that
+      // parked it, or a settlement or cancellation, has committed and is seen, or waits.
+      await lockGroupJobs(client, attemptId)
+      const { attempt: lockedAttempt } = await lockProcessingAttempt(client, found.jobId, attemptId)
       const locked = await client.query<{
         session_state: SessionStateDto
         turn_count: string
@@ -1053,6 +1056,7 @@ export async function runSessionTurn(
       )
       const row = {
         ...found,
+        attemptState: lockedAttempt.state,
         state: locked.rows[0].session_state,
         turnCount: BigInt(locked.rows[0].turn_count),
         startupTimeouts: locked.rows[0].startup_timeouts,

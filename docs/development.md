@@ -208,7 +208,7 @@ To run the same check without starting the app, stop `pnpm dev` and run:
 pnpm agents:reap
 ```
 
-It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode, prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
+It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode (never a drain launch, even with `INTAKE_VM_AGENT_DRAIN=true`), prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
 
 A partial first setup without `app.json` fails closed; inspect its retained `initializing` marker and database before recovery. Do not delete retained data to bypass a failure.
 

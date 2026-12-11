@@ -5,6 +5,7 @@ const {
   apiChildEnvironment,
   developmentNeedsDocker,
   prepareDevelopment,
+  recoverOnlyEnv,
   supervisedEnv,
 } = require('../dev/stack.cjs')
 const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
@@ -406,4 +407,30 @@ test('a drain launch gives both children the drain setting, and no other launch 
     INTAKE_SECRETS_DIR: '/state/secrets',
     INTAKE_VM_AGENT_DRAIN: 'true',
   })
+})
+
+test('the recover-only check never gets the drain setting, from the settings or the shared env', () => {
+  const settings = {
+    INTAKE_USE_MOCK_AI_AGENTS: 'false',
+    INTAKE_RUN_AGENTS_IN_VM: 'true',
+    INTAKE_VM_AGENT_DRAIN: 'true',
+  }
+  const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
+  const agentEnv = agentChildEnvironment({
+    resolved,
+    settings,
+    profile: resolved.profile,
+    root: '/state/root',
+    state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
+    publicOrigin: 'http://127.0.0.1:4330',
+    targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
+  })
+  assert.equal(agentEnv.INTAKE_VM_AGENT_DRAIN, 'true')
+  const shared = { PATH: '/bin', INTAKE_VM_AGENT_DRAIN: 'true' }
+  const env = recoverOnlyEnv(shared, { INTAKE_BLOB_ROOT: '/state/blobs' }, agentEnv)
+
+  assert.equal('INTAKE_VM_AGENT_DRAIN' in env, false)
+  assert.equal(env.INTAKE_AGENT_RECOVER_ONLY, '1')
+  assert.equal(env.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  assert.equal(env.PATH, '/bin')
 })

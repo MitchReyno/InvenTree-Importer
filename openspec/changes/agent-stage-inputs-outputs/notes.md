@@ -1062,6 +1062,78 @@ With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the committ
 
 None.
 
+### Review round 3 (Codex, on `85e62a31`)
+
+Two blocking findings and one Medium, all fixed here.
+
+1. **Blocking: the claim and the cancellation sweep could deadlock.** Round 2's claim took the session row right after the batch, and its cancelled branch then took the job and attempt through `setSessionState`; `settleCancelledIdleSessions` takes the job and attempt, then the session row. The claim (`runSessionTurn`, `session-runner.ts`) now takes, after the batch's share lock, the order every session transition takes: `lockGroupJobs`, `lockProcessingAttempt` (job, then attempt), then the session row, and rereads the attempt's state with the session's. The early refusal of a session read as running or cancelling still comes before every lock. Regression: a competing transaction holds a cancelled queued attempt's job; the real sweep, then the claim, wait on it (`pg_blocking_pids`); after the commit the sweep settles the session and the claim returns `cancelled` without running. Restoring round 2's claim fails it with `deadlock detected`.
+   - Round 2's tests now model the transactions they stand for in this order. The duplicate-claim holder takes the batch shared, the job, the attempt and the session row before parking; the claim waits on it, and restoring round 1's claim still fails the test (the parked attempt runs to `finished`). The running-session control's holder is a tool call (`requireRunningSession`: job, attempt, session row); the claim refuses without waiting, and dropping the early exit still fails it ("the claim waited").
+2. **Blocking: the shipped API opened local stores before refusing a retained fence.** `main.ts` now runs the schema check and `refuseFenceWithoutDrain` before `openSecretsDir`, `claimStore`, `loadSavedCredential` and `configuredMediaStore`; the enabled build's `enterDrain` stays after them, before any route. The worker had the same gap: `privateDirectory` created its state root before the refusal, and now runs after it (`session-worker-main.ts`). The process test gives the API an existing empty secrets directory and blob root and the worker a state root that doesn't exist; after both refuse, both directories are empty with their mtimes unchanged and the state root was never created. Restoring the old API order fails it (the secrets directory's mtime changes: its claim lock was placed and removed); restoring the old worker order fails it (the state root exists). The blob root is resolved through `realpath`, because `BlobStore.initialize` refuses a root reached through a symlink, as macOS's temporary directory is.
+3. **Medium: the recover-only check could set a fence.** `pnpm agents:reap` passed `agentChildEnvironment`'s drain setting, and the worker wrote the fence before its capacity check. The launcher now builds the check's environment with `recoverOnlyEnv` (`tooling/dev/stack.cjs`), which drops `INTAKE_VM_AGENT_DRAIN` from both the shared and the agent environment and sets `INTAKE_AGENT_RECOVER_ONLY`. The worker never calls `enterDrain` in recover-only mode. The shipped build's refusal of a set fence still applies to the check. Regressions: the tooling test gives the check a drain launch's settings and a shared env with the setting and finds none; mutating the strip fails it. A process test starts the switch-on build's check with the setting on: it exits 0, `held_capacity_checked` with nothing released, and the actor stays unfenced (mutating the worker's guard leaves a `worker` fence and fails it). The shipped build's check on a fenced actor then refuses `vm_agent_drain_fence_unsupported` and changes nothing.
+
+- **Decided:** recover-only still parses the setting through `cutoverPhase`, so a shipped build given `INTAKE_VM_AGENT_DRAIN=true` directly still refuses `vm_agent_drain_disabled`, as both children do. `pnpm agents:reap` no longer passes it.
+
+#### Impact check before round 4
+
+- **Lock-order sibling search.** `grep -rn "lockProcessingAttempt(\|lockGroupJobs(" src` (16 matches) and `grep -rn "FOR UPDATE" src` on `agent_session`, plus `update(agentSessions)`:
+  - Job, then attempt: `processing/commands.ts` 204, `messages.ts` 198, `answers.ts` 114, `continuations.ts` 52, `session-answers.ts` 239, `runner.ts` 118 and 165, and `handlers.ts` 921 and 1086 (after any capture or batch lock, then the session row).
+  - `session-runner.ts` 336–337 (`setSessionState`: group jobs, job, attempt, then the session row), 460 (interruption recovery: job, attempt, then the session row), 1045–1046 (this fix, after the batch shared), and 1676–1677 (settlement: batch shared, group jobs, job, attempt, then the session row).
+  - Session row without job or attempt: `photo-release.ts` 14 and `outbox.ts` (a running turn's appends), `capability.ts` 20 and 35 (inside the claim, after its locks), `requeueUnstartedTurn` and `requeueStartupTimeout` (inside settlement, after its locks), `sessions.ts` 721 and 776 (effort and progress, which take no job or attempt lock), and `parkIfStranded` in `vm-drain.ts` (batch `FOR NO KEY UPDATE`, then the session row; no job or attempt).
+  - Every path that takes more than one of batch, job, attempt and session takes them in that order. A claim now meets the drain pass at the batch, the sweep and recovery at the job, and a tool call at the job only after the early refusal, which a running session never passes.
+  - The slot's advisory lock (`claimSessionSlot`) is taken only by claims, after the session row.
+- **What moved:** in the claim, the job and attempt locks moved from the cancelled and superseded branch's `setSessionState` to before the session row; the branch takes them again, which is a no-op in the same transaction. In `main.ts`, the schema check and the fence refusal moved before both stores; `enterDrain` and `requireDrainComplete` still follow both stores. In the worker, `privateDirectory` moved after the refusal and before the supervisor lock; nothing between them reads the state root.
+- **Startup-order readers:** `startupFailureCode` (both lists already name the refusal's code); the API's `catch` releases a store only once claimed (`releaseStore` stays a no-op until then); the worker's `finally` doesn't touch the state root.
+- **Set and cleared:** no new stored state. The fence is still set only by `enterDrain`, now never in recover-only mode; nothing clears it.
+
+#### Adversarial pass on the fixes
+
+- **A claim of a session in a paused batch** (the stale-claim case round 2 kept): it now waits on the job and attempt before the session row. Those are held only by transitions and tool calls of that attempt, and a tool call means a running session, which refuses early. `session-continuation-groups` covers the paused path.
+- **A group's claim:** `lockGroupJobs` locks every member job in ID order, as settlement does, before the anchor job; a lot job's own answer locks one member job, so the two can't cross.
+- **A claim of a superseded or cancelled attempt whose job has a newer attempt:** `lockProcessingAttempt` locks by the attempt's own lot row, not the job's current attempt, so it doesn't refuse; settlement then runs as before.
+- **Refusal before the stores when there's no database:** the schema and fence checks run only with a database, as before; a run with no database still opens its stores.
+- **`pnpm agents:reap` with the setting in `.env`:** the dotenv allowlist passes it into the shared env; `recoverOnlyEnv` drops it there too (the tooling test's shared env carries it).
+- **A switch-on build's recover-only check on an actor mid-drain:** no fence is written, and an existing fence is left as it is; recovery interrupts crash-left turns as before.
+
+#### Invariants and mutations, rerun on the round-3 claim
+
+The claim moved, so round 2's sequence mutations were rerun on this tree, each over seeds 1–8 and each restored from a backup copy. Every one fails the same seeds as in round 2:
+
+| Invariant | Mutation | Result |
+| --- | --- | --- |
+| No `/3` attempt created after the fence | Start and `createSessionAttempt` skip `drainFenced` | Fails seeds 1, 3, 4, 5, 7 and 8 |
+| The completion check agrees with the rows | `drainComplete` ignores queued work | Fails seeds 1–8 |
+| A parked attempt is never claimed or run | The claim skips `sessionParked` | Fails seed 1 |
+| No requeue or resume after the fence | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8 |
+| Nothing given to a post-fence turn | `turnPending` ignores `inboxWithheld` | Fails seeds 2, 5, 6, 7 and 8 |
+| The drain always finishes | The sweep never enqueues | Fails seed 7 |
+
+Focused regressions added or changed this round, each proven the same way:
+
+| Regression | Mutation | Result |
+| --- | --- | --- |
+| The claim and the sweep take one lock order | Round 2's claim | `deadlock detected` |
+| A duplicate claim's park is seen | Round 1's claim | The parked attempt runs to `finished` |
+| A running session's claim never waits | No early refusal | "the claim waited" |
+| The shipped API refuses before its stores | Round 2's `main.ts` order | The secrets directory's mtime changes |
+| The shipped worker refuses before its state root | Round 2's worker order | The state root exists |
+| Recover-only sets no fence | The worker's recover-only guard removed | A `worker` fence is written |
+| `pnpm agents:reap` passes no drain setting | `recoverOnlyEnv` keeps the setting | The tooling test fails |
+
+#### Checks on the round-3 fix commit
+
+With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree committed here:
+
+- `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tests`, `pnpm format:check`, `pnpm lint:markdown`, `pnpm test:known-issues`, `git diff --check`: passed.
+- `pnpm test:intake` (fast suite), run alone: 2,070 passed. `pnpm test:tooling`: 598 passed.
+- PG, individually: `vm-agent-drain` (25), `examine-trigger` (7), `examine-lead` (1), `session-tools` (22), `session-slots` (6), `stable-identity` (17), `session-questions` (18), `session-continuation-groups` (16), `lot-groups` (43), `session-replacement` (4), `startup-timeouts` (8), `turn-capacity` (4), `send-gate-sequence` (6): passed.
+- Sequence: seeds 1–8, then a search over seeds 9–40: passed. Seed 7 traced twice gave the same trace.
+- Process: `tests/system/process/agents/vm-agent-drain.test.ts`: 7 passed.
+- Not run locally: the full PG and process tiers, left to CI.
+
+#### Deferred limits
+
+None.
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.

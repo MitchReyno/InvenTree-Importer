@@ -166,6 +166,14 @@ async function main() {
     if (phase && !db) {
       throw new Error('vm_agent_drain_database_required')
     }
+    // Read-only refusals before either store is opened or claimed: a build without the drain
+    // must leave an actor whose fence is set exactly as it found it.
+    if (db && !(await compatibleSchema(db.pool))) {
+      throw new Error('database_version_quarantined')
+    }
+    if (db) {
+      await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
+    }
     // A saved replacement other users could reach refuses startup, with or without a database.
     const readOrigin = process.env.INTAKE_READ_ORIGIN
     // Opened component by component, nothing followed unchecked; every later step uses its path.
@@ -175,12 +183,6 @@ async function main() {
     releaseStore = await claimStore(secretsDir)
     const saved = await loadSavedCredential(secretsDir, readTargetBinding(config, readOrigin))
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
-    if (db && !(await compatibleSchema(db.pool))) {
-      throw new Error('database_version_quarantined')
-    }
-    if (db) {
-      await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
-    }
     // Before any route: a drain start fences the actor, a switched start admits only after it.
     if (db && phase === 'drain') {
       await enterDrain(db.pool, config.actorId, 'api')

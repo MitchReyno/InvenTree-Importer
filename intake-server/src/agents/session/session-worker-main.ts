@@ -175,6 +175,8 @@ async function drainPass(
 async function main() {
   // First: the drain setting on a build without the drain refuses before anything opens.
   const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
+  // Recover-only mode (`pnpm agents:reap`) only checks held capacity: it never sets a fence.
+  const recoverOnly = process.env.INTAKE_AGENT_RECOVER_ONLY === '1'
   const config = processingConfig(devConfig(process.env), process.env)
   if (!config.profileId || !isSessionProfile(config.profileId) || !config.channelSecret) {
     throw new Error('session_agent_configuration_required')
@@ -187,7 +189,6 @@ async function main() {
   }
   const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
   const host = nativeAgentHost(process.env)
-  await privateDirectory(host.stateRoot)
   const agentDatabaseUrl = localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL)
   // With retention on, every pool the worker uses is opened in full at startup and kept, so raw
   // output's one connection, opened last, can't take a connection any of them needs later.
@@ -237,8 +238,9 @@ async function main() {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
-    // Before the lock and any recovery: nothing is admitted or written.
+    // Before the state root, the lock and any recovery: nothing is admitted or written.
     await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
+    await privateDirectory(host.stateRoot)
     const lock = await lockAgentSupervisor(db.pool, config)
     // Owned first, so a failed fence write below still releases the lock's connection.
     owner = lock.owner
@@ -246,7 +248,7 @@ async function main() {
       ownerLost = true
       shutdown.abort()
     })
-    if (phase === 'drain') {
+    if (phase === 'drain' && !recoverOnly) {
       await enterDrain(db.pool, config.actorId, 'worker')
     }
     // Pairing files and the listener are checked before recovery changes any retained session.
@@ -270,7 +272,7 @@ async function main() {
     }
     const recovered = await requireFreeCapacity(owner, config, capacityChecks)
     // Recover-only mode (`pnpm agents:reap`) stops here, its released sessions already interrupted.
-    if (process.env.INTAKE_AGENT_RECOVER_ONLY === '1') {
+    if (recoverOnly) {
       process.stdout.write(heldCapacityChecked(recovered.length))
       return
     }

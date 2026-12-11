@@ -27,6 +27,7 @@ const {
   developmentNeedsDocker,
   startSupervision,
   supervisedEnv,
+  recoverOnlyEnv,
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
@@ -453,7 +454,7 @@ async function main() {
         applicationArgs(worker.entry),
         {
           cwd: intake,
-          env: supervisedEnv(env, scope, { ...agentEnv, INTAKE_AGENT_RECOVER_ONLY: '1' }),
+          env: recoverOnlyEnv(env, scope, agentEnv),
         },
         () => false,
       )
