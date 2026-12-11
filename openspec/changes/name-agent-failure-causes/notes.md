@@ -2024,3 +2024,69 @@ The intake and frontend ARCHITECTURE files also say the header flag applies only
 - Fixes #699.
 - Re-check the migration number against `origin/main` immediately before the PR merges.
 - Otherwise unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 27 (at ea1f97b9)
+
+Two Medium findings, both introduced. The first is the second round in a row of the same class, so the fix is structural (Mitch's decision).
+
+### The shared rule
+
+A group lot's own standing (Match holds it, or it has left) was decided inside `decideContinuation`'s outcome branches, so each branch had to remember to carry it. Round 26 leaked a session's flags onto a cancelled lot; round 27 found the `fresh`/`crashed` branch carried `held` but not `departed`. The rule is now one helper, `viewerStanding` (`continuation.ts`), read once before any outcome is decided. Every outcome that keeps the lot in its group (all but `none` with no session, `replaced`, `history` and a claim that settles the session) attaches `lot: { standing, via }` from it. Only the `message`, `queued` and `none` paths add a peer `via`, through `peerRoute`, as before.
+
+### Findings and decisions
+
+1. **A cancelled lot of a crash-limited group read Not started in Processing's session list.** Its `fresh`/`crashed` continuation carried no standing, so `snapshotLotStatus` (`frontend/src/processing/source.ts`) read it by its job, while the Agents list and history read its `cancelled` membership as Cancelled.
+   - **Fix:** the standing rule above. The same mismatch beside a `resume_unavailable` peer was already on main (the reviewer's out-of-scope note); the same rule closes it, so it is fixed here and needs no known issue. A held or departed lot of a `running`, `failed` or `cancelled` session now carries its standing too.
+   - **Unit table:** `session-continuation.test.ts` "a group lot's standing is the same on every outcome that keeps it in the group" enumerates held, departed and reading viewers over every session state, crash-limited or not, and the ended cases.
+   - **PG table:** the new `functional/pg/agents/session-lot-standing.test.ts` runs one group per outcome (crash-limited, `resume_unavailable`, interrupted and resumable, and active, a session waiting for input), each with a lot the session reads, one cancelled and one Match holds. For each lot it checks that the Processing read's continuation, the Agents list's lot and the history's lot and attempt agree, that the list's and history's membership and hold are the arrangement's, and that the standing is the expected one. It then checks that no job that isn't interrupted carries a session state or continuation in `processingSummary`, or a flag or projected state in `/header-work` at levels 0–3. Each assertion names its outcome and lot.
+   - **Pills:** the PG table writes one captured fixture per outcome (`group-standing-*.json`). `CapturedSessionSurfaces.test.tsx` renders each lot's pill from the snapshot's session list, the Agents list and the history, requires the three to agree, and requires Cancelled and Waiting on Match on the cancelled and held lots.
+   - The `active` outcome needed a repeatable turn: the shared support's new `asking` ending runs the synthetic turn with its lots in label order, since the claim ties them on random job IDs and the synthetic questions follow that order.
+2. **The cancelled-group regressions could pass without the outside-batch response.** `session-continuation-groups.test.ts`' two "a lot cancelled out of a … group" tests now require, at every level inside and outside the batch:
+   - the exact group job IDs: the peers and the cancelled lot inside the batch, and only the peers outside;
+   - each peer's state and steps: `failed` at levels 0 and 1 for a crash-limited group, otherwise `interrupted`, with the flag at level 2 or later only;
+   - the batch's research counts, written from the arrangement (two failed, none waiting), in both modes, and the same from `countStageWork` over the Processing read.
+
+   They have no "if present" guards.
+
+The group arrangement helpers (`arrangeGroup`, `crashGroupToLimit`, `captureReads`, the header route app) moved unchanged to `tests/support/group-sessions.ts`, which both PG files import.
+
+### Mutations
+
+Each was restored from a backup and confirmed with `cmp`.
+
+- **`continuation.ts` from `ea1f97b9`:** the unit table fails ("held viewer, running"), and the PG table fails for crash-limited and `resume_unavailable` at "departed lot: Processing read". The interrupted and active outcomes pass, as they did before the fix.
+- **The crash-limited fixture without the cancelled job's `lot`** (what the old server sent): the frontend test fails with "Not started" against "Cancelled", the finding's symptom.
+- **The other-batches path lists no item** (`header/processing.ts`): both cancelled-group tests fail at "level 0, outside the batch".
+- **`batch_steps` only for the open batch** (`header/work.ts`): both fail at "outside the batch: the batch is counted".
+- **No `failed` projection below level 2** (`forHeaderReadLevel`): the crash-limited test fails at level 0; the `resume_unavailable` one passes, as it should.
+
+### Adversarial pass (mine, before review)
+
+- **What changed:** `viewerStanding` and `peerRoute` replace `groupRoute`'s standing; the base continuation carries `lot` on every outcome past `history`; the contract's `lot` description and `design.md` say so.
+- **Equivalence with the inbox:** the old standing came from `own.reads` (`readsLot`). With the job current (every path past `replaced` and `history`), `readsLot` refuses exactly the lots whose membership isn't active or that Match holds, and `groupMembers` reads `held` with the same `matchHolds`, in the same repeatable-read transaction for the list and the Processing read. So the `message` and `queued` paths give the same standing as before; the unit and PG group cases are unchanged.
+- **A viewer missing from the members:** `viewerStanding` gives none, as `groupRoute` did, since `gates.lots` is built from the same members.
+- **New `lot` on `running` and `fresh`:** each reader was checked.
+  - `continuationAdvice` ignores `lot` for `running` (null) and `fresh`.
+  - `continuationNeedsSaying` is then true for a running session, but `continuationNote` gives null and both callers (`nextStep`, `sessionReason`) return nothing.
+  - `deliveryNote` says a departed lot's answer isn't read while it is out of the session, which is now also true on `running` and `fresh`; a held lot's `running` and `fresh` wording is unchanged.
+  - `sessionSendReason` gives "isn't reading this lot's messages", which the inbox's refusal (`readsLot`) confirms for these lots.
+  - `nextStep`'s `fresh` flag is set by the action either way.
+- **Older builds:** `lot` was in the level-1 schema with no tie to the action, so a level-1 or level-2 tab validates it (the read-level schema checks in the PG files pass).
+- **Ordering:** `decideContinuation` is pure, and its facts are read before it runs. Under the repeatable-read reads, a cancel or hold landing mid-read is not seen at all. A read-committed caller could see a cancel between `groupMembers` and the inbox gates and give one read with `own.reads` false and no standing. That read sends the message from the lot itself, and the next read corrects it. Before, the same gap gave a wrong `held`. No new gap is added.
+
+### Pre-review impact check
+
+- **Readers of the changed continuation output:**
+  - Server: `processing/read.ts` (snapshot jobs), `agents/session/sessions.ts` (Agents rows and lots), `agents/session/session-lots.ts`, `agents/tools/history.ts`, `agents/failures.ts` (advice only) and `api/read-level.ts` (no `lot` rule).
+  - Frontend: `source.ts` `snapshotLotStatus`, `continuation.ts` (`continuationNeedsSaying`, `continuationNote`, `deliveryNote`), `session-history.ts` `sessionSendReason`, `SessionChatPanel` `nextStep` and `ProcessingJobCard` `sessionReason`.
+  - Each was checked above.
+- **Sibling call sites:** `grep -rn "standing\b\|standing:"` over `intake-server/src`, `frontend/src` and `contracts/src`.
+  - The only decision of a group lot's standing is `continuation.ts`; the old `heldViewer` and `groupRoute` are gone.
+  - The other matches are Match's `MatchStanding`, `ValidationStanding` and `QuestionStanding`, the round-26 comments, and the readers listed above. They are unrelated rules, or readers of `lot`.
+  - `lot_group` (`othersActive`) is a separate rule about the other lots and is unchanged.
+- **What moved, and what runs before or after it:** the standing is read once after `committedState` and `stateStep`, before the gates. `SETTLED` still returns no `lot`, since the claim ends the session.
+- **Set and cleared:** the field is derived on each read and never stored.
+
+### Open items
+
+- Unchanged: Fixes #699; re-check the migration number against `origin/main` immediately before the PR merges; Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

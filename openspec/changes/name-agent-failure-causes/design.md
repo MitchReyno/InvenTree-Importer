@@ -303,7 +303,7 @@ Two review rounds of [#490](https://github.com/MitchReyno/InvenTree-Importer/iss
 | `needs` | Steps the operator takes first, in order | `resume_agents`, `unarchive`, `sign_in` |
 | `stopped` | What stopped a session only a fresh one continues | `cancelled`, `failed`, `resume_unavailable`, `waiting_for_login`, `crashed` |
 | `fresh_refusal` | Why Start fresh is refused now, other than an archived batch | a `StartFreshRefusal` |
-| `lot` | A group lot whose sends the inbox refuses: its standing, and a lot whose send it takes instead, or null | `held` or `departed`; `{ job_id, lot_id }` or null |
+| `lot` | A group lot the session doesn't read (Match holds it, or it has left), on every action but `replaced` and `history`: its standing, and, for `message`, `queued` or `none`, a lot whose send the inbox takes instead, or null | `held` or `departed`; `{ job_id, lot_id }` or null |
 | `waits_for` | Gates past the operator's steps that park the work: a message is queued but no turn reads it, or a queued turn's claim waits | `match`, `identity`, `inventory` |
 
 The gates `readContinuations` calls, past pause and archive (which are `needs`):
@@ -328,7 +328,7 @@ The rule, in the order `decideContinuation` applies it:
 | The viewing job holds a newer attempt | `replaced` |
 | The job is back in the queue, or the attempt is `superseded` | `history` |
 | Attempt committed `cancelled` and the session not running or cancelling | `fresh`, stopped `cancelled` |
-| `interrupted` and crash-limited (below) | `fresh`, stopped `crashed`, with any Start fresh refusal, `lot_group` when other lots are still active, and, for a lot Match holds, `lot` standing `held` with no `via`, so the lot's pill reads Waiting on Match in every view |
+| `interrupted` and crash-limited (below) | `fresh`, stopped `crashed`, with any Start fresh refusal and `lot_group` when other lots are still active |
 | A claim would settle the session without a turn (a retired lot, a first turn whose identity broke, a group none remains in) | `history` |
 | `waiting_input`, `finished`, `interrupted`, and the sweep wakes it with no message | `queued`, as below |
 | `waiting_input`, `finished`, `interrupted` | `message`, waiting for the sending lot's gate; through a peer lot whose send the inbox takes (one with no gate first), or `none` with `match` when no lot's is taken |
@@ -336,6 +336,8 @@ The rule, in the order `decideContinuation` applies it:
 | `queued`, `waiting_for_capacity` | `queued`, waiting for the queued scan's and the claim's gates; naming the viewing lot's standing when the inbox refuses its sends |
 | `running`, `cancelling` | `running` |
 | `failed`, `resume_unavailable`, `cancelled`, `waiting_for_login` | `fresh`, with what stopped it and any Start fresh refusal |
+
+The viewing lot's standing in a group is decided once, apart from this rule (`viewerStanding` in `continuation.ts`): `departed` when its membership isn't active, `held` when Match holds it, and none when the session reads it, the same lots `readsLot` refuses. Every row after `history` carries it as `lot`, so a lot's pill reads the same in the Processing read, the Agents list and the history whatever the session's outcome. A `message`, `queued` or `none` row adds the peer to send through as `via`; a `running` or `fresh` row has none.
 
 `needs` puts `resume_agents` before `message` or `queued` in a paused batch, `unarchive` before `message`, `queued` or `fresh` in an archived one, and `sign_in` before a signed-out session's `fresh`. Start fresh's eligibility is read as if the batch were not archived, so an archived batch doesn't mask a second refusal such as `match_waiting`.
 

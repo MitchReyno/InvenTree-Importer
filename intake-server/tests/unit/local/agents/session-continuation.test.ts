@@ -259,6 +259,57 @@ test('a group lot that Match holds or that left is sent through a peer, or waits
   assert.equal(decideContinuation(facts('failed', group('b', [held]))).action, 'fresh')
 })
 
+test("a group lot's standing is the same on every outcome that keeps it in the group", () => {
+  const standings = {
+    held: member('v', { held: true }),
+    departed: member('v', { membership: 'cancelled', state: 'cancelled' }),
+    reading: member('v'),
+  }
+  const peer = member('p')
+  for (const [standing, viewer] of Object.entries(standings)) {
+    const members = [viewer, peer]
+    // The inbox takes an active, unheld lot's send (`readsLot`).
+    const gates: ContinuationGates = {
+      lots: members.map((item) =>
+        lot(item.jobId, { reads: item.membership === 'active' && !item.held }),
+      ),
+      claim: [],
+      wakes: false,
+      idles: false,
+    }
+    for (const state of STATES) {
+      for (const crashLimited of [false, true]) {
+        const label = `${standing} viewer, ${state}${crashLimited ? ', crash-limited' : ''}`
+        const continuation = decideContinuation(
+          facts(state, { crashLimited, gates, group: { viewerJobId: 'v', members } }),
+        )
+        if (standing === 'reading') {
+          assert.equal(continuation.lot, undefined, label)
+          continue
+        }
+        assert.equal(continuation.lot?.standing, standing, label)
+        const routed = continuation.action === 'message' || continuation.action === 'queued'
+        assert.deepEqual(
+          continuation.lot?.via,
+          routed ? { job_id: 'p', lot_id: 'lot-p' } : null,
+          label,
+        )
+      }
+    }
+    // A session the lot's job no longer holds, or one every lot left, is not the lot's to stand in.
+    for (const ended of [
+      { job: 'moved_on' },
+      { job: 'unclaimed' },
+      { attemptState: 'superseded' },
+    ] as const) {
+      const continuation = decideContinuation(
+        facts('interrupted', { ...ended, gates, group: { viewerJobId: 'v', members } }),
+      )
+      assert.equal(continuation.lot, undefined, `${standing} viewer, ${JSON.stringify(ended)}`)
+    }
+  }
+})
+
 test('Start fresh refused for a reason no step clears says so; an archived batch is a step', () => {
   assert.deepEqual(decideContinuation(facts('failed', { freshRefusal: 'match_waiting' })), {
     action: 'fresh',

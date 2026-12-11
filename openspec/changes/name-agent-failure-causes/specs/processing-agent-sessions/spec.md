@@ -108,6 +108,12 @@ The server alone SHALL work out how a session continues, from the runner's gates
 - **WHEN** that lot's view of the session is read
 - **THEN** its continuation names the lot's standing and a lot still in the session to message instead, or, when no lot can take a message, the action `none`, with any batch step first, until Match clears one
 
+#### Scenario: A group lot's standing on every outcome
+
+- **GIVEN** a lot group's session that has crashed to its limit, can't resume, was interrupted, or is waiting for a message, with one lot Match holds and one cancelled out of it
+- **WHEN** either lot is read in the Processing read, the Agents list or its history
+- **THEN** each read gives it the same standing, held or departed, so its pill reads Waiting on Match or Cancelled in every view, and a job that isn't interrupted itself carries no session's standing
+
 #### Scenario: A message the inbox takes but no turn reads yet
 
 - **GIVEN** an idle session below the crash limit whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back

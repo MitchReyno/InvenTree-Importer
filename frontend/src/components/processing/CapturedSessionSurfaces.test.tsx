@@ -17,6 +17,10 @@ import groupCrashLimited from '#/test/fixtures/sessions/group-crash-limited.json
 import groupCrashLimitedHeld from '#/test/fixtures/sessions/group-crash-limited-held.json'
 import leadInterrupted from '#/test/fixtures/sessions/lead-interrupted.json'
 import leadCrashLimited from '#/test/fixtures/sessions/lead-crash-limited.json'
+import standingCrashLimited from '#/test/fixtures/sessions/group-standing-crash_limited.json'
+import standingResumeUnavailable from '#/test/fixtures/sessions/group-standing-resume_unavailable.json'
+import standingInterrupted from '#/test/fixtures/sessions/group-standing-interrupted.json'
+import standingActive from '#/test/fixtures/sessions/group-standing-active.json'
 import { LotStatusPill } from './LotStatusPill'
 import { ProcessingJobCard } from './ProcessingJobCard'
 import { SessionDrawerHeader } from './SessionDrawerHeader'
@@ -26,12 +30,12 @@ import { SessionRowItem } from './SessionRowItem'
 /**
  * Every surface's word for an interrupted session, read from responses this server produced: the
  * fixtures under `src/test/fixtures/sessions/` are captured by the intake server's PG tests
- * (`session-continuation-groups.test.ts` and `session-crash-wakes.test.ts`), which fail when they
- * drift. One a message continues waits for you; one that can't resume, or only Start fresh
+ * (`session-continuation-groups.test.ts`, `session-lot-standing.test.ts` and
+ * `session-crash-wakes.test.ts`), which fail when they drift. One a message continues waits for you; one that can't resume, or only Start fresh
  * continues after its crash limit, has failed.
  */
 type Captured = {
-  ids: { batch: string; attempt: string; view: string; held?: string }
+  ids: { batch: string; attempt: string; view: string; held?: string; cancelled?: string }
   batch: unknown
   processing: unknown
   list: unknown
@@ -192,6 +196,50 @@ it('a lot Match holds in a crash-limited group reads Waiting on Match in every v
   }
   // The held lot's own history refuses Start fresh while Match holds it.
   expect(read.history.session.start_fresh).toEqual({ allowed: false, reason: 'match_waiting' })
+})
+
+// Captured by `session-lot-standing.test.ts`: a group with a lot it reads, one cancelled out of it
+// and one Match holds, for each outcome its session can have while those lots stay in it.
+describe.each([
+  ['crash-limited', standingCrashLimited],
+  ['resume_unavailable', standingResumeUnavailable],
+  ['interrupted', standingInterrupted],
+  ['active', standingActive],
+] as const)('a group whose session is %s, with a cancelled lot and a held one', (_, fixture) => {
+  it("reads each lot's pill the same from the Processing read, the list and the history", () => {
+    const captured = fixture as Captured
+    const read = reads(captured)
+
+    const lotOf = (jobId: string) =>
+      read.processing.jobs.find((job) => job.id === jobId)!.subject_id!
+
+    const cancelledLot = lotOf(captured.ids.cancelled!)
+    const heldLot = lotOf(captured.ids.held!)
+    const views = {
+      snapshot: retainedJobsSource(read.processing, read.subjects, read.live).sessions.find(
+        (session) => session.attemptId === captured.ids.attempt,
+      )!.lots!,
+      list: listedSessions([read.row], read.subjects, read.live)[0].lots!,
+      history: groupLots(read.attempt, (id) => read.subjects.get(id!) ?? '')!,
+    }
+    const pills = Object.fromEntries(
+      Object.entries(views).map(([view, lots]) => {
+        // Exactly the group's lots, each once, before any pill.
+        expect(lots.map((lot) => lot.lotId).sort(), view).toEqual(groupLotIds(read))
+        const words = lots.map((lot) => {
+          const pill = render(<LotStatusPill status={lot.status} paused={false} />)
+          const text = pill.container.textContent
+          pill.unmount()
+          return [lot.lotId, text] as const
+        })
+        return [view, Object.fromEntries(words)]
+      }),
+    )
+    expect(pills.list, 'the list against the Processing read').toEqual(pills.snapshot)
+    expect(pills.history, 'the history against the Processing read').toEqual(pills.snapshot)
+    expect(pills.snapshot[cancelledLot]).toContain('Cancelled')
+    expect(pills.snapshot[heldLot]).toContain('Waiting on Match')
+  })
 })
 
 describe.each([

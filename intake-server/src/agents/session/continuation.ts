@@ -181,66 +181,73 @@ function prerequisites(action: Action, state: SessionStateDto, facts: Continuati
   return needs
 }
 
+type LotStanding = NonNullable<SessionContinuationDto['lot']>['standing']
+
 /**
- * Where the viewing lot stands with a group's session: whether the inbox takes its own sends, and
- * if not, why, and a lot whose send it takes instead, one whose items wake a turn first.
+ * Where the viewing lot stands in its group's session, whatever the session's outcome: Match holds
+ * it, it has left, or (null) the session reads it. A lot the session doesn't read keeps this on
+ * every outcome, so each view of the lot reads the same standing (`readsLot` refuses the same lots).
  */
-function groupRoute(
-  group: NonNullable<ContinuationFacts['group']>,
-  gates: ContinuationGates,
-): { own: LotGate | null; standing?: 'held' | 'departed'; peer?: LotGate | null } {
-  const own = gates.lots.find((lot) => lot.jobId === group.viewerJobId)
-  if (!own || own.reads) {
-    return { own: own ?? null }
+function viewerStanding(group: ContinuationFacts['group']): LotStanding | null {
+  const viewer = group?.members.find((member) => member.jobId === group.viewerJobId)
+  if (!viewer) {
+    return null
   }
-  const viewer = group.members.find((member) => member.jobId === group.viewerJobId)
-  const standing: 'held' | 'departed' = viewer?.membership === 'active' ? 'held' : 'departed'
+  if (viewer.membership !== 'active') {
+    return 'departed'
+  }
+  return viewer.held ? 'held' : null
+}
+
+/**
+ * A group lot still in the session whose message the session takes instead of the viewing lot's,
+ * one whose items wake a turn first; null when none takes one.
+ */
+function peerRoute(group: NonNullable<ContinuationFacts['group']>, gates: ContinuationGates) {
   const peers = gates.lots.filter((lot) => lot.jobId !== group.viewerJobId && lot.reads)
-  const peer = peers.find((lot) => lot.waits.length === 0) ?? peers[0] ?? null
-  return { own, standing, peer }
+  return peers.find((lot) => lot.waits.length === 0) ?? peers[0] ?? null
 }
 
 const via = (peer: LotGate | null) => (peer ? { job_id: peer.jobId, lot_id: peer.lotId! } : null)
 
 /**
- * A group's message from the viewing lot, or, when the inbox refuses the lot's own, through a
+ * A group's message from the viewing lot, or, when the session doesn't read the lot, through a
  * peer. When none takes one, nothing until Match clears a lot.
  */
 function throughPeer(
   continuation: SessionContinuationDto,
   group: NonNullable<ContinuationFacts['group']>,
   gates: ContinuationGates,
+  standing: LotStanding | null,
 ): SessionContinuationDto {
-  const route = groupRoute(group, gates)
-  if (!route.standing) {
-    return withWaits(continuation, route.own?.waits ?? [])
+  if (!standing) {
+    const own = gates.lots.find((lot) => lot.jobId === group.viewerJobId)
+    return withWaits(continuation, own?.waits ?? [])
   }
-  if (!route.peer) {
+  const peer = peerRoute(group, gates)
+  if (!peer) {
     return withWaits(
-      { action: 'none', needs: continuation.needs, lot: { standing: route.standing, via: null } },
+      { action: 'none', needs: continuation.needs, lot: { standing, via: null } },
       group.members.some((member) => member.held) ? ['match'] : [],
     )
   }
-  return withWaits(
-    { ...continuation, lot: { standing: route.standing, via: via(route.peer) } },
-    route.peer.waits,
-  )
+  return withWaits({ ...continuation, lot: { standing, via: via(peer) } }, peer.waits)
 }
 
 /**
- * A queued group's turn, parked by the claim's gates; a lot whose sends the inbox refuses says so,
+ * A queued group's turn, parked by the claim's gates; a lot the session doesn't read says so,
  * since the turn doesn't read its items either.
  */
 function queuedGroup(
   continuation: SessionContinuationDto,
   group: NonNullable<ContinuationFacts['group']>,
   gates: ContinuationGates,
+  standing: LotStanding | null,
 ): SessionContinuationDto {
-  const route = groupRoute(group, gates)
-  // TODO(#542): drops the viewing lot's own delivery block (`route.own.waits`), so a lot a Capture
-  // edit took out of delivery reads as read by the queued turn.
-  return route.standing
-    ? { ...continuation, lot: { standing: route.standing, via: via(route.peer ?? null) } }
+  // TODO(#542): drops the viewing lot's own delivery block, so a lot a Capture edit took out of
+  // delivery reads as read by the queued turn.
+  return standing
+    ? { ...continuation, lot: { standing, via: via(peerRoute(group, gates)) } }
     : continuation
 }
 
@@ -273,13 +280,6 @@ export const readsGates = (facts: ContinuationFacts) => {
   return action === 'message' || action === 'queued'
 }
 
-/** The one decision of how a session continues, from one job's view of it. */
-/** Whether Match holds the viewing lot, still active in the group. */
-function heldViewer(group: ContinuationFacts['group']) {
-  const viewer = group?.members.find((member) => member.jobId === group.viewerJobId)
-  return viewer?.membership === 'active' && viewer.held
-}
-
 /** Lots other than the viewing one still active in the session and still holding it. */
 function othersActive(group: ContinuationFacts['group']) {
   return (
@@ -290,6 +290,7 @@ function othersActive(group: ContinuationFacts['group']) {
   )
 }
 
+/** The one decision of how a session continues, from one job's view of it. */
 export function decideContinuation(facts: ContinuationFacts): SessionContinuationDto {
   if (facts.sessionState === null) {
     return { action: 'none', needs: [] }
@@ -303,6 +304,8 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
   }
   const state = committedState({ ...facts, sessionState: facts.sessionState })
   const { action, stopped } = stateStep(state, facts)
+  // Decided once, apart from the outcome: every outcome that keeps the lot in its group carries it.
+  const standing = viewerStanding(facts.group)
   // An archived batch is the first refusal, and a step the operator takes; the rest wait.
   const refusal = facts.freshRefusal === 'batch_archived' ? null : facts.freshRefusal
   const continuation: SessionContinuationDto = {
@@ -311,11 +314,8 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     ...(action === 'fresh' && stopped ? { stopped } : {}),
     ...(stopped === 'crashed' && othersActive(facts.group) ? { lot_group: true as const } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
-    // A crash-limited group's lot Match holds keeps its standing beside the Start fresh advice,
-    // so every view of the lot reads the same hold; no lot's message wakes the session.
-    ...(stopped === 'crashed' && heldViewer(facts.group)
-      ? { lot: { standing: 'held' as const, via: null } }
-      : {}),
+    // A message's peer route is filled in below; no lot routes a running or stopped session's.
+    ...(standing ? { lot: { standing, via: null } } : {}),
   }
   if (action !== 'message' && action !== 'queued') {
     return continuation
@@ -333,11 +333,11 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
   const idles = action === 'queued' && gates.claim.length === 0 && gates.idles
   if (!idles && (action === 'queued' || gates.wakes)) {
     const queued = withWaits({ ...continuation, action: 'queued' }, gates.claim)
-    return facts.group ? queuedGroup(queued, facts.group, gates) : queued
+    return facts.group ? queuedGroup(queued, facts.group, gates, standing) : queued
   }
   const idle = idles ? { ...continuation, action: 'message' as const } : continuation
   if (facts.group) {
-    return throughPeer(idle, facts.group, gates)
+    return throughPeer(idle, facts.group, gates, standing)
   }
   return withWaits(idle, gates.lots[0]?.waits ?? [])
 }

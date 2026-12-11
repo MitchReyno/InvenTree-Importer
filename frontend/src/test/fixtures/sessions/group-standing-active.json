@@ -1,0 +1,1899 @@
+{
+  "ids": {
+    "batch": "00000000-0000-4000-8000-000000000011",
+    "attempt": "00000000-0000-4000-8000-000000000008",
+    "view": "00000000-0000-4000-8000-000000000025",
+    "cancelled": "00000000-0000-4000-8000-00000000000a",
+    "held": "00000000-0000-4000-8000-000000000007"
+  },
+  "groups": [
+    {
+      "attempt": "00000000-0000-4000-8000-000000000008",
+      "anchor": "00000000-0000-4000-8000-000000000025",
+      "members": [
+        {
+          "job_id": "00000000-0000-4000-8000-000000000007",
+          "joined_at": "2026-12-01T09:00:09.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-00000000000a",
+          "joined_at": "2026-12-01T09:00:09.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-000000000025",
+          "joined_at": "2026-12-01T09:00:09.000Z"
+        }
+      ]
+    },
+    {
+      "attempt": "00000000-0000-4000-8000-000000000009",
+      "anchor": "00000000-0000-4000-8000-00000000001f",
+      "members": [
+        {
+          "job_id": "00000000-0000-4000-8000-000000000004",
+          "joined_at": "2026-12-01T09:00:06.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-00000000000d",
+          "joined_at": "2026-12-01T09:00:06.000Z"
+        },
+        {
+          "job_id": "00000000-0000-4000-8000-00000000001f",
+          "joined_at": "2026-12-01T09:00:06.000Z"
+        }
+      ]
+    },
+    {
+      "attempt": "00000000-0000-4000-8000-00000000001e",
+      "anchor": "00000000-0000-4000-8000-000000000018",
+      "members": [
+        {
+          "job_id": "00000000-0000-4000-8000-000000000018",
+          "joined_at": "2026-12-01T09:00:00.000Z"
+        }
+      ]
+    }
+  ],
+  "batch": {
+    "id": "00000000-0000-4000-8000-000000000011",
+    "archived": false,
+    "lots": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "label": "16 mhz crystal",
+        "part_subject_id": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000016",
+        "label": "Packet A",
+        "part_subject_id": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000017",
+        "label": "Packet B",
+        "part_subject_id": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000001a",
+        "label": "led 0603 red",
+        "part_subject_id": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000028",
+        "label": "1n4148 diode reel",
+        "part_subject_id": null
+      }
+    ],
+    "parts": []
+  },
+  "processing": {
+    "runner_status": "fixture_only",
+    "batch_id": "00000000-0000-4000-8000-000000000011",
+    "capture_revision": "11",
+    "jobs": [
+      {
+        "id": "00000000-0000-4000-8000-00000000001f",
+        "subject_id": "00000000-0000-4000-8000-000000000002",
+        "stage": "images",
+        "revision": "2",
+        "state": "queued",
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "queued",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": true
+        },
+        "proposals": [],
+        "questions": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000025",
+        "subject_id": "00000000-0000-4000-8000-000000000002",
+        "stage": "research",
+        "revision": "4",
+        "state": "waiting_for_user",
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "waiting_input",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "latest_status": {
+          "text": "3 lots: Read the brief at revision 11: 7 entries",
+          "at": "2026-12-01T09:00:11.000Z",
+          "seq": "1"
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": true
+        },
+        "proposals": [
+          {
+            "id": "00000000-0000-4000-8000-000000000023",
+            "message_id": "00000000-0000-4000-8000-000000000005",
+            "value": {
+              "category": {
+                "choice": "proposed_new",
+                "name": "Keep the two physical packets separate.",
+                "reason": "No observed category matches the note.",
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  }
+                ]
+              },
+              "description": {
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  }
+                ],
+                "text": "Keep the two physical packets separate."
+              },
+              "notes": [
+                {
+                  "record": "part",
+                  "text": "Synthetic research from the delivered note."
+                }
+              ],
+              "relies_on": {
+                "fields": [
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  },
+                  {
+                    "kind": "proposal",
+                    "proposal_id": "00000000-0000-4000-8000-00000000001c"
+                  }
+                ]
+              },
+              "schema_version": "research/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-000000000002",
+              "summary": "Synthetic research from the delivered note."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          }
+        ],
+        "questions": [
+          {
+            "id": "00000000-0000-4000-8000-000000000019",
+            "job_id": "00000000-0000-4000-8000-000000000025",
+            "attempt_id": "00000000-0000-4000-8000-000000000008",
+            "input_sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+            "revision": "1",
+            "state": "open",
+            "subject_id": "00000000-0000-4000-8000-000000000002",
+            "schema_version": "bench-intake-question/2",
+            "fields": [
+              "quantity"
+            ],
+            "title": "How many, and how they are packed",
+            "reason": "The synthetic session cannot count the lot or see how it is packed.",
+            "steps": [
+              {
+                "answer": {
+                  "kind": "number"
+                },
+                "assumption": "Treating the lot as one item until answered.",
+                "id": "left",
+                "prompt": "How many items are in this lot?"
+              },
+              {
+                "answer": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "id": "bag",
+                      "label": "Loose in a bag"
+                    },
+                    {
+                      "detail": "Count from the reel label.",
+                      "id": "reel",
+                      "label": "On a reel"
+                    }
+                  ],
+                  "other": true
+                },
+                "assumption": "Loose in a bag.",
+                "id": "packing",
+                "prompt": "How are they packed?"
+              }
+            ],
+            "asked_at": "2026-12-01T09:00:13.000Z",
+            "session_history": true
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "subject_id": "00000000-0000-4000-8000-00000000001a",
+        "stage": "images",
+        "revision": "2",
+        "state": "queued",
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "queued",
+        "continuation": {
+          "action": "queued",
+          "needs": [],
+          "lot": {
+            "standing": "held",
+            "via": {
+              "job_id": "00000000-0000-4000-8000-00000000001f",
+              "lot_id": "00000000-0000-4000-8000-000000000002"
+            }
+          }
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": false,
+          "reason": "match_waiting"
+        },
+        "proposals": [],
+        "questions": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "subject_id": "00000000-0000-4000-8000-00000000001a",
+        "stage": "research",
+        "revision": "4",
+        "state": "waiting_for_user",
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000005",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "waiting_input",
+        "continuation": {
+          "action": "queued",
+          "needs": [],
+          "lot": {
+            "standing": "held",
+            "via": {
+              "job_id": "00000000-0000-4000-8000-000000000025",
+              "lot_id": "00000000-0000-4000-8000-000000000002"
+            }
+          }
+        },
+        "latest_status": {
+          "text": "3 lots: Read the brief at revision 11: 7 entries",
+          "at": "2026-12-01T09:00:11.000Z",
+          "seq": "1"
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": false,
+          "reason": "match_waiting"
+        },
+        "proposals": [
+          {
+            "id": "00000000-0000-4000-8000-00000000000f",
+            "message_id": "00000000-0000-4000-8000-000000000020",
+            "value": {
+              "category": {
+                "choice": "proposed_new",
+                "name": "Keep the two physical packets separate.",
+                "reason": "No observed category matches the note.",
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  }
+                ]
+              },
+              "description": {
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  }
+                ],
+                "text": "Keep the two physical packets separate."
+              },
+              "notes": [
+                {
+                  "record": "part",
+                  "text": "Synthetic research from the delivered note."
+                }
+              ],
+              "relies_on": {
+                "fields": [
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  },
+                  {
+                    "kind": "proposal",
+                    "proposal_id": "00000000-0000-4000-8000-000000000001"
+                  }
+                ]
+              },
+              "schema_version": "research/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-00000000001a",
+              "summary": "Synthetic research from the delivered note."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          }
+        ],
+        "questions": [
+          {
+            "id": "00000000-0000-4000-8000-000000000027",
+            "job_id": "00000000-0000-4000-8000-000000000007",
+            "attempt_id": "00000000-0000-4000-8000-000000000008",
+            "input_sha256": "0000000000000000000000000000000000000000000000000000000000000005",
+            "revision": "1",
+            "state": "open",
+            "subject_id": "00000000-0000-4000-8000-00000000001a",
+            "schema_version": "bench-intake-question/2",
+            "fields": [
+              "quantity"
+            ],
+            "title": "How many, and how they are packed",
+            "reason": "The synthetic session cannot count the lot or see how it is packed.",
+            "steps": [
+              {
+                "answer": {
+                  "kind": "number"
+                },
+                "assumption": "Treating the lot as one item until answered.",
+                "id": "left",
+                "prompt": "How many items are in this lot?"
+              },
+              {
+                "answer": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "id": "bag",
+                      "label": "Loose in a bag"
+                    },
+                    {
+                      "detail": "Count from the reel label.",
+                      "id": "reel",
+                      "label": "On a reel"
+                    }
+                  ],
+                  "other": true
+                },
+                "assumption": "Loose in a bag.",
+                "id": "packing",
+                "prompt": "How are they packed?"
+              }
+            ],
+            "asked_at": "2026-12-01T09:00:17.000Z",
+            "session_history": true
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000000d",
+        "subject_id": "00000000-0000-4000-8000-000000000028",
+        "stage": "images",
+        "revision": "2",
+        "state": "queued",
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000006",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "queued",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": true
+        },
+        "proposals": [],
+        "questions": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000000a",
+        "subject_id": "00000000-0000-4000-8000-000000000028",
+        "stage": "research",
+        "revision": "6",
+        "state": "cancelled",
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000007",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": false,
+        "session_state": "waiting_input",
+        "continuation": {
+          "action": "queued",
+          "needs": [],
+          "lot": {
+            "standing": "departed",
+            "via": {
+              "job_id": "00000000-0000-4000-8000-000000000025",
+              "lot_id": "00000000-0000-4000-8000-000000000002"
+            }
+          }
+        },
+        "latest_status": {
+          "text": "3 lots: Read the brief at revision 11: 7 entries",
+          "at": "2026-12-01T09:00:11.000Z",
+          "seq": "1"
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": true
+        },
+        "proposals": [
+          {
+            "id": "00000000-0000-4000-8000-000000000015",
+            "message_id": "00000000-0000-4000-8000-000000000003",
+            "value": {
+              "category": {
+                "choice": "proposed_new",
+                "name": "Keep the two physical packets separate.",
+                "reason": "No observed category matches the note.",
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  }
+                ]
+              },
+              "description": {
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  }
+                ],
+                "text": "Keep the two physical packets separate."
+              },
+              "notes": [
+                {
+                  "record": "part",
+                  "text": "Synthetic research from the delivered note."
+                }
+              ],
+              "relies_on": {
+                "fields": [
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000021",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                  },
+                  {
+                    "kind": "proposal",
+                    "proposal_id": "00000000-0000-4000-8000-000000000013"
+                  }
+                ]
+              },
+              "schema_version": "research/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-000000000028",
+              "summary": "Synthetic research from the delivered note."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          }
+        ],
+        "questions": [
+          {
+            "id": "00000000-0000-4000-8000-000000000014",
+            "job_id": "00000000-0000-4000-8000-00000000000a",
+            "attempt_id": "00000000-0000-4000-8000-000000000008",
+            "input_sha256": "0000000000000000000000000000000000000000000000000000000000000007",
+            "revision": "2",
+            "state": "superseded",
+            "subject_id": "00000000-0000-4000-8000-000000000028",
+            "schema_version": "bench-intake-question/2",
+            "fields": [
+              "quantity"
+            ],
+            "title": "How many, and how they are packed",
+            "reason": "The synthetic session cannot count the lot or see how it is packed.",
+            "steps": [
+              {
+                "answer": {
+                  "kind": "number"
+                },
+                "assumption": "Treating the lot as one item until answered.",
+                "id": "left",
+                "prompt": "How many items are in this lot?"
+              },
+              {
+                "answer": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "id": "bag",
+                      "label": "Loose in a bag"
+                    },
+                    {
+                      "detail": "Count from the reel label.",
+                      "id": "reel",
+                      "label": "On a reel"
+                    }
+                  ],
+                  "other": true
+                },
+                "assumption": "Loose in a bag.",
+                "id": "packing",
+                "prompt": "How are they packed?"
+              }
+            ],
+            "asked_at": "2026-12-01T09:00:15.000Z",
+            "session_history": true
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000018",
+        "subject_id": null,
+        "stage": "examine",
+        "revision": "3",
+        "state": "ready",
+        "attempt_id": "00000000-0000-4000-8000-00000000001e",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000008",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": false,
+        "session_state": "finished",
+        "continuation": {
+          "action": "message",
+          "needs": []
+        },
+        "latest_status": {
+          "text": "Finding items in the photos",
+          "at": "2026-12-01T09:00:03.000Z",
+          "seq": "1"
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": false,
+          "reason": "session_not_replaceable"
+        },
+        "proposals": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "message_id": "00000000-0000-4000-8000-00000000001d",
+            "value": {
+              "candidates": [
+                {
+                  "confidence": "low",
+                  "description": "led 0603 red",
+                  "reason": "Read from the label."
+                }
+              ],
+              "markings": [
+                {
+                  "observation_id": "00000000-0000-4000-8000-00000000001b",
+                  "text": [
+                    "LED 0603 red"
+                  ]
+                }
+              ],
+              "quantity": {
+                "basis": "label · one photo",
+                "value": "500"
+              },
+              "relies_on": {
+                "fields": [
+                  "markings",
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000026",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000009"
+                  },
+                  {
+                    "kind": "observation_set",
+                    "lot_id": "00000000-0000-4000-8000-00000000001a",
+                    "version": "1"
+                  },
+                  {
+                    "evidence_observation_id": "00000000-0000-4000-8000-00000000001b",
+                    "kind": "evidence_observation",
+                    "revision": "6"
+                  }
+                ]
+              },
+              "schema_version": "examine-identity/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000026",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000009"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-00000000001a",
+              "summary": "Identity from the label: led 0603 red."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000013",
+            "message_id": "00000000-0000-4000-8000-00000000000c",
+            "value": {
+              "candidates": [
+                {
+                  "confidence": "low",
+                  "description": "1n4148 diode reel",
+                  "reason": "Read from the label."
+                }
+              ],
+              "markings": [
+                {
+                  "observation_id": "00000000-0000-4000-8000-00000000000b",
+                  "text": [
+                    "1N4148 diode reel"
+                  ]
+                }
+              ],
+              "relies_on": {
+                "fields": [
+                  "markings",
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000026",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000009"
+                  },
+                  {
+                    "kind": "observation_set",
+                    "lot_id": "00000000-0000-4000-8000-000000000028",
+                    "version": "1"
+                  },
+                  {
+                    "evidence_observation_id": "00000000-0000-4000-8000-00000000000b",
+                    "kind": "evidence_observation",
+                    "revision": "7"
+                  }
+                ]
+              },
+              "schema_version": "examine-identity/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000026",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000009"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-000000000028",
+              "summary": "Identity from the label: 1n4148 diode reel."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-00000000001c",
+            "message_id": "00000000-0000-4000-8000-00000000000e",
+            "value": {
+              "candidates": [
+                {
+                  "confidence": "low",
+                  "description": "16 mhz crystal",
+                  "reason": "Read from the label."
+                }
+              ],
+              "markings": [
+                {
+                  "observation_id": "00000000-0000-4000-8000-000000000006",
+                  "text": [
+                    "16 MHz crystal"
+                  ]
+                }
+              ],
+              "relies_on": {
+                "fields": [
+                  "markings",
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000026",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000009"
+                  },
+                  {
+                    "kind": "observation_set",
+                    "lot_id": "00000000-0000-4000-8000-000000000002",
+                    "version": "1"
+                  },
+                  {
+                    "evidence_observation_id": "00000000-0000-4000-8000-000000000006",
+                    "kind": "evidence_observation",
+                    "revision": "5"
+                  }
+                ]
+              },
+              "schema_version": "examine-identity/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000026",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000009"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-000000000002",
+              "summary": "Identity from the label: 16 mhz crystal."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          }
+        ],
+        "questions": []
+      }
+    ],
+    "cursor": {
+      "stream_id": "00000000-0000-4000-8000-000000000024",
+      "sequence": "36"
+    },
+    "pipeline": "match"
+  },
+  "list": {
+    "sessions": [
+      {
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "job_id": "00000000-0000-4000-8000-000000000025",
+        "subject_id": "00000000-0000-4000-8000-000000000002",
+        "stage": "research",
+        "state": "waiting_for_user",
+        "latest_on_job": true,
+        "attempt_number": 1,
+        "selection": null,
+        "settings_revision": null,
+        "queued_at": "2026-12-01T09:00:10.000Z",
+        "started_at": null,
+        "finished_at": "2026-12-01T09:00:19.000Z",
+        "state_since": "2026-12-01T09:00:18.000Z",
+        "native_session_id": "synthetic-00000000-0000-4000-8000-000000000011",
+        "actual_model": "synthetic",
+        "progress": "settled",
+        "occupies_lane": false,
+        "session_state": "waiting_input",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "latest_status": {
+          "text": "3 lots: Read the brief at revision 11: 7 entries",
+          "at": "2026-12-01T09:00:11.000Z",
+          "seq": "1"
+        },
+        "archived": false,
+        "runs_on": "fixture",
+        "web": null,
+        "start_fresh": {
+          "allowed": true
+        },
+        "earlier_attempts": [],
+        "earlier_attempt_count": 0,
+        "lots": [
+          {
+            "job_id": "00000000-0000-4000-8000-000000000025",
+            "lot_id": "00000000-0000-4000-8000-000000000002",
+            "state": "waiting_for_user",
+            "membership": "active",
+            "held": false,
+            "continuation": {
+              "action": "queued",
+              "needs": []
+            }
+          },
+          {
+            "job_id": "00000000-0000-4000-8000-000000000007",
+            "lot_id": "00000000-0000-4000-8000-00000000001a",
+            "state": "waiting_for_user",
+            "membership": "active",
+            "held": true,
+            "continuation": {
+              "action": "queued",
+              "needs": [],
+              "lot": {
+                "standing": "held",
+                "via": {
+                  "job_id": "00000000-0000-4000-8000-000000000025",
+                  "lot_id": "00000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          },
+          {
+            "job_id": "00000000-0000-4000-8000-00000000000a",
+            "lot_id": "00000000-0000-4000-8000-000000000028",
+            "state": "cancelled",
+            "membership": "cancelled",
+            "held": false,
+            "continuation": {
+              "action": "queued",
+              "needs": [],
+              "lot": {
+                "standing": "departed",
+                "via": {
+                  "job_id": "00000000-0000-4000-8000-000000000025",
+                  "lot_id": "00000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "job_id": "00000000-0000-4000-8000-00000000001f",
+        "subject_id": "00000000-0000-4000-8000-000000000002",
+        "stage": "images",
+        "state": "queued",
+        "latest_on_job": true,
+        "attempt_number": 1,
+        "selection": null,
+        "settings_revision": null,
+        "queued_at": "2026-12-01T09:00:08.000Z",
+        "started_at": null,
+        "finished_at": null,
+        "state_since": "2026-12-01T09:00:07.000Z",
+        "native_session_id": null,
+        "actual_model": null,
+        "progress": "queued",
+        "occupies_lane": false,
+        "session_state": "queued",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "latest_status": null,
+        "archived": false,
+        "runs_on": "fixture",
+        "web": null,
+        "start_fresh": {
+          "allowed": true
+        },
+        "earlier_attempts": [],
+        "earlier_attempt_count": 0,
+        "lots": [
+          {
+            "job_id": "00000000-0000-4000-8000-00000000001f",
+            "lot_id": "00000000-0000-4000-8000-000000000002",
+            "state": "queued",
+            "membership": "active",
+            "held": false,
+            "continuation": {
+              "action": "queued",
+              "needs": []
+            }
+          },
+          {
+            "job_id": "00000000-0000-4000-8000-000000000004",
+            "lot_id": "00000000-0000-4000-8000-00000000001a",
+            "state": "queued",
+            "membership": "active",
+            "held": true,
+            "continuation": {
+              "action": "queued",
+              "needs": [],
+              "lot": {
+                "standing": "held",
+                "via": {
+                  "job_id": "00000000-0000-4000-8000-00000000001f",
+                  "lot_id": "00000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          },
+          {
+            "job_id": "00000000-0000-4000-8000-00000000000d",
+            "lot_id": "00000000-0000-4000-8000-000000000028",
+            "state": "queued",
+            "membership": "active",
+            "held": false,
+            "continuation": {
+              "action": "queued",
+              "needs": []
+            }
+          }
+        ]
+      },
+      {
+        "attempt_id": "00000000-0000-4000-8000-00000000001e",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "job_id": "00000000-0000-4000-8000-000000000018",
+        "subject_id": null,
+        "stage": "examine",
+        "state": "ready",
+        "latest_on_job": true,
+        "attempt_number": 1,
+        "selection": null,
+        "settings_revision": null,
+        "queued_at": "2026-12-01T09:00:01.000Z",
+        "started_at": null,
+        "finished_at": "2026-12-01T09:00:05.000Z",
+        "state_since": "2026-12-01T09:00:04.000Z",
+        "native_session_id": "synthetic-00000000-0000-4000-8000-000000000011",
+        "actual_model": "synthetic",
+        "progress": "settled",
+        "occupies_lane": false,
+        "session_state": "finished",
+        "continuation": {
+          "action": "message",
+          "needs": []
+        },
+        "latest_status": {
+          "text": "Finding items in the photos",
+          "at": "2026-12-01T09:00:03.000Z",
+          "seq": "1"
+        },
+        "archived": false,
+        "runs_on": "fixture",
+        "web": null,
+        "start_fresh": {
+          "allowed": false,
+          "reason": "session_not_replaceable"
+        },
+        "earlier_attempts": [],
+        "earlier_attempt_count": 0
+      }
+    ],
+    "filter": "all",
+    "counts": {
+      "needs_attention": 1,
+      "working": 0,
+      "waiting": 1,
+      "queued": 1,
+      "all": 3
+    },
+    "totals": {
+      "slots_in_use": 0,
+      "queued": 1,
+      "waiting": 1
+    },
+    "batches": [
+      {
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "archived": false,
+        "sessions": 3,
+        "matching": 3,
+        "first_started_at": "2026-12-01T09:00:02.000Z"
+      }
+    ],
+    "paused_batch_ids": [],
+    "next_before": null,
+    "sessions_supported": true
+  },
+  "history": {
+    "session": {
+      "job_id": "00000000-0000-4000-8000-000000000025",
+      "batch_id": "00000000-0000-4000-8000-000000000011",
+      "stage": "research",
+      "subject_id": "00000000-0000-4000-8000-000000000002",
+      "current_attempt_id": "00000000-0000-4000-8000-000000000008",
+      "attempts": [
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "number": 1,
+          "state": "waiting_for_user",
+          "session_state": "waiting_input",
+          "queued_at": "2026-12-01T09:00:10.000Z",
+          "started_because": "first",
+          "profile_id": "synthetic-session/1",
+          "runs_on": "fixture",
+          "selection": null,
+          "actual_model": "synthetic",
+          "web": null,
+          "continuation": {
+            "action": "queued",
+            "needs": []
+          },
+          "lots": [
+            {
+              "job_id": "00000000-0000-4000-8000-000000000025",
+              "lot_id": "00000000-0000-4000-8000-000000000002",
+              "state": "waiting_for_user",
+              "membership": "active",
+              "held": false,
+              "continuation": {
+                "action": "queued",
+                "needs": []
+              }
+            },
+            {
+              "job_id": "00000000-0000-4000-8000-000000000007",
+              "lot_id": "00000000-0000-4000-8000-00000000001a",
+              "state": "waiting_for_user",
+              "membership": "active",
+              "held": true,
+              "continuation": {
+                "action": "queued",
+                "needs": [],
+                "lot": {
+                  "standing": "held",
+                  "via": {
+                    "job_id": "00000000-0000-4000-8000-000000000025",
+                    "lot_id": "00000000-0000-4000-8000-000000000002"
+                  }
+                }
+              }
+            },
+            {
+              "job_id": "00000000-0000-4000-8000-00000000000a",
+              "lot_id": "00000000-0000-4000-8000-000000000028",
+              "state": "cancelled",
+              "membership": "cancelled",
+              "held": false,
+              "continuation": {
+                "action": "queued",
+                "needs": [],
+                "lot": {
+                  "standing": "departed",
+                  "via": {
+                    "job_id": "00000000-0000-4000-8000-000000000025",
+                    "lot_id": "00000000-0000-4000-8000-000000000002"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "inbox_acked_seq": "0",
+      "start_fresh": {
+        "allowed": true
+      }
+    },
+    "entries": [
+      {
+        "id": "outbox:00000000-0000-4000-8000-000000000008:7",
+        "at": "2026-12-01T09:00:17.000Z",
+        "who": "agent",
+        "attempt": 1,
+        "summary": "Asked: How many, and how they are packed",
+        "links": [
+          {
+            "kind": "question",
+            "question_id": "00000000-0000-4000-8000-000000000027",
+            "label": "How many, and how they are packed"
+          },
+          {
+            "kind": "lot",
+            "lot_id": "00000000-0000-4000-8000-00000000001a",
+            "label": "led 0603 red"
+          },
+          {
+            "kind": "map",
+            "lot_id": "00000000-0000-4000-8000-00000000001a"
+          }
+        ],
+        "details": {
+          "kind": "question",
+          "question_id": "00000000-0000-4000-8000-000000000027",
+          "question": {
+            "fields": [
+              "quantity"
+            ],
+            "reason": "The synthetic session cannot count the lot or see how it is packed.",
+            "schema_version": "bench-intake-question/2",
+            "steps": [
+              {
+                "answer": {
+                  "kind": "number"
+                },
+                "assumption": "Treating the lot as one item until answered.",
+                "id": "left",
+                "prompt": "How many items are in this lot?"
+              },
+              {
+                "answer": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "id": "bag",
+                      "label": "Loose in a bag"
+                    },
+                    {
+                      "detail": "Count from the reel label.",
+                      "id": "reel",
+                      "label": "On a reel"
+                    }
+                  ],
+                  "other": true
+                },
+                "assumption": "Loose in a bag.",
+                "id": "packing",
+                "prompt": "How are they packed?"
+              }
+            ],
+            "subject_id": "00000000-0000-4000-8000-00000000001a",
+            "title": "How many, and how they are packed"
+          },
+          "state": "open"
+        }
+      },
+      {
+        "id": "outbox:00000000-0000-4000-8000-000000000008:6",
+        "at": "2026-12-01T09:00:16.000Z",
+        "who": "agent",
+        "attempt": 1,
+        "summary": "Proposed Synthetic research from the delivered note.",
+        "links": [
+          {
+            "kind": "lot",
+            "lot_id": "00000000-0000-4000-8000-00000000001a",
+            "label": "led 0603 red"
+          },
+          {
+            "kind": "map",
+            "lot_id": "00000000-0000-4000-8000-00000000001a"
+          },
+          {
+            "kind": "note",
+            "note_id": "00000000-0000-4000-8000-000000000021",
+            "subject_id": null,
+            "label": "Keep the two physical packets separate."
+          }
+        ],
+        "details": {
+          "kind": "proposal",
+          "proposal_id": "00000000-0000-4000-8000-00000000000f",
+          "proposal": {
+            "category": {
+              "choice": "proposed_new",
+              "name": "Keep the two physical packets separate.",
+              "reason": "No observed category matches the note.",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ]
+            },
+            "description": {
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ],
+              "text": "Keep the two physical packets separate."
+            },
+            "notes": [
+              {
+                "record": "part",
+                "text": "Synthetic research from the delivered note."
+              }
+            ],
+            "relies_on": {
+              "fields": [
+                "identity"
+              ],
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                },
+                {
+                  "kind": "proposal",
+                  "proposal_id": "00000000-0000-4000-8000-000000000001"
+                }
+              ]
+            },
+            "schema_version": "research/1",
+            "sources": [
+              {
+                "kind": "note",
+                "note_id": "00000000-0000-4000-8000-000000000021",
+                "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+              }
+            ],
+            "subject_id": "00000000-0000-4000-8000-00000000001a",
+            "summary": "Synthetic research from the delivered note."
+          },
+          "currentness": {
+            "state": "current"
+          }
+        }
+      },
+      {
+        "id": "outbox:00000000-0000-4000-8000-000000000008:5",
+        "at": "2026-12-01T09:00:15.000Z",
+        "who": "agent",
+        "attempt": 1,
+        "summary": "Asked: How many, and how they are packed",
+        "links": [
+          {
+            "kind": "question",
+            "question_id": "00000000-0000-4000-8000-000000000014",
+            "label": "How many, and how they are packed"
+          },
+          {
+            "kind": "lot",
+            "lot_id": "00000000-0000-4000-8000-000000000028",
+            "label": "1n4148 diode reel"
+          },
+          {
+            "kind": "map",
+            "lot_id": "00000000-0000-4000-8000-000000000028"
+          }
+        ],
+        "details": {
+          "kind": "question",
+          "question_id": "00000000-0000-4000-8000-000000000014",
+          "question": {
+            "fields": [
+              "quantity"
+            ],
+            "reason": "The synthetic session cannot count the lot or see how it is packed.",
+            "schema_version": "bench-intake-question/2",
+            "steps": [
+              {
+                "answer": {
+                  "kind": "number"
+                },
+                "assumption": "Treating the lot as one item until answered.",
+                "id": "left",
+                "prompt": "How many items are in this lot?"
+              },
+              {
+                "answer": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "id": "bag",
+                      "label": "Loose in a bag"
+                    },
+                    {
+                      "detail": "Count from the reel label.",
+                      "id": "reel",
+                      "label": "On a reel"
+                    }
+                  ],
+                  "other": true
+                },
+                "assumption": "Loose in a bag.",
+                "id": "packing",
+                "prompt": "How are they packed?"
+              }
+            ],
+            "subject_id": "00000000-0000-4000-8000-000000000028",
+            "title": "How many, and how they are packed"
+          },
+          "state": "superseded"
+        }
+      },
+      {
+        "id": "outbox:00000000-0000-4000-8000-000000000008:4",
+        "at": "2026-12-01T09:00:14.000Z",
+        "who": "agent",
+        "attempt": 1,
+        "summary": "Proposed Synthetic research from the delivered note.",
+        "links": [
+          {
+            "kind": "lot",
+            "lot_id": "00000000-0000-4000-8000-000000000028",
+            "label": "1n4148 diode reel"
+          },
+          {
+            "kind": "map",
+            "lot_id": "00000000-0000-4000-8000-000000000028"
+          },
+          {
+            "kind": "note",
+            "note_id": "00000000-0000-4000-8000-000000000021",
+            "subject_id": null,
+            "label": "Keep the two physical packets separate."
+          }
+        ],
+        "details": {
+          "kind": "proposal",
+          "proposal_id": "00000000-0000-4000-8000-000000000015",
+          "proposal": {
+            "category": {
+              "choice": "proposed_new",
+              "name": "Keep the two physical packets separate.",
+              "reason": "No observed category matches the note.",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ]
+            },
+            "description": {
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ],
+              "text": "Keep the two physical packets separate."
+            },
+            "notes": [
+              {
+                "record": "part",
+                "text": "Synthetic research from the delivered note."
+              }
+            ],
+            "relies_on": {
+              "fields": [
+                "identity"
+              ],
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                },
+                {
+                  "kind": "proposal",
+                  "proposal_id": "00000000-0000-4000-8000-000000000013"
+                }
+              ]
+            },
+            "schema_version": "research/1",
+            "sources": [
+              {
+                "kind": "note",
+                "note_id": "00000000-0000-4000-8000-000000000021",
+                "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+              }
+            ],
+            "subject_id": "00000000-0000-4000-8000-000000000028",
+            "summary": "Synthetic research from the delivered note."
+          },
+          "currentness": {
+            "state": "current"
+          }
+        }
+      },
+      {
+        "id": "outbox:00000000-0000-4000-8000-000000000008:3",
+        "at": "2026-12-01T09:00:13.000Z",
+        "who": "agent",
+        "attempt": 1,
+        "summary": "Asked: How many, and how they are packed",
+        "links": [
+          {
+            "kind": "question",
+            "question_id": "00000000-0000-4000-8000-000000000019",
+            "label": "How many, and how they are packed"
+          },
+          {
+            "kind": "lot",
+            "lot_id": "00000000-0000-4000-8000-000000000002",
+            "label": "16 mhz crystal"
+          },
+          {
+            "kind": "map",
+            "lot_id": "00000000-0000-4000-8000-000000000002"
+          }
+        ],
+        "details": {
+          "kind": "question",
+          "question_id": "00000000-0000-4000-8000-000000000019",
+          "question": {
+            "fields": [
+              "quantity"
+            ],
+            "reason": "The synthetic session cannot count the lot or see how it is packed.",
+            "schema_version": "bench-intake-question/2",
+            "steps": [
+              {
+                "answer": {
+                  "kind": "number"
+                },
+                "assumption": "Treating the lot as one item until answered.",
+                "id": "left",
+                "prompt": "How many items are in this lot?"
+              },
+              {
+                "answer": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "id": "bag",
+                      "label": "Loose in a bag"
+                    },
+                    {
+                      "detail": "Count from the reel label.",
+                      "id": "reel",
+                      "label": "On a reel"
+                    }
+                  ],
+                  "other": true
+                },
+                "assumption": "Loose in a bag.",
+                "id": "packing",
+                "prompt": "How are they packed?"
+              }
+            ],
+            "subject_id": "00000000-0000-4000-8000-000000000002",
+            "title": "How many, and how they are packed"
+          },
+          "state": "open"
+        }
+      },
+      {
+        "id": "outbox:00000000-0000-4000-8000-000000000008:2",
+        "at": "2026-12-01T09:00:12.000Z",
+        "who": "agent",
+        "attempt": 1,
+        "summary": "Proposed Synthetic research from the delivered note.",
+        "links": [
+          {
+            "kind": "lot",
+            "lot_id": "00000000-0000-4000-8000-000000000002",
+            "label": "16 mhz crystal"
+          },
+          {
+            "kind": "map",
+            "lot_id": "00000000-0000-4000-8000-000000000002"
+          },
+          {
+            "kind": "note",
+            "note_id": "00000000-0000-4000-8000-000000000021",
+            "subject_id": null,
+            "label": "Keep the two physical packets separate."
+          }
+        ],
+        "details": {
+          "kind": "proposal",
+          "proposal_id": "00000000-0000-4000-8000-000000000023",
+          "proposal": {
+            "category": {
+              "choice": "proposed_new",
+              "name": "Keep the two physical packets separate.",
+              "reason": "No observed category matches the note.",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ]
+            },
+            "description": {
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                }
+              ],
+              "text": "Keep the two physical packets separate."
+            },
+            "notes": [
+              {
+                "record": "part",
+                "text": "Synthetic research from the delivered note."
+              }
+            ],
+            "relies_on": {
+              "fields": [
+                "identity"
+              ],
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000021",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+                },
+                {
+                  "kind": "proposal",
+                  "proposal_id": "00000000-0000-4000-8000-00000000001c"
+                }
+              ]
+            },
+            "schema_version": "research/1",
+            "sources": [
+              {
+                "kind": "note",
+                "note_id": "00000000-0000-4000-8000-000000000021",
+                "text_sha256": "0000000000000000000000000000000000000000000000000000000000000003"
+              }
+            ],
+            "subject_id": "00000000-0000-4000-8000-000000000002",
+            "summary": "Synthetic research from the delivered note."
+          },
+          "currentness": {
+            "state": "current"
+          }
+        }
+      },
+      {
+        "id": "outbox:00000000-0000-4000-8000-000000000008:1",
+        "at": "2026-12-01T09:00:11.000Z",
+        "who": "agent",
+        "attempt": 1,
+        "summary": "3 lots: Read the brief at revision 11: 7 entries",
+        "links": [],
+        "details": {
+          "kind": "status",
+          "text": "3 lots: Read the brief at revision 11: 7 entries"
+        }
+      }
+    ],
+    "briefs": [
+      {
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "at": "2026-12-01T09:00:10.000Z",
+        "stage": "research",
+        "sections": [
+          {
+            "count": 1,
+            "name": "batch"
+          },
+          {
+            "count": 2,
+            "name": "human"
+          },
+          {
+            "count": 0,
+            "name": "asked"
+          },
+          {
+            "count": 1,
+            "name": "evidence"
+          },
+          {
+            "count": 1,
+            "name": "match"
+          },
+          {
+            "count": 1,
+            "name": "identity"
+          },
+          {
+            "count": 1,
+            "name": "observations"
+          },
+          {
+            "count": 0,
+            "name": "vocabulary"
+          }
+        ]
+      }
+    ]
+  },
+  "header": {
+    "actor_id": "00000000-0000-4000-8000-000000000012",
+    "target_id": "00000000-0000-4000-8000-000000000022",
+    "target_context_id": "00000000-0000-4000-8000-000000000010",
+    "observed_at": "2026-12-01T09:00:20.000Z",
+    "work": [
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "stage": "images",
+        "state": "queued",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "images",
+            "state": "queued"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "stage": "research",
+        "state": "waiting_for_user",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "research",
+            "state": "waiting_for_user"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-00000000000a",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "stage": "research",
+        "state": "cancelled",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "research",
+            "state": "cancelled"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-00000000000d",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "stage": "images",
+        "state": "queued",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "images",
+            "state": "queued"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-000000000018",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "attempt_id": "00000000-0000-4000-8000-00000000001e",
+        "stage": "examine",
+        "state": "ready",
+        "input_current": null,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "examine",
+            "state": "ready"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-00000000001f",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "stage": "images",
+        "state": "queued",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "images",
+            "state": "queued"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
+        "id": "00000000-0000-4000-8000-000000000025",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "stage": "research",
+        "state": "waiting_for_user",
+        "input_current": true,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "research",
+            "state": "waiting_for_user"
+          }
+        ],
+        "steps_complete": false
+      }
+    ],
+    "active_sessions": [
+      {
+        "attempt_id": "00000000-0000-4000-8000-000000000008",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "job_id": "00000000-0000-4000-8000-000000000025",
+        "stage": "research",
+        "state": "waiting_for_user",
+        "selection": null,
+        "actual_model": "synthetic",
+        "progress": "settled",
+        "occupies_lane": false,
+        "session_state": "waiting_input",
+        "latest_status": {
+          "text": "3 lots: Read the brief at revision 11: 7 entries",
+          "at": "2026-12-01T09:00:11.000Z",
+          "seq": "1"
+        },
+        "current": true
+      },
+      {
+        "attempt_id": "00000000-0000-4000-8000-000000000009",
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "job_id": "00000000-0000-4000-8000-00000000001f",
+        "stage": "images",
+        "state": "queued",
+        "selection": null,
+        "actual_model": null,
+        "progress": "queued",
+        "occupies_lane": false,
+        "session_state": "queued",
+        "latest_status": null,
+        "current": true
+      }
+    ],
+    "batch_steps": [
+      {
+        "batch_id": "00000000-0000-4000-8000-000000000011",
+        "paused": false,
+        "lots": 5,
+        "steps": {
+          "examine": {
+            "jobs": 1,
+            "ready": 1,
+            "running": 0,
+            "waiting": 0,
+            "queued": 0,
+            "questions": 0,
+            "failed": 0,
+            "ready_lots": 0
+          },
+          "research": {
+            "jobs": 3,
+            "ready": 0,
+            "running": 0,
+            "waiting": 2,
+            "queued": 0,
+            "questions": 2,
+            "failed": 0,
+            "ready_lots": 0
+          },
+          "images": {
+            "jobs": 3,
+            "ready": 0,
+            "running": 0,
+            "waiting": 0,
+            "queued": 3,
+            "questions": 0,
+            "failed": 0,
+            "ready_lots": 0
+          },
+          "inventory": {
+            "jobs": 0,
+            "ready": 0,
+            "running": 0,
+            "waiting": 0,
+            "queued": 0,
+            "questions": 0,
+            "failed": 0,
+            "ready_lots": 0
+          }
+        },
+        "match_work": {
+          "examine": {
+            "questions": 0,
+            "waiting_questions": 0,
+            "searching": 0,
+            "unavailable": 0,
+            "unsettled": 2
+          },
+          "research": {
+            "questions": 0,
+            "waiting_questions": 0,
+            "searching": 1,
+            "unavailable": 0,
+            "unsettled": 1
+          },
+          "open_questions": 0,
+          "held": {
+            "research": {
+              "choice": 0,
+              "other": 3
+            },
+            "images": {
+              "choice": 0,
+              "other": 3
+            }
+          }
+        }
+      }
+    ],
+    "paused_batches": [],
+    "paused_truncated": false,
+    "match_batches": [
+      "00000000-0000-4000-8000-000000000011"
+    ],
+    "work_truncated": false,
+    "sessions_truncated": false,
+    "lane_occupied": false
+  }
+}
