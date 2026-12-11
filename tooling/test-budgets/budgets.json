@@ -7,5 +7,5 @@
     "feature": null
   },
   "elapsedSeconds": {},
-  "enforced": []
+  "enforced": ["file:intake-server:unit", "file:contracts:unit", "file:media-decoder:unit"]
 }

@@ -17,7 +17,7 @@ This change adds no runtime behaviour. Its complexity is in the size of the move
 ## Goals and constraints
 
 - Every statement on a table lives in its owner's `*.repository.ts` files, or in a listed exception. A policy test enforces this.
-- Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services.
+- Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services, apart from the listed exceptions.
 - **Behaviour neutrality.** Statement text, results, locks, transaction boundaries and statement order are unchanged. The [non-goals](proposal.md#scope-and-non-goals) list what is out.
 - The lock order and the "intent, send, checkpoint" sequence stay readable in the service that runs them.
 - Tests move once, into the [test-kinds layout](../test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area), and every tier keeps the same tests.
@@ -75,7 +75,7 @@ The candidates found on 2026-12-11 are tables that are never written by their de
 Recommendations for PR-A to confirm:
 
 - **Move** the two `manual_transfer_read_*` tables to `review`, which alone uses them.
-- **Keep the `processing_*` tables with `processing`.** They are processing's records of questions and proposals; agents write them as the producer, through processing's services.
+- **Keep the `processing_*` tables with `processing`.** They are processing's records of questions and proposals; agents write them as the producer, through processing's services. A joined write among them, such as the `processing_proposal_match` insert that calls `processing_match_binding()`, follows the joined rule: it moves into processing's repository in processing's PR, and agents reach it through a processing service.
 - **Move `processing_question_basis` and `processing_group_control_cursor`** only if reading their writers shows they are agent bookkeeping rather than processing records.
 - **Keep the deployment tables with `execution`.** `operations/designate.ts` is a trusted command; it calls an execution service.
 - **Give `processing_match_own_part` to `processing/match`**, whose choice code alone decides it. Its `INSERT … SELECT` becomes a joined write in a match repository in PR-G.
@@ -84,7 +84,7 @@ The map's test fails when a migration adds a table the map does not name, or whe
 
 ### Other modules use the owner's services
 
-This is the strict rule. The proposal records it as Mitch's to confirm.
+This is the strict rule, decided on 2026-12-11 (see the proposal's decisions).
 
 - A module imports another module's `*.service.ts` files, never its `*.repository.ts` files, and never a Drizzle table value from its `schema.ts`. Type-only imports of row types are allowed.
 - A read that another module needs becomes a service function on the owner, even when it only passes the call to a repository function. A lock another module must take, such as `processing` taking capture's input locks, becomes a service function named for the lock, so the caller's lock order stays visible.
@@ -93,11 +93,11 @@ This is the strict rule. The proposal records it as Mitch's to confirm.
 - **Exception 2: joined statements and fragments** (next two sections), listed one at a time in the map.
 - **Exception 3: carry-overs** during the migration ([below](#statements-on-tables-whose-owner-moves-later)), which the last delivery PR removes.
 
-Rejected: **letting other modules call an owner's read-only repository functions.** It avoids thin pass-through services, but a repository file holds reads, writes and locks together, so an import rule cannot tell an allowed read from a forbidden write. Splitting each repository into read and write files would double the file count to keep that option. If Mitch prefers it, the change is local to this section and to the check's import rule.
+Rejected: **letting other modules call an owner's read-only repository functions.** It avoids thin pass-through services, but a repository file holds reads, writes and locks together, so an import rule cannot tell an allowed read from a forbidden write. Splitting each repository into read and write files would double the file count to keep that option.
 
-### Joined statements stay whole, in the consumer's repository
+### Joined statements stay whole: reads with the consumer, writes with the written table's owner
 
-A statement that names tables of several owners cannot be split without changing what it reads together and what it locks. So:
+A statement that names tables of several owners, directly or through a stored function, is a **joined statement**; any other is a **single-owner statement**. A joined statement cannot be split without changing what it reads together and what it locks. This section is the one rule for which PR moves it; every summary of an owner PR's scope elsewhere means single-owner statements, plus the joined ones this rule assigns to it:
 
 - A **read** that joins several owners' tables, locking or not, goes in a repository of the module that runs it (the consumer), and moves in that module's PR.
 - A **write** goes in the written table's owner's repository, and moves in **that owner's PR**, whichever module holds it today. If its `SELECT` or `USING` part reads another owner's tables, as in `INSERT … SELECT` or the media sweep's `DELETE … USING` (`media/figure-renders.ts`), it is a joined statement of that repository. Until the written table's owner moves, it keeps its legacy entry where it is, even if the module holding it has moved. PR-A counts these joined writes by their actual write target; a locking `SELECT` is a joined read, not a write.
@@ -121,7 +121,7 @@ So a fragment producer stays a fragment:
 
 - It lives in its owner's repository. A producer may be an exported function, a private function or a module-scope constant, such as `VIEW_REFERENCED` in `media/figure-renders.ts`. A private producer that gains a consumer in another module becomes an export of its owner's repository, unchanged.
 - The map's `fragments` entries list each producer, every consumer allowed to splice it, and the foreign Drizzle table values the producer itself uses. `attemptNotHeld()` in Match uses processing's `processingAttempts` and `processingJobs` directly in the fragment it returns. Those values may be imported only in the producer's file, by both the policy test and PR-I's ESLint rule. A fixture checks that `attemptNotHeld()` passes after PR-G and after the legacy list is gone, and that an extra foreign constant imported there fails.
-- A consumer repository may import a listed producer from another module's repository. Until a consumer's assigned PR, the file that holds a listed edge's consuming statement may import the producer too. The allowance comes from the `fragments` edge itself, so it also covers a consumer with no legacy entry of its own: `replacedNoteSql()`'s caller in `agents/tools/handlers.ts` names only `unnest`, yet keeps importing its producer from processing's repository between PR-F and PR-H. The agent wake scan in `agents/session/session-execution.ts` does the same with `attemptNotHeld()` between PR-G and PR-H. The allowance belongs to the edge's consuming fingerprint and moves with it. Fixtures check both intermediate states, and that a second, unlisted consumer fails. These are the only imports of another module's repository that the rules allow.
+- A consumer repository may import a listed producer from another module's repository. Until a consumer's assigned PR, the file that holds a listed edge's consuming statement may import the producer too. The allowance comes from the `fragments` edge itself, so it also covers a consumer with no legacy entry of its own: `replacedNoteSql()`'s caller in `agents/tools/handlers.ts` names only `unnest`, yet keeps importing its producer from processing's repository between PR-F and PR-H. The agent wake scan in `agents/session/session-execution.ts` does the same with `attemptNotHeld()` between PR-G and PR-H. The allowance belongs to the edge's consuming fingerprint and moves with it. Fixtures check both intermediate states, and that a second, unlisted consumer fails. Apart from the shared `db` repositories, these are the only imports of another module's repository that the rules allow.
 
 Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers. An edge's identity is the producer's owner and the fingerprint of the fragment it returns or holds, and the consuming statement's fingerprint, raw or Drizzle, direct or through another producer. A consumer at module scope, such as `REQUEUE_CANDIDATES` in `media/figure-renders.ts`, is a statement like any other. File paths and the enclosing function are recorded but are not part of the identity, so extracting a consuming statement into a repository function, in the same module or another, keeps its edge. The same holds for a producer: its fingerprint, not its name, file or export, identifies it. For example, if `processing` keeps `processing_figure_render`, the media sweep's `DELETE … USING` moves to a processing repository while `REQUEUE_CANDIDATES` stays in media. Both keep their edges to `VIEW_REFERENCED`, which becomes an export of the media repository. A fixture covers this split, and a copy of `VIEW_REFERENCED` left in the processing repository fails as a new producer. The ownership check holds imports to the listed edges. The `fragments` list is complete after PR-A: a later PR may remove an edge or relocate one, but a new consumer is a new edge and fails. Whether an assembled statement is unchanged is covered by the tests and review, as [behaviour neutrality](#behaviour-neutrality-rests-on-tests-and-review) describes.
 
@@ -131,11 +131,11 @@ An owner's use case often writes a table whose owner has not moved yet. `review/
 
 When owner `O`'s PR moves such a use case:
 
-1. The foreign statement moves unchanged into one of `O`'s repositories, next to the statements it runs with.
-2. It keeps a legacy entry, as a carry-over.
-3. The later owner `P`'s PR moves it into `P`'s repository and replaces the call with `P`'s service. That PR's legacy conditions require it.
+1. Each foreign single-owner statement in the use case moves unchanged into one of `O`'s repositories, next to the statements it runs with.
+2. That single-owner statement keeps a legacy entry, as a carry-over.
+3. The later owner `P`'s PR moves the carried-over statement into `P`'s repository and replaces the call with `P`'s service. That PR's legacy conditions require it.
 
-Reads and writes are carried over the same way. So the PR order constrains no statement, and no use case is split across PRs.
+Single-owner reads and writes are carried over the same way, so the PR order constrains no single-owner statement. Joined statements in the use case do not move as carry-overs: they follow the [joined rule](#joined-statements-stay-whole-reads-with-the-consumer-writes-with-the-written-tables-owner). A joined write whose written table's owner moves later stays where it is under its legacy entry, so a use case holding one can be split across PRs: if processing keeps `processing_figure_render`, the media sweep's other statements move in PR-E and its joined `DELETE … USING` in PR-F.
 
 Rejected:
 
@@ -256,7 +256,7 @@ Rejected:
 
 ### One PR per table owner, in dependency order
 
-Each owner PR moves **every** statement on that owner's tables, wherever it sits today. It creates the owner's repositories and services, splits or removes its `repository.ts` and `commands.ts`, and switches every caller in other modules to its services. It also moves the joined statements that this module runs into its own repositories, and its foreign statements into its repositories as carry-overs. This way, each table's SQL is gathered in one PR, and that PR's legacy conditions hold.
+Each owner PR moves every single-owner statement on that owner's tables, wherever it sits today. It creates the owner's repositories and services, splits or removes its `repository.ts` and `commands.ts`, and switches other modules' single-owner statements on its tables to its services. Joined statements move in the PR the [legacy conditions](#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) assign them: a joined read in its consumer's PR, and a joined write in its written table's owner's PR. The PR also moves its own module's foreign single-owner statements into its repositories as carry-overs. This way, each table's single-owner SQL is gathered in its owner's PR, and that PR's legacy conditions hold.
 
 The alternative, one PR per consuming module, would touch each table's SQL in several PRs and leave owners half-migrated between them.
 
@@ -318,7 +318,7 @@ One new failure mode is a runtime import cycle between services: for example `pr
 | Outcome or risk | Check | What it establishes |
 | --- | --- | --- |
 | Every table has one owner | The policy test's map-versus-migrations case | A new table cannot land without an owner |
-| SQL only in owners' repositories | The policy test, with fixture files for each failure case: a foreign read, a foreign write, an unmapped table, a stale entry of each kind, a second copy of a legacy statement in the same file, a changed predicate or lock option under an existing fingerprint, a foreign constant a `joined` entry does not name, and a foreign repository import that is not a listed fragment. Passing cases: a type-only import, a privilege statement in any file, a listed joined statement, a listed fragment, an owner's own repository, and a legacy statement moved to another file with its variables renamed. Each failing case is checked by a mutation that removes its cause and sees the test pass. Further failing cases: a data command appended to a grant literal, a foreign view read, and a foreign constant import after its legacy statement is gone. `entries-shrink.cjs` has its own tooling tests for an added entry, a raised count, a second consumer under an existing fingerprint, an unreadable base (fails), a legacy statement moved to another file (allowed) and a legacy-to-joined move (allowed). | The check fails for the cases it claims, and only those |
+| SQL only in owners' repositories | The policy test, with fixture files for each failure case: a foreign read, a foreign write, an unmapped table, a stale entry of each kind, a second copy of a legacy statement in the same file, a changed predicate or lock option under an existing fingerprint, a foreign constant a `joined` entry does not name, and an import of another module's repository, other than a shared `db` repository, that is not a listed fragment. Passing cases: a type-only import, an import of a shared `db` repository, a privilege statement in any file, a listed joined statement, a listed fragment, an owner's own repository, and a legacy statement moved to another file with its variables renamed. Each failing case is checked by a mutation that removes its cause and sees the test pass. Further failing cases: a data command appended to a grant literal, a foreign view read, and a foreign constant import after its legacy statement is gone. `entries-shrink.cjs` has its own tooling tests for an added entry, a raised count, a second consumer under an existing fingerprint, an unreadable base (fails), a legacy statement moved to another file (allowed) and a legacy-to-joined move (allowed). | The check fails for the cases it claims, and only those |
 | Fragments stay listed | `entries-shrink.cjs` tooling tests: a relocated consumer passes, a new consumer of an existing producer fails | A fragment cannot gain a consumer unnoticed |
 | Layer import rules | ESLint on fixtures in the tooling tests, plus `pnpm lint:readability` on the real tree | Editor feedback matches the gate |
 | Behaviour unchanged | The moved diff and the recorded adversarial pass; the fast tier, `pnpm typecheck` and `pnpm lint` locally; the PG and process files that cover the moved module locally; the full PG and process tiers in CI. Test preservation as [tests move with their code](#tests-move-with-their-code-into-the-test-kinds-layout) describes, against the exact base. | The same tests run with the same outcomes, and the tiers exercise the real transactions. Review, not a machine check, establishes that bindings and order are unchanged. |
@@ -347,7 +347,7 @@ There are no runtime effects, migrations or deployment steps.
 
 ## Risks and open decisions
 
-- **Open (Mitch): the strict services rule.** The design follows the strict rule: other modules use the owner's services, and the exceptions are joined reads and `db`. The alternative and its cost are under [other modules use the owner's services](#other-modules-use-the-owners-services).
+- **Decided: the strict services rule.** Other modules use the owner's services; the exceptions are joined statements, fragment edges, carry-overs and `db`. Mitch left the choice to the plan's author on 2026-12-11, who kept the strict rule because it can be enforced by import path. The alternative and its cost are under [other modules use the owner's services](#other-modules-use-the-owners-services).
 - **Conflict load.** About 180 files move, and most active changes touch `processing` or `agents`. Mitigations:
   - owner-sized PRs;
   - a merge on the day each is green;
