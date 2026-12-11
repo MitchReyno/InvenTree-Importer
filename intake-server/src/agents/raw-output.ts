@@ -431,7 +431,13 @@ export class RawOutputRecorder implements ChildOutputTap {
 
   /** The tail's candidates, oldest first, gathered within the slicer's units. */
   private async tailCandidates(overflow: StdoutEntry[], slice: Slicer) {
-    const entries = [...overflow]
+    const entries: StdoutEntry[] = []
+    for (let index = 0; index < overflow.length; index += 1) {
+      if (index % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
+      entries.push(overflow[index]!)
+    }
     for (let index = 0; index < this.ringCount; index += 1) {
       if (index % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
         return undefined

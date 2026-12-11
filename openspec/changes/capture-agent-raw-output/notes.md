@@ -849,3 +849,13 @@ PR-E code review round 20 (at `93d649b6a`): two findings, both fixed.
    - the pools are returned at startup, and only the idle timeout is restored after a later loss.
 
 Suites: unit 354; PG and process 108.
+
+PR-E code review round 21 (at `bdbda4495`): three findings, all fixed.
+
+1. **P2:** the pools' fullness was last checked after raw output's dial, before the logging probe. A pool that lost a client during the probe went unnoticed. The worker now checks again after the last startup probe. If a pool is short, it closes raw output's connection (logged as `raw_output_connection_unavailable`), and the pools are then relaxed before launch.
+2. **P2:** `tailCandidates` copied the head's whole overflow before its first slicer check. The overflow now goes through the same 256-entry stride as the ring.
+3. **P2:** the accepted limit on recovered turns contradicted the startup order. It now says a turn DBOS recovers during launch keeps no record even when raw output's connection is open, since turns are admitted only after launch.
+
+Departure: the worker's startup sequence has no unit tests; finding 1 rests on `poolsFull` and the `close` path, which existing tests cover.
+
+Suites: unit 354; PG and process 108.

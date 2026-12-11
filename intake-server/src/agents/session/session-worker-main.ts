@@ -323,14 +323,20 @@ async function main() {
     const storesRawOutput =
       rawOutputConnection !== undefined &&
       (await rawOutputRetentionAllowed(rawOutputConnection, shutdown.signal))
+    // The last check of the budget, after the last startup probe: a pool that lost a client
+    // meanwhile could need the slot raw output holds, so raw output gives it back.
+    if (rawOutputConnection?.available && !poolsFull(budgetedPools)) {
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      await rawOutputConnection.close()
+    }
     // Raw output stayed off, or lost its connection during the check: the pools go back to
     // ordinary use, holding only what they need, as they would with retention off, so nothing
     // the worker kept open crowds out DBOS.
     if (RAW_OUTPUT_RETENTION && !rawOutputConnection?.available) {
       await relaxPools(budgetedPools)
     }
-    if (storesRawOutput) {
-      rawOutputWriter = startRawOutputWriter(rawOutputConnection!, shutdown.signal)
+    if (storesRawOutput && rawOutputConnection?.available) {
+      rawOutputWriter = startRawOutputWriter(rawOutputConnection, shutdown.signal)
     }
     // Losing the connection ends raw output for the process; nothing reopens it. The pools kept
     // open for its budget get their idle timeout back, so a client closes once it sits idle,
