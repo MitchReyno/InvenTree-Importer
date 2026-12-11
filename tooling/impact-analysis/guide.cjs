@@ -40,7 +40,7 @@ const STEPS = `What to do:
   5. Commit again. Editing an acknowledged file afterwards voids its acknowledgement.
 
 Exempt without analysis: test files and docs that nothing else names, OpenSpec plans,
-whitespace-only edits outside string literals in code where whitespace has no meaning, and merge results taken
+formatting-only edits that Prettier formats identically, and merge results taken
 unchanged from the merged branch. \`pnpm impact status\` shows how each staged file is classed.
 
 Inside a package directory, run the commands as \`pnpm -w impact ...\`.

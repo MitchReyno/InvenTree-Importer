@@ -23,16 +23,16 @@ const { buildReport, renderReport } = require('./report.cjs')
 
 class UsageError extends Error {}
 
-function stagedClassification(root) {
+async function stagedClassification(root) {
   const source = stagedSource(root)
-  const classified = classifyChanges(root, source, changedFiles(root, source))
+  const classified = await classifyChanges(root, source, changedFiles(root, source))
   const needed = classified.filter((change) => !change.exempt)
   const exempt = classified.filter((change) => change.exempt)
   return { source, needed, exempt, entries: entriesOf(needed) }
 }
 
-function gate(root) {
-  const { needed, exempt, entries } = stagedClassification(root)
+async function gate(root) {
+  const { needed, exempt, entries } = await stagedClassification(root)
   if (needed.length === 0) {
     return 0
   }
@@ -45,8 +45,8 @@ function gate(root) {
   return 1
 }
 
-function status(root) {
-  const { needed, exempt, entries } = stagedClassification(root)
+async function status(root) {
+  const { needed, exempt, entries } = await stagedClassification(root)
   if (needed.length + exempt.length === 0) {
     console.log('Nothing is staged.')
     return 0
@@ -74,9 +74,9 @@ function status(root) {
   return 0
 }
 
-function report(root, options) {
+async function report(root, options) {
   const source = options.base ? branchSource(root, options.base) : stagedSource(root)
-  const result = buildReport(root, source, { full: options.full, depth: options.depth })
+  const result = await buildReport(root, source, { full: options.full, depth: options.depth })
   if (source.kind === 'index' && result.needed.length > 0) {
     writeRecord(root, 'report', { entries: entriesOf(result.needed) })
   }
@@ -105,8 +105,8 @@ function summaryProblem(summary) {
   return null
 }
 
-function acknowledge(root, options) {
-  const { needed, entries } = stagedClassification(root)
+async function acknowledge(root, options) {
+  const { needed, entries } = await stagedClassification(root)
   if (needed.length === 0) {
     console.log('No staged change needs an impact analysis; nothing to acknowledge.')
     return 0
@@ -197,7 +197,7 @@ function parse(argv) {
   return { command: positionals[0] ?? 'help', positionals: positionals.slice(1), options: values }
 }
 
-function main(argv) {
+async function main(argv) {
   const { command, positionals, options } = parse(argv)
   if (command === 'help' || options.help) {
     console.log(HELP)
@@ -223,16 +223,20 @@ function main(argv) {
 }
 
 if (require.main === module) {
-  try {
-    process.exitCode = main(process.argv.slice(2))
-  } catch (error) {
-    if (error instanceof UsageError || error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
-      console.error(`${error.message}\n\n${USAGE}`)
-      process.exitCode = 2
-    } else {
-      throw error
-    }
-  }
+  main(process.argv.slice(2)).then(
+    (status) => {
+      process.exitCode = status
+    },
+    (error) => {
+      if (error instanceof UsageError || error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
+        console.error(`${error.message}\n\n${USAGE}`)
+        process.exitCode = 2
+        return
+      }
+      console.error(error)
+      process.exitCode = 1
+    },
+  )
 }
 
 module.exports = { main }

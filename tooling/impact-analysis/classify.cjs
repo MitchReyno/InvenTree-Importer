@@ -3,7 +3,7 @@
 // Which staged changes need an impact analysis. A change is exempt only when nothing else can
 // depend on it; docs/impact-analysis.md lists the rules for readers.
 
-const { posix } = require('node:path')
+const { join, posix } = require('node:path')
 
 const { entryAt, readBlobs, searchTracked } = require('./git.cjs')
 
@@ -23,9 +23,10 @@ const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst)$/i
 const DOCS_ASSET = /^docs\/.+\.(?:png|jpe?g|gif|svg|webp)$/i
 const TEST_FILE = /(?:^|\/)(?:[^/]+\.(?:test|spec)\.[cm]?[jt]sx?|test_[^/]+\.py|[^/]+_test\.py)$/
 
-// Languages where whitespace between tokens cannot change behaviour. Python, YAML and Markdown are
-// left out because indentation or line breaks carry meaning, and HTML because text spacing can.
-const WHITESPACE_INSENSITIVE = /\.(?:[cm]?[jt]sx?|jsonc?|css|scss)$/i
+// Languages Prettier formats. A change is formatting-only when Prettier formats the old and the new
+// text identically: formatting preserves meaning, so the two versions mean the same. Embedded
+// languages (CSS in template literals) stay unformatted, so template text is compared exactly.
+const PRETTIER_FORMATTED = /\.(?:[cm]?[jt]sx?|jsonc?|css|scss)$/i
 
 // Names shared by many files. A reference to one of these by bare name says nothing about which
 // file it means, so only the full path counts, except for the root-level file itself.
@@ -48,8 +49,7 @@ const EXEMPT_REASONS = {
   plan: 'OpenSpec plan or notes',
   docs: 'documentation that no code, script or configuration reads',
   test: 'test file that nothing else imports or names',
-  whitespace:
-    'whitespace-only change in a language where whitespace between tokens is not meaningful',
+  formatting: 'formatting-only change: Prettier formats the old and new versions identically',
   merge: "merge result identical to the merged branch's version",
 }
 
@@ -119,75 +119,28 @@ function joinedPieces(text) {
   return joined
 }
 
-function collapseCode(code) {
-  return code.replace(/\s+/g, ' ').replace(/ ?([^\w$ ]) ?/g, '$1')
+let prettier = null
+
+/** Loaded on first use, so a commit with no formatted-language change never pays for it. */
+function formatter() {
+  prettier ??= require('prettier')
+  return prettier
 }
 
-/** End of the comment starting at `start`, or -1 when no comment starts there. */
-function commentEnd(text, start) {
-  if (text.startsWith('//', start)) {
-    const end = text.indexOf('\n', start)
-    return end === -1 ? text.length : end
-  }
-  if (text.startsWith('/*', start)) {
-    const end = text.indexOf('*/', start + 2)
-    return end === -1 ? text.length : end + 2
-  }
-  return -1
+async function formatted(path, text) {
+  return formatter().format(text, { filepath: path, embeddedLanguageFormatting: 'off' })
 }
 
-/** End of the string literal opened at `start`, or null when it does not close cleanly. */
-function literalEnd(text, start) {
-  const quote = text[start]
-  for (let at = start + 1; at < text.length; at += 1) {
-    if (text[at] === '\\') {
-      at += 1
-    } else if (text[at] === quote) {
-      return at + 1
-    } else if (text[at] === '\n' && quote !== '`') {
-      return null
-    }
-  }
-  return null
-}
-
-/**
- * The text with whitespace between tokens removed and string literals kept exactly, or null when
- * a literal does not close, so the change cannot be judged safely.
- */
-function tokenText(text) {
-  let result = ''
-  let code = ''
-  let at = 0
-  while (at < text.length) {
-    const comment = commentEnd(text, at)
-    if (comment !== -1) {
-      code += ' '
-      at = comment
-      continue
-    }
-    if (!'\'"`'.includes(text[at])) {
-      code += text[at]
-      at += 1
-      continue
-    }
-    const end = literalEnd(text, at)
-    if (end === null) {
-      return null
-    }
-    result += collapseCode(code) + text.slice(at, end)
-    code = ''
-    at = end
-  }
-  return (result + collapseCode(code)).trim()
-}
-
-function isWhitespaceOnly(oldText, newText) {
+/** Do two versions of `path` format identically? A version that does not parse never does. */
+async function sameWhenFormatted(path, oldText, newText) {
   if (oldText === newText) {
     return false
   }
-  const before = tokenText(oldText)
-  return before !== null && before === tokenText(newText)
+  try {
+    return (await formatted(path, oldText)) === (await formatted(path, newText))
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -228,11 +181,19 @@ function mergeExemption(root, source, change) {
   return incoming.blob === change.newBlob && incoming.mode === change.newMode
 }
 
-function whitespaceExemption(change, blobs) {
+/** Files Prettier leaves alone (generated output, fixtures, migrations) keep their exact bytes. */
+async function prettierIgnores(root, path) {
+  const info = await formatter().getFileInfo(join(root, path), {
+    ignorePath: join(root, '.prettierignore'),
+  })
+  return info.ignored || info.inferredParser === null
+}
+
+async function formattingExemption(root, change, blobs) {
   if (change.status !== 'M' || change.oldMode !== change.newMode) {
     return false
   }
-  if (!WHITESPACE_INSENSITIVE.test(change.path)) {
+  if (!PRETTIER_FORMATTED.test(change.path) || (await prettierIgnores(root, change.path))) {
     return false
   }
   const oldText = blobs.get(change.oldBlob)
@@ -240,7 +201,7 @@ function whitespaceExemption(change, blobs) {
   if (!oldText || !newText) {
     return false
   }
-  return isWhitespaceOnly(oldText.toString('utf8'), newText.toString('utf8'))
+  return sameWhenFormatted(change.path, oldText.toString('utf8'), newText.toString('utf8'))
 }
 
 function changePaths(change) {
@@ -259,17 +220,21 @@ function changeLeafKind(change) {
  * Classify each change as exempt (with the rule) or needing analysis (with why).
  * Returns the changes with `exempt`, `rule` and `reason` added.
  */
-function classifyChanges(root, source, changes) {
+async function classifyChanges(root, source, changes) {
   const leafPaths = changes.filter(changeLeafKind).flatMap(changePaths)
   const readers = findReaders(root, source, leafPaths)
   const blobs = readBlobs(
     root,
     changes.flatMap((change) => [change.oldBlob, change.newBlob]),
   )
-  return changes.map((change) => classifyChange(root, source, change, readers, blobs))
+  const classified = []
+  for (const change of changes) {
+    classified.push(await classifyChange(root, source, change, readers, blobs))
+  }
+  return classified
 }
 
-function classifyChange(root, source, change, readers, blobs) {
+async function classifyChange(root, source, change, readers, blobs) {
   if (mergeExemption(root, source, change)) {
     return { ...change, exempt: true, rule: 'merge', reason: EXEMPT_REASONS.merge }
   }
@@ -288,8 +253,8 @@ function classifyChange(root, source, change, readers, blobs) {
       reason: `named by ${first.path}:${first.line}${more}`,
     }
   }
-  if (whitespaceExemption(change, blobs)) {
-    return { ...change, exempt: true, rule: 'whitespace', reason: EXEMPT_REASONS.whitespace }
+  if (await formattingExemption(root, change, blobs)) {
+    return { ...change, exempt: true, rule: 'formatting', reason: EXEMPT_REASONS.formatting }
   }
   return { ...change, exempt: false, rule: null, reason: null }
 }
@@ -297,7 +262,7 @@ function classifyChange(root, source, change, readers, blobs) {
 module.exports = {
   EXEMPT_REASONS,
   classifyChanges,
-  isWhitespaceOnly,
   leafKind,
   namesFile,
+  sameWhenFormatted,
 }

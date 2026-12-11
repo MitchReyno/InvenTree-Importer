@@ -7,7 +7,7 @@ const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const test = require('node:test')
 
-const { isWhitespaceOnly, leafKind, namesFile } = require('../impact-analysis/classify.cjs')
+const { leafKind, namesFile, sameWhenFormatted } = require('../impact-analysis/classify.cjs')
 const { entriesOf, uncoveredEntries } = require('../impact-analysis/record.cjs')
 const { changedSymbols, exportedNames } = require('../impact-analysis/symbols.cjs')
 
@@ -117,16 +117,21 @@ test('a file is named by its path, its path from the reader, or a distinctive ba
   )
 })
 
-test('whitespace-only means only whitespace between tokens changed', () => {
-  assert.ok(isWhitespaceOnly('foo(a, b)\n', 'foo(\n  a,\n  b\n)\n'))
-  assert.ok(isWhitespaceOnly('const x=1', 'const x = 1'))
-  assert.ok(!isWhitespaceOnly('return x', 'returnx'))
-  assert.ok(!isWhitespaceOnly('foo(a, b)', 'foo(a, b,)'))
-  assert.ok(!isWhitespaceOnly('same', 'same'))
-  assert.ok(!isWhitespaceOnly("const m = 'PAUSE   '\n", "const m = 'PAUSE '\n"))
-  assert.ok(!isWhitespaceOnly('const m = `a\n  b`\n', 'const m = `a\nb`\n'))
-  assert.ok(isWhitespaceOnly("// don't\nfoo( 'a b' )\n", "// don't\nfoo('a b')\n"))
-  assert.ok(!isWhitespaceOnly("a('x\n", "a( 'x\n"), 'an unclosed literal cannot be judged')
+test('formatting-only means Prettier formats both versions the same', async () => {
+  assert.ok(await sameWhenFormatted('x.ts', 'foo(a, b)\n', 'foo(\n  a,\n  b,\n)\n'))
+  assert.ok(await sameWhenFormatted('x.ts', "const a = 'x'\n", 'const a = "x"\n'))
+  assert.ok(await sameWhenFormatted('x.css', 'a{color:red}\n', 'a {\n  color: red;\n}\n'))
+  assert.ok(!(await sameWhenFormatted('x.ts', 'return x\n', 'returnx\n')))
+  assert.ok(!(await sameWhenFormatted('x.ts', 'same\n', 'same\n')))
+  assert.ok(!(await sameWhenFormatted('x.ts', "const m = 'PAUSE   '\n", "const m = 'PAUSE '\n")))
+  assert.ok(!(await sameWhenFormatted('x.ts', 'const m = `a\n  b`\n', 'const m = `a\nb`\n')))
+  assert.ok(
+    !(await sameWhenFormatted('x.ts', 'const r = /date code/\n', 'const r = /date  code/\n')),
+  )
+  assert.ok(
+    !(await sameWhenFormatted('x.ts', "a('x\n", "a( 'x\n")),
+    'a version that does not parse',
+  )
 })
 
 test('exports are read from ESM, CommonJS and Python modules', () => {
@@ -193,7 +198,7 @@ test('the gate passes with nothing staged and with only exempt changes', (t) => 
   impact(['gate'])
   const status = impact(['status'])
   assert.match(status, /exempt {2}M docs\/guide\.md: documentation/)
-  assert.match(status, /exempt {2}M app\/src\/price\.ts: whitespace-only/)
+  assert.match(status, /exempt {2}M app\/src\/price\.ts: formatting-only/)
   assert.match(status, /No impact analysis is needed/)
 })
 
@@ -208,6 +213,27 @@ test('a leaf that code names is not exempt', (t) => {
   assert.match(refused, /M tests\/named\.test\.cjs/)
   assert.match(refused, /M docs\/read-by-code\.md/)
   assert.match(impact(['status']), /docs\/read-by-code\.md \(named by tools\/load\.cjs:1\)/)
+})
+
+test('spacing inside a regular expression is a real change', (t) => {
+  const { write, git, impact } = repository(t, {
+    ...BASE_FILES,
+    'app/src/facts.ts': 'export const DATE_CODE = /date code/i\n',
+  })
+  write('app/src/facts.ts', 'export const DATE_CODE = /date  code/i\n')
+  git('add', '-A')
+  assert.match(impact(['gate'], 1), /M app\/src\/facts\.ts/)
+})
+
+test('a file Prettier ignores keeps its exact bytes, so reformatting it is a real change', (t) => {
+  const { write, git, impact } = repository(t, {
+    ...BASE_FILES,
+    '.prettierignore': 'app/generated/\n',
+    'app/generated/table.ts': 'export const table = [1,2]\n',
+  })
+  write('app/generated/table.ts', 'export const table = [1, 2]\n')
+  git('add', '-A')
+  assert.match(impact(['gate'], 1), /M app\/generated\/table\.ts/)
 })
 
 test('Python whitespace is meaningful, so a re-indent needs analysis', (t) => {

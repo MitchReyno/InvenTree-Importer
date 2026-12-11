@@ -177,12 +177,12 @@ function hasRemovedPaths(changes) {
 }
 
 /** Build the report for `source`. `full` lifts the display caps and deepens the importer walk. */
-function buildReport(root, source, { full = false, depth } = {}) {
+async function buildReport(root, source, { full = false, depth } = {}) {
   const limits = { ...(full ? FULL_LIMITS : DEFAULT_LIMITS) }
   if (depth) {
     limits.depth = depth
   }
-  const classified = classifyChanges(root, source, changedFiles(root, source))
+  const classified = await classifyChanges(root, source, changedFiles(root, source))
   const needed = classified.filter((change) => !change.exempt)
   const exempt = classified.filter((change) => change.exempt)
   if (needed.length === 0) {
