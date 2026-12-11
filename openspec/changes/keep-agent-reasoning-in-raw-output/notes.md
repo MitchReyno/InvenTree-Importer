@@ -269,3 +269,13 @@ Tried:
 
 Found and fixed: the VM tool-turn test allows the printed line to be withheld whole, and the fake CLI's thinking block shares that line, so "reasoning is kept" now holds only when the line wasn't withheld.
 
+
+### Round 1 (gpt-6.2-sol on `417e0b0ba`)
+
+No blocking finding; the loop stops here. Three non-blocking test-coverage findings, none missing a defect in today's code, filed together as #769 (Testing, Medium):
+
+1. The VM tool-turn test accepts a withheld marker anywhere as proof of the kept reasoning.
+2. No unit test pins the size marker of a Claude `input_json_delta` or the Codex plan and file-change deltas, or an off-position `input_json_delta`'s kept text.
+3. The quoted-reasoning property applies one threshold across four routes, so one route could regress to withholding.
+
+Open items: #720, #763, #764, #765, #769.
