@@ -221,14 +221,14 @@ export function nextCapture(
   if (!step.batch && contentOf(after) !== contentOf(before)) {
     throw new Error('capture_step_edit_unraised: an edit to the batch needs a batch raise')
   }
-  // Each inventory observation appends its own `capture_observation` (`observe`); an evidence
-  // observation is a revisioned edit (`evidence-observations.ts`, then `locked.finish`).
+  // Each inventory observation appends its own `capture_observation` (`observe`), and an edit
+  // publishes its own event besides; an evidence observation is an edit (`evidence-observations.ts`,
+  // then `locked.finish`).
   const seen = new Set(before.observations.map((each) => each.id))
   const added = after.observations.filter((each) => !seen.has(each.id)).length
-  if (step.events < added) {
-    throw new Error(
-      `capture_step_observation_unpublished: ${added} observations need ${added} events`,
-    )
+  const needed = added + (contentOf(after) === contentOf(before) ? 0 : 1)
+  if (step.events < needed) {
+    throw new Error(`capture_step_observation_unpublished: the step needs ${needed} events`)
   }
   // A note written by the step shares its transaction's `now()` with `updated_at` (`note` and the
   // revision update in `capture/repository.ts`).

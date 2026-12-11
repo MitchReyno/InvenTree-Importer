@@ -1919,3 +1919,37 @@ Removing each of the five rules failed a test.
 
 - **The fake's `Generation` gains `csrf`.** It is set in `generationOf` and in the no-database bootstrap path for the request's own server, and read in `writeGuard`. There are no other readers.
 - **`nextProcessing` and `nextCapture`.** Callers found by searching for each name: the four frontend files, the builder tests and PG parity.
+
+### PR-E round 11 (2026-12-12, GPT-6.2 Sol, reviewed `9a795b445`)
+
+Two blocking findings outside the classes being closed, and three Low findings inside them. A further review round had to run for the two blockers anyway, and the three Low fixes were each a few lines, so all five are fixed here instead of filed.
+
+- **#1 (blocking), `continued()` was unchecked.** It now checks its result as a `SessionHistoryAttempt`, as every other builder does.
+- **#2 (blocking), cancellable unclaimed rows.**
+  - An unclaimed job must carry `can_cancel`.
+  - Against a Capture read, its value must equal `!archived`, as `processing/read.ts` sends it.
+- **#3 (Low, counters), an edit and an observation sharing one event.** A step needs one event per new inventory observation, plus one for an edit.
+- **#4 (Low, fake edge), restart tokens.**
+  - After `setPhase`, the client holds no token until the new server's bootstrap is served, so the old token gets 403.
+  - The restart regression now checks the 403, then the new bootstrap, then the late release.
+- **#5 (Low, fake edge), headers `Response` rejects.** A checked reply whose headers `Response` rejects is now recorded as a problem.
+
+Removing each of the six checks failed a test.
+
+**Round 12 bar.** It is the same bar as round 11:
+- findings in the two closed classes are filed as Low known issues;
+- anything else is judged under the narrowed bar.
+
+### PR-E adversarial pass before round 12
+
+- **Fixtures for `can_cancel`.** Fixtures that build unclaimed rows without `can_cancel`: the builders' only unclaimed fixtures are in the builder tests. The `ProcessingWorkspace.test.tsx:1822` hand-built row is not on the builders yet; task 7 migrates it, and it will then need `can_cancel: true`.
+- **An edit with only `step.batch` and no observation.** It needs one event, which `checkEvents` already required.
+- **An evidence observation plus an inventory observation in one step.** It needs two events and a batch raise.
+- **The fake's first generation.** It keeps the default token, so tests that write without bootstrapping still pass. Online phases ignore the token.
+- **A `Response` construction failure on a raw reply.** It is not reached: raw replies skip the header map, and `raw(Response)` returns before construction.
+
+### PR-E impact check before round 12
+
+- **`continued`.** Its callers are found by searching for `continued(`: the builder tests only.
+- **`jobsProblem` and `processingProblem`.** Readers are `processingSnapshot`, `nextProcessing` and the tests. The frontend builder users (`ProcessingSessionRows`, `BatchReload`, `useBatchRecords`) are rerun in the full suite.
+- **`generationOf`.** Its callers are the first-generation setup and `setPhase`.

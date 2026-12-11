@@ -75,6 +75,13 @@ export function processingProblem(
   if (shape) {
     return shape
   }
+  // An unclaimed row can be cancelled exactly when the batch is not archived (`processing/read.ts`).
+  const unclaimed = read.jobs.find(
+    (job) => job.state === 'unclaimed' && job.can_cancel !== !capture.archived,
+  )
+  if (unclaimed) {
+    return `job ${unclaimed.id} is unclaimed with can_cancel ${unclaimed.can_cancel}`
+  }
   if (capture.archived) {
     const cancellable = read.jobs.find((job) => job.can_cancel)
     if (cancellable) {
@@ -116,6 +123,9 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     const extra = Object.keys(job).find((field) => !UNCLAIMED_FIELDS.has(field))
     if (extra || job.proposals.length > 0) {
       return `job ${job.id} is unclaimed but carries ${extra ?? 'proposals'}`
+    }
+    if (typeof job.can_cancel !== 'boolean') {
+      return `job ${job.id} is unclaimed with no can_cancel`
     }
   }
   return undefined

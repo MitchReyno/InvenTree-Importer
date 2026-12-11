@@ -273,23 +273,27 @@ export interface FakeIntake {
 export function fakeIntake(
   options: { phase?: FakePhase; history?: string; check?: 'on_finish' | 'manual' } = {},
 ): FakeIntake {
-  // One server's life: its history, and the CSRF token it issued at start (`api/server.ts`), which
-  // its no-database bootstrap may withdraw by reporting setup required.
+  // One server's life: its history, and the CSRF token this client holds for it. A server issues a
+  // new token at start (`api/server.ts`), so after a restart the client holds none until that
+  // server's bootstrap is served; a bootstrap reporting setup required withdraws it.
   type Generation = { phase: FakePhase; history: string | null; csrf: string | null }
 
-  const generationOf = (phase: FakePhase, history: string = TEST_IDS.history): Generation => ({
+  const generationOf = (
+    phase: FakePhase,
+    history: string = TEST_IDS.history,
+    csrf: string | null = null,
+  ): Generation => ({
     phase,
     history: phase === 'no_database' ? null : history,
-    csrf: defaultCsrf,
+    csrf,
   })
 
   const defaultCsrf = bootstrapReply({}, { database: false }).csrf_token
-  let generation = generationOf(options.phase ?? 'online', options.history)
+  let generation = generationOf(options.phase ?? 'online', options.history, defaultCsrf)
   const routes: Route[] = []
   const requests: FakeRequest[] = []
   const raws: string[] = []
   const problems: string[] = []
-  // The CSRF token in the last bootstrap served without a database; a restart issues a new one.
   const inFlight = new Set<string>()
   const abandoned = new Set<string>()
   let sent = 0
@@ -508,14 +512,21 @@ export function fakeIntake(
       }
     }
 
-    return new Response(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body), {
-      status: reply.status,
-      headers: {
-        ...extra,
-        'content-type': 'application/json',
-        [HISTORY_HEADER]: request.history ?? 'none',
-      },
-    })
+    try {
+      return new Response(
+        typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body),
+        {
+          status: reply.status,
+          headers: {
+            ...extra,
+            'content-type': 'application/json',
+            [HISTORY_HEADER]: request.history ?? 'none',
+          },
+        },
+      )
+    } catch (error) {
+      return refuse(`cannot be sent: ${(error as Error).message}`)
+    }
   }
 
   // A request counts as in flight from `fetch` until its reply is checked. The app's abort rejects

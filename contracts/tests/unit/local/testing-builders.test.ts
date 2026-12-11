@@ -365,7 +365,7 @@ test('a Capture step compares content, not key order, and a new observation need
     ...read,
     observations: [...read.observations, observation, second] as CaptureSnapshotDto['observations'],
   })
-  assert.throws(() => nextCapture(lots, { events: 1 }, observeTwo), /2 observations need 2 events/)
+  assert.throws(() => nextCapture(lots, { events: 1 }, observeTwo), /the step needs 2 events/)
   assert.doesNotThrow(() => nextCapture(lots, { events: 2 }, observeTwo))
   // An evidence observation is a revisioned edit, so it needs a batch raise; the rename test is the
   // raised control for the same content rule.
@@ -374,6 +374,13 @@ test('a Capture step compares content, not key order, and a new observation need
     evidence_observations: [{ id: testId('e', 1) }] as CaptureSnapshotDto['evidence_observations'],
   })
   assert.throws(() => nextCapture(lots, { events: 1 }, evidence), /capture_step_edit_unraised/)
+  // An edit and an observation in one step publish an event each.
+  const both = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
+    ...observe(read),
+    title: 'Renamed',
+  })
+  assert.throws(() => nextCapture(lots, { events: 1, batch: 1 }, both), /the step needs 2 events/)
+  assert.doesNotThrow(() => nextCapture(lots, { events: 2, batch: 1 }, both))
 })
 
 test('a Processing read refuses an unclaimed job with attempt fields, and a live attempt once archived', () => {
@@ -386,6 +393,17 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   const { attempt_id, input_sha256, attempt_number, qualification, ...waiting } = unclaimed
   ;(void attempt_id, void input_sha256, void attempt_number, void qualification)
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
+  // An unclaimed row says whether it can be cancelled, which is exactly while the batch is live.
+  const { can_cancel, ...silent } = waiting
+  void can_cancel
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [silent] }),
+    /is unclaimed with no can_cancel/,
+  )
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [{ ...waiting, can_cancel: false }] }),
+    /is unclaimed with can_cancel false/,
+  )
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, session_state: 'running' as const }] }),
     /is unclaimed but carries session_state/,
@@ -407,6 +425,9 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   assert.throws(
     () => processingSnapshot(archived, { jobs: [processingJob({ can_cancel: false })] }),
     /is queued on an archived batch, not superseded/,
+  )
+  assert.doesNotThrow(() =>
+    processingSnapshot(archived, { jobs: [{ ...waiting, can_cancel: false }] }),
   )
 })
 
@@ -482,6 +503,13 @@ test('a live frame names the cursor of the read it reports', () => {
   const ready = liveReady([after], { truncated: true })
   assert.ok(ready.type === 'ready')
   assert.deepEqual(ready.cursors, [{ ...after.cursor, batch_id: after.id }])
+})
+
+test('a continued attempt is checked against the contract', () => {
+  assert.throws(
+    () => continued({ ...sessionAttempt(), number: 0 }, { current: true }),
+    /SessionHistoryAttempt/,
+  )
 })
 
 test('a session attempt takes its continuation from the shared vectors', () => {

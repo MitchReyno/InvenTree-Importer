@@ -28,12 +28,12 @@ export function continued(
   attempt: SessionHistoryAttemptDto,
   view: { current: boolean; paused?: boolean; archived?: boolean },
 ): SessionHistoryAttemptDto {
-  return {
+  return checkedPart('SessionHistoryAttempt', SessionHistoryAttempt, {
     ...attempt,
     continuation: continuationFor({
       session_state: attempt.session_state,
       attempt_state: attempt.state,
       ...view,
     }),
-  }
+  })
 }

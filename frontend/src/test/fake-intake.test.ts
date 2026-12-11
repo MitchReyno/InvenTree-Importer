@@ -520,16 +520,18 @@ test('a bootstrap released after a restart cannot change the CSRF token of the s
   const stale = intake.fetch(`${origin}/api/v1/bootstrap`)
   await vi.waitFor(() => expect(intake.requests).toHaveLength(1))
   intake.setPhase('no_database')
+  const headers = { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) }
+  // The restarted server has issued this client no token yet.
+  expect((await intake.fetch(EDIT, { ...editBody, headers })).status).toBe(403)
+
+  intake.on('GET /api/v1/bootstrap', () => bootstrapReply({}, { database: false }))
+  await intake.fetch(`${origin}/api/v1/bootstrap`)
   release(
     bootstrapReply({ status: 'setup_required', csrf_token: null }, { database: false }) as never,
   )
   await stale
 
-  const write = await intake.fetch(EDIT, {
-    ...editBody,
-    headers: { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) },
-  })
-  expect(write.status).toBe(404)
+  expect((await intake.fetch(EDIT, { ...editBody, headers })).status).toBe(404)
   intake.check()
 })
 
@@ -541,6 +543,16 @@ test('an update-required mark with an empty value still fails the check', async 
 
   await intake.fetch(EDIT, editBody).catch(() => undefined)
   expect(() => intake.check()).toThrow(/update_required needs updateRequired\(\) on a write/)
+})
+
+test('a reply header that cannot be sent fails the check', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () =>
+    fail(409, 'revision_conflict', 'refresh', 'Changed.', { 'x-intake-note ': 'x' }),
+  )
+
+  await expect(intake.fetch(EDIT, editBody)).rejects.toThrow()
+  expect(() => intake.check()).toThrow(/cannot be sent/)
 })
 
 test('a header given twice in different case fails the check', async () => {
