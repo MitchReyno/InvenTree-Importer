@@ -2621,3 +2621,113 @@ Task 5.7 is done. Review was clean at `dcad665af`; the commit after it adds only
 The first CI run, on `747914463`, failed only the intake job's speed report. All 637 intake unit tests passed. `contracts/tests/unit/local/testing-builders.test.ts` took 3.9 s, over the enforced 2.6 s unit file budget. Almost all of it is the first builder calls compiling the contract schemas: 2.9 s and 0.8 s in the first two cases, against 1.5 s and 0.45 s locally.
 
 Moving that compile into module setup would only hide it from the report, so the file is listed in `tooling/test-budgets/allow.json` under #643, the open issue for unit files over the budget, and #643 now names it. Replayed against the run's JUnit files, the report passes with the entry, and `tooling/tests/test-budgets.test.mjs` passes.
+
+### PR-E merged
+
+CI was green on `f33fe914e` after the failed jobs were rerun: a Docker Hub 504 pulling `postgres:17` for one PostgreSQL shard, and the frontend media timeout #715. #761 merged as `74bbefe6f`, which closed #522 and #523. Task 5.8 is done.
+
+## PR-F: split the intake-server outliers (task 6)
+
+### The synthetic lead split (6.1)
+
+`synthetic-lead.test.ts` (5,638 lines, 133 tests) is now nine files in `tests/integration/local/agents/`. Their shared world is `tests/support/synthetic-lead-world.ts`.
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `synthetic-lead-retries` | 21 | failed reads and turns, and what a later turn picks up |
+| `synthetic-lead-checkpoints` | 6 | checkpoint loading and saving |
+| `synthetic-lead-stale` | 17 | stale replies and re-reads |
+| `synthetic-lead-counts` | 17 | counts and their ownership |
+| `synthetic-lead-notes` | 17 | sealed and fallback notes |
+| `synthetic-lead-removal` | 24 | removal and Undo |
+| `synthetic-lead-limits` | 9 | the envelope and citation limits |
+| `synthetic-lead-estimates` | 12 | `/6` estimates around a removed photo |
+| `synthetic-lead-sequence` | 32 under `ci`, three of them fast-check | the seeded corpus, the recorded sequences, the hand-driven regressions and the fast-check test |
+
+- **Names.** Under `TEST_PROFILE=ci`, the original file and the split files ran 152 tests each, before the fast-check test was added. Their JUnit test-name multisets are equal.
+- **Executed tuples.** The three `intake/synthetic-lead` lines (`mode6`, `mode6-label-only`, `mode7-label-only`, 150 seeds of 8 steps each) are identical before and after the split, and again after the fast-check test was added.
+- **Departure: the batch helpers are not reused.** `support/synthetic-lead-batch.ts` exports `Call` and `Reply`, which the world imports. Its `Photo`, `leadInput` and `photo` pin the batch ID and give each photo a name and a sealed note ID. The split world draws random IDs and seals notes per attempt. Switching would change every test's data, so the world keeps its own.
+- **Helpers live at their narrowest owner.** `notesOf` moved to the limits file and `identified` to the removal file, the only files that use them.
+
+### Mutations on the synthetic lead split
+
+Each mutation is applied from a backup and restored with `cp`, then checked with `cmp`.
+
+| File | Mutation | Failed |
+| --- | --- | --- |
+| retries | `BATCH_READ_TRIES` 3 → 2 | 2 tests |
+| checkpoints | an unreadable checkpoint treated as missing | 1 |
+| stale | a stale `propose_lot` extends a retired lot | 1 |
+| notes | sealed note text compared untrimmed | 1 |
+| counts | `ownsCount` ignores the operator's edit | 3 |
+| removal | `listed` ignores photos refused as removed | 2 |
+| limits | `CITATION_BUDGET_BYTES` doubled | 2, plus 1 new unit test |
+| estimates | the estimate never withdrawn by a removal | 2 |
+| sequence | the same, under `ci` | 15, including three corpus chunks, plus 2 fast-check variants |
+
+Four mutations survived every synthetic-lead file under `ci` (202 tests):
+
+- **`MAX_CITED` 99 → 990.** No test reached the 99-reading cap. It is now a unit test (see 6.3).
+- **The `/[1-9]/` guard on an identity's estimate, and the `COUNT` check in `counts`.** These mutations cannot change behaviour. The `Quantity` pattern requires a non-zero digit, and every count reaches the lead through `scriptedItems` or the checkpoint decoder, both of which drop what the pattern refuses. Both guards are left in place.
+- **`removedNow` copied into `seenRemoved` in `forgetIfHidden`.** This matters only for a sealed photo found removed this turn that has no reading. No test builds that case. It is filed as #762 (Low, Testing), with `TODO(#762)` at the line.
+
+### The fast-check sequence test
+
+Task 4 adopted fast-check. `runSequence(seed, …)` now wraps `runWorld(rng, midwayRng, label, …)`. The legacy corpus passes `seeded(seed)` and `seeded(seed + 1_000_003)` exactly as before, so its tuples are unchanged. The new test, "fast-check: sequences of Review events keep the lead within its invariants", runs once per variant:
+
+- It draws every choice from two fast-check tapes of 32-bit values, as `raw-output-property` does, and a step count of 1–8. The world and its invariants are the legacy ones; the oracle is unchanged (#398–#401).
+- Its harness is `intake/synthetic-lead-fc`, at 150 cases per variant under `ci` (15 under `quick`), the legacy corpus's depth. That costs about 2.7 s a variant under `ci`.
+- With the estimate never withdrawn, both `/6` variants fail within three cases. The failure shrinks and prints a `SEQUENCE_REPLAY` line. `mode7-label-only` passes, as it should: under `/7` the estimate is the identity's.
+- `fc.commands` and `fc.scheduler` wrappers were not needed. The lead's events are already the world's own commands, and mid-turn events are injected by the world's `arm`.
+
+### The stage-outputs split (6.2)
+
+`pg/processing/stage-outputs.test.ts` (3,527 lines, 44 tests) is now seven files in `tests/functional/pg/processing/`. Their shared helpers are `tests/support/stage-outputs.ts`.
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `stage-outputs-publication` | 9 | what a stage may publish and the typed outputs it stores |
+| `stage-outputs-revisions` | 8 | revision notices and how they name changes |
+| `stage-outputs-asks` | 3 | repeat questions, replacements and earlier sessions' asks |
+| `stage-outputs-stale-edits` | 7 | Capture and Review edits to observations |
+| `stage-outputs-stale-photos` | 8 | photo removals and note changes |
+| `stage-outputs-stale-identities` | 5 | identity, lot and Part changes |
+| `stage-outputs-successors` | 4 | successors queued on an identity that has changed |
+
+- **Names.** The 44 test names are preserved; the multiset is equal.
+- **Tables.** The "X stales what relied on it" tests have one shape: arrange an identity Research relies on, make one change, then check the stale reason and that the Research turn is cancelled. Those tests are now one table per stage file, sharing `changeStales` in support. Test names are kept.
+  - `stage-outputs-stale-photos`, `NOTE_CHANGES`, four cases: a photo's note replaced, a group note replaced, a group note's photos ungrouped, and a note cited only in sources replaced. Each expects `source_superseded`.
+  - `stage-outputs-stale-identities`, `PART_CHANGES`, two cases: another choice for a lot's draft Part (`operator_correction`) and Examine linking another Part (`source_superseded`).
+- **Strengthened by the tables.** Every case now checks that the identity is current before the change. Three cases that checked only "not null" now pin `source_superseded`.
+- **Left out of the tables.** The other stale tests assert more than that shape: notices, refusals, Review reads, other lots left current, successors. Folding them in would hide those assertions, so they stay separate tests.
+- **PostgreSQL run.** All 44 tests passed when the seven files ran individually through the local test database.
+
+### Mutations on the stage-outputs split
+
+Each file ran alone against the local test database, with each mutation applied from a backup and restored with `cp`, then checked with `cmp`.
+
+| File | Mutation | Failed |
+| --- | --- | --- |
+| publication | `proposalCitations` lets an undelivered cited source through (`handlers.ts`) | "a /7 citation needs a released view…" |
+| revisions | an answer's revision change named `answer_received`, not `answer_in_brief` (`currentness.ts`) | 2 tests |
+| asks | a `/7` ask never checked for an earlier question (`handlers.ts`) | 1 |
+| stale-edits | every revision's stale reason `operator_correction` (`currentness.ts`) | 1 |
+| stale-photos | a broken identity no longer read as stale (`read.ts`) | 5, including all 4 table cases |
+| stale-identities | another Part choice stales with `source_superseded` (`capture/repository.ts`) | 1, the table case |
+| successors | the same `read.ts` mutation | 3 |
+
+Four first choices failed nothing in their target file, so they were replaced with the mutations above:
+- the `fieldsSuperseded` reason swaps, against stale-identities, successors and stale-photos;
+- removing the delivered-evidence check in `fetchEvidenceImage`, against publication;
+- skipping the target's revision bump when marking the same item, against stale-edits.
+
+Those sites are covered by other files, not these.
+
+### Push-downs (6.3)
+
+- **`withinLimits`, the identity's citation limits.** `synthetic-lead.ts` now exports it, and `tests/unit/local/agents/synthetic-lead-citations.test.ts` checks three rules: the 99-reading cap with the first readings kept, the byte budget stopping long markings before the cap, and a shared note paid for once. The test failed before the export existed and passed after. Paired mutations:
+  - the cap, which nothing caught before: fails the unit test;
+  - the budget: fails the unit test and both wiring tests in `synthetic-lead-limits`;
+  - a shared note paid for again: fails the unit test.
+- **The wiring test stays.** "a lot too large for one identity cites its readings within the envelope limit" is the one test showing that a published identity takes the limits.
+- **No other push-downs.** The other rules the split files check depend on the scripted server or PostgreSQL, so no unit test can observe them.

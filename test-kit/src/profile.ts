@@ -16,6 +16,7 @@ export const CI_COUNTS = {
   'intake/child-differential': 600,
   'intake/child-differential-production': 30,
   'intake/synthetic-lead': 150,
+  'intake/synthetic-lead-fc': 150,
   'intake/continuation': 30,
   'intake/continuation-groups': 4,
   'intake/raw-output-storage': 1,

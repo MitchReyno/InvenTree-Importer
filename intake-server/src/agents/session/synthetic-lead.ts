@@ -54,7 +54,7 @@ function textOf(fetched: Record<string, unknown>) {
 const MAX_CITED = 99
 const CITATION_BUDGET_BYTES = 24 * 1024
 
-function withinLimits<
+export function withinLimits<
   T extends { id: string; marking: string; revision: string; evidenceId: string },
 >(readings: T[], noteOf: ReadonlyMap<string, { id: string }>) {
   const noteBytes = Buffer.byteLength(
@@ -1057,6 +1057,7 @@ async function publishIdentities(
           seenRemoved.add(turn.versionOf(observation) ?? '')
         }
       }
+      // TODO(#762): no test catches this line's loss; only a removed photo with no reading needs it.
       removedNow.forEach((versionId) => seenRemoved.add(versionId))
       const hidden = new Set(
         Object.values(turn.state.observations)
