@@ -965,3 +965,5 @@ No other finding. All 374 base files map to the same tiers.
 2. **The contracts guide and README said the deep test compares `validationIssues` for every contract** (blocking). It compares `validate` for every contract and `validationIssues` for the `ISSUE_CONTRACTS` list. Both docs now say so.
 
 The reviewer found no new integration/functional case beyond #656.
+
+Found by CI, not by review: `Lint / Formatting` failed on the cancelled run for `53c38e15`. Path rewrites in 21 moved files made some lines longer than Prettier's width. They are reformatted (`70ecf81a`), with lines rewrapped only. The local checks before each round ran `pnpm lint` but not `pnpm format:check`; the check list now includes it.
