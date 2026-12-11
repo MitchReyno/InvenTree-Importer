@@ -153,6 +153,26 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
     - wheel continuation and re-entry (1).
   - **Accepted:** an uncancelable first ctrl-wheel after a page scroll goes to the browser (2). It's a manual check, with the risk stated in design.
 
+### PR-A review loop
+
+- **Scope:** PR-A's change on `feat/zoom-previews-with-pan-zoom-library`: `PanZoomStage` and its controller (D1–D5: the library's settings, the wheel rule and its gesture tracker and holder, ctrl+wheel and Safari pinch zoom, settling, the buttons and keys, the cursor), the viewer's wiring (D6: the shown and settled zoom, the sharper image and the failed upgrade, Fit after a pan), the dialog's wiring (keys, tab stop, Whole photo), the removed modules, the library stub and the docs.
+- **Non-goals:** behaviour only real hardware shows (trackpads, Safari's real pinch, phones, pens; listed for manual checks in the PR); the library's own internals beyond what the code relies on; #615's remount on a rail move; #700.
+- **Bar for a blocking finding:** a defect an operator reaches in normal use of the evidence viewer or the question dialog: a wrong zoom shown, announced or requested; a gesture, cursor or input left stuck; the page scrolled or zoomed when the picture should move, or the reverse; keyboard or focus behaviour that breaks D5; or a stub or test that models a library behaviour the 4.4.0 source doesn't have. The fixture page and the stub's own ergonomics warrant less.
+- **2026-12-11T17:00+11:00, pre-review impact check (fixes since the first commit):**
+  - *Quick presses step on from the step's target.* `stepTarget` is set in `step`, cleared when its promise resolves, and ignored once a newer input starts (it holds the input's sequence number). Readers: `step` only. Fit, the wheel, Safari and the library's inputs all bump the sequence, so none steps from a stale target.
+  - *Transforms through `instance.onTransform`.* The only reader is the controller's `onTransform`, which reports the shown zoom, the start flag and the cursor. The prop was removed so no transform is reported twice. The subscription is made per wrapper mount (`contentKey`, and content becoming known) and reads the state at once.
+  - *`touchend` prevented.* Searched both stages for click targets (`grep -n "onClick\|<button\|<a " QuestionFigureDialog.tsx FigurePicture.tsx FigureWholePage.tsx EvidenceViewer.tsx`): the picture, Whole photo's box and the viewer's image have none; the navigation, toolbar and badge sit outside the stage. A tap no longer focuses the stage, which only the keyboard needs.
+  - *A pinch ends the pan's hand.* `dragging` is set by the library's pan start and cleared by its pan stop, a pinch start, a `touchcancel`'s `touchend`, and `reset`.
+  - *The viewer's zoom keyed by rail placement* (found in the adversarial pass below). Readers of the zoom state: the label, the buttons, the request and the announcement, all through the derived `zoom`. The loaded level stays keyed by page and retry, since the remounted image is the same source.
+- **2026-12-11T17:00+11:00, adversarial pass before round 1.** Tried each part against the event orders and layouts it accepts:
+  - content changes mid-gesture, mid-step and mid-settle (the sequence bump retires every open input; the seeded test covers it);
+  - unmount mid-gesture (the holder unbinds, pending frames and timers clear, no settle);
+  - the snap after a settle running as our own animation, so the library's claim rule ignores its frames;
+  - a `touchend` after a page scroll handed off by `releaseAtBounds` (not cancelable, so untouched);
+  - the failed-upgrade cap across zooming down and up again, and an upgrade that never loads because the browser already has a large enough candidate (the cap stays at the lower level that did load);
+  - the dialog's arrows with room, without room, at Fit, and from the toolbar;
+  - **found:** a resize that moves the viewer's rail remounts the stage at Fit (TODO(#615)), but the viewer's zoom state, keyed by page and retry, kept showing, announcing and requesting the old zoom. Fixed by keying it by rail placement too, with a regression test.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

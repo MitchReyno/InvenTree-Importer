@@ -643,6 +643,44 @@ test('keeps the rail mounted and focused when a page change moves it', () => {
   }
 })
 
+test('a resize that moves the rail starts the page again at Fit, label and request included', async () => {
+  const observers: (() => void)[] = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        observers.push(() => callback([], this as unknown as ResizeObserver))
+      }
+
+      observe() {}
+
+      disconnect() {}
+
+      unobserve() {}
+    },
+  )
+  let restore = stubLayout(680, { width: 340, height: 460 })
+  try {
+    const user = userEvent.setup()
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(900, 1200)]} rail={<p>rail</p>} />)
+    const viewer = document.querySelector('[data-evidence-viewer]')
+    expect(viewer).toHaveAttribute('data-rail', 'beside')
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(screen.getByText('150%')).toBeVisible()
+    restore()
+    restore = stubLayout(500, { width: 500, height: 460 })
+    act(() => observers.forEach((observe) => observe()))
+    expect(viewer).toHaveAttribute('data-rail', 'below')
+    expect(latestLibrary().state.scale).toBe(1)
+    expect(screen.getByText('100%')).toBeVisible()
+    expect(screen.getByText('Zoom 100%')).toBeInTheDocument()
+  } finally {
+    restore()
+    vi.unstubAllGlobals()
+  }
+})
+
 test('opens on a given version', () => {
   const crop = { ...replacement, kind: 'derived' as const }
   render(

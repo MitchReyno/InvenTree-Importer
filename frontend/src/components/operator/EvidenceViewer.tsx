@@ -81,7 +81,7 @@ function fitPage(stage: Size, page: Size) {
 
 type Selection = EvidenceSelection
 
-/** The zoom of one page and retry; a new page or retry starts again at Fit. */
+/** The zoom of one page, retry and stage; any new one starts again at Fit. */
 interface ZoomState {
   key: string
   shown: number
@@ -189,10 +189,10 @@ export function EvidenceViewer({
     railPlacement = beside ? 'beside' : 'below'
   }
   const contentKey = page ? `${page.preview_id}:${loadAttempt}` : ''
+  // A stage the rail's move remounts starts again at Fit, so its zoom does too.
+  const zoomKey = `${contentKey}:${beside}`
   const zoom =
-    zoomState?.key === contentKey
-      ? zoomState
-      : { key: contentKey, shown: 1, atStart: true, settled: 1 }
+    zoomState?.key === zoomKey ? zoomState : { key: zoomKey, shown: 1, atStart: true, settled: 1 }
   // The browser picks its source by the settled zoom's step, so a zoom refetches once it ends.
   const loadedLevel = loaded?.key === contentKey ? loaded : null
   const requested = loadedLevel?.capped
@@ -201,7 +201,7 @@ export function EvidenceViewer({
 
   function showZoom(shown: number, atStart: boolean) {
     setZoomState((current) => ({
-      ...(current?.key === contentKey ? current : zoom),
+      ...(current?.key === zoomKey ? current : zoom),
       shown,
       atStart,
     }))
@@ -209,7 +209,7 @@ export function EvidenceViewer({
 
   function settleZoom(settled: number) {
     setZoomState((current) => ({
-      ...(current?.key === contentKey ? current : zoom),
+      ...(current?.key === zoomKey ? current : zoom),
       settled,
     }))
   }
