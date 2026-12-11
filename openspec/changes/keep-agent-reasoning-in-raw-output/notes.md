@@ -32,6 +32,11 @@ None yet.
 ## PR-A verification
 
 - Task 1.1 baseline on `a71a6fdd1`: `tests/unit/local/agents/raw-output.test.ts` and `tests/integration/local/agents/shared-vm-raw-output.test.ts` 135/135 passed; `contracts/tests/contract/local/raw-output.test.ts` 8/8 passed.
+- Task 1.3 RED on `1692b4a19` (today's source):
+  - `raw-output.test.ts`: 9 new or resized tests fail, each on the old budgets: the 64 KiB head (32 lines kept, not 64; 32 not 63), the long turn's head and 512 KiB tail, the 70 KiB first line's tail, the escaped tail (kept by printed size), the step-limit marker's head, #713 (stderr text empty), #714 (the record fails `assertRawOutputCapture`) and escape-heavy stderr (104,555 bytes stored). Two head-selection cases pass today, as controls: the opening image echo, and the escape-heavy opening line (60 KiB printed, 100 KiB stored), which today's 32 KiB head leaves out by either measure. Neither is cut: a first line over the head is left out of it, so the design's "fits printed but not stored" case expects no head, not a cut line.
+  - Contract: the 1,536 KiB and 384 KiB stored limits for each of `a`, `€`, a quote and U+0001, and the 512 KiB plain tail, fail; 8 existing tests pass.
+  - `shared-vm-raw-output.test.ts`: the 512 KiB plain record fails (`trailerBytes` drops it); the control-character record at every limit passes, under 4 MiB and read within the 500 ms wait (it is also an older build's worst case).
+  - PG files, run alone with the handover's `run-pg-file.sh`: the control-character record at every limit is refused by today's 768 KiB `CAPTURE_MAX_BYTES` (it replaces the old 200 KiB "too large when escaped" case, which the new limits store); the older writer's newline and control-character row reads whole; 53 others pass.
 
 ## Plan review
 

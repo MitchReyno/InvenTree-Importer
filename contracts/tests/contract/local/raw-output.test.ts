@@ -42,6 +42,40 @@ test('text limits are counted in UTF-8 bytes, not characters', () => {
   assert.throws(() => assertRawOutputCapture(capture({ stderr: over })), /invalid_raw_output/)
 })
 
+const KIB = 1024
+
+/** Text of `count` copies of `unit`, with the stdout or stderr totals of a valid record. */
+function filled(stream: 'stdout' | 'stderr', unit: string, count: number) {
+  return capture({ [stream]: { ...capture()[stream], text: unit.repeat(count) } })
+}
+
+for (const [stream, limit] of [
+  ['stdout', 1536 * KIB],
+  ['stderr', 384 * KIB],
+] as const) {
+  test(`${stream} text is limited to ${limit / KIB} KiB as stored, JSON-escaped`, () => {
+    // Each unit's stored size: 'a' 1 byte, '€' 3, a quote 2, U+0001 6.
+    for (const [unit, size] of [
+      ['a', 1],
+      ['€', 3],
+      ['"', 2],
+      ['\u0001', 6],
+    ] as const) {
+      const fits = Math.floor(limit / size)
+      assert.doesNotThrow(() => assertRawOutputCapture(filled(stream, unit, fits)), `${unit} fits`)
+      assert.throws(
+        () => assertRawOutputCapture(filled(stream, unit, fits + 1)),
+        /invalid_raw_output/,
+        `${unit} over`,
+      )
+    }
+  })
+}
+
+test('a 512 KiB stdout tail of plain text is accepted', () => {
+  assert.doesNotThrow(() => assertRawOutputCapture(filled('stdout', 'a', 576 * KIB)))
+})
+
 test('a withheld record carries totals and no text', () => {
   const withheld = capture({
     stdout: { ...capture().stdout, text: '', bytes_kept: 0 },

@@ -396,6 +396,24 @@ test('rows the writer would never store read as unavailable, never as an error',
   }
 })
 
+test('a row an older writer stored, heavy in newlines and control characters, reads whole', async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 1)
+  // Within the older writer's limits: 240 KiB of stdout and 16 KiB of stderr as UTF-8, and
+  // under its 768 KiB serialized, though escaping makes them 640 KiB and 96 KiB stored.
+  const stdout = '\n'.repeat(200 * 1024) + '\u0001'.repeat(40 * 1024)
+  const stderr = '\u0001'.repeat(16 * 1024)
+  const capture = JSON.stringify({ stdout, stderr })
+  assert.ok(Buffer.byteLength(capture) <= 768 * 1024)
+  await store(fixture, attempt, 1, { capture })
+
+  const read = await turn(fixture, attempt, '1')
+
+  assert.ok(read.available)
+  assert.equal(read.stdout, stdout)
+  assert.equal(read.stderr, stderr)
+})
+
 test('the cutoff is 14 days of elapsed time', async (t) => {
   const fixture = await fixtureFor(t)
   const attempt = await attemptWithTurns(fixture, 2)

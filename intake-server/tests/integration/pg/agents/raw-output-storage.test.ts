@@ -492,20 +492,35 @@ test('a store over the size limit or of an invalid record is refused before the 
   )
   assert.equal(result, 'invalid')
   assert.match(written, /"event":"raw_output_store_refused"/)
+  assert.deepEqual(await storedRows(fixture, attempt), [])
+})
 
-  // Within the text limits, but control characters escape to six bytes each when serialized.
-  const escaped = capture('\u0001'.repeat(200 * 1024))
+test('a record of control characters at every limit is stored whole', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const attempt = await session(fixture)
+  // U+0001 is stored as six bytes: 1,536 KiB of stdout and 384 KiB of stderr, stored.
+  const stdout = '\u0001'.repeat(256 * 1024)
+  const stderr = '\u0001'.repeat(64 * 1024)
+  const record = capture(stdout)
+  record.stderr = {
+    ...record.stderr,
+    text: stderr,
+    bytes_read: stderr.length,
+    bytes_kept: stderr.length,
+  }
   assert.equal(
     await retainRawOutput(fixture.runner.pool, {
       attemptId: attempt,
       turn: 1n,
       provider: 'claude',
       state: 'failed',
-      capture: escaped,
+      capture: record,
     }),
-    'invalid',
+    'stored',
   )
-  assert.deepEqual(await storedRows(fixture, attempt), [])
+  const [row] = await storedRows(fixture, attempt)
+  assert.deepEqual(JSON.parse(row!.capture), { stdout, stderr })
 })
 
 const execute = promisify(execFile)

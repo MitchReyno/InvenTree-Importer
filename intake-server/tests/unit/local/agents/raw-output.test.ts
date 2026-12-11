@@ -93,72 +93,149 @@ function sized(bytes: number, seq: number) {
 
 // 1.2.1 Head, tail, gap and totals.
 
-test('the head keeps whole lines up to exactly 32 KiB', async () => {
-  const rec = recorder()
-  // 32 lines of 1023 bytes plus their newlines are exactly 32 KiB.
-  for (let n = 0; n < 32; n += 1) {
-    line(rec, sized(1023, n))
-  }
-  const record = await finish(rec)
-  assert.equal(lines(record).length, 32)
-  assert.equal(record.stdout.bytes_omitted, 0)
-  assert.equal(record.stdout.lines_read, 32)
-  assert.equal(record.stdout.bytes_read, 32 * 1024)
-  assert.equal(record.stdout.bytes_kept, 32 * 1024 - 1)
-})
+/** The bytes `text` adds to the stored record: its JSON-escaped UTF-8 length, quotes excluded. */
+function stored(text: string) {
+  return Buffer.byteLength(JSON.stringify(text)) - 2
+}
 
-test('a line one byte over the head goes to the tail', async () => {
-  const rec = recorder()
-  for (let n = 0; n < 31; n += 1) {
-    line(rec, sized(1023, n))
+/** The bytes a kept line adds to the stored record, with its stored `\n` separator. */
+function storedLine(text: string) {
+  return stored(text) + 2
+}
+
+/** A recognized Claude frame whose line, with its separator, adds exactly `bytes` stored. */
+function storedSized(bytes: number, seq: number) {
+  const frame = sized(200, seq)
+  const overhead = storedLine(JSON.stringify({ ...frame, text: '' }))
+  return { ...frame, text: 'a '.repeat(bytes).slice(0, bytes - overhead) }
+}
+
+/** A tool result of plain text, numbered first, whose line is `bytes` long as printed. */
+function toolLine(bytes: number, seq: number) {
+  const base = JSON.stringify(claude.toolResult(`${seq} `))
+  return claude.toolResult(`${seq} ` + 'a '.repeat(bytes).slice(0, bytes - base.length))
+}
+
+/** The number at the start of a kept tool result's text. */
+function toolSeq(text: string) {
+  return Number.parseInt(JSON.parse(text).message.content[0].content, 10)
+}
+
+/** How many of `sizes`, newest last, fit `budget` stored bytes taken from the newest. */
+function newestFitting(sizes: number[], budget: number) {
+  let total = 0
+  let count = 0
+  for (let index = sizes.length - 1; index >= 0 && total + sizes[index]! <= budget; index -= 1) {
+    total += sizes[index]!
+    count += 1
   }
-  line(rec, sized(1024, 31))
+  return count
+}
+
+/** The tail's budget for lines, after the room it keeps for its markers. */
+const TAIL_LINES_BUDGET = 512 * KIB - 256
+
+test('the head keeps whole lines up to exactly 64 KiB stored', async () => {
+  const rec = recorder()
+  // 64 lines that each add 1 KiB stored, then enough to leave a gap after the head.
+  for (let n = 0; n < 64; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  for (let n = 64; n < 800; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
   const record = await finish(rec)
   const kept = lines(record)
-  assert.equal(kept.length, 32)
-  assert.equal(JSON.parse(kept[31]!).seq, 31)
-  assert.equal(record.stdout.bytes_omitted, 0)
+  const gap = kept.findIndex((text) => text.startsWith('[raw-output:'))
+  assert.equal(gap, 64)
+  assert.deepEqual(
+    kept.slice(0, 64).map((text) => JSON.parse(text).seq),
+    Array.from({ length: 64 }, (_, n) => n),
+  )
+})
+
+test('a line one byte over the head is left out of it', async () => {
+  const rec = recorder()
+  for (let n = 0; n < 63; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  line(rec, storedSized(1025, 63))
+  for (let n = 64; n < 800; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.equal(
+    kept.findIndex((text) => text.startsWith('[raw-output:')),
+    63,
+  )
+  assert.ok(!kept.some((text) => text.startsWith('{') && JSON.parse(text).seq === 63))
 })
 
 test('a long turn keeps its start and end with a gap marker and totals', async () => {
   const rec = recorder()
   const count = 4000
-  const size = 780
+  const size = 786
+  const sizes: number[] = []
   for (let n = 0; n < count; n += 1) {
-    line(rec, sized(size, n))
+    const frame = toolLine(size, n)
+    sizes.push(storedLine(JSON.stringify(frame)))
+    line(rec, frame)
   }
   const record = await finish(rec)
   const kept = lines(record)
-  const head = kept.filter((text) => text.startsWith('{')).map((text) => JSON.parse(text).seq)
-  assert.equal(head[0], 0)
-  assert.equal(head.at(-1), count - 1)
-  const gap = kept.find((text) => text.startsWith('[raw-output:'))!
-  const headLines = Math.floor((32 * KIB) / (size + 1))
-  const tailLines = kept.length - headLines - 1
-  assert.match(
-    gap,
-    new RegExp(`^\\[raw-output: ${count - headLines - tailLines} lines, \\d+ bytes omitted\\]$`),
+  const gapAt = kept.findIndex((text) => text.startsWith('[raw-output:'))
+  const head = kept.slice(0, gapAt).map(toolSeq)
+  const tail = kept.slice(gapAt + 1).map(toolSeq)
+  const headLines = newestFitting(sizes.slice(0, 200).reverse(), 64 * KIB)
+  const tailLines = newestFitting(sizes, TAIL_LINES_BUDGET)
+  assert.deepEqual(
+    head,
+    Array.from({ length: headLines }, (_, n) => n),
   )
+  assert.deepEqual(
+    tail,
+    Array.from({ length: tailLines }, (_, n) => count - tailLines + n),
+  )
+  assert.equal(
+    kept[gapAt],
+    `[raw-output: ${count - headLines - tailLines} lines, ${record.stdout.bytes_omitted} bytes omitted]`,
+  )
+  assert.ok(stored(kept.slice(0, gapAt).join('\n')) <= 64 * KIB)
+  assert.ok(stored(kept.slice(gapAt).join('\n')) <= 512 * KIB)
   assert.equal(record.stdout.lines_read, count)
   assert.equal(record.stdout.bytes_read, count * (size + 1))
   assert.equal(record.stdout.lines_omitted, count - headLines - tailLines)
   assert.equal(record.stdout.bytes_omitted, record.stdout.lines_omitted * size)
-  assert.ok(record.stdout.bytes_kept <= 256 * KIB)
-  // The tail is contiguous and ends on the last line.
-  const tail = head.slice(headLines)
-  assert.deepEqual(
-    tail,
-    tail.map((_, index) => count - tail.length + index),
-  )
 })
 
-test('a first line longer than the head goes to the tail, kept whole when it fits there', async () => {
+test('a first line larger than the head goes to the tail, kept whole when it fits there', async () => {
   const rec = recorder()
-  line(rec, { type: 'system', subtype: 'status', text: 'b '.repeat(20 * KIB) })
+  line(rec, { type: 'system', subtype: 'status', text: 'b '.repeat(35 * KIB) })
   // The live head holds nothing over its budget; the ring counts the line instead.
   assert.ok((Reflect.get(rec, 'headBytes') as number) <= RAW_OUTPUT_LIMITS.headBytes)
   const record = await finish(rec)
-  assert.equal(JSON.parse(lines(record)[0]!).text.length, 40 * KIB)
+  assert.equal(JSON.parse(lines(record)[0]!).text.length, 70 * KIB)
+})
+
+test('a 70 KiB first line leaves no head, and the tail keeps the newest lines that fit', async () => {
+  const rec = recorder()
+  line(rec, toolLine(70 * KIB, 0))
+  const sizes: number[] = []
+  // Printed, these pass 512 KiB, so the first line and the oldest of them are left out.
+  for (let n = 1; n <= 700; n += 1) {
+    const frame = toolLine(1000, n)
+    sizes.push(storedLine(JSON.stringify(frame)))
+    line(rec, frame)
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.match(kept[0]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+  const tailLines = newestFitting(sizes, TAIL_LINES_BUDGET)
+  assert.deepEqual(
+    kept.slice(1).map(toolSeq),
+    Array.from({ length: tailLines }, (_, n) => 701 - tailLines + n),
+  )
 })
 
 test('a first line near the step limit is never held by the live head', async () => {
@@ -1833,4 +1910,130 @@ test('a colour code escaped as unicode and quoted again does not end a Bearer sp
   assert.ok(!(record.stdout.text + record.stderr.text).includes('G'.repeat(8)))
   assert.ok(record.stdout.text.includes('kept'))
   assert.ok(record.stderr.text.includes('kept'))
+})
+
+// Budgets counted as stored bytes.
+
+test('escaped tool output in the tail is counted as it is stored', async () => {
+  const rec = recorder()
+  for (let n = 0; n < 64; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  // Each NUL prints as `\u0000`, 6 bytes, and is stored as `\\u0000`, 7.
+  const frames = Array.from({ length: 80 }, (_, n) =>
+    toolResult(`${1000 + n} ` + '\u0000'.repeat(1000)),
+  )
+  const printed = frames.map((frame) => Buffer.byteLength(JSON.stringify(frame)) + 1)
+  const sizes = frames.map((frame) => storedLine(JSON.stringify(frame)))
+  // The fixture: printed, every line fits the tail; stored, they don't.
+  assert.ok(printed.reduce((a, b) => a + b) <= TAIL_LINES_BUDGET)
+  assert.ok(sizes.reduce((a, b) => a + b) > TAIL_LINES_BUDGET)
+  frames.forEach((frame) => line(rec, frame))
+  const record = await finish(rec)
+  const kept = lines(record)
+  const gapAt = kept.findIndex((text) => text.startsWith('[raw-output:'))
+  const tailLines = newestFitting(sizes, TAIL_LINES_BUDGET)
+  assert.deepEqual(
+    kept.slice(gapAt + 1).map(toolSeq),
+    Array.from({ length: tailLines }, (_, n) => 1080 - tailLines + n),
+  )
+  assert.ok(stored(record.stdout.text) <= 576 * KIB)
+})
+
+test('an escape-heavy first line that fits the head printed but not stored is left out of it', async () => {
+  const rec = recorder()
+  // `"a` prints as 3 bytes and is stored as 5: 60 KiB printed, 100 KiB stored.
+  const frame = toolResult('"a'.repeat(20 * KIB))
+  assert.ok(Buffer.byteLength(JSON.stringify(frame)) < 64 * KIB)
+  assert.ok(storedLine(JSON.stringify(frame)) > 64 * KIB)
+  line(rec, frame)
+  for (let n = 0; n < 700; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  const record = await finish(rec)
+  assert.match(lines(record)[0]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+})
+
+test('an opening image echo over the head is not held for it, though its placeholder is short', async () => {
+  const rec = recorder()
+  const image = Buffer.alloc(75 * KIB, 7).toString('base64')
+  line(
+    rec,
+    claude.toolResult([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: image } },
+    ]),
+  )
+  for (let n = 0; n < 700; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  const record = await finish(rec)
+  // No head: the gap comes first, and the echo was the oldest line left out.
+  assert.match(lines(record)[0]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+})
+
+test('an opening frame over the step limit is admitted to the head as its marker', async () => {
+  const rec = recorder()
+  const bytes = 1536 * KIB
+  rec.stdoutChunk(bytes + 1)
+  rec.stdoutLine(Buffer.alloc(bytes, 0x61), undefined)
+  const sizes: number[] = []
+  for (let n = 0; n < 700; n += 1) {
+    const frame = storedSized(1024, n)
+    sizes.push(storedLine(JSON.stringify(frame)))
+    line(rec, frame)
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.match(kept[0]!, /^\[raw-output: frame not inspected, 1572864 bytes\]$/)
+  const headLines = newestFitting(sizes.slice(0, 100).reverse(), 64 * KIB - storedLine(kept[0]!))
+  assert.deepEqual(
+    kept.slice(1, 1 + headLines).map((text) => JSON.parse(text).seq),
+    Array.from({ length: headLines }, (_, n) => n),
+  )
+  assert.match(kept[1 + headLines]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+})
+
+test('stderr keeps its newest lines when large image echoes spend the work budget', async () => {
+  const rec = recorder()
+  const image = Buffer.alloc(675 * KIB, 7).toString('base64')
+  assert.equal(image.length, 900 * KIB)
+  for (let n = 0; n < 12; n += 1) {
+    line(
+      rec,
+      claude.toolResult([
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: image } },
+      ]),
+    )
+  }
+  const stderrLines = Array.from(
+    { length: 1800 },
+    (_, n) => `stderr line ${String(n).padStart(4, '0')}: retrying the request after a short wait`,
+  )
+  err(rec, stderrLines.join('\n') + '\n')
+  const record = await finish(rec)
+  const kept = record.stderr.text.split('\n')
+  assert.match(kept[0]!, /^\[raw-output: \d+ bytes omitted\]$/)
+  assert.equal(kept.at(-2), stderrLines.at(-1))
+  assert.ok(stored(record.stderr.text) <= 64 * KIB)
+})
+
+test('stderr lines withheld at the cap keep the record within its budget', async () => {
+  const rec = recorder()
+  // A piece of a known value redaction leaves, which the last check withholds.
+  const piece = CANARY.capability.slice(3, 15)
+  err(rec, Array.from({ length: 6000 }, (_, n) => `e${n} ${piece}`).join('\n') + '\n')
+  const record = await finish(rec)
+  assert.match(record.stderr.text, /\[raw-output: line withheld, \d+ bytes\]/)
+  assert.ok(stored(record.stderr.text) <= 64 * KIB, `${stored(record.stderr.text)} stored`)
+  noCanary(record, CANARY.capability)
+})
+
+test('escape-heavy stderr is cut to its budget as stored', async () => {
+  const rec = recorder()
+  // Tabs and quotes print as 1 byte and are stored as 2.
+  err(rec, Array.from({ length: 4000 }, (_, n) => `${n}\t"x"\t"y"\t"z"`).join('\n') + '\n')
+  const record = await finish(rec)
+  assert.match(record.stderr.text, /^\[raw-output: \d+ bytes omitted\]\n/)
+  assert.ok(stored(record.stderr.text) <= 64 * KIB, `${stored(record.stderr.text)} stored`)
+  assert.ok(stored(record.stderr.text) > 60 * KIB, `${stored(record.stderr.text)} stored`)
 })
