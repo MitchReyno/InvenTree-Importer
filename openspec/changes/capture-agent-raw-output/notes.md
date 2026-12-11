@@ -866,3 +866,10 @@ PR-E code review round 22 (at `71f2fe57c`): two findings, both fixed.
 2. **P2:** `buildTail` reversed its kept lines and added the gap marker with `unshift` in one step, and finalize copied head and tail into one array for the leak check. The tail is now put in order into a new array with the same 256-entry stride, the marker first. `checked` takes several arrays and walks them in place, one line per slicer check.
 
 Suites: unit 354; PG and process 108.
+
+PR-E code review round 23 (at `02955f133`): two findings, both fixed.
+
+1. **P2:** stderr's leak check split the whole retained text into lines in the redaction's unit, before its first slicer check. `checked` now also takes a text and finds its lines one at a time as it reaches them.
+2. **P2:** the tail's omission pass checked the slicer only at indexes that were multiples of 256, so after a unit's last line it could count up to 255 entries more. It now checks on entry and then every 256 entries counted. The other stride loops already start their count at 0.
+
+Suites: unit 354; PG and process 108.

@@ -157,10 +157,26 @@ class TurnBudget implements WorkBudget {
   }
 }
 
-/** The lines of several arrays in turn, without copying them into one. */
-function* lineIterator(parts: string[][]) {
+/**
+ * The lines of several parts in turn, without copying them into one: an array's elements, or a
+ * text's lines, found one at a time so no line is split out before its turn.
+ */
+function* lineIterator(parts: (string[] | string)[]) {
   for (const part of parts) {
-    yield* part
+    if (typeof part !== 'string') {
+      yield* part
+      continue
+    }
+    let start = 0
+    for (;;) {
+      const end = part.indexOf('\n', start)
+      if (end === -1) {
+        yield part.slice(start)
+        break
+      }
+      yield part.slice(start, end)
+      start = end + 1
+    }
   }
 }
 
@@ -502,7 +518,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     }
     const stderr = this.stderrText()
     // A slicer of its own, so stderr's check waits for a unit rather than borrow stdout's.
-    const checkedStderr = await this.checked([stderr.text.split('\n')], slicer(lost))
+    const checkedStderr = await this.checked([stderr.text], slicer(lost))
     if (!checkedStderr) {
       return undefined
     }
@@ -645,8 +661,10 @@ export class RawOutputRecorder implements ChildOutputTap {
       kept.push(text)
       keptBytes += size
     }
-    for (; index >= 0; index -= 1) {
-      if (index % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+    // Checked on entry, then every 256 entries counted, so a unit's last line isn't followed by
+    // up to a stride of uncounted bookkeeping.
+    for (let counted = 0; index >= 0; index -= 1, counted += 1) {
+      if (counted % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
         return undefined
       }
       this.omitLine(entries[index]!)
@@ -722,7 +740,7 @@ export class RawOutputRecorder implements ChildOutputTap {
    * value and no credential pattern. A line that does keeps only its size. Bounded by the
    * record's own size, so it runs outside the work budget.
    */
-  private async checked(parts: string[][], slice: Slicer) {
+  private async checked(parts: (string[] | string)[], slice: Slicer) {
     const result: string[] = []
     for (const line of lineIterator(parts)) {
       if (!(await slice())) {
