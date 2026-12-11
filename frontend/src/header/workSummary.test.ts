@@ -1,5 +1,6 @@
-import type { HeaderWorkDto } from '@invimport/contracts'
+import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+import type { BatchCounts } from './workSegments'
 import { workSummary } from './workSummary'
 
 type Work = HeaderWorkDto['work'][number]
@@ -166,6 +167,264 @@ describe('workSummary inside a batch', () => {
     const summary = workSummary({ ...inBatch, data: read({ work: [job('images', 'queued')] }) })
 
     expect(summary).toMatchObject({ headline: 'Images queued', state: 'queued', idle: false })
+  })
+
+  describe('with Match work, from the same counts as the bars', () => {
+    const none = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+
+    const match = (examine: Partial<typeof none>, held = 0): MatchWorkDto => ({
+      examine: { ...none, ...examine },
+      research: none,
+      open_questions: examine.questions ?? 0,
+      held: { research: { choice: 0, other: held }, images: { choice: 0, other: held } },
+    })
+
+    const quiet = read({ work: [job('examine', 'ready')] })
+    const step = {
+      jobs: 0,
+      ready: 0,
+      running: 0,
+      waiting: 0,
+      queued: 0,
+      questions: 0,
+      failed: 0,
+      ready_lots: 0,
+    }
+
+    const counted = (work?: MatchWorkDto, steps: Partial<BatchCounts['steps']> = {}) => ({
+      paused: false,
+      lots: 1,
+      steps: {
+        examine: { ...step, jobs: 1, ready: 1 },
+        research: step,
+        images: step,
+        inventory: step,
+        ...steps,
+      },
+      ...(work ? { match: work } : {}),
+    })
+
+    it('names a match choice waiting for the operator, never idle', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({ questions: 1, unsettled: 1 }, 1)),
+      })
+
+      expect(summary).toMatchObject({
+        headline: 'Match waiting for you · 1',
+        state: 'waiting_for_you',
+        idle: false,
+      })
+    })
+
+    it('asks for Resume archived batch, not a choice, in an archived batch', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted({ ...match({ questions: 1, unsettled: 1 }), archived_batch: true }),
+      })
+
+      expect(summary).toMatchObject({
+        headline: 'Resume archived batch for Match · 1',
+        idle: false,
+      })
+    })
+
+    it('asks for Resume archived batch before a failed search can run again', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted({ ...match({ unavailable: 1, unsettled: 1 }), archived_batch: true }),
+      })
+
+      expect(summary.headline).toBe('Resume archived batch to search InvenTree again · 1')
+    })
+
+    it('names a search that couldn’t run', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({ unavailable: 2 })),
+      })
+
+      expect(summary).toMatchObject({
+        headline: 'Match couldn’t search InvenTree · 2',
+        idle: false,
+      })
+    })
+
+    it('says Match is searching rather than idle', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({ searching: 1, unsettled: 1 })),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Match searching InvenTree', state: 'working' })
+      expect(summary.idle).toBe(false)
+    })
+
+    it('says lots still to be matched are queued rather than idle', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({ unsettled: 1 })),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Match queued', state: 'queued', idle: false })
+    })
+
+    it('names the stages a clear verdict queued before any claim, rather than idle', () => {
+      // Research and Images wait for a group claim: counted, but not in the work list.
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: counted(match({}), {
+          research: { ...step, jobs: 1, queued: 1 },
+          images: { ...step, jobs: 1, queued: 1 },
+        }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued', idle: false })
+    })
+
+    const failedImport = {
+      kind: 'import',
+      id: 'd0000000-0000-4000-8000-0000000000f1',
+      batch_id: batch,
+      stage: 'inventory',
+      state: 'recovery_required',
+      steps: [{ name: 'approval', state: 'confirmed' }],
+      steps_complete: false,
+    } as Work
+
+    it('names a failed import after Processing finished, never idle', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: read({ work: [failedImport] }),
+        counts: counted(match({})),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Import failed · 1', state: 'failed', idle: false })
+    })
+
+    it('says no agent working once the newer counts show the turn finished', () => {
+      // The older header read still has Research's session holding the lane.
+      const stale = read({
+        work: [job('research', 'running')],
+        active_sessions: [session('research', { occupies_lane: false })],
+      })
+      const summary = workSummary({
+        ...inBatch,
+        data: stale,
+        counts: counted(match({}), { research: { ...step, jobs: 1, ready: 1, ready_lots: 1 } }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Bench bag · no agents working', idle: true })
+    })
+
+    it('says paused over a retained question, which follows as detail', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: {
+          ...counted(match({}), { research: { ...step, jobs: 1, waiting: 1, questions: 1 } }),
+          paused: true,
+        },
+      })
+
+      expect(summary).toMatchObject({
+        headline: 'Research paused',
+        state: 'paused',
+        detail: 'Research waiting for you · 1',
+      })
+    })
+
+    it('queues a finished Research whose lot was rebound before its search is requested', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: quiet,
+        counts: {
+          ...counted(
+            { ...match({}), research: { ...none, unsettled: 1 } },
+            {
+              research: { ...step, jobs: 1, ready: 1, ready_lots: 1 },
+              images: { ...step, jobs: 1, ready: 1, ready_lots: 1 },
+            },
+          ),
+        },
+      })
+
+      expect(summary).toMatchObject({ headline: 'Match queued', state: 'queued', idle: false })
+    })
+
+    it('names the working row, not an older read’s import', () => {
+      const importRunning = { ...failedImport, state: 'running' } as Work
+      const summary = workSummary({
+        ...inBatch,
+        data: read({ work: [importRunning] }),
+        counts: counted(match({}), { research: { ...step, jobs: 1, running: 1 } }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Research working', state: 'working' })
+    })
+
+    it('names the working row, not the sessions, whatever a cancelled attempt still holds', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: read({
+          active_sessions: [
+            session('research'),
+            session('research', { current: false, session_state: 'cancelled', state: 'cancelled' }),
+          ],
+        }),
+        counts: counted(match({}), { research: { ...step, jobs: 2, running: 1, ready: 1 } }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Research working', state: 'working' })
+    })
+
+    it('says status incomplete, not idle, when the work list is cut', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: read({ work_truncated: true }),
+        counts: counted(match({})),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Status incomplete', idle: false })
+    })
+
+    it('says paused when the batch is paused after Research was claimed and queued', () => {
+      const listed = read({ work: [job('examine', 'ready'), job('research', 'queued')] })
+      const summary = workSummary({
+        ...inBatch,
+        data: listed,
+        counts: {
+          ...counted(match({}), { research: { ...step, jobs: 1, queued: 1 } }),
+          paused: true,
+        },
+      })
+
+      expect(summary).toMatchObject({ state: 'paused', idle: false })
+      expect(summary.headline).toMatch(/ paused$/)
+    })
+
+    it('follows the newer counts after an answer, over the older listed job still waiting', () => {
+      // The header still lists the job waiting; the attention read since counts it queued.
+      const listed = read({ work: [job('examine', 'ready'), job('research', 'waiting_for_user')] })
+      const summary = workSummary({
+        ...inBatch,
+        data: listed,
+        counts: counted(match({}), { research: { ...step, jobs: 1, queued: 1 } }),
+      })
+
+      expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued' })
+    })
+
+    it('is idle once Match has settled', () => {
+      expect(workSummary({ ...inBatch, data: quiet, counts: counted(match({})) }).idle).toBe(true)
+    })
   })
 
   it('says what still works after what needs the operator', () => {

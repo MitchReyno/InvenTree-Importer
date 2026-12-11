@@ -5,6 +5,7 @@ import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { frameText, type WorkBudget } from '#/agents/raw-output-frames.ts'
 import {
+  nextCaptureUnit,
   RAW_OUTPUT_LIMITS,
   RawOutputRecorder,
   RawOutputSink,
@@ -148,11 +149,26 @@ test('a long turn keeps its start and end with a gap marker and totals', async (
   )
 })
 
-test('a first line longer than the head is cut with a marker', async () => {
+test('a first line longer than the head goes to the tail, kept whole when it fits there', async () => {
   const rec = recorder()
   line(rec, { type: 'system', subtype: 'status', text: 'b '.repeat(20 * KIB) })
+  // The live head holds nothing over its budget; the ring counts the line instead.
+  assert.ok((Reflect.get(rec, 'headBytes') as number) <= RAW_OUTPUT_LIMITS.headBytes)
   const record = await finish(rec)
-  assert.ok(record.stdout.bytes_kept <= 32 * KIB)
+  assert.equal(JSON.parse(lines(record)[0]!).text.length, 40 * KIB)
+})
+
+test('a first line near the step limit is never held by the live head', async () => {
+  const rec = recorder()
+  // Many short strings, so the walk keeps them rather than one size placeholder.
+  line(rec, {
+    type: 'system',
+    subtype: 'status',
+    items: Array.from({ length: 60_000 }, () => 'word'),
+  })
+  assert.equal(Reflect.get(rec, 'headBytes'), 0)
+  const record = await finish(rec)
+  assert.ok(record.stdout.bytes_kept <= RAW_OUTPUT_LIMITS.tailBytes)
   assert.match(record.stdout.text, /\[raw-output: line cut, \d+ bytes before the cut\]$/)
 })
 
@@ -566,25 +582,30 @@ test('the home directory prefix becomes ~', async () => {
 
 // 1.2.9 Capture failure.
 
-test('an exception partway keeps what was captured and marks the record incomplete', async () => {
+test('the live tap never reads the parsed frame; the line is parsed from its bytes at close', async () => {
   const rec = recorder()
   line(rec, claude.result)
-  const hostile = new Proxy(
+  let reads = 0
+  const counted = new Proxy(
     { type: 'system' },
     {
       get() {
-        throw new Error('boom')
+        reads += 1
+        throw new Error('the tap read the frame')
       },
       ownKeys() {
-        throw new Error('boom')
+        reads += 1
+        throw new Error('the tap read the frame')
       },
     },
   )
-  rec.stdoutLine(Buffer.from('{"type":"system"}'), hostile)
+  rec.stdoutLine(Buffer.from('{"type":"system","subtype":"status"}'), counted)
   line(rec, claude.result)
+  assert.equal(reads, 0)
   const record = await finish(rec)
-  assert.equal(record.incomplete, true)
+  assert.equal(record.incomplete, false)
   assert.equal(JSON.parse(lines(record)[0]!).subtype, 'success')
+  assert.equal(JSON.parse(lines(record)[1]!).subtype, 'status')
   assert.equal(record.stdout.lines_read, 3)
 })
 
@@ -881,8 +902,10 @@ test('a line over the step limit enters the ring as its size alone', async () =>
   const big = Buffer.from(JSON.stringify(sized(2 * KIB * KIB, 1)))
   rec.stdoutChunk(big.length + 1)
   rec.stdoutLine(big, undefined)
-  const ring = (rec as unknown as { ring: { kind: string }[] }).ring
-  assert.equal(ring.at(-1)!.kind, 'sized')
+  const ring = Reflect.get(rec, 'ring') as { kind: string }[]
+  const first = Reflect.get(rec, 'ringFirst') as number
+  const count = Reflect.get(rec, 'ringCount') as number
+  assert.equal(ring[(first + count - 1) % RAW_OUTPUT_LIMITS.ringLines]!.kind, 'sized')
   const record = await finish(rec)
   assert.match(lines(record).at(-1)!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
 })
@@ -1405,4 +1428,186 @@ test('reach spans over long padding after many Bearer words are found in one pas
   const spans = bearerSpans(text)
   assert.ok(performance.now() - started < 1000)
   assert.equal(spans.at(-1)![1], text.length)
+})
+
+// PR-E task 7.1: nothing but bounded copying and counting while the turn runs.
+
+test('nothing is kept once the capture cutoff has passed; it is only counted', async () => {
+  let clock = 0
+  const rec = recorder({ cutoff: 100, now: () => clock })
+  line(rec, sized(200, 1))
+  err(rec, 'kept before the cutoff\n')
+  clock = 100
+  line(rec, sized(200, 2))
+  err(rec, 'after the cutoff\n')
+  const record = await rec.finalize(new AbortController().signal, 1_000)
+  assert.ok(record)
+  assert.deepEqual(
+    lines(record)
+      .filter((text) => text.startsWith('{'))
+      .map((text) => JSON.parse(text).seq),
+    [1],
+  )
+  assert.equal(record.stdout.lines_read, 2)
+  assert.equal(record.stdout.lines_omitted, 1)
+  assert.match(record.stdout.text, /1 lines, 200 bytes omitted/)
+  assert.equal(record.stderr.text, 'kept before the cutoff\n')
+  assert.equal(record.stderr.bytes_refused, utf8('after the cutoff\n'))
+})
+
+test('a large head frame that becomes a short marker leaves the small lines after it in the record', async () => {
+  const rec = recorder()
+  line(rec, sized(1000, 1))
+  // Past the head by raw size, though its walked text is a short placeholder.
+  line(rec, { type: 'system', subtype: 'status', text: 'QUFB'.repeat(12 * KIB) })
+  line(rec, sized(300, 2))
+  line(rec, sized(300, 3))
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.equal(JSON.parse(kept[0]!).seq, 1)
+  assert.match(kept[1]!, /\[base64: \d+ bytes\]/)
+  assert.deepEqual(
+    kept.slice(2).map((text) => JSON.parse(text).seq),
+    [2, 3],
+  )
+})
+
+test('capture units take turns across recorders, and finalization yields to other callbacks', async () => {
+  const order: string[] = []
+  async function units(name: string, count: number) {
+    for (let index = 0; index < count; index += 1) {
+      await nextCaptureUnit()
+      order.push(name)
+    }
+  }
+  let ticks = 0
+  let ticking = true
+  function tick() {
+    ticks += 1
+    if (ticking) {
+      setImmediate(tick)
+    }
+  }
+  setImmediate(tick)
+  await Promise.all([units('a', 5), units('b', 5)])
+  ticking = false
+  assert.deepEqual(order, ['a', 'b', 'a', 'b', 'a', 'b', 'a', 'b', 'a', 'b'])
+  // Each unit waited for its own event-loop turn, so other callbacks ran between them.
+  assert.ok(ticks >= 10, `${ticks} ticks`)
+
+  const first = recorder()
+  const second = recorder()
+  for (let seq = 0; seq < 40; seq += 1) {
+    line(first, sized(200, seq))
+    line(second, sized(200, seq))
+  }
+  ticks = 0
+  ticking = true
+  setImmediate(tick)
+  const records = await Promise.all([finish(first), finish(second)])
+  ticking = false
+  assert.equal(records.length, 2)
+  // Units of about a millisecond each wait for their own turn, so other callbacks run between.
+  assert.ok(ticks >= 2, `finalization gave the loop only ${ticks} turns`)
+})
+
+test('a Bearer token on the next stderr line, split across chunks, is still replaced', async () => {
+  const rec = recorder({ secrets: [] })
+  err(rec, 'request failed: Authorization: Bearer\n')
+  err(rec, '    opaque-split-canary-')
+  err(rec, '7f3a9b2c4d5e6f7081\nnext line\n')
+  const record = await finish(rec)
+  assert.ok(!record.stderr.text.includes('opaque-split-canary'), record.stderr.text)
+  assert.match(record.stderr.text, /\[redacted: authorization\]/)
+})
+
+test('a Bearer match across the retained stderr tail boundary leaves no part of the token', async () => {
+  const rec = recorder({ secrets: [] })
+  // The token sits at the start of the kept tail, its Bearer label just before the cut.
+  const filler = 'x'.repeat(70 * KIB)
+  err(rec, `${filler}\nAuthorization: Bearer\n`)
+  err(rec, `opaque-tail-canary-7f3a9b2c4d5e6f7081\n${'y'.repeat(60 * KIB)}\n`)
+  const record = await finish(rec)
+  assert.ok(!record.stderr.text.includes('opaque-tail-canary'), 'token leaked')
+  assert.ok(utf8(record.stderr.text) <= RAW_OUTPUT_LIMITS.stderrBytes)
+})
+
+function utf8(text: string) {
+  return Buffer.byteLength(text, 'utf8')
+}
+
+test('the live tap redacts nothing: a known value in a line is replaced only at close', async () => {
+  const rec = recorder()
+  line(rec, { type: 'system', subtype: 'status', text: `capability ${CANARY.capability}` })
+  // The tap's work while the turn runs is a copy; the redactor hasn't run yet.
+  const redactor = Reflect.get(rec, 'redactor') as Redactor
+  assert.equal(redactor.replacements, 0)
+  const record = await finish(rec)
+  assert.equal(record.redactions, 1)
+  noCanary(record, CANARY.capability)
+})
+
+test("a session recorder is given its turn's capture cutoff", async () => {
+  let clock = 0
+  const rec = sessionRawOutputRecorder(
+    { claudeExecutable: 'c', codexExecutable: 'x', stateRoot: '/s', env: {} },
+    { provider: 'claude', authentication: 'api_key', model: 'm' },
+    { HOME },
+    { variable: 'INTAKE_TOOL_CAPABILITY', value: CANARY.capability },
+    50,
+  )
+  Reflect.set(rec, 'now', () => clock)
+  rec.providerStarted()
+  line(rec, sized(200, 1))
+  clock = 50
+  line(rec, sized(200, 2))
+  const record = await rec.finalize(new AbortController().signal, 1_000)
+  assert.ok(record)
+  assert.equal(record.stdout.lines_omitted, 1)
+})
+
+test('the ring releases evicted lines at once and keeps at most its byte limit', async () => {
+  const rec = recorder()
+  for (let seq = 0; seq < 200; seq += 1) {
+    line(rec, sized(200, seq))
+  }
+  // Lines near the step limit, many times the ring's 8 MiB in all.
+  const big = 900 * KIB
+  for (let seq = 0; seq < 40; seq += 1) {
+    line(rec, sized(big, 1000 + seq))
+  }
+  const ring = Reflect.get(rec, 'ring') as ({ kind: string; raw?: Buffer } | undefined)[]
+  const retained = ring.reduce((sum, entry) => sum + (entry?.raw?.length ?? 0), 0)
+  assert.ok(retained <= RAW_OUTPUT_LIMITS.ringBytes, `${retained} bytes still referenced`)
+  assert.equal(ring.length, RAW_OUTPUT_LIMITS.ringLines)
+  for (let seq = 0; seq < 3 * RAW_OUTPUT_LIMITS.ringLines; seq += 1) {
+    line(rec, { type: 'system', subtype: 'status', seq })
+  }
+  assert.equal(ring.length, RAW_OUTPUT_LIMITS.ringLines)
+  const record = await finish(rec)
+  assert.equal(JSON.parse(lines(record).at(-1)!).seq, 3 * RAW_OUTPUT_LIMITS.ringLines - 1)
+})
+
+test('the leak check finds no line before its slicer lets it run', async () => {
+  const rec = recorder()
+  const text = 'first line\nsecond line\nthird'
+  const indexOf = String.prototype.indexOf
+  let scans = 0
+  String.prototype.indexOf = function (this: string, ...args: Parameters<string['indexOf']>) {
+    if (this.valueOf() === text) {
+      scans += 1
+    }
+    return indexOf.apply(this, args)
+  }
+  try {
+    const checked = Reflect.get(rec, 'checked') as (
+      parts: (string[] | string)[],
+      slice: () => Promise<boolean>,
+    ) => Promise<string[] | undefined>
+    // A slicer that refuses at once: nothing of the text may be scanned.
+    assert.equal(await checked.call(rec, [text], async () => false), undefined)
+    assert.equal(scans, 0)
+  } finally {
+    String.prototype.indexOf = indexOf
+  }
 })

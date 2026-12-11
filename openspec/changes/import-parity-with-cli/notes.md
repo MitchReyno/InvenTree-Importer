@@ -16,12 +16,16 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** InvenTree refuses units on a checkbox template. D4 and the `capture-records` delta now say a checkbox template draft has no units, and task 3's tests include it.
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** Task 1.3's checks matched the plan: the CLI's conditions use status codes 10, 50, 55 and 75. D4 now gives the duplicate-name wordings, and D10 lists the recorded behaviours the fake must model.
 - **2026-12-11T06:02+11:00, task 1 (PR-A):** The design's risks gain two open decisions for task 5, case-only twins and offered currencies, and the media download limit below.
+- **2026-12-11T05:59+11:00, task 2 (PR-B):** D2 said batch defaults go "through `batch-defaults.ts`". That module holds the app-level values copied into a new batch, not a batch's defaults for its lots, so the stock defaults are `capture_selection` rows with no subject, as the quantity and location defaults are. The batch default set gains a currency, which the spec's "Price without currency" scenario names. Design D2 and its state table rows were updated.
+- **2026-12-11T05:59+11:00, task 2 (PR-B):** D2 said Confirm keeps "the proposal's source in the selection's provenance". A stored source would need the server to re-derive and check each claimed proposal value, as confirmed fills do, for every stock detail. Instead a value's source is derived at read time, as it already is for Part fields (`RecordOrigin`: the step whose current proposal it still matches), so a confirmed date code reads as Examine's while Examine still says it. Design D2 was updated. Task 7's provenance basis derives sources the same way, or adds stored attribution then.
 
 ## Unexpected challenges
 
 - **2026-12-11T06:02+11:00, task 1:** Task 1 says to extend BI-042's recording script, but BI-042 committed none; its recordings came from throwaway scripts. This task did the same: a script outside the repository read the tokens from `tooling/inventree-dev`, wrote the fixtures and printed only statuses and timings. No script is committed.
 - **2026-12-11T06:02+11:00, task 1:** The shared local stack was running for other work, so it was not reset to a fresh seed as task 1.1 says. Every record was named `bi043-recording-<run>`. A first full run (`6a1c7a`) was replaced by a second (`073aef`) that added the case-variant and location cases; both runs' records remain on the stack. The fixtures come from run `073aef`, and pin the PKs it got. The template search, prefix, rounded-price and unfiltered company-name reads were made after that run, against its records. Review round 1's clash fixtures (`manufacturer_create_clashes_with_supplier`, `company_list_by_name`) come from run `1566a1`, and round 2's `company_list_manufacturer_by_name_supplier_only` reads that run's supplier.
 - **2026-12-11T06:02+11:00, task 1:** The local stack serves no media files. A download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without a token is refused (401). The stack runs InvenTree's server without the proxy that serves `/media/`. Download facts couldn't be recorded, and no download fixture is committed. Attachment confirmation compares downloaded bytes, so task 8's qualification, and BI-042's, can't confirm an attachment on this stack as it stands. This is a limit of unbuilt qualification work, not a known issue. BI-042 PR-C, not yet merged, adds the local media proxy to BI-042's plan: `write-to-real-inventree` task 7 builds an authenticating media proxy in `tooling/inventree-dev` (BI-042 PR-F), and task 8 qualifies attachment confirmation through it (BI-042 PR-G).
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** the records projection tests' base Capture snapshots left out the required `notes`, and two set an incomplete `settings_intent`. The stock record reads both, so those fixtures now carry `notes: []` and a complete settings record rather than the projection guarding against snapshots the server can't produce.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** the repository validates every edit against the contract before applying it, so a stock default sent as `inherit` is refused as `invalid_contract` (the defaults schema has no such mode), not with the server's `default_cannot_inherit` code that quantity and location defaults use.
 
 ## Decisions made during implementation
 
@@ -29,12 +33,31 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 - **2026-12-11T06:02+11:00, task 1:** The sibling test also checks every step of this change's sequences against the schema. It selects them by their source note, because one BI-042 sequence reads a settings path the simple path mapping doesn't cover.
 - **2026-12-11T06:02+11:00, task 1:** No success status needed a deviation. Reply bodies are not validated against the schema, so reply deviations are only those noticed. The known ones are decimals returned as JSON numbers where the schema declares decimal strings: a stock `purchase_price`, and `part_detail.pricing_min` and `pricing_max` (`PartBrief`) in the manufacturer and supplier part lists. The tests pin all three.
 - **2026-12-11T06:02+11:00, task 1:** Task 1 lists stock `PATCH`es of the details, but D2 sends them in the create. Both were recorded, so either choice rests on evidence.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** the stock record's proposals live in a sibling module, `contracts/src/records-stock.ts`, beside `records-proposed.ts`, which already holds the Part and lot proposals; the shared stock rules (tag normalisation, packaging fit, condition table, CLI note rendering, effective values) are in `contracts/src/capture-stock.ts` so the server, the records read and the frontend use one copy.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** the snapshot carries stock details as a top-level `stock` (defaults and per-lot entries), omitted while the batch has none, rather than as fields on each lot and on `defaults`. Processing inputs embed the lot and defaults objects, so this keeps their bytes, and every existing snapshot's, unchanged.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** a lot edit that names only `stock` does not mark the lot operator-edited, so the Examine lead session may still regroup it. Stock details don't form lots; any other lot field still marks it. **Reversed in review round 1 (2026-12-11T07:28+11:00):** the lead could then move the lot's observations away from the details just set, so a stock-only edit now marks the lot edited, and the brief's `lot_edit` entry follows (design D2 "Lead session").
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** migration `0071_stock_details.sql` widens `capture_selection_field_check` and adds `capture_selection_stock_subject_check`: the currency is batch-wide only, and condition, notes, price and the approximate mark belong to a lot only.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** `RecordProposedValue` gains the stock fields, step `context` (the lot's or batch's own context, so `proposal_id` is now optional), `steps` for a value combining sources (the stock note) and `original` for a mapped condition. `RecordConfirmChange` gains a lot edit with `stock` and an optional quantity.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** a stock item's Confirm all is offered only while at least one stock detail is proposed, and then also sets Examine's quantity estimate. A stock item with only an estimate keeps its single Confirm. Since review round 1 (2026-12-11T07:28+11:00) the approximate mark's own Confirm also sets the estimate, so the mark is never confirmed without the count it describes; before, only Confirm all did.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** tags already effective (own or default) are not proposed. Examine's `unknown` seal is left off the packaging. Each proposed tag first confirmed as the lot's own tags plus that tag; since review round 1 (2026-12-11T07:28+11:00) it confirms as `add_tags`, which the server adds to the lot's tags as they stand when it applies (refused past 32 with `tags_too_many`), and once the lot's own tags are set, cleared or unknown every proposed tag is a suggestion, so Confirm all can't re-add a tag the operator removed.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** in Review's editor an emptied field goes back to `inherit` (the batch default, or none). In Batch settings an emptied default is `unset`. `stock_defaults` was first sent only once the batch had a saved default or one was typed; that flag went stale after its own save (review round 1, B4), so since 2026-12-11T07:28+11:00 every settings save sends all four defaults, and the server writes only those that changed. A default set to `clear` or `unknown` through a `defaults` edit is rewritten as `unset` by the next settings save; both mean no default.
+- **2026-12-11T06:39+11:00, task 2 (PR-B):** the stock migration is `0071`: `0069` went to the designated InvenTree migration (#608), and BI-042 PR-C, still open, holds `0070`. Commit `aecc31dc`'s message still says `0069`, from before the rebase; the migration is `0071_stock_details.sql`. History is not rewritten for it.
+- **2026-12-11T06:45+11:00, task 2 (PR-B):** after rebasing onto task 1's merge, task 2 also refuses a unit price finer than six decimal places (`price_too_precise`), as task 1's capture-records delta added. The price amount has its own contract scalar allowing finer decimals, so the refusal is named rather than reported as a malformed edit; the server, Review's editor and the sequence test check it.
+
+- **2026-12-11T07:28+11:00, task 2 (PR-B), review round 1:** a unit price is stored without trailing fractional zeros (`1.50` as `1.5`, `2.0` as `2`), and zero is a valid price: the CLI parses any number as `unit_price` (`stockfile.py` `_as_number`) and sends it as `purchase_price`, and a free part has one. The contract amount takes trailing zeros; the server and Review's editor canonicalise them.
+- **2026-12-11T07:28+11:00, task 2 (PR-B), review round 1:** stock records carry `stock_details_unapplied` until a deployment adds stock with its details, and Review's stock editor then says they are not applied by this deployment yet. The projection takes `stockDetails`; nothing passes it before `/5`, and task 5's scope now says the records reader passes it once the capability applies them.
+- **2026-12-11T07:28+11:00, task 2 (PR-B), review round 1:** the stock note also takes the batch's notes, after the lot's, as the `review-records` delta says ("the lot's and batch's context tags and notes").
 
 ## Open items
 
 - Case-only twins and offered currencies: open decisions for task 5 (design "Risks and open decisions").
 - Media downloads on the local stack: open here until BI-042 PR-C merges, which adds the local media proxy to BI-042's plan (`write-to-real-inventree` task 7, built in BI-042 PR-F; qualification through it in task 8, BI-042 PR-G). This change's task 8 waits for BI-042 PR-F.
 - Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, the archive on the supplier until BI-005, and descriptions until BI-015.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** stock notes count against the 240 KiB snapshot cap like capture notes, so long notes on many lots can make an edit refuse with `capture_capacity`. Not new behaviour, but more text now lands in the snapshot.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** task 7's provenance basis needs the derived attribution recorded above, or stored attribution added then.
+- **2026-12-11T06:29+11:00, task 2 (PR-B):** preparation and review facts don't read stock details yet; task 5 binds and plans them.
+- **2026-12-11T08:56+11:00, task 5:** the batch's default tags merged with a lot's own tags can exceed the 32 a stock item holds. Each list is limited to 32, not the merge. Task 5 decides how preparation refuses or reports it.
+- **2026-12-11T08:56+11:00, task 5:** a stock detail merged lots disagreed on (`unknown`) adds nothing, as preparation reads only set values. Review now says it is undecided; task 5 decides whether it holds preparation until chosen.
 
 ## Review rounds
 
@@ -89,3 +112,157 @@ Findings and fixes:
 - **2: cross-item prerequisites in the index could be read as BI-043's own PRs.** Fix: they now read "BI-042 (`write-to-real-inventree`) PR-…", and BI-043's own PRs read "this change's PR-…".
 
 Pre-review impact check: a search for `PR-C` over this change and the index. Updated: task map row 8, PR-H row, task 8, design risk, notes entry 24 and the open item, and the index's BI-043 prerequisites. Unchanged and still right: PR-D's prerequisite "BI-042 PR-C" (BI-042's fake, task 4), BI-043's own PR-C row, task 3's delivery line and the parallel-delivery line; rounds 1 and 2 kept as history.
+
+### Round 1 (PR-B, reviewed head `aecc31dc`), 2026-12-11T07:28+11:00
+
+**Class rule (B1, B2).** A write made from an earlier read must either be refused or change only what it names, so state written between its read and its write is kept or carried over. B1 broke it in the client (the stock editor diffed its draft against the current saved values, not the ones it started from) and B2 broke it in the server (split and merge wrote new lots without the source lots' stock details). The seeded sequence test in `intake-server/tests/pg/capture-stock-details.test.ts` now checks the rule directly. Its events are lot edits, `defaults` edits, Batch settings saves with complete defaults (edits and clears), batch and lot notes, Review Confirm and Confirm all (projected from the current snapshot with Examine outputs), stock editor drafts sent later (stale, or reloaded and resent with only their own fields), split, merge and stale revisions. After every step it compares the server's stock details with a model, which states its expected stored forms and refusals in its own tables, not through the contract functions the server uses. Seeds 20261211, 7, 424242, 1 and 99 pass. The editor's half of the rule is covered by frontend interleaving tests, since the editor is client code.
+
+Findings and fixes:
+
+- **B1 (blocking): the stock editor reverted newer values.** `StockDetailsEditor` now keeps the fields the operator changed, each with the saved value it started from (`StockEdits` in `frontend/src/records/stock-details.ts`), shows the current saved value in every other field, and sends only the changed fields. Tests: typing notes, then a Confirm of the batch on the same card, then Save sends only the notes; a refused save, then "Load current values, keep this draft", resends only the draft's own field.
+- **B2 (blocking): split and merge dropped stock details.** `carriedStock` copies the lot's own selections to each child and, on a merge, keeps each detail the lots agree on, else `unknown`, as merge does for context; through a new `setStock` on the operator command scope. A stock-only lot edit now marks the lot edited (design D2 "Lead session"), and the brief's `lot_edit` entry follows from it, consistently.
+- **B3 (blocking): Confirm all re-added removed tags.** Once the lot's own tags are set, cleared or unknown, every proposed tag is a suggestion. A tag's Confirm is `add_tags`, added to the lot's tags as they stand when it applies.
+- **B4 (blocking): Batch settings couldn't clear stock defaults after their first save.** The stale `saved` flag is gone: every settings save sends all four defaults, and the server writes only those that changed. Test: set a default, acknowledge it, clear it, and the next save sends it unset.
+- **B5 (blocking): clearing a default currency a price relies on was refused without a reason.** The client checks it with `stockCurrencyRefusal` and names the lot (`currencyProblem`), and the server and contract now skip retired lots. `REJECTION_MESSAGES` maps `nsn_invalid`, `packaging_too_long`, `price_too_precise`, `price_currency_required` and `tags_too_many`.
+- **B6 (blocking): stock details read as applied.** Stock records carry `stock_details_unapplied` until a deployment applies them, and the editor says "Not applied by this deployment yet". Task 5's scope now says the records reader passes `stockDetails` once the capability applies them.
+- **B7 (blocking): prices with trailing zeros were refused.** The contract amount takes them, and the server and editor store them canonical (`canonicalAmount`). Zero is a valid price, as in the CLI (decisions above).
+- **B8 (blocking): plan text and claims contradicted the code.** Design D2 now says packaging is refused, not truncated. The stock note now takes the batch's notes, as the spec says. The approximate mark's own Confirm now also sets the estimate, so the notes' claim holds. The `0069` in `aecc31dc`'s message is corrected in the decisions above.
+- **Minors:**
+  - the component test's condition is a reachable suggestion, and its Confirm all count is 3;
+  - tag Confirms and Confirm all stay within 32 tags, and the editor and Batch settings refuse more than 32 tags or a tag over 100 characters;
+  - a settings value the contract refuses with no field of its own to explain it shows a reason (`unsavableSettings`);
+  - the orphaned doc comment is gone, and `CaptureStockDefaults` says an omitted default is unchanged in a `defaults` edit and unset in Batch settings;
+  - the editor's save is the named `saveStock`;
+  - the brief entry is decided with B2;
+  - `stockCurrencyRefusal` skips retired lots;
+  - an inherited default batch equal to the date code, or inherited default tags Examine also read, are credited to the operator;
+  - a control character in a date code has its own message.
+
+RED: the new contract tests failed against `aecc31dc`'s contracts (9 of 13 in the two files), the new PG tests against its server files (5 of 8), the new editor tests against its editor (5 of 9), and the new settings tests against its settings (3 of 44), each for its finding's reason.
+
+Pre-review impact check:
+
+- **Readers of the changed state.** Stock `capture_selection` rows are read by `readStockDetails` (snapshot, `add_tags`, currency check) and the records projection; idempotent retries replay the retained outcome rather than re-reading tags, and a restore is the existing `history_changed` boundary. `capture_lot.operator_edited` and `changed_revision`, now also set by stock-only edits, are read by the lead's write conflict check (`evidence-observations.ts`, which now reports `operator_edited` for such a lot), the brief's `lot_edit` entries, `history-entries.ts` and the synthetic lead; each is the intended effect. `stock_details_unapplied` is read only by `RecordDetail`; the records snapshot projection stores records whole.
+- **Siblings, by search.**
+  - `markLotEdited(`: `repository.ts` lines 803, 832, 845 (the stock exemption, removed) and 1550; `operator-commands.ts` 101; `evidence-observations.ts` 1006, 1033, 1137, 1423 and 1541. Every other operator lot change already marked it.
+  - `insert(captureLots)`: `add_lot` (a new lot has nothing to carry), the operator command scope's `addLot` (split and merge, now carrying) and the lead's agent lot in `evidence-observations.ts` (it can't take observations from an edited lot, and every lot with stock details is now edited).
+  - `stockCurrencyRefusal`: contract, server `requireStockCurrency` and client `currencyProblem`; all pass retired lots.
+  - `priceFits|canonicalAmount`: contract, server `stored`, client `stockChange`; all canonicalise.
+  - `settingsChange(`: the three `BatchSettingsPanel` call sites, all given the batch, and the new unit test.
+  - `batch_settings` in tests: `App.test.tsx` pinned the exact settings command and now expects the four unset defaults; the server PG tests send commands without `stock_defaults`, which stay valid and leave the defaults alone.
+  - `estimating` and confirms built as `[...ownTags, tag]`: none left.
+- **Moved steps.** The stock-only `markLotEdited` now runs before the stock writes, as for every other lot edit. `add_tags` reads the lot's tags inside the locked transaction, just before its write. The projection looks up the estimate before building the stock view.
+- **Set and cleared across turns.** The editor's edits are set by input, cleared by a successful save or once the saved values catch up, and dropped on unmount; inputs are disabled while a save is in flight, so no edit lands between the send and its reset.
+
+
+### Review round 2 (2026-12-11T08:26+11:00)
+
+**Class rule, now enforced by the server (N1).** No accepted write changes a stock field away from a value its writer didn't see. Round 1 kept the rule in each client (B1 in the editor). N1 found it broken again in the same class: an editor read, then a Confirm, a Batch-settings save or "Keep my edits" over a newer revision, then a Save that overwrote the newer value. Patching each client would leave the next path open, so the design changed (D2 "Edits from an earlier read", both state-table rows, and the `capture-records` and `review-records` deltas):
+
+- every stock field an edit sends carries its `base`. Without one the edit is refused (`stock_base_missing`);
+- in the locked transaction, `planLotStockEdit` and `planStockDefaultsEdit` (contracts, shared by server and tests) refuse the whole edit with `stock_field_changed` (409, `fields` on the error) when a field would change but no longer holds its base;
+- `add_tags` merges only while tags were only added since its base.
+
+Refinement of the brief's "any field differs": a sent field already holding the value sent writes nothing, whatever its base. Refusing it would block a save whose result is already in place, and it can't overwrite anything.
+
+Findings and fixes:
+
+- **N1 (blocking): an edit from an earlier read overwrote a field saved since.** Fixed by the server rule above and by these clients:
+  - **Stock editor.** `StockEdits` now holds each stock field's base, taken at its first edit. `stockConflicts` lists fields saved otherwise since; `StockFieldChanged` shows "Changed since you started editing: now X." with Keep mine (`keepStockEdit`, base moves on) and Take the new value (`takeSavedStock`). Save waits while any conflict stands. `settledStockEdits` drops an edit the saved value caught up with.
+  - **Confirms.** They send the proposal state they were shown against (`withBase`).
+  - **Batch settings.** They send all four defaults with `stockBase`, the defaults as the fields last took them. The lane adds it as it sends (`withStockBase`), so a save acknowledged in between moves it on. The queued payload stays base-free, so equality with the saved payload is by values. A `stock_field_changed` refusal reads the batch and shows each changed default; keep or take resends at the same revision (`SaveQueue.resend`), so a save from another client still meets the 412.
+  - **`Batch.edit`.** It treats a stock refusal as definite, clearing the edit's key, instead of "Save not confirmed".
+- **N2 (blocking): Batch settings' stock defaults didn't say they aren't applied.** `StockDefaults` shows "Not applied by this deployment yet" while the build constant `STOCK_DETAILS_APPLIED` (contracts) is false. The records projection's `stockDetails` default now uses the same constant. It isn't a snapshot field, because the snapshot keeps its bytes unchanged while optional fields are absent. Task 5's Records bullet replaces the constant with the capability.
+- **Minor: Confirm all dropped tags past 32.** No tag is dropped now: a tag past the 32 a lot holds is blocked by name ("The proposed tags before this one fill the 32 a stock item holds; confirm the ones you want first."). A server refusal was not possible here, since a 34-tag `add_tags` fails the contract.
+- **Minor: split carried the approximate mark.** `carriedStock` skips it, as the children's counts are typed.
+
+RED:
+
+| Tests | Failed on 2161acd8 | Reason |
+| --- | --- | --- |
+| Contract tests | the new edit-planner file didn't import; 6 of 12 in `records-stock` | missing base, truncation |
+| PG `capture-stock-details` | 5 of 11 | three conflict scenarios accepted, split carried the mark, sequence sent edits without bases |
+| Editor | 6 of 12 | |
+| Settings stock tests | 5 of 5 | |
+| Queue `resend` | not run before the method was added | |
+
+Sequence tests:
+
+- **PG sequence.** It now sends stale edits, Confirms and settings with older bases. Its model refuses by field, as the server should.
+- **Frontend sequence (new).** `frontend/src/records/stock-details.sequence.test.ts` drives the real editor model (`editStock`, `settledStockEdits`, `stockConflicts`, `keepStockEdit`, `takeSavedStock`, `stockChange`) against a simulated server. Other clients' saves, Confirms with current or older bases, Batch-settings saves and no-op saves land between the editor's read and its Save. The server uses the contracts planners, citing `applyLotStockEdit`, `applyStockDefaults` and `stockDetailsFrom`, and validates its edits and snapshots against the contract schemas.
+  - Invariant: an accepted Save changes a field only from the value the operator saw, when they started editing it or kept their own over a changed one.
+  - Each seed (20261211, 7, 424242, 1, 99, 31337; 400 steps) records accepted saves after other writes, refusals by field, tags at 32 and unchanged saves writing no rows.
+  - Mutation check: making `editStock` take the current value as its base fails four of six seeds.
+
+Pre-review impact check:
+
+- **Readers of the changed state.** Stored shape is unchanged; only edits carry `base`.
+  - `planLotStockEdit` and `planStockDefaultsEdit` are read by `applyLotStockEdit` (lot edit, `repository.ts` 862), `applyStockDefaults` (`defaults` edit 936, `batch_settings` 1109) and the frontend sequence test.
+  - `retainLotStock` (split and merge, 1532) and `carriedStock` (`operator-commands.ts` 162) write without bases, as they create lots.
+  - Idempotent retries replay the retained outcome.
+- **Siblings, by search.**
+  - `grep stock_defaults|CaptureLotStockEdit|CaptureStockDefaultsEdit|add_tags` over contracts, frontend, intake-server and backend: `capture.ts` (`defaults` edit, now with base), `capture-intent.ts` (`batch_settings`, with base), `records.ts` 225 (the Confirm change, fed by `withBase`), `records-stock.ts`, `settings-model.ts`, `stock-details.ts` (both), `repository.ts` and the tests. All now send or check bases.
+  - `confirmAllOf(|proposedValue(`: `records-stock.ts` 516 and 519, both with `own`; the `records-proposed.ts` hits are a different function.
+  - `kind: 'lot'` stock sends: `StockDetailsEditor.tsx` 112 only. The lead session sends no stock edits.
+  - `settingsChange(`: `BatchSettingsPanel` 148, 240 and 307 and the model test. All queue base-free payloads; the lane's `send` adds the base.
+  - `IntakeRequestError(`: the new optional `fields` argument leaves every existing caller valid.
+- **Moved steps.** Stock reads moved into `applyLotStockEdit` and `applyStockDefaults`, inside the locked transaction just before their writes. The settings base is added at dispatch, after any acknowledgement.
+- **Set and cleared across turns.**
+  - Editor bases: set at a field's first edit; moved by Keep mine; cleared by Take, a successful save, catching up, or returning to the base text.
+  - `stockBase`: set at mount, on a clean follow (`reset`), on Discard and on each acknowledgement; moved by Keep or Take.
+  - An uncertain retry resends with the base as it then stands. Round 3 corrected this: Keep and Take could move it while the request was unconfirmed, so they are now disabled then.
+
+### Review round 3 (2026-12-11T08:56+11:00)
+
+Round 3 confirmed the base rule on every stock writer, and that a field already holding the value sent may skip its base check.
+
+Findings and fixes:
+
+- **X1 (blocking): a merged lot's `unknown` stock detail looked inherited and couldn't be resolved.** The editor showed it as empty text under "From the batch: X", and treated emptying it as no edit, because it compared text.
+  - The editor now compares selections, not text (`holds`, used by `editStock` and `settledStockEdits`), so an emptied `unknown` or cleared field sends `inherit`.
+  - The batch placeholder shows only where the field would save as inherited (`stockFieldModes`). The currency hint is hidden while the price is undecided.
+  - Each `unknown` field shows `StockFieldUndecided`: "The merged lots disagreed on this…", with "Use the batch default: X" or "Leave it unset". A cleared field with a default shows the same.
+  - The stock record lists each `unknown` detail as `UNDECIDED` instead of omitting it (`stockFields` in `records-stock.ts`).
+  - Tests: an editor test with unknown tags and a batch default (no placeholder, the undecided note, then `inherit` with base `unknown`); an editor test for emptying an unknown packaging; a record test.
+  - The frontend sequence test now saves `unknown` values too.
+- **X2 (blocking): Batch settings flagged defaults the operator never touched.**
+  - `stockDefaultConflicts` now counts only fields the operator changed from their `stockBase`.
+  - `followedStockDefaults` moves each untouched default, field and base, to the value saved since. "Keep my edits" and a `stock_field_changed` refusal both follow, then queue against the fresh read (`queueSettings`); the refusal then resends.
+  - The test that kept an untouched unset currency over AUD now asserts the silent follow (and a second follow after a refusal). Two new tests cover a real conflict, where the operator typed NZD: Keep mine and Take.
+- **Minor: Keep and Take could move a base under an unconfirmed request.** They are disabled while the settings save is in flight or unconfirmed, and in the editor while it saves. The round 2 note is corrected.
+- **Minor: frontend sequence test.**
+  - The docstring says the simulated server leaves out the `expected_revision` check, and why.
+  - The Confirm check is now "tags after ⊆ tags before ∪ tags added".
+- **Minor: PG sequence test.** Steps default to 300 (`STOCK_SEQUENCE_STEPS`), and `tags_too_many` refusals are counted. With the default seed, each of `afterOthers`, `refusedByField`, `fullTags` and `tooMany` must be reached more than once; seed 20261211 gave 3, 10, 6 and 6.
+- **Open item:** default tags plus a lot's own can exceed 32. It is recorded for task 5 in `tasks.md` and the open items, with the `unknown` question.
+
+RED: both new editor tests failed against `e8828ae1`'s editor and model. The two settings conflict tests failed until the fresh read was used for checking (the first attempt sent the draft). The record test needs the new `UNDECIDED`.
+
+Pre-review impact check:
+
+- **Readers of the changed state.** No stored shape changed.
+  - The editor's edit and settle rules (`holds`) are read by `editStock`, `settledStockEdits` and, through them, `useStockEdits`.
+  - `stockBase` gains a writer, `followDefaults`, called only in `keepEdits` and `refusedSettings`, after `accept`.
+- **Siblings, by search.**
+  - `grep -E "stockDefaultConflicts\(|followedStockDefaults\(|<StockFieldChanged|settledStockEdits\(|editStock\(|stockFieldModes\(|queueSettings\(|fromBatch\("` over `frontend/src`: `settings-model.ts` 218; `StockDefaults.tsx` 44; `BatchSettingsPanel.tsx` 336, 424, 434, 468 and 724; `StockDetailsEditor.tsx` 63, 83, 121, 144, 179, 189 and 197. Each uses the new rule.
+  - `effectiveLotStock(`: `records-stock.ts` 241 (tag candidates: an unknown lot has no effective tags, as before), `records-stock.ts` 438 (now marks unknown) and `capture-stock.ts` 383 (currency refusal: an unknown price resolves none and needs no currency).
+- **Moved steps.** `keepEdits` now follows defaults and queues against the read before `rebase`, so a draft with an unresolved conflict is invalid and isn't sent.
+- **Set and cleared across turns.** A follow can land only after a read the operator triggered or a refusal. A field touched in the meantime counts as changed and isn't moved.
+
+### Review round 4 (2026-12-11T09:16+11:00)
+
+Round 4 found the change clean against the bar at `5cc46d2c`, with two leftovers, both fixed in `2ebd9667`:
+
+- An undecided field's choice (`StockFieldUndecided`) stayed enabled while the editor saved, so a click during the round trip was lost when the save reset the edits. It is now disabled with the editor's other controls, with a test that holds a save in flight.
+- The two task-5 open items (default and lot tags past 32; an unknown detail adding nothing at preparation) were in this file and tasks.md but not in design.md's "Risks and open decisions". Both are there now.
+
+Impact check: `<StockFieldUndecided` appears only in `StockDetailsEditor.tsx`, which passes the editor's `off`.
+
+### Demo follow-up (2026-12-11T10:14+11:00)
+
+The demo showed conditions by their keys ("unopened") in the saved values table, the condition proposal and a changed-since notice, where the editor shows labels. Fixed: `STOCK_CONDITION_LABELS` in contracts now gives the label wherever a condition is shown, and the editor's options use it too. Stored and sent values stay keys. Examine's condition is matched to the saved one by the key its Confirm sends, since unmapped text such as "Needs attention" can read like a label.
+
+Impact check:
+
+- **Readers of the changed value.** `proposed('condition')` compared the shown value with the saved key; it now compares the Confirm's key. No other code compares a condition's display text: `grep -rn "condition" contracts/src/records-*.ts frontend/src/records frontend/src/components/review/records` shows the candidate (`records-stock.ts` 197), the saved field (497), `stockSelectionText` and the editor's options.
+- **Siblings.** Batch settings has no condition default, so its conflict text never shows one. The record's `status` field already showed InvenTree's status label.

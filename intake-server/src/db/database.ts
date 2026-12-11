@@ -1,4 +1,5 @@
-import { Client, Pool, type PoolClient } from 'pg'
+import type { EventEmitter } from 'node:events'
+import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from './schema.ts'
@@ -29,13 +30,15 @@ export function database(
   connectionString: string,
   maxConnections = DEFAULT_POOL_CONNECTIONS,
   applicationName?: string,
+  /** Keeps idle connections open, for a pool opened in full at startup (`prewarm`). */
+  { keepOpen = false }: { keepOpen?: boolean } = {},
 ) {
   const pool = new Pool({
     connectionString,
     max: maxConnections,
     ...(applicationName ? { application_name: applicationName } : {}),
     connectionTimeoutMillis: 3000,
-    idleTimeoutMillis: 5000,
+    idleTimeoutMillis: keepOpen ? 0 : 5000,
     statement_timeout: 5000,
     idle_in_transaction_session_timeout: 10000,
   })
@@ -43,6 +46,140 @@ export function database(
     /* No reconnect confers writer authority. Apply owns fatal lock loss. */
   })
   return { pool, orm: queryDatabase(pool), close: () => pool.end() }
+}
+
+/**
+ * Opens a pool up to `count` connections and returns the new ones to it, so a pool kept open
+ * holds them from the start. Clients already checked out count toward `count`, so a caller
+ * holding one (as the supervisor lock does) never waits on itself.
+ */
+export async function prewarm(pool: Pool, count: number) {
+  const held = pool.totalCount - pool.idleCount
+  const wanted = Math.max(0, count - held)
+  // Each client is watched from checkout to release: one that drops while the others still dial
+  // fails the warmup instead of raising an unhandled error.
+  let lost: Error | undefined
+
+  const onLost = (error: Error) => {
+    lost ??= error
+  }
+
+  const checkout = async () => {
+    const client = await pool.connect()
+    client.on('error', onLost)
+    return client
+  }
+
+  const opened = await Promise.allSettled(Array.from({ length: wanted }, checkout))
+  const closing: Promise<boolean>[] = []
+  for (const result of opened) {
+    if (result.status === 'fulfilled') {
+      result.value.removeListener('error', onLost)
+      if (lost) {
+        closing.push(closeClient(result.value))
+      } else {
+        result.value.release()
+      }
+    }
+  }
+  // A warmup that failed gives its connections back before its caller dials anything else.
+  await Promise.all(closing)
+  const failed = opened.find((result) => result.status === 'rejected')
+  if (failed) {
+    throw failed.reason
+  }
+  if (lost) {
+    throw lost
+  }
+}
+
+/**
+ * Returns a pool kept open to ordinary use: idle connections time out again after
+ * `idleTimeoutMillis`, and those idle now are closed, so a warmup that failed holds nothing.
+ */
+export async function relax(pool: Pool, idleTimeoutMillis: number) {
+  pool.options.idleTimeoutMillis = idleTimeoutMillis
+  // Only the clients already idle, taken from the pool's own list: a checkout could dial a new
+  // one just to close it. Each leaves the pool's count as it is closed.
+  const internals = pool as unknown as {
+    _idle: { client: PoolClient }[]
+    _remove(client: PoolClient): void
+  }
+
+  const stillIdle = (client: PoolClient) => internals._idle.some((item) => item.client === client)
+
+  const idle = internals._idle.map((item) => item.client)
+  for (const client of idle) {
+    // Checked again after each wait: a client checked out meanwhile is its caller's now.
+    if (stillIdle(client)) {
+      await closeConnection(client, () => internals._remove(client))
+    }
+  }
+}
+
+/**
+ * Gives a live pool its idle timeout back, for the clients idle now as well as those released
+ * later. pg-pool arms a client's idle timer only when it is released, so each client idle now
+ * gets the timer pg-pool would have given it; a checkout clears it as it clears any other. No
+ * client is closed now, so none is taken from a caller that needs it.
+ */
+export function restoreIdleExpiry(pool: Pool, idleTimeoutMillis: number) {
+  pool.options.idleTimeoutMillis = idleTimeoutMillis
+  const internals = pool as unknown as {
+    _idle: { client: PoolClient; timeoutId?: ReturnType<typeof setTimeout> }[]
+    _remove(client: PoolClient, callback?: () => void): void
+    _pulseQueue(): void
+  }
+  for (const item of internals._idle) {
+    if (item.timeoutId !== undefined) {
+      continue
+    }
+    item.timeoutId = setTimeout(() => {
+      if (internals._idle.includes(item)) {
+        internals._remove(item.client, () => internals._pulseQueue())
+      }
+    }, idleTimeoutMillis)
+  }
+}
+
+/** How long a closed connection is given to end before its socket is destroyed. */
+const CLOSE_END_WAIT_MS = 10_000
+
+/** Releases a checked-out client as broken, and waits as `closeConnection` does. */
+export function closeClient(client: PoolClient) {
+  return closeConnection(client, () => client.release(true))
+}
+
+/**
+ * Closes a connection with `close` and waits until it has ended, so the server has the slot
+ * back before the caller opens another. An error on the way is ignored: only `end`, or the
+ * deadline, ends the wait. Past the deadline the socket is destroyed, which ends the server's
+ * session when it next reads; resolves false then, as the slot's release is unconfirmed.
+ */
+async function closeConnection(client: PoolClient, close: () => void) {
+  const emitter = client as unknown as EventEmitter
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const ignore = () => undefined
+
+  emitter.on('error', ignore)
+  const confirmed = await new Promise<boolean>((resolve) => {
+    emitter.once('end', () => resolve(true))
+    timer = setTimeout(() => resolve(false), CLOSE_END_WAIT_MS)
+    close()
+  })
+  clearTimeout(timer)
+  if (!confirmed) {
+    const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
+    socket.connection?.stream?.destroy()
+  }
+  emitter.removeListener('error', ignore)
+  return confirmed
+}
+
+/** Where a protocol cancel finds the server: a pool's options, or a client's. */
+export interface ConnectionOptions {
+  readonly options: PoolConfig
 }
 
 /** The parts of node-postgres's protocol cancel that its types leave out. */
@@ -65,7 +202,7 @@ const CANCEL_SOCKET_LIFETIME_MS = 5_000
  * cancel was sent.
  */
 export function cancelRunningStatement(
-  pool: Pool,
+  pool: ConnectionOptions,
   target: PoolClient,
   lifetimeMs = CANCEL_SOCKET_LIFETIME_MS,
 ): boolean {

@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
-import { media, Small, Button, DebugDetails, PhotoBackdrop, photoFocusRing } from '#/components/ui'
+import {
+  media,
+  Small,
+  Button,
+  DebugDetails,
+  PhotoBackdrop,
+  panCursor,
+  photoFocusRing,
+  VisuallyHidden,
+} from '#/components/ui'
 import { ChoicePicker, Label, Select } from '#/forms'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import type { MediaEvidenceDto, MediaSnapshotDto } from '@invimport/contracts'
@@ -19,9 +28,15 @@ import { MediaNoteSummary } from '#/components/media/MediaNoteSummary'
 import { batchHref } from '#/navigation/batch-route'
 import { useDevicePixelRatio } from '#/browser/useDevicePixelRatio'
 import { pageShape, STRIP_MIN_STAGE, viewerFit, type Size } from '#/media/photo-frame'
+import { usePanZoom } from '#/media/usePanZoom'
+import { useSettledZoom } from '#/media/useSettledZoom'
+import { requestZoom, stepZoom } from '#/media/zoom'
 
 /** The narrowest viewer that places a rail beside a portrait page rather than below it. */
 const RAIL_BESIDE_MIN_WIDTH = 560
+/** Zoom as a scale of the fitted size; the buttons step between these levels. */
+const ZOOM_LEVELS = [1, 1.5, 2, 2.5, 3]
+const ZOOM_RANGE = { min: 1, max: 3 }
 
 interface Props {
   batchId: string
@@ -160,6 +175,17 @@ export function EvidenceViewer({
   if (rail !== undefined) {
     railPlacement = beside ? 'beside' : 'below'
   }
+  // The browser picks its source by a stepped zoom, so a smooth zoom refetches only at a step.
+  const requested = requestZoom(zoom)
+  const announced = useSettledZoom(zoom)
+  const panZoom = usePanZoom({
+    zoom,
+    onZoom: setZoom,
+    range: ZOOM_RANGE,
+    disabled: !fit || failed,
+    contentKey: page ? `${page.preview_id}:${loadAttempt}` : undefined,
+    alsoRef: measureScroller,
+  })
 
   useEffect(() => {
     if (
@@ -293,10 +319,10 @@ export function EvidenceViewer({
                   // before it paints.
                   // TODO(#615): a resize that moves the rail remounts this, losing focus and scroll.
                   key={`${page.preview_id}:${beside}`}
-                  ref={measureScroller}
+                  ref={panZoom}
                   role="group"
                   tabIndex={0}
-                  aria-label="Evidence image; scroll to inspect when zoomed"
+                  aria-label="Evidence image; scroll or pinch to zoom, drag to move"
                   data-viewer-scroller
                 >
                   {failed && (
@@ -310,13 +336,14 @@ export function EvidenceViewer({
                       key={`${page.preview_id}:${loadAttempt}`}
                       style={{ width: fit.width * zoom, height: fit.height * zoom }}
                       decoding="async"
-                      {...(needsFullResolution(page, fit.width, zoom, density)
+                      draggable={false}
+                      {...(needsFullResolution(page, fit.width, requested, density)
                         ? fullPreview(batchId, page)
                         : previewImage(
                             batchId,
                             page,
                             'viewer',
-                            fit.width ? `${Math.ceil(fit.width * zoom)}px` : undefined,
+                            fit.width ? `${Math.ceil(fit.width * requested)}px` : undefined,
                           ))}
                       alt={`${labels.versions.get(version.id) ?? source.label} · page ${page.page}`}
                       onError={() => setFailedPreview(page.preview_id)}
@@ -393,22 +420,29 @@ export function EvidenceViewer({
             <Zoom aria-label="Evidence zoom">
               <Button
                 type="button"
-                disabled={!available || zoom <= 1}
-                onClick={() => setZoom((value) => value - 0.5)}
+                disabled={!available || zoom <= ZOOM_RANGE.min}
+                onClick={() => setZoom(stepZoom(zoom, ZOOM_LEVELS, -1))}
                 aria-label="Zoom out"
               >
                 −
               </Button>
-              <Small aria-live="polite">{Math.round(zoom * 100)}%</Small>
+              <Small>{Math.round(zoom * 100)}%</Small>
+              <VisuallyHidden aria-live="polite">
+                Zoom {Math.round(announced * 100)}%
+              </VisuallyHidden>
               <Button
                 type="button"
-                disabled={!available || zoom >= 3}
-                onClick={() => setZoom((value) => value + 0.5)}
+                disabled={!available || zoom >= ZOOM_RANGE.max}
+                onClick={() => setZoom(stepZoom(zoom, ZOOM_LEVELS, 1))}
                 aria-label="Zoom in"
               >
                 +
               </Button>
-              <Button type="button" disabled={!available || zoom === 1} onClick={() => setZoom(1)}>
+              <Button
+                type="button"
+                disabled={!available || zoom === ZOOM_RANGE.min}
+                onClick={() => setZoom(ZOOM_RANGE.min)}
+              >
                 Fit
               </Button>
             </Zoom>
@@ -566,11 +600,13 @@ const Scroller = styled.div`
   &:focus-visible {
     outline: none;
   }
+  ${panCursor}
 `
 const PreviewImage = styled.img`
   display: block;
   margin: auto;
   max-width: none;
+  user-select: none;
 `
 const Empty = styled.div`
   padding: ${space[12]} ${space[6]};

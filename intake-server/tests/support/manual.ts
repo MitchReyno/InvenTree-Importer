@@ -365,12 +365,20 @@ export async function manualFixture(
     await app?.close()
     app = undefined
   }
-  async function http(path: string, body?: unknown, key = randomUUID()) {
+  async function http(
+    path: string,
+    body?: unknown,
+    key = randomUUID(),
+    /** Headers in place of a current build's, such as an older read level. */
+    levels: Record<string, string | undefined> = clientLevel,
+  ) {
     const response = await fetch(`${config.origin}/api/v1${path}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         origin: config.origin,
-        ...clientLevel,
+        ...Object.fromEntries(
+          Object.entries(levels).filter((entry): entry is [string, string] => !!entry[1]),
+        ),
         [HISTORY_HEADER]: historyId,
         'x-intake-csrf': token,
         'idempotency-key': key,

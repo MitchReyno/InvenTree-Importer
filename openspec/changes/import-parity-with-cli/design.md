@@ -70,27 +70,43 @@ Constraints:
 **Choice.** Each detail is a new selection field on the lot, with the same five modes and immutable history as quantity (`capture-records` "Capture selection modes and history"):
 
 - batch, tags, packaging kind and seal, condition, notes, unit price and currency, approximate mark;
-- batch defaults for tags, packaging and batch, through `batch-defaults.ts`.
+- batch defaults for batch, tags, packaging and currency, as `capture_selection` rows with no subject, like the quantity and location defaults.
 
 **Proposals.** The records read shows each detail's proposed value with its source:
 
-- Examine for date code, packaging, seal, condition, NOS and NSN;
-- lot and batch context for tags and notes;
+- Examine for date code, packaging, seal, condition, NOS, NSN and, while its quantity estimate stands, the approximate mark;
+- lot and batch context for tags, and the lot's and batch's notes;
 - Research for stock notes.
 
-Confirm writes a selection with the operator as actor and the proposal's source kept in the selection's provenance. Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
+Confirm writes a selection with the operator as actor. A value's source is derived, as for Part fields: a field is credited to the step whose current proposal it still matches, and only while the lot holds it as its own (one inherited from a default is the operator's). Examine's free-text condition maps to the nearest of the five through a fixed keyword table, shown with the original text.
+
+A detail the operator has decided is never re-proposed: a different value makes the proposal a suggestion, which Confirm all leaves out. Tags follow the same rule as a whole: once the lot's own tags are set, cleared or unknown, proposed tags are suggestions. A tag's Confirm sends `add_tags`, which the server adds to the lot's own tags as they stand when it applies, refusing past 32 (`tags_too_many`). Confirm all never drops a tag: one past the 32 a lot holds is listed by name as not fitting, and the operator confirms the ones they want. The approximate mark's Confirm also sets Examine's estimate as the quantity, as Confirm all does, since the mark describes that count.
+
+**Edits from an earlier read.** No accepted write changes a stock field away from a value its writer didn't see. The server enforces this per field, so it holds for every client path:
+
+- Each field a stock edit sends carries its `base`: the lot's own selection, or the default, it was edited from (`tags` for `add_tags`). An edit without one is refused (`stock_base_missing`).
+- Inside the batch's locked transaction the server reads the values as they stand. A sent field whose value would change but no longer holds its base refuses the whole edit (`stock_field_changed`, 409), naming those fields in the error's `fields`, and nothing is written. A sent field already holding the value sent writes nothing, whatever its base.
+- `add_tags` still merges with the tags as they stand, but only while tags were only added since its base. A tag removed, or tags cleared, since the Confirm was shown refuses it, so a removed tag never comes back.
+- Review's stock editor takes each field's base when the operator starts editing it. When the batch is read again with that field saved otherwise, the editor shows "Changed since you started editing: now X." beside the field, and Save waits until the operator takes the new value or keeps their own, which sends it with the new value as its base. An edit the saved value has caught up with is done. A Confirm's base is the proposal state it was shown against.
+- Batch settings send all four defaults with their bases: the defaults as the fields last took them (on load, on following a newer save, and on each acknowledged save). The base is added as the save is sent, so a save acknowledged in between moves it on. A refusal reads the batch, and the panel shows each changed default the same way; keeping or taking one resends the settings at the same revision.
+
+The revision check (`revision_conflict`) still refuses a write made against an earlier revision; the base check covers what an explicit "Keep my edits" or "Load current values, keep this draft" sends over a newer one.
+
+A split's children start with the lot's own stock details, and a merged lot with each detail the source lots agree on, else `unknown`, as a merge treats context: a value the lots disagree on is one the operator must choose, and inheriting the default would hide that. Neither carries the approximate mark: a child's or merged lot's count is the one the operator typed, which is exact. A detail left `unknown` adds nothing, so Review says it is undecided rather than showing the batch default: the stock record lists it as such, and the editor shows it beside the field, with a way to take the default (`inherit`). Emptying it is an edit too, as the editor compares selections, not text. In Batch settings, only defaults the operator changed can conflict; one they left alone follows the value saved since.
+
+**Lead session.** A stock-only lot edit marks the lot operator-edited, as any other lot edit does. Otherwise the lead could move the lot's observations away from the batch, price or tags just set, leaving them on items they don't describe. The brief's `lot_edit` entry follows from the mark, so the lead is told of the edit.
 
 **Plan.** Preparation reads confirmed selections only, and binds them into the lot's review facts, so an edit needs review again.
 
 **Rendering (CLI `stockimport.py`).**
-- Packaging: `"<kind>, <seal>"`, truncated to 50 characters at a word boundary, and refused in Review if it can't fit.
-- Notes: Markdown in the CLI's order (lot notes, markings, Research stock notes), only when non-empty.
+- Packaging: `"<kind>, <seal>"`; one that doesn't fit 50 characters is refused (`packaging_too_long`), never truncated.
+- Notes: Markdown as the CLI renders them: this stock's own notes as bullets (the lot's notes, the batch's notes, Research's stock notes), then Examine's markings; only when non-empty.
 - Status: as in the spec.
 
 **Create body (task 1 recordings).** Unlike tags, a 1.5.0 stock create stores batch, packaging, status, notes, purchase price and currency, and a `PATCH` stores them too (`sequence_stock_create_details.json`, `sequence_stock_patch_details.json`). So the stock create carries every detail but tags. InvenTree's handling of these fields shapes what the plan may send:
 
 - **Status.** InvenTree accepts an unknown status code with 201 and replies with status 10 (`stock_create_status_invalid.json`), so the plan sends only the four codes the condition mapping names.
-- **Price.** InvenTree rounds a price to six decimal places without refusing it (`0.1234567` comes back as `0.123457`) and replies with a JSON number, where the schema declares a decimal string. Capture therefore refuses a unit price with more than six decimal places (`price_too_precise`), and the `/5` decoders accept a number and compare it as a decimal.
+- **Price.** InvenTree rounds a price to six decimal places without refusing it (`0.1234567` comes back as `0.123457`) and replies with a JSON number, where the schema declares a decimal string. Capture therefore refuses a unit price with more than six decimal places (`price_too_precise`), and the `/5` decoders accept a number and compare it as a decimal. Trailing fractional zeros carry no precision, so `1.50` is stored as `1.5`. A zero price is allowed: the CLI takes any number as a unit price, and a free part has one.
 - **Currency.** A price sent without a currency is stored in the server's default currency (USD on the local stack). A currency the server doesn't offer is refused with `"<code>" is not a valid choice.`, a known refusal that creates nothing.
 - **Lengths.** Packaging over 50 characters and batch over 100 are refused, not truncated.
 
@@ -244,8 +260,9 @@ The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-0
 
 | Field or record | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
-| Lot stock detail selections (batch, tags, packaging, seal, condition, notes, unit price, currency, approximate) | The operator's choice per detail | Capture edit or Confirm in Review | Never; a later selection supersedes | Records read, review facts, preparation | Immutable history; only `set` values are planned |
-| Batch default stock details (tags, packaging, batch) | Fallback for inheriting lots | Batch settings edit | Never; superseded | Effective-value read | A default can't `inherit` |
+| Lot stock detail selections (batch, tags, packaging with seal, condition, notes, unit price with optional currency, approximate): `capture_selection` rows with `field` `stock_*` on the lot | The operator's choice per detail | A lot edit's `stock` member, sent from Review's stock record or by Confirm and Confirm all, with the operator as actor (`add_tags` adds to the lot's tags as they stand then); a split copies the lot's own selections to each child, and a merge writes each one the lots agree on, else `unknown` | Never; a later selection supersedes | Records read; review facts and preparation from task 5 | Immutable history; tags stored normalised (`nsn:dddd-dd-ddd-dddd`, no case-insensitive duplicates), at most 32; packaging text fits 50 characters; a set price is stored without trailing fractional zeros, has at most six decimal places and, on an active lot, resolves a currency, its own or the default; only `set` values are planned; an accepted write changes a field only from the base it sent, else the whole edit is refused (`stock_field_changed`); `add_tags` never brings back a tag removed since its base; a split or merge never carries the approximate mark |
+| Batch default stock details (batch, tags, packaging, currency): `capture_selection` rows with `field` `stock_*` and no subject | Fallback for inheriting lots; lot tags merge with the default tags | Batch settings (`batch_settings` `stock_defaults`, every default on each save with its base, an unchanged one writing nothing) or a `defaults` edit | Never; superseded | Effective-value read | A default can't `inherit`; the default currency can't be cleared while an active lot's price relies on it; an accepted save changes a default only from the base it sent, else the whole edit is refused |
+| `capture_lot.operator_edited` (existing) | The operator changed the lot, so the lead session keeps to suggestions for it | Any operator lot edit, now including a stock-only one | Never | Lead session tools, brief `lot_edit` entries | A lot with operator stock details can't have its observations moved by the lead |
 | Catalogue draft (category, template, link, manufacturer) | A record to create | Capture or Review "create as draft" | Never; superseded or left unused | Records read, preparation | Parent chain acyclic; unused drafts left out of plans |
 | Datasheet extract (derived media) | Pages cut from a retained PDF | Extract derivation after a confirmed range | Never; a new range makes a new version | Records, preparation | Names its source digest and range |
 | Fetched datasheet (retained media) | A PDF fetched from a Research URL | Fetch PDF command | Removal, as other evidence | Records, preparation | Bytes are a PDF the decoder opens |
@@ -316,5 +333,16 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
 - **Plan size.** The 300 limit is an estimate until task 5 measures a real batch.
 - **Case-only twins (open decision for task 5).** InvenTree accepts a category or manufacturer whose name differs from an existing one only in case, so D4's exact check lets a draft "memory" sit beside an existing "Memory". Task 5 decides whether preparation also warns on a case-only match.
 - **Offered currencies (open decision for task 5).** InvenTree refuses a currency it doesn't offer, which settles the stock create as a known refusal at apply. On the local stack, `XAU`, absent from the keys of `GET /api/currency/exchange/`, was refused, and `AUD` and `USD`, present, were accepted; task 1 didn't prove that read lists exactly the accepted choices. Task 5 decides whether preparation reads it to block earlier.
+- **Merged stock tags past 32 (open decision for task 5).** A lot's own tags and the batch's default tags are each limited to 32, but the stock item takes both merged, which can exceed the 32 a stock item holds. Task 5 decides whether preparation refuses the lot or reports it.
+- **Undecided stock details (open decision for task 5).** A detail merged lots disagreed on is `unknown`, and preparation reads only set values, so it adds nothing. Review says it is undecided. Task 5 decides whether it holds preparation until the operator chooses.
 - **Media downloads on the local stack.** The local development InvenTree serves no media files: a download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without it is refused (401). Attachment confirmation compares downloaded bytes, so it can't be qualified on that stack as it stands. BI-042 PR-C, not yet merged, adds the local media proxy to BI-042's plan: `write-to-real-inventree` task 7 builds an authenticating media proxy in `tooling/inventree-dev` (BI-042 PR-F), and task 8 qualifies attachment confirmation through it (BI-042 PR-G). This change's task 8 relies on that proxy and waits for BI-042 PR-F; until PR-C merges, the limit is an open item in `notes.md`.
 - **Overlap with BI-022.** Both modify `review-records` "Unsupported record changes are honest"; this change syncs after BI-022's archive and rebases its block then.
+
+### Review round 4 (2026-12-11T09:16+11:00)
+
+Round 4 found the change clean against the bar at `5cc46d2c`. Two leftovers were fixed:
+
+- `StockFieldUndecided`'s button is disabled while the editor saves (`disabled={off}`), since a choice made then was lost when the save reset the edits. The test "holds an undecided field's choice while a save is in flight" failed without it.
+- Both task 5 open items (merged default and lot tags past 32; an `unknown` detail adding nothing at preparation) are in design.md's "Risks and open decisions" as well as `tasks.md` and the open items above.
+
+Pre-review impact check: `grep -n "<StockFieldUndecided" frontend/src` finds only `StockDetailsEditor.tsx`, the one caller; `StockFieldChanged` already took `disabled={off}` there.

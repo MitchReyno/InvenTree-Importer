@@ -45,6 +45,15 @@ export const jobColumns = {
   inputDigest: processingInputs.manifestDigest,
 }
 
+/**
+ * Whether a job waits for the operator while its attempt doesn't: a lot group member left waiting
+ * when its group's turn ended, for Match or its automatic continuation. Every read that counts or
+ * shows a waiting job asks this.
+ */
+export function jobParked(job: { state: string; attemptState: string }) {
+  return job.state === 'waiting_for_user' && job.attemptState !== 'waiting_for_user'
+}
+
 export async function selectedJobs(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)

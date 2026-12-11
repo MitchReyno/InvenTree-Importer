@@ -539,3 +539,109 @@ test('a tall picture alone is capped in height and centred, its marks over it', 
   expect(cap?.querySelector('[data-figure-state]')).not.toBeNull()
   expect(open.querySelector('[data-photo-backdrop]')).toHaveAttribute('src', image(1))
 })
+
+/** Gives the dialog's stage a size: jsdom lays nothing out, so a wheel would never be over it. */
+function stubStage() {
+  const restorers = (['clientWidth', 'clientHeight'] as const).map((name) => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)
+    Object.defineProperty(HTMLElement.prototype, name, {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.matches('[data-testid="figure-stage"]')) {
+          return name === 'clientWidth' ? 600 : 400
+        }
+        return (original?.get?.call(this) as number | undefined) ?? 0
+      },
+    })
+    return () => {
+      if (original) {
+        Object.defineProperty(HTMLElement.prototype, name, original)
+      }
+    }
+  })
+  return () => restorers.forEach((restore) => restore())
+}
+
+let figureWheelClock = 2_000_000
+
+function wheelOn(target: Element, deltaY: number, ctrlKey = false) {
+  figureWheelClock += 1000
+  const event = new WheelEvent('wheel', {
+    bubbles: true,
+    cancelable: true,
+    deltaY,
+    ctrlKey,
+    clientX: 300,
+    clientY: 200,
+  })
+  Object.defineProperty(event, 'timeStamp', { value: figureWheelClock })
+  act(() => {
+    target.dispatchEvent(event)
+  })
+  return event
+}
+
+/** The wheel travel, in pixels, that multiplies the zoom by `factor`. */
+function travel(factor: number) {
+  return (-Math.log(factor) * 100) / Math.log(1.2)
+}
+
+test('a pinch zooms the picture at Fit in either direction, never the page', async () => {
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    const stage = within(dialog).getByTestId('figure-stage')
+    const zoom = within(dialog).getByRole('group', { name: 'Zoom' })
+    const inward = wheelOn(stage, 40, true)
+    expect(inward.defaultPrevented).toBe(true)
+    expect(zoom).toHaveTextContent('100%')
+    const outward = wheelOn(stage, travel(1.72), true)
+    expect(outward.defaultPrevented).toBe(true)
+    expect(zoom).toHaveTextContent('172%')
+    expect(within(dialog).getByRole('region', { name: /^Picture at 172%; / })).toBe(stage)
+    expect(
+      Number((stage.firstElementChild as HTMLElement).style.getPropertyValue('--zoom')),
+    ).toBeCloseTo(1.72, 5)
+  } finally {
+    restore()
+  }
+})
+
+test('the zoom buttons step from a wheel zoom to the next level', async () => {
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    const stage = within(dialog).getByTestId('figure-stage')
+    const zoom = within(dialog).getByRole('group', { name: 'Zoom' })
+    wheelOn(stage, travel(1.72))
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
+    expect(zoom).toHaveTextContent('200%')
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom in' }))
+    expect(zoom).toHaveTextContent('300%')
+    wheelOn(stage, travel(1.72 / 3))
+    await userEvent.click(within(zoom).getByRole('button', { name: 'Zoom out' }))
+    expect(zoom).toHaveTextContent('150%')
+  } finally {
+    restore()
+  }
+})
+
+test('after a wheel zoom a press focuses the picture, whose arrows pan until Fit', async () => {
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    const stage = within(dialog).getByTestId('figure-stage')
+    wheelOn(stage, travel(1.72))
+    expect(stage).toHaveAttribute('tabindex', '0')
+    await userEvent.click(stage)
+    expect(stage).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(dialog).toHaveTextContent('Picture 1 of 4')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Fit to the window' }))
+    stage.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(dialog).toHaveTextContent('Picture 2 of 4')
+  } finally {
+    restore()
+  }
+})
