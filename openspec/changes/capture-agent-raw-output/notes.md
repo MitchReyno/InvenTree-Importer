@@ -216,7 +216,7 @@ Checks run on `1e4731c2` (code identical to the tested tree; the last edits were
 
 - `tests/integration/pg/agents/raw-output-storage.test.ts` and `tests/integration/pg/agents/raw-output-runner.test.ts`: 29 passed.
 - `tests/integration/pg/agents/supervisor-fence.test.ts`, `tests/integration/pg/agents/startup-timeouts.test.ts`, `tests/functional/pg/agents/session-schema.test.ts`: 30 passed.
-- `tests/integration/local/operations/operations-tools.test.ts`, `tests/unit/local/operations/migration-names.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
+- `tests/integration/local/operations/operations-tools.test.ts`, `tests/policy/local/operations/migration-names.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
 - `tsc --noEmit`, eslint (root and intake-server configs) on changed files, prettier, `pnpm lint:unused`, `pnpm test:known-issues`, remark on changed Markdown: clean.
 - Not run locally: the full PG and process tiers (CI), and task 3.5's dev-database migration (waits for Mitch).
 

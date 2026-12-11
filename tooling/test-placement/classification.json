@@ -620,7 +620,7 @@
   },
   {
     "from": "intake-server/tests/migration-names.test.ts",
-    "kind": "unit",
+    "kind": "policy",
     "tier": "local",
     "area": "operations"
   },

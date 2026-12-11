@@ -947,3 +947,11 @@ Impact check: both moves keep their depth. Two `provision-grants-once` docs that
 From round 9, a test the reviewer would place in the other of these two kinds within its tier is Low. After the merge, the findings go into one Low known issue for a classification audit, with the list. Anything that moves a file between tiers, into or out of `unit` or `policy`, or breaks a written rule's runtime effect stays blocking.
 
 Impact check: the four moves keep their depth. The placement check passes. None of the four is in `allow.json`.
+
+### PR-B round 9 (2026-12-11, GPT-6.2 Sol, reviewed `44114819`)
+
+1. **`migration-names.test.ts` was unit, though it audits the checked-in migrations as data** (blocking: `test:policy` and the static-only CI route missed it). It is now `policy/local/operations/`, and `test:policy` runs 27 tests under the guard. The `.github/scripts` tests pass. The design's line saying the static-only job runs three policy tests describes the state before the change.
+2. **`raw-output-connection-open.test.ts` fakes its only seam, so it is in effect a unit test** (raised as blocking). It cannot move as it stands, because it imports `pg` at runtime to patch it, which the unit lint refuses. Before this change it ran in the fast suite with no guard, and it still does, so nothing is lost or weakened. Making it unit means changing the code under test to accept an injected client, which is beyond a move. It is filed as #657 (Low, Testing), with `TODO(#657)` in the file.
+3. **Low, under round 8's bar: six `integration/local/agents/` files meet the functional rule.** They start the server's own listeners and send them requests. They are filed together as #656 (Low, Testing), which proposes one audit.
+
+No other finding. All 374 base files map to the same tiers.

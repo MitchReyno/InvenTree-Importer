@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import pg from 'pg'
 import { RawOutputConnection } from '#/agents/raw-output-storage.ts'
 
+// TODO(#657): it fakes its only seam, so it belongs in unit once the client can be injected.
+
 test('a dial that completes after its deadline, before the timer runs, is refused and ended', async (t) => {
   const connect = pg.Client.prototype.connect
   const end = pg.Client.prototype.end
