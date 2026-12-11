@@ -1090,3 +1090,5 @@ PR-F review round 12 (GPT-6.2 Sol, at `170e849ab`): one P3, fixed, and one filed
 2. Filed as #701 (High): the dialog's pane says "Nothing was printed" for a withheld turn that printed output, a PR-D defect. Marked `TODO(#701)` in `RawOutputDialog.tsx`.
 
 Rounds 5 to 12 have each found one or two new places where the synced spec's capture and redaction text (written and reviewed in PR-A to PR-E, synced here) says slightly more or less than the recorder does. Each is a P3 with no runtime effect. Raised with Mitch whether to stop the loop here.
+
+Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. Every blocking finding since round 5 was a P3 mismatch in the capture and redaction text written in PR-A to PR-E, never a runtime problem. The follow-up change that keeps reasoning rewrites those requirements, and starts with a full audit of them against the recorder.
