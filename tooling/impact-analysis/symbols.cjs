@@ -96,7 +96,14 @@ function pythonSurface(text) {
       names.add(name)
     }
   }
-  return { names, runtime: names, aliases: new Map(), stars: new Set(), runtimeStars: new Set() }
+  return {
+    names,
+    runtime: names,
+    aliases: new Map(),
+    stars: new Set(),
+    runtimeStars: new Set(),
+    statements: new Map(),
+  }
 }
 
 const EMPTY_SURFACE = {
@@ -105,6 +112,7 @@ const EMPTY_SURFACE = {
   aliases: new Map(),
   stars: new Set(),
   runtimeStars: new Set(),
+  statements: new Map(),
 }
 
 /** `export *` sources gone from the module, and runtime ones that became `export type *`. */
@@ -194,6 +202,17 @@ function changedSymbols(path, oldText, newText, hunks) {
   // Unexported top-level names and function locals cannot be used elsewhere; methods can, and a
   // name exported under an alias is used by its alias.
   const reachable = new Set([...touched].filter((name) => !fileLocal.has(name)))
+  // An export statement that changed (a new source, a new local) changes what its names mean.
+  for (const [mine, theirs] of [
+    [before, after],
+    [after, before],
+  ]) {
+    for (const [text, names] of mine.statements) {
+      if (!theirs.statements.has(text)) {
+        names.forEach((name) => reachable.add(name))
+      }
+    }
+  }
   for (const surface of [before, after]) {
     for (const [local, aliases] of surface.aliases) {
       if (touched.has(local)) {

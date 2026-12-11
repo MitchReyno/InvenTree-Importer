@@ -146,7 +146,7 @@ test('exports are read from ESM, CommonJS and Python modules', () => {
     'export function a() {}\nexport const b = 1\nexport { c as d, e }\nfunction hidden() {}\n'
   assert.deepEqual([...exportedNames(esm, 'script')].sort(), ['a', 'b', 'd', 'e'])
   const cjs = 'function a() {}\nmodule.exports = { a, b: other }\nexports.c = 1\n'
-  assert.deepEqual([...exportedNames(cjs, 'script')].sort(), ['a', 'b', 'c'])
+  assert.deepEqual([...exportedNames(cjs, 'script')].sort(), ['a', 'b', 'c', 'default'])
   const python =
     'def run():\n    def inner():\n        pass\n\nclass Job:\n    pass\n_private = 1\nLIMIT = 3\n'
   assert.deepEqual([...exportedNames(python, 'python')].sort(), ['Job', 'LIMIT', 'run'])
@@ -199,13 +199,7 @@ const EXPORT_TRANSITIONS = [
     [],
   ],
   ['interface removed', 'export interface I {}\n', '', ['I'], []],
-  [
-    'CommonJS whole value',
-    'module.exports = run\n',
-    'module.exports = { run }\n',
-    ['default'],
-    ['run'],
-  ],
+  ['CommonJS whole value', 'module.exports = run\n', 'module.exports = { run }\n', [], ['run']],
 ]
 
 test('the export surface reports every removed and added public name', () => {
@@ -237,6 +231,18 @@ test('removed exports include inline type exports and whole-module re-exports', 
     null,
   )
   assert.deepEqual(stillType.removedReExports, [])
+  const repointed = changedSymbols(
+    'index.ts',
+    "export { run } from './old'\n",
+    "export { run } from './new'\n",
+    null,
+  )
+  assert.deepEqual(repointed.reachable, ['run'], 'a re-export with a new source')
+  const deleted = changedSymbols('allow.cjs', 'module.exports = { CAPABILITIES }\n', null, null)
+  assert.ok(
+    deleted.removedExports.includes('default'),
+    'an ES importer takes module.exports as default',
+  )
 })
 
 test('changed symbols name the enclosing declarations and removed exports', () => {
@@ -510,7 +516,7 @@ test('script imports resolve as the compiler does, ignoring comments and strings
     'web/src/multi.ts': "import {\n  shared,\n} from '~/shared'\n\nexport const multi = shared\n",
     'web/src/barrel.ts': "export * as everything from './shared'\n",
     'web/src/typed-barrel.ts': "export type * as types from './shared'\n",
-    'web/src/noted-barrel.ts': "export /* all */ * as noted from './shared'\n",
+    'web/src/noted-barrel.ts': "export /* all */ * /* of it */ as noted from './shared'\n",
     'web/src/load.mts':
       "import { createRequire } from 'node:module'\nconst shared = createRequire(import.meta.url)('./shared.ts')\n",
     'web/src/quoted.ts':
