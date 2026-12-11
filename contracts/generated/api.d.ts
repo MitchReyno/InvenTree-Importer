@@ -10405,6 +10405,7 @@ export interface components {
             }[];
             cursor: {
                 stream_id: string;
+                /** Format: int64 */
                 sequence: string;
             };
         };

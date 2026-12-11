@@ -28,6 +28,8 @@ export function continued(
   attempt: SessionHistoryAttemptDto,
   view: { current: boolean; paused?: boolean; archived?: boolean },
 ): SessionHistoryAttemptDto {
+  // The given attempt first, so a bad state is named rather than looked up as a missing vector.
+  checkedPart('SessionHistoryAttempt', SessionHistoryAttempt, attempt)
   return checkedPart('SessionHistoryAttempt', SessionHistoryAttempt, {
     ...attempt,
     continuation: continuationFor({

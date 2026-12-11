@@ -28075,7 +28075,8 @@
                 "type": "string"
               },
               "sequence": {
-                "pattern": "^(0|[1-9][0-9]{0,18})$",
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
                 "type": "string"
               }
             }

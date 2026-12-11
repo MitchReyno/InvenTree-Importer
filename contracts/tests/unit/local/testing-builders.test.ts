@@ -262,6 +262,56 @@ test('a read lists each note and observation once, as their primary keys require
   )
 })
 
+test('a step refuses a repeat in its earlier read, even when the callback drops it', () => {
+  const lots = twoLots()
+  const observation = {
+    id: testId('b', 1),
+    model: 'part' as const,
+    pk: '7',
+    target_context_id: TEST_IDS.targetContext,
+    label: 'Resistor',
+    observed_at: lots.updated_at,
+  }
+  assert.throws(
+    () =>
+      nextCapture({ ...lots, observations: [observation, observation] }, { events: 0 }, (read) => ({
+        ...read,
+        observations: [observation],
+      })),
+    /\/observations .* is listed twice/,
+  )
+})
+
+test('a supplied value that is present but wrong is refused, not read as absent', () => {
+  const capture = twoLots()
+  assert.throws(
+    () => batchRecords(capture, { processing: null as never }),
+    /ProcessingSnapshot refuses the built value/,
+  )
+  assert.throws(
+    () => batchRecords(capture, { match: null as never }),
+    /BatchMatch refuses the built value/,
+  )
+  assert.throws(
+    () => liveReady([capture], { history_id: '' }),
+    /LiveFrame refuses the built value: \/history_id/,
+  )
+  assert.throws(
+    () => continued({ ...sessionAttempt(), session_state: 'bogus' as never }, { current: true }),
+    /SessionHistoryAttempt refuses the built value: \/session_state/,
+  )
+})
+
+test('a Capture read holds its cursor within int64, as the stream head does', () => {
+  const at = (sequence: string) =>
+    captureSnapshot({ cursor: { stream_id: TEST_IDS.stream, sequence } })
+  assert.doesNotThrow(() => at('9223372036854775807'))
+  assert.throws(
+    () => at('9223372036854775808'),
+    /CaptureSnapshot refuses the built value: \/cursor\/sequence/,
+  )
+})
+
 test('Processing and Records builders check the Capture read before projecting it', () => {
   for (const capture of [
     { ...twoLots(), lots: undefined as never },

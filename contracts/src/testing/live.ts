@@ -11,11 +11,7 @@ const batchOf = (read: StreamRead) => ('batch_id' in read ? read.batch_id : read
  * The `changed` frame announcing the window that ends at `read`'s cursor. The server sends no
  * progress yet, so no window's status is covered (`intake-server/src/live/routes.ts`).
  */
-export function liveChanged(
-  read: StreamRead,
-  topics: readonly LiveTopicDto[],
-  options: { progress_count?: number; status_covered?: boolean } = {},
-): LiveFrameDto {
+export function liveChanged(read: StreamRead, topics: readonly LiveTopicDto[]): LiveFrameDto {
   return checked('LiveFrame', {
     type: 'changed',
     protocol: LIVE_PROTOCOL,
@@ -24,8 +20,8 @@ export function liveChanged(
     sequence: read.cursor.sequence,
     reset: false,
     topics: [...topics],
-    progress_count: options.progress_count ?? 0,
-    status_covered: options.status_covered ?? false,
+    progress_count: 0,
+    status_covered: false,
   })
 }
 
@@ -39,6 +35,6 @@ export function liveReady(
     protocol: LIVE_PROTOCOL,
     cursors: reads.map((read) => ({ ...read.cursor, batch_id: batchOf(read) })),
     truncated: options.truncated ?? false,
-    ...(options.history_id ? { history_id: options.history_id } : {}),
+    ...(options.history_id === undefined ? {} : { history_id: options.history_id }),
   })
 }

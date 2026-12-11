@@ -2226,3 +2226,29 @@ Removing each remaining fix made a test fail.
 
 - **Readers.** `records.ts` is used by the builder tests and the frontend Records tests. The full frontend suite was run.
 - **`capture.ts` and `processing.ts`.** Their readers are as in round 20.
+
+### PR-E round 22 (2026-12-12, GPT-6.2 Sol, reviewed `7ed372bf3`)
+
+Three blocking findings and one Low finding, all fixed.
+
+- **#1, a repeat in `before`.** In round 21 I dropped the duplicate check on `before` because its mutation survived. That test did not cover a callback that drops the repeat. The check is restored and runs before the callback. Its regression is a callback that hides the repeat.
+- **#2, the input-check class, case 5.** Optional inputs given as a falsy value were read as absent.
+  - `batchRecords` now treats only `undefined` as absent, so `null` is refused for both `processing` and `match`.
+  - `continued` checks the attempt it is given before looking up its vector.
+  - `liveReady` keeps an empty `history_id` so the contract refuses it.
+  - I searched `contracts/src/testing` for `options.`, `input.` and `overrides.` used in a truthiness test or behind `??` and `?:`. Every remaining match defaults a missing value; none drops a present one.
+- **#3, the Capture cursor limit.** The Capture schema's cursor was the only one not using the shared `CursorSequence`; it checked digit count but not the int64 limit. The contract now uses it. The server never sends a cursor past int64, so this refuses no real reply. Regenerating gave a one-line format annotation in `openapi.json` and `api.d.ts`.
+- **#4 (Low, fidelity).** `liveChanged` no longer takes progress options; the server always sends 0 and false. No caller passed them.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 23
+
+- **The tighter contract on the server's own read path.** `snapshot` reads the stream head from a `bigint` column, so the value is within int64. The intake unit suite and PG parity were run.
+- **Frontend fixtures with large cursors.** The frontend suite was run.
+- **`liveChanged` callers.** Only the builder tests call it, and none passes options.
+
+### PR-E impact check before round 23
+
+- **`contracts/src/capture.ts`.** It is read by server validation, the client and the frontend, through the `CaptureSnapshot` schema. The full frontend suite, the intake unit suite and tsc were run.
+- **Generated files.** These were regenerated, and `contracts:check` is clean.

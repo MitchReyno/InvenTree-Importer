@@ -14,10 +14,11 @@ export function batchRecords(
 ): BatchRecordsDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checked('CaptureSnapshot', capture)
-  if (input.processing) {
+  // Only an absent read is skipped; `null` or another wrong value is refused.
+  if (input.processing !== undefined) {
     checked('ProcessingSnapshot', input.processing)
   }
-  if (input.match) {
+  if (input.match !== undefined) {
     checkedPart('BatchMatch', BatchMatch, input.match)
   }
   return checked(

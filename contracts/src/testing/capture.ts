@@ -227,6 +227,8 @@ export function nextCapture(
 ): CaptureSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checked('CaptureSnapshot', before)
+  // Before the callback, which could drop a repeat and hide it from the result's check.
+  refuseRepeatedRows(before)
   const lots = step.lots ?? {}
   const parts = step.parts ?? {}
   checkRaise(step.batch)
