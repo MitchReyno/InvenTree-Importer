@@ -28,6 +28,9 @@ import { STATE_LABELS, STEP_LABELS, scopeText, specOf } from '#/records/model'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { CompanyEditor } from './CompanyEditor'
 import { ParameterEditor } from './ParameterEditor'
+import { CatalogueDraftEditor } from './CatalogueDraftEditor'
+import { DraftOffers } from './DraftOffers'
+import { referenceKey } from '@invimport/contracts'
 import { PartDecision } from './PartDecision'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
@@ -435,12 +438,37 @@ export function RecordDetail({
           report={report}
         />
       )}
+      {record.catalogue_draft && (
+        <CatalogueDraftEditor
+          batch={batch}
+          record={record}
+          save={save}
+          disabled={disabled}
+          report={report}
+        />
+      )}
+      {target?.kind === 'part' && spec && record.draft_offers && (
+        <DraftOffers
+          batch={batch}
+          partId={target.part_subject_id}
+          spec={spec}
+          offers={record.draft_offers}
+          save={save}
+          disabled={disabled}
+        />
+      )}
       {target?.kind === 'parameter' &&
         spec?.parameters
-          .filter((item) => item.template.pk === target.template_pk)
+          .filter(
+            (item) =>
+              referenceKey(item.template) ===
+              ('template_pk' in target
+                ? `pk:${target.template_pk}`
+                : `draft:${target.template_draft_id}`),
+          )
           .map((parameter) => (
             <ParameterEditor
-              key={parameter.template.pk}
+              key={referenceKey(parameter.template)}
               batch={batch}
               partId={target.part_subject_id}
               parameter={parameter}

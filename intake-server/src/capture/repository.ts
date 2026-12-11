@@ -20,6 +20,8 @@ import {
 import {
   RecordEditError,
   applyRecordChange,
+  pkOf,
+  referenceKey,
   validate,
   validParameterFillValue,
   type CaptureEditDto,
@@ -39,6 +41,7 @@ import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
+import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.ts'
 import { readCaptureContexts, retainCaptureContext } from './context.ts'
 import { applyGroupLocation, readGroupLocations } from './locations.ts'
 import {
@@ -266,6 +269,7 @@ async function snapshot(
   const settingsIntent = await readSettingsIntent(client, id)
   const settingNotes = await readSettingNotes(client, id)
   const referenceDrafts = await readReferenceDrafts(client, id)
+  const catalogueDrafts = await readCatalogueDrafts(client, id)
   const groupLocations = await readGroupLocations(client, id)
   const evidence = await readEvidenceObservations(client, id)
   const stock = stockDetailsFrom(selections)
@@ -276,6 +280,7 @@ async function snapshot(
     ...(settingsIntent ? { settings_intent: settingsIntent } : {}),
     ...(settingNotes.length ? { setting_notes: settingNotes } : {}),
     ...(referenceDrafts.length ? { reference_drafts: referenceDrafts } : {}),
+    ...(catalogueDrafts.length ? { catalogue_drafts: catalogueDrafts } : {}),
     ...(b.creation_notices?.length ? { creation_notices: b.creation_notices } : {}),
     ...(groupLocations.length ? { group_locations: groupLocations } : {}),
     actor_id: b.actor_id,
@@ -488,7 +493,12 @@ async function insertSelection(
         )
       ).observations
     try {
-      validatePartSpec(value.spec, b.target_context_id, observations)
+      validatePartSpec(
+        value.spec,
+        b.target_context_id,
+        observations,
+        await readCatalogueDrafts(c, b.id),
+      )
     } catch (error) {
       if (error instanceof PartSpecError) {
         fail(error.code)
@@ -945,6 +955,9 @@ async function applyLockedCaptureEdit(
     case 'record':
       await applyRecordEdit(c, b, change, nextRevision)
       break
+    case 'catalogue_draft':
+      await applyCatalogueDraftEdit(c, b, change, nextRevision)
+      break
     case 'observation':
     case 'observation_move':
     case 'observation_suggestion':
@@ -1049,13 +1062,14 @@ async function applyRecordEdit(
     specs = applyRecordChange(current, change).specs
   } catch (error) {
     if (error instanceof RecordEditError) {
-      fail(error.code)
+      // A field saved since the edit's read is a conflict to reload, not an invalid edit.
+      fail(error.code, error.code === 'record_field_changed' ? 409 : 422)
     }
     throw error
   }
   for (const [partId, spec] of specs) {
     try {
-      validate('InventoryPartSpec', spec)
+      validate('CapturePartSpec', spec)
     } catch {
       fail('invalid_part_spec')
     }
@@ -1074,6 +1088,35 @@ async function applyRecordEdit(
         .set({ revision: sql`${captureSubjects.revision}+1` })
         .where(eq(captureSubjects.id, partId)),
     )
+  }
+}
+
+type CatalogueDraftEdit = Extract<CaptureEditDto['change'], { kind: 'catalogue_draft' }>
+
+/** A draft change, and for a create the record edit that puts the new draft to use. */
+async function applyCatalogueDraftEdit(
+  c: PoolClient,
+  b: Batch,
+  change: CatalogueDraftEdit,
+  nextRevision: string,
+) {
+  const current = await snapshot(
+    c,
+    { actorId: b.actor_id, targetId: b.target_id, targetContextId: b.target_context_id },
+    b.id,
+  )
+  const specs = current.parts.flatMap((part) =>
+    part.choice.mode === 'create' ? [part.choice.spec] : [],
+  )
+  await applyCatalogueDraftChange(
+    c,
+    { batchId: b.id, actorId: b.actor_id, targetContextId: b.target_context_id },
+    change,
+    { observations: current.observations, specs },
+    nextRevision,
+  )
+  if (change.op === 'create' && change.then) {
+    await applyRecordEdit(c, b, change.then, nextRevision)
   }
 }
 
@@ -1639,7 +1682,10 @@ function identifyingChoice(choice: CaptureSnapshotDto['parts'][number]['choice']
   const { manufacturer, supplier, name } = choice.spec
   return {
     mode: 'create',
-    manufacturer: manufacturer ? [manufacturer.company.pk, manufacturer.mpn] : null,
+    // An existing maker keeps its PK, so identities read before drafts existed are unchanged.
+    manufacturer: manufacturer
+      ? [pkOf(manufacturer.company) ?? referenceKey(manufacturer.company), manufacturer.mpn]
+      : null,
     supplier: supplier ? [supplier.company.pk, supplier.sku] : null,
     name: manufacturer || supplier ? null : name,
   }

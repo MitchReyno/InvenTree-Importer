@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { companiesFor, partName, referenceTo, specOf } from '#/records/model'
+import { makerChange } from '#/records/catalogue-drafts'
 import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { CompanyDecision } from './CompanyDecision'
@@ -9,8 +10,9 @@ import { SaveRow, useRecordSave, type Save } from './draft'
 type Proposed = NonNullable<BatchRecordDto['proposed']>
 
 /**
- * A proposed new company the executor cannot create: the operator uses the likely existing match
- * or picks another observed company, which sets that role, with the proposed number, on its Part.
+ * A proposed new company: the operator uses the likely existing match, picks another observed
+ * company, or, where the deployment can create one, drafts it. Each sets that role, with the
+ * proposed number, on its Part.
  */
 export function ProposedCompanyEditor({
   batch,
@@ -57,6 +59,12 @@ export function ProposedCompanyEditor({
 
   const blocked = disabled || busy || !number || !partId
   const chosen = companies.find((item) => item.id === other)
+  const spec = partId ? specOf(batch, partId) : null
+  // The Part's manufacturer as this page read it, so a newer one is refused, not replaced.
+  const create =
+    proposed.can_create && proposed.role === 'manufacturer' && spec && partId && number
+      ? () => void send(makerChange(spec, partId, proposed.name, number, () => crypto.randomUUID()))
+      : undefined
   return (
     <>
       <CompanyDecision
@@ -68,6 +76,8 @@ export function ProposedCompanyEditor({
         scope={scope}
         disabled={blocked}
         onUseLikely={() => use(proposed.likely!.reference)}
+        note={record.decision?.detail ?? `Creating a new ${proposed.role} is not supported yet.`}
+        onCreate={create}
       />
       {!number && (
         <Small>

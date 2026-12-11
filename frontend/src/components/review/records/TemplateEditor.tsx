@@ -1,4 +1,4 @@
-import { recordScope, type CaptureSnapshotDto } from '@invimport/contracts'
+import { recordScope, specReferenceLabel, type CaptureSnapshotDto } from '@invimport/contracts'
 import {
   mappingsFor,
   observed,
@@ -37,9 +37,11 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         if (!spec) {
           return []
         }
-        const label =
-          batch.observations.find((item) => item.id === spec.category.observation_id)?.label ??
-          spec.category.pk
+        // A draft category has no existing mapping to offer; its Parts must be left out.
+        if (!('pk' in spec.category)) {
+          return []
+        }
+        const label = specReferenceLabel(batch, spec.category) ?? spec.category.pk
         return [[spec.category.pk, label] as const]
       }),
     ),

@@ -1,4 +1,4 @@
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { specReferenceLabel, type CaptureSnapshotDto } from '@invimport/contracts'
 
 type Part = CaptureSnapshotDto['parts'][number]
 
@@ -20,13 +20,14 @@ export function partFacts(batch: CaptureSnapshotDto, part: Part | undefined): Pa
   }
   const { spec } = part.choice
 
-  const label = (id: string) => batch.observations.find((item) => item.id === id)?.label
-
   const parameter = (pattern: RegExp) =>
-    spec.parameters.find((item) => pattern.test(label(item.template.observation_id) ?? ''))?.value
+    spec.parameters.find((item) => pattern.test(specReferenceLabel(batch, item.template) ?? ''))
+      ?.value
 
   const facts: PartFacts = {
-    manufacturer: spec.manufacturer ? label(spec.manufacturer.company.observation_id) : undefined,
+    manufacturer: spec.manufacturer
+      ? specReferenceLabel(batch, spec.manufacturer.company)
+      : undefined,
     mpn: spec.manufacturer?.mpn,
     supplierSku: spec.supplier?.sku,
     package: parameter(PACKAGE),

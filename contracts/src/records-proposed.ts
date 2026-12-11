@@ -1,6 +1,7 @@
-import { partImageChoice } from './records.ts'
+import { partImageChoice, pkOf } from './records.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
+import type { CapturePartSpecDto } from './capture-catalogue.ts'
 import type { BatchMatchDto, MatchLotDto } from './match.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
@@ -178,9 +179,9 @@ interface Candidate {
   proposal_id: string
   evidence: Pick<RecordProposedValueDto, 'source_kind' | 'agreement'>
   /** Applies the value to a spec, for a Part's first spec or Confirm all. */
-  apply: (spec: InventoryPartSpecDto) => InventoryPartSpecDto
+  apply: (spec: CapturePartSpecDto) => CapturePartSpecDto
   /** The operator's value now, or undefined when the spec has none for the field. */
-  current: (spec: InventoryPartSpecDto) => string | undefined
+  current: (spec: CapturePartSpecDto) => string | undefined
   /** The record edit confirming it alone on a Part with a spec; null with why when none. */
   edit: (partId: string) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
@@ -231,7 +232,10 @@ function candidatesOf(input: PartInput): Candidate[] {
       proposal_id: research.id,
       evidence: said(category),
       apply: (spec) => ({ ...spec, category: category.reference as Reference }),
-      current: (spec) => input.label(spec.category.observation_id, spec.category.pk),
+      current: (spec) =>
+        'pk' in spec.category
+          ? input.label(spec.category.observation_id, spec.category.pk)
+          : 'A new category',
       edit: () => ({
         blocked: 'Change the category in the Part’s Category field, which maps its parameters.',
       }),
@@ -272,9 +276,9 @@ function candidatesOf(input: PartInput): Candidate[] {
       evidence: said(parameter),
       apply: (spec) => ({
         ...spec,
-        parameters: [...spec.parameters.filter((own) => own.template.pk !== template.pk), item],
+        parameters: [...spec.parameters.filter((own) => pkOf(own.template) !== template.pk), item],
       }),
-      current: (spec) => spec.parameters.find((own) => own.template.pk === template.pk)?.value,
+      current: (spec) => spec.parameters.find((own) => pkOf(own.template) === template.pk)?.value,
       edit: (partId) => ({
         kind: 'record',
         target: { kind: 'parameter', part_subject_id: partId, template_pk: template.pk },
@@ -343,7 +347,7 @@ function mpnCandidate(
     apply: (spec) => (company ? { ...spec, manufacturer: { company, mpn: chosen.value } } : spec),
     current: (spec) =>
       spec.manufacturer
-        ? company && spec.manufacturer.company.pk !== company.pk
+        ? company && pkOf(spec.manufacturer.company) !== company.pk
           ? `${spec.manufacturer.mpn} (another manufacturer)`
           : spec.manufacturer.mpn
         : undefined,

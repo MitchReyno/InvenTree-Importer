@@ -1,11 +1,18 @@
-import type {
-  BatchRecordDto,
-  CaptureSnapshotDto,
-  InventoryPartSpecDto,
-  RecordOriginDto,
+import {
+  specReferenceLabel,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type CapturePartSpecDto,
+  type RecordOriginDto,
 } from '@invimport/contracts'
 
-type Parameter = InventoryPartSpecDto['parameters'][number]
+type Parameter = CapturePartSpecDto['parameters'][number]
+
+/** A column or group key: an existing record's PK, or `draft:<id>` for a draft. */
+function keyOf(reference: { pk: string } | { draft_id: string }) {
+  return 'pk' in reference ? reference.pk : `draft:${reference.draft_id}`
+}
+
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
 type Said = Pick<StepOrigin, 'source_kind' | 'agreement'>
 
@@ -46,15 +53,16 @@ export function parameterMatrix(
   batch: CaptureSnapshotDto,
   records: BatchRecordDto[],
 ): MatrixGroup[] {
-  const label = (id: string) => batch.observations.find((item) => item.id === id)?.label
-
-  const parameterRecord = (partId: string, pk: string) =>
-    records.find(
-      (record) =>
-        record.target?.kind === 'parameter' &&
-        record.target.part_subject_id === partId &&
-        record.target.template_pk === pk,
-    )
+  const parameterRecord = (partId: string, key: string) =>
+    records.find((record) => {
+      const target = record.target
+      if (target?.kind !== 'parameter' || target.part_subject_id !== partId) {
+        return false
+      }
+      return 'template_pk' in target
+        ? target.template_pk === key
+        : `draft:${target.template_draft_id}` === key
+    })
 
   const groups = new Map<string, MatrixGroup>()
   for (const part of batch.parts) {
@@ -62,26 +70,26 @@ export function parameterMatrix(
       continue
     }
     const { spec } = part.choice
-    const category = spec.category.pk
+    const category = keyOf(spec.category)
     const group = groups.get(category) ?? {
-      category: label(spec.category.observation_id) ?? `Category #${category}`,
+      category: specReferenceLabel(batch, spec.category) ?? `Category #${category}`,
       templates: [],
       rows: [],
     }
     for (const parameter of spec.parameters) {
-      const pk = parameter.template.pk
+      const pk = keyOf(parameter.template)
       if (!group.templates.some((template) => template.pk === pk)) {
         group.templates.push({
           pk,
-          label: label(parameter.template.observation_id) ?? `Template #${pk}`,
+          label: specReferenceLabel(batch, parameter.template) ?? `Template #${pk}`,
         })
       }
     }
     const cells: Record<string, MatrixCell> = {}
     for (const parameter of spec.parameters) {
-      const record = parameterRecord(part.id, parameter.template.pk)
+      const record = parameterRecord(part.id, keyOf(parameter.template))
       const origin = record?.fields.find((field) => field.name === 'value')?.origin
-      cells[parameter.template.pk] = {
+      cells[keyOf(parameter.template)] = {
         value: parameter.value,
         recordKey: record?.key,
         missing: false,

@@ -266,3 +266,41 @@ Impact check:
 
 - **Readers of the changed value.** `proposed('condition')` compared the shown value with the saved key; it now compares the Confirm's key. No other code compares a condition's display text: `grep -rn "condition" contracts/src/records-*.ts frontend/src/records frontend/src/components/review/records` shows the candidate (`records-stock.ts` 197), the saved field (497), `stockSelectionText` and the editor's options.
 - **Siblings.** Batch settings has no condition default, so its conflict text never shows one. The record's `status` field already showed InvenTree's status label.
+
+## PR-C: catalogue drafts in Capture and Review (2026-12-11T11:47+11:00)
+
+### Decisions
+
+- **Draft tables.** Migration `0074_catalogue_drafts.sql` holds an identity per draft (batch, draft ID, kind) and immutable versions stamped with the batch revision that wrote them, protected by the same `reject_authority_change` triggers as `capture_reference_draft`. A draft is retired by a version with `retired`; an ID is never reused. The state table in `design.md` has a row for each table and for Part spec draft references.
+- **Capture-side spec.** A Part's capture spec (`CapturePartSpec`) names a draft by `{draft_id, kind}` for its category, a parameter's template and link, and its manufacturer. The plan-side `InventoryPartSpec` is unchanged: `mappedPartSpec` gives null for a spec naming drafts, and the review model blocks such a Part with `catalogue_draft_unplanned` until task 5 plans creates. Match keys use a draft manufacturer's name without a PK.
+- **Capability.** `CapabilityKind` gains `catalogue_create`, which no deployment admits yet. `catalogueDraftsDeployed` reaches the records read as `catalogueCreation`. With it off, each draft record says `catalogue_unapplied`, and the unsupported texts say "This deployment can’t create <kind>: that needs the fifth effects version, which isn’t provisioned yet." With it on, a Part's proposals become `draft_offers`, and a proposed manufacturer gets `can_create`.
+- **Edits from an earlier read (PR-B lesson 1).** A draft update sends `set` and `base` per field (`catalogueDraftUpdate`, used by the editor); the server refuses with `catalogue_draft_changed` and the fields. A retire sends the version it read. Record edits that choose or leave a draft (`set_category`, `set_parameter`, `set_mpn`) send `base`, refused with `record_field_changed`. Bases compare with sorted keys, since jsonb reorders them. The editor's "Keep mine" keeps only the fields the operator typed (`rebaseDraft`), so it never reverts a field saved by someone else.
+- **One save to draft and choose.** A `create` may carry `then`, a record edit applied in the same revision, so a refused choice writes no draft.
+- **Honest values (PR-B lesson 3).** Every new refusal code has a `REJECTION_MESSAGES` entry. Non-stock 422 record refusals are now definite refusals in `Batch.tsx` (`isDefiniteRefusal`, renamed from `isStockRefusal`): before, they fell into "Save not confirmed". Draft labels read "<name> (new)", and a link "<template> in <category> (new link)".
+- **BI-022.** The "Unsupported record changes are honest" text is unchanged since #245, so no rebase was needed.
+
+### Departures
+
+- **TDD order.** The contract, PG and frontend tests were written beside the implementation, not strictly first. Each was confirmed by mutation instead: in contracts, removing the cycle, checkbox, base or stale check fails exactly the intended test; in PG, the retire, base, stale and cycle mutations each fail their test (base and stale also the sequence test); in the frontend, making `rebaseDraft` keep every field fails the editor sequence test at step 28 of seed 20261211.
+- **Validation corpus.** `contracts/tests/validation-schemas.test.ts` found no accepted `BatchRecord`: its sample repeats the same `steps` choice under `uniqueItems`, and the new fields pushed the deletion that used to rescue it past the first 60 mutation paths. The sampler now gives each later item of a unique array the next branch.
+- **Migration check removed.** A check that a link has only version 1 was wrong, since a version is the batch revision; links are kept fixed by the update path refusing them.
+
+### Sequence tests
+
+- **PG** (`capture-catalogue-drafts.test.ts`, seed 3, 300 steps, `DRAFT_SEQUENCE_SEED` and `DRAFT_SEQUENCE_STEPS`): three editors, each with its own read, open and later save drafts while others create, rename, change units, reparent, toggle checkbox, retire, choose and unchoose drafts with a base, Confirm, split and merge. After every step: the snapshot validates; the draft set and Part specs pass the contract checks on a fresh read; a retired draft never returns and versions never go back; a stale update is refused with exactly the changed fields, and an accepted one changes only the fields sent; a refused write changes nothing; an accepted choice saw the current field; Parts name only active drafts. Seeds 1–7 pass.
+- **Frontend** (`records/catalogue-drafts.test.ts`): two editors type, keep theirs and save against a simulated server that applies `planCatalogueDraftUpdate` as `intake-server/src/capture/catalogue-drafts.ts` does. A save with a conflict is refused, and an accepted save changes only fields that editor typed.
+
+### Pre-review impact check (sibling searches)
+
+- `grep -rn "validatePartSpec(" intake-server/src`: `capture/repository.ts` 496 (passes the batch's drafts), `review/model.ts` 514 (passes `catalogue_drafts`), `execution/effects/effects-preconditions.ts` 61 (plan spec, no drafts by construction).
+- `grep -rn "'InventoryPartSpec'"`: `execution/effects/effects-plan.ts` 368, on the plan spec; `applyRecordEdit` now validates `CapturePartSpec`.
+- `capture_reference_draft` users: `capture/grants.ts`, `capture/schema.ts`, `capture/settings-intent.ts`. The new tables follow the same grants; settings intent doesn't touch catalogue drafts.
+- `useDraft(` callers (7): `SourcingEditor` and `ParameterEditor` send the read value as `base` when a draft is involved; `PartEditor` `CategoryField` sends the category the move started from; `PartDescriptionField`, `PartDecision`, `ParameterFillEditor` and `CompanyEditor` edit no draft field and are unchanged. `CatalogueDraftEditor` is the new caller.
+- `isStockRefusal`: `Batch.tsx` 370 only, now `isDefiniteRefusal`.
+- Field access on spec references (`grep -rnE "(spec\.category|\.template|manufacturer\??\.company|category_mapping)\.(pk|observation_id)\b"`): the server's execution and preparation uses (`effects-plan.ts`, `effects-body.ts`, `effects-preconditions.ts`, `review/runs.ts`, `review/prepare-selection.ts`, `review/preparation-tree.ts`, `review/repository.ts`) read plan specs, which hold no drafts. The contract and frontend matches narrow the union first (`records-projection.ts`, `records-proposed.ts`, `catalogue-assessment.ts`, `part-spec.ts`, `TemplateEditor.tsx`, `ParameterEditor.tsx`, `catalogue-drafts.ts`).
+- Split, merge and retirement: Part specs move with the Part choice, so split and merge keep draft references (PG test 5 and the sequence test). Retiring a draft that a Part or another draft names is refused. Undo of media removal doesn't touch Part choices.
+
+### Open items
+
+- Record operations that name no draft (`set_name`, existing `set_parameter` on observed templates, `set_sku`, ParameterMatrix's "Use <value>") still send no base, and `useRecordSave`'s "Load current values, keep this draft" resends a dirty draft without one. Reported to the coordinator as a merged-code defect of the same class as PR-B's B1.
+- Draft offers and draft creation stay dark until a deployment admits `catalogue_create` (task 5).

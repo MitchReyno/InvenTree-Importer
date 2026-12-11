@@ -5,7 +5,12 @@ import {
   resolveLotLocation,
   type LotLocationGroups,
 } from './capture-location.ts'
-import type { InventoryPartSpecDto } from './effects.ts'
+import {
+  isDraftReference,
+  type CaptureCatalogueDraftRecordDto,
+  type CapturePartSpecDto,
+  type DraftReferenceDto,
+} from './capture-catalogue.ts'
 import type { SourceAgreementDto, SourceKindDto } from './value-evidence.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
@@ -28,6 +33,7 @@ import {
   RECORD_TYPES,
   type BatchRecordDto,
   type BatchRecordsDto,
+  type RecordDraftOfferDto,
   type RecordOriginDto,
 } from './records.ts'
 
@@ -146,6 +152,11 @@ export interface RecordsInput {
    * its saved details are not applied yet.
    */
   stockDetails?: boolean
+  /**
+   * Whether the deployment can create catalogue records (`/5`). Without it a new category,
+   * template, link or manufacturer says this deployment can't create it, and none is offered.
+   */
+  catalogueCreation?: boolean
 }
 
 function stepOf(stage: string): Step {
@@ -187,10 +198,18 @@ function proposalsBySubject(processing: ProcessingSnapshotDto | undefined) {
 }
 
 /**
+ * The PK a spec reference names, for comparing with a proposal's existing record. A draft names
+ * none, and its stand-in never equals a PK, so a proposal is never credited with a draft.
+ */
+function specPk(reference: { pk: string } | { draft_id: string }) {
+  return isDraftReference(reference as never) ? 'draft' : (reference as { pk: string }).pk
+}
+
+/**
  * A field shows the step of a proposal it still matches. Retained proposals carry no reliable
  * order, so any match counts rather than only the last one read.
  */
-function originsFor(spec: InventoryPartSpecDto, all: readonly Proposed[]) {
+function originsFor(spec: CapturePartSpecDto, all: readonly Proposed[]) {
   // A stale or superseded proposal is credited only when no current one exists.
   const current = all.filter((entry) => entry.current)
   const proposals = current.length ? current : all
@@ -201,7 +220,7 @@ function originsFor(spec: InventoryPartSpecDto, all: readonly Proposed[]) {
 
   /** Templates of the Part's category a proposal about that category found no value for. */
   const requiredMissing = () => {
-    const present = new Set(spec.parameters.map((parameter) => parameter.template.pk))
+    const present = new Set(spec.parameters.map((parameter) => specPk(parameter.template)))
     const found = new Map<string, { template_pk: string; name: string; reason: string | null }>()
     for (const entry of proposals) {
       const catalogue = (
@@ -213,7 +232,7 @@ function originsFor(spec: InventoryPartSpecDto, all: readonly Proposed[]) {
         }
       ).catalogue
       const category = catalogue?.category
-      if (category?.choice !== 'existing' || category.reference?.pk !== spec.category.pk) {
+      if (category?.choice !== 'existing' || category.reference?.pk !== specPk(spec.category)) {
         continue
       }
       for (const missing of catalogue?.required_missing ?? []) {
@@ -265,7 +284,7 @@ function originsFor(spec: InventoryPartSpecDto, all: readonly Proposed[]) {
       .find(
         (category) =>
           category?.choice === 'existing' &&
-          category.reference?.pk === spec.category.pk &&
+          category.reference?.pk === specPk(spec.category) &&
           (category.reason || category.alternative),
       )
     return chosen
@@ -295,7 +314,7 @@ function originsFor(spec: InventoryPartSpecDto, all: readonly Proposed[]) {
 }
 
 /** Compares a spec's fields with one proposal. */
-function originsFromOne(spec: InventoryPartSpecDto, latest: Proposed | undefined) {
+function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined) {
   const none = () => OPERATOR
 
   if (!latest) {
@@ -355,7 +374,8 @@ function originsFromOne(spec: InventoryPartSpecDto, latest: Proposed | undefined
     value.tags.length === spec.tags.length &&
     spec.tags.every((tag) => value.tags!.includes(tag))
   return {
-    category: () => when(existingPk(catalogue?.category) === spec.category.pk, catalogue?.category),
+    category: () =>
+      when(existingPk(catalogue?.category) === specPk(spec.category), catalogue?.category),
     tags: () => when(spec.tags.length > 0 && sameTags),
     description: () =>
       when(
@@ -384,7 +404,7 @@ function originsFromOne(spec: InventoryPartSpecDto, latest: Proposed | undefined
     manufacturer: () =>
       when(
         spec.manufacturer !== null &&
-          existingPk(catalogue?.manufacturer?.company) === spec.manufacturer.company.pk,
+          existingPk(catalogue?.manufacturer?.company) === specPk(spec.manufacturer.company),
         catalogue?.manufacturer && company(catalogue.manufacturer),
       ),
     mpn: () =>
@@ -439,12 +459,54 @@ const WHY: Record<CatalogueUnsupportedReason, string> = {
     'This no longer matches what was read from InvenTree; read it again.',
 }
 
+const UNPROVISIONED = 'that needs the fifth effects version, which isn’t provisioned yet.'
+
+/** The records a draft can create, and what a deployment without `/5` says instead. */
+const DRAFTABLE: Partial<
+  Record<CatalogueUnsupportedReason, { offer: RecordDraftOfferDto['field']; why: string }>
+> = {
+  new_category: {
+    offer: 'category',
+    why: `This deployment can’t create categories: ${UNPROVISIONED}`,
+  },
+  new_parameter_template: {
+    offer: 'parameter',
+    why: `This deployment can’t create parameter templates: ${UNPROVISIONED}`,
+  },
+  parameter_mapping_missing: {
+    offer: 'parameter',
+    why: `This deployment can’t link a template to a category: ${UNPROVISIONED}`,
+  },
+  new_manufacturer: {
+    offer: 'manufacturer',
+    why: `This deployment can’t create manufacturers: ${UNPROVISIONED}`,
+  },
+}
+
+/** Why a value can't be applied as it stands, as this deployment's capability says. */
+function whyUnsupported(reason: CatalogueUnsupportedReason, catalogueCreation: boolean) {
+  const draftable = DRAFTABLE[reason]
+  if (!draftable) {
+    return WHY[reason]
+  }
+  return catalogueCreation ? DRAFT_NEEDS_PART[reason]! : draftable.why
+}
+
+/** With `/5`, a draft is offered on a Part being created; a Part without a spec can't take one. */
+const DRAFT_NEEDS_PART: Partial<Record<CatalogueUnsupportedReason, string>> = {
+  new_category: 'Start the Part in an existing category, then create this one as a draft.',
+  new_parameter_template: 'Start the Part first, then create this template as a draft.',
+  parameter_mapping_missing: 'Start the Part first, then link this template as a draft.',
+  new_manufacturer: 'Start the Part first, then create this manufacturer as a draft.',
+}
+
 /** One unsupported catalogue value as Records shows it, with its reason. */
 function unsupportedValue(
   catalogue: Catalogue,
   path: string,
   reason: CatalogueUnsupportedReason,
   label: (observationId: string, fallback: string) => string,
+  catalogueCreation = false,
 ): Unsupported | null {
   const choiceText = (choice: Choice, fallback: string) =>
     choice.choice === 'proposed_new'
@@ -456,7 +518,7 @@ function unsupportedValue(
   const because = (choice: Choice | undefined) =>
     choice?.choice === 'proposed_new' ? choice.reason?.slice(0, 512) || null : null
 
-  const why = WHY[reason]
+  const why = whyUnsupported(reason, catalogueCreation)
   const nearest = NEAREST[reason]
   if (path === 'category' && catalogue.category) {
     return {
@@ -510,6 +572,136 @@ function unsupportedValue(
   return null
 }
 
+type Drafts = ReadonlyMap<string, CaptureCatalogueDraftRecordDto>
+type SpecReference = { observation_id: string; pk: string } | DraftReferenceDto
+
+const DRAFT_RECORD_TYPES: Record<DraftReferenceDto['kind'], BatchRecordDto['type']> = {
+  category: 'category',
+  manufacturer: 'company',
+  parameter_template: 'parameter_template',
+  // A link is listed with the templates, as Records has no type of its own for it.
+  category_parameter: 'parameter_template',
+}
+
+function sharedState(value: { draft?: DraftReferenceDto; type: BatchRecordDto['type'] }) {
+  if (value.draft) {
+    return 'new'
+  }
+  return value.type === 'tag' ? 'update' : 'exists'
+}
+
+/** A draft's record key: by kind, so a draft never collides with an existing record's key. */
+function draftRecordKey(reference: DraftReferenceDto) {
+  const prefix = reference.kind === 'manufacturer' ? 'company:manufacturer' : reference.kind
+  return `${prefix}:draft:${reference.draft_id}`
+}
+
+function draftName(drafts: Drafts, draftId: string) {
+  const draft = drafts.get(draftId)
+  return draft && draft.kind !== 'category_parameter' ? draft.value.name : undefined
+}
+
+/** A draft as Records names it: its name marked new, or a link's template in its category. */
+function catalogueDraftLabel(
+  drafts: Drafts,
+  draftId: string,
+  label: (observationId: string, fallback: string) => string,
+): string {
+  const draft = drafts.get(draftId)
+  if (!draft) {
+    return 'Missing draft'
+  }
+  if (draft.kind !== 'category_parameter') {
+    return clip(`${draft.value.name} (new)`)
+  }
+
+  const name = (reference: SpecReference) =>
+    isDraftReference(reference)
+      ? (draftName(drafts, reference.draft_id) ?? 'Missing draft')
+      : label(reference.observation_id, reference.pk)
+
+  return clip(`${name(draft.value.template)} in ${name(draft.value.category)} (new link)`)
+}
+
+function companyDecisionDetail(
+  role: 'manufacturer' | 'supplier',
+  name: string,
+  catalogueCreation: boolean,
+) {
+  if (role === 'supplier') {
+    return 'Creating a supplier here is not supported yet. Use an existing company or pick another.'
+  }
+  if (catalogueCreation) {
+    return clip(`Use an existing company, pick another, or create ${name} as a new manufacturer.`)
+  }
+  return `This deployment can’t create manufacturers: ${UNPROVISIONED} Use an existing company or pick another.`
+}
+
+/**
+ * The draft Review offers for an unsupported value on a Part being created, `drafted` when the
+ * Part already uses a draft for it, or null when no draft fits the value.
+ */
+function draftOffer(
+  catalogue: Catalogue,
+  item: { path: string; reason: CatalogueUnsupportedReason },
+  spec: CapturePartSpecDto,
+  drafts: Drafts,
+): RecordDraftOfferDto | 'drafted' | null {
+  const offer = DRAFTABLE[item.reason]?.offer
+
+  const usedName = (reference: SpecReference) =>
+    isDraftReference(reference) ? draftName(drafts, reference.draft_id) : undefined
+
+  if (offer === 'category' && catalogue.category?.choice === 'proposed_new') {
+    const name = clip(catalogue.category.name ?? 'Category')
+    if (usedName(spec.category) === name) {
+      return 'drafted'
+    }
+    return { field: 'category', name, reason: proposedReason(catalogue.category) }
+  }
+  const manufacturer = catalogue.manufacturer
+  if (offer === 'manufacturer' && manufacturer?.company.choice === 'proposed_new') {
+    const name = clip(manufacturer.company.name ?? 'Manufacturer')
+    if (spec.manufacturer && usedName(spec.manufacturer.company) === name) {
+      return 'drafted'
+    }
+    return {
+      field: 'manufacturer',
+      name,
+      reason: proposedReason(manufacturer.company),
+      number: clip(manufacturer.mpn),
+    }
+  }
+  if (offer === 'parameter' && item.path.startsWith('parameters.')) {
+    const parameter = catalogue.parameters[Number(item.path.slice('parameters.'.length))]
+    if (!parameter) {
+      return null
+    }
+    const name = clip(parameter.name)
+    const template = parameter.template
+    const taken = spec.parameters.some((existing) =>
+      template
+        ? specPk(existing.template) === template.pk
+        : usedName(existing.template)?.toLowerCase() === name.toLowerCase(),
+    )
+    if (taken) {
+      return 'drafted'
+    }
+    return {
+      field: 'parameter',
+      name,
+      reason: null,
+      value: clip(parameter.value),
+      ...(template ? { template: template as RecordDraftOfferDto['template'] } : {}),
+    }
+  }
+  return null
+}
+
+function proposedReason(choice: { choice: string; reason?: string }) {
+  return choice.choice === 'proposed_new' ? choice.reason?.slice(0, 512) || null : null
+}
+
 /** Every record the batch touches, from capture state. Proposed-new values arrive with task 14. */
 export function projectRecords({
   capture,
@@ -521,9 +713,20 @@ export function projectRecords({
   fillConfirmations = [],
   stageEffects = false,
   stockDetails = STOCK_DETAILS_APPLIED,
+  catalogueCreation = false,
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
+
+  const drafts = new Map((capture.catalogue_drafts ?? []).map((draft) => [draft.draft_id, draft]))
+
+  const draftLabel = (draftId: string) => catalogueDraftLabel(drafts, draftId, label)
+
+  /** A spec reference's label: an observed record's, or a draft's name marked new. */
+  const referenceLabel = (reference: SpecReference, fallback: string) =>
+    isDraftReference(reference)
+      ? draftLabel(reference.draft_id)
+      : label(reference.observation_id, fallback)
 
   // Retired and excluded lots add nothing to the target.
   const activeLots = capture.lots.filter((lot) => !lot.retired && !lot.excluded)
@@ -662,6 +865,7 @@ export function projectRecords({
       label: string
       target: BatchRecordDto['target']
       mapped: BatchRecordDto['mapped']
+      draft?: DraftReferenceDto
       parts: string[]
     }
   >()
@@ -671,46 +875,90 @@ export function projectRecords({
     type: BatchRecordDto['type'],
     recordLabel: string,
     target: BatchRecordDto['target'],
-    partId: string,
+    partId: string | null,
     mapped?: BatchRecordDto['mapped'],
+    draft?: DraftReferenceDto,
   ) => {
-    const current = shared.get(key) ?? { type, label: recordLabel, target, mapped, parts: [] }
-    if (!current.parts.includes(partId)) {
+    const current = shared.get(key) ?? {
+      type,
+      label: recordLabel,
+      target,
+      mapped,
+      draft,
+      parts: [],
+    }
+    if (partId !== null && !current.parts.includes(partId)) {
       current.parts.push(partId)
     }
     shared.set(key, current)
   }
 
-  for (const { id, spec } of created) {
+  /** A draft's shared record: categories, manufacturers and templates by kind; links as templates. */
+  const shareDraft = (reference: DraftReferenceDto, partId: string | null) => {
     share(
-      `category:${spec.category.pk}`,
-      'category',
-      label(spec.category.observation_id, `Category ${spec.category.pk}`),
+      draftRecordKey(reference),
+      DRAFT_RECORD_TYPES[reference.kind],
+      draftLabel(reference.draft_id),
       null,
-      id,
-      { model: 'category', pk: spec.category.pk },
+      partId,
+      undefined,
+      reference,
     )
+  }
+
+  // Every active draft is listed, used or not, so the operator can edit or retire it.
+  for (const draft of drafts.values()) {
+    shareDraft({ draft_id: draft.draft_id, kind: draft.kind }, null)
+  }
+
+  for (const { id, spec } of created) {
+    const category = spec.category
+    if (isDraftReference(category)) {
+      shareDraft(category, id)
+    } else {
+      share(
+        `category:${category.pk}`,
+        'category',
+        label(category.observation_id, `Category ${category.pk}`),
+        null,
+        id,
+        { model: 'category', pk: category.pk },
+      )
+    }
     for (const role of ['manufacturer', 'supplier'] as const) {
       const company = spec[role]?.company
-      if (company) {
-        share(
-          `company:${role}:${company.pk}`,
-          'company',
-          label(company.observation_id, `Company ${company.pk}`),
-          { kind: 'company', role, pk: company.pk },
-          id,
-          { model: 'company', pk: company.pk },
-        )
+      if (!company) {
+        continue
       }
+      if (isDraftReference(company)) {
+        shareDraft(company, id)
+        continue
+      }
+      share(
+        `company:${role}:${company.pk}`,
+        'company',
+        label(company.observation_id, `Company ${company.pk}`),
+        { kind: 'company', role, pk: company.pk },
+        id,
+        { model: 'company', pk: company.pk },
+      )
     }
     for (const parameter of spec.parameters) {
+      const template = parameter.template
+      if (isDraftReference(parameter.category_mapping)) {
+        shareDraft(parameter.category_mapping, id)
+      }
+      if (isDraftReference(template)) {
+        shareDraft(template, id)
+        continue
+      }
       share(
-        `parameter_template:${parameter.template.pk}`,
+        `parameter_template:${template.pk}`,
         'parameter_template',
-        label(parameter.template.observation_id, `Template ${parameter.template.pk}`),
-        { kind: 'parameter_template', pk: parameter.template.pk },
+        label(template.observation_id, `Template ${template.pk}`),
+        { kind: 'parameter_template', pk: template.pk },
         id,
-        { model: 'parameter_template', pk: parameter.template.pk },
+        { model: 'parameter_template', pk: template.pk },
       )
     }
     for (const tag of spec.tags) {
@@ -722,11 +970,13 @@ export function projectRecords({
       key,
       type: value.type,
       label: value.label,
-      // Mapped records already exist; tags are applied to the Parts the batch creates.
-      state: value.type === 'tag' ? 'update' : 'exists',
+      // Mapped records already exist; drafts are new; tags apply to the Parts the batch creates.
+      state: sharedState(value),
       target: value.target,
       part_ids: value.parts,
       ...(value.mapped ? { mapped: value.mapped } : {}),
+      ...(value.draft ? { catalogue_draft: value.draft } : {}),
+      ...(value.draft && !catalogueCreation ? { catalogue_unapplied: true as const } : {}),
     })
   }
 
@@ -750,7 +1000,7 @@ export function projectRecords({
           field('description', spec.description ?? null, origin.description()),
           field(
             'category',
-            label(spec.category.observation_id, spec.category.pk),
+            referenceLabel(spec.category, specPk(spec.category)),
             origin.category(),
           ),
           field('tags', spec.tags.length ? spec.tags.join(', ') : null, origin.tags()),
@@ -771,7 +1021,7 @@ export function projectRecords({
           fields: [
             field(
               'company',
-              label(spec.manufacturer.company.observation_id, spec.manufacturer.company.pk),
+              referenceLabel(spec.manufacturer.company, specPk(spec.manufacturer.company)),
               origin.manufacturer(),
             ),
             field('mpn', spec.manufacturer.mpn, origin.mpn()),
@@ -797,25 +1047,34 @@ export function projectRecords({
         })
       }
       for (const parameter of spec.parameters) {
-        const templateLabel = label(parameter.template.observation_id, parameter.template.pk)
+        const template = parameter.template
+        const templateLabel = referenceLabel(template, specPk(template))
+        const shown = clip(`${templateLabel}: ${parameter.value}`)
+        if (isDraftReference(template)) {
+          // A draft template's parameter has its own key, so existing keys are unchanged.
+          record({
+            key: `parameter:${part.id}:draft:${template.draft_id}`,
+            type: 'parameter',
+            label: shown,
+            state: 'new',
+            target: {
+              kind: 'parameter',
+              part_subject_id: part.id,
+              template_draft_id: template.draft_id,
+            },
+            part_ids: [part.id],
+            fields: [field('value', parameter.value, OPERATOR)],
+          })
+          continue
+        }
         record({
-          key: `parameter:${part.id}:${parameter.template.pk}`,
+          key: `parameter:${part.id}:${template.pk}`,
           type: 'parameter',
-          label: clip(`${templateLabel}: ${parameter.value}`),
+          label: shown,
           state: 'new',
-          target: {
-            kind: 'parameter',
-            part_subject_id: part.id,
-            template_pk: parameter.template.pk,
-          },
+          target: { kind: 'parameter', part_subject_id: part.id, template_pk: template.pk },
           part_ids: [part.id],
-          fields: [
-            field(
-              'value',
-              parameter.value,
-              origin.parameter(parameter.template.pk, parameter.value),
-            ),
-          ],
+          fields: [field('value', parameter.value, origin.parameter(template.pk, parameter.value))],
         })
       }
     } else if (part.choice.mode === 'set') {
@@ -940,6 +1199,7 @@ export function projectRecords({
     }
 
     const unsupported: Unsupported[] = []
+    const offers: RecordDraftOfferDto[] = []
     // BI-006's shared catalogue rule, so every value that cannot enter a spec is shown.
     for (const item of assessCatalogue(
       catalogue as unknown as CatalogueProposalDto,
@@ -949,19 +1209,32 @@ export function projectRecords({
       if (item.status !== 'unsupported') {
         continue
       }
-      const shown = unsupportedValue(catalogue, item.path, item.reason, label)
-      if (
-        !shown ||
-        ((item.reason === 'new_manufacturer' || item.reason === 'new_supplier') &&
-          decides(item.reason === 'new_manufacturer' ? 'manufacturer' : 'supplier'))
-      ) {
+      const companyDecision =
+        (item.reason === 'new_manufacturer' || item.reason === 'new_supplier') &&
+        decides(item.reason === 'new_manufacturer' ? 'manufacturer' : 'supplier')
+      if (companyDecision) {
         continue
       }
-      unsupported.push(shown)
+      // With `/5`, a Part being created takes the value as a draft instead.
+      const offer = catalogueCreation && spec ? draftOffer(catalogue, item, spec, drafts) : null
+      if (offer === 'drafted') {
+        continue
+      }
+      if (offer !== null) {
+        offers.push(offer)
+        continue
+      }
+      const shown = unsupportedValue(catalogue, item.path, item.reason, label, catalogueCreation)
+      if (shown) {
+        unsupported.push(shown)
+      }
     }
     const partRecord = records.find((item) => item.key === `part:${part.id}`)
     if (partRecord && unsupported.length) {
       partRecord.unsupported = [...unsupported, ...(partRecord.unsupported ?? [])].slice(0, 40)
+    }
+    if (partRecord && offers.length) {
+      partRecord.draft_offers = offers.slice(0, 34)
     }
     if (!spec) {
       continue
@@ -983,7 +1256,7 @@ export function projectRecords({
         part_ids: [part.id],
         decision: {
           code: 'company_proposed_new',
-          detail: `Creating a ${role} is not supported yet. Use an existing company or pick another.`,
+          detail: companyDecisionDetail(role, name, catalogueCreation),
         },
         proposed: {
           role,
@@ -991,6 +1264,8 @@ export function projectRecords({
           reason: entry.company.reason?.slice(0, 512) || null,
           number: ('mpn' in entry ? entry.mpn : entry.sku)?.slice(0, 256) || null,
           likely: likelyMatch(name, observedCompanies(role)),
+          // Suppliers come from the batch's supplier draft; a manufacturer can be drafted here.
+          ...(catalogueCreation && role === 'manufacturer' ? { can_create: true as const } : {}),
         },
       })
     }

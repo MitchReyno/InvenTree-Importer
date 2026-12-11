@@ -59,10 +59,54 @@ const REJECTION_MESSAGES: Record<string, string> = {
   stock_field_changed:
     'A stock detail was saved since you started editing it, so nothing was saved. Load current values to keep your value or take the new one.',
   stock_base_missing: 'This stock edit didn’t say what it was edited from, so nothing was saved.',
+  catalogue_draft_changed:
+    'This draft was changed since you started editing it, so nothing was saved. Load current values to keep your value or take the new one.',
+  catalogue_draft_base_missing:
+    'This draft edit didn’t say what it was edited from, so nothing was saved.',
+  catalogue_draft_in_use:
+    'A Part or another draft still uses this draft. Choose something else there first, then retire it.',
+  catalogue_draft_not_found:
+    'This draft was retired since you opened it. Reload to see the batch’s drafts.',
+  catalogue_draft_exists:
+    'A draft with this identity already exists in this batch. Reload, then try again.',
+  catalogue_draft_kind_changed:
+    'This draft is a different kind of record now. Reload, then try again.',
+  catalogue_draft_duplicate:
+    'Another draft in this batch already names this record, and InvenTree would refuse a second one. Use that draft instead.',
+  catalogue_draft_reference_invalid:
+    'A draft this names was retired or is the wrong kind of record. Reload, then choose again.',
+  category_draft_cycle: 'A category can’t sit under itself or one of its own subcategories.',
+  template_checkbox_units: 'A checkbox template has no units. Clear the units or untick Checkbox.',
+  record_field_changed:
+    'This field was saved since you started editing it, so nothing was saved. Load current values to keep your choice or take the new one.',
+  record_base_missing: 'This edit didn’t say what it was edited from, so nothing was saved.',
+  parameter_category_incompatible:
+    'This template isn’t linked to the Part’s category. Link it, or choose another template.',
+  parameter_mapping_required:
+    'Each parameter needs a link in the new category, or to be dropped. Nothing was saved.',
+  mapping_observation_invalid:
+    'An existing record this names is no longer read for this batch. Read it again, then try again.',
+  capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 
-/** Refusals of a stock detail edit: definite, so nothing was applied. */
-const STOCK_REFUSALS = new Set([
+/** Refusals of a stock detail or catalogue draft edit: definite, so nothing was applied. */
+const DEFINITE_REFUSALS = new Set([
+  'catalogue_draft_changed',
+  'catalogue_draft_base_missing',
+  'catalogue_draft_in_use',
+  'catalogue_draft_not_found',
+  'catalogue_draft_exists',
+  'catalogue_draft_kind_changed',
+  'catalogue_draft_duplicate',
+  'catalogue_draft_reference_invalid',
+  'category_draft_cycle',
+  'template_checkbox_units',
+  'record_field_changed',
+  'record_base_missing',
+  'parameter_category_incompatible',
+  'parameter_mapping_required',
+  'mapping_observation_invalid',
+  'capture_capacity',
   'nsn_invalid',
   'packaging_too_long',
   'price_too_precise',
@@ -72,8 +116,8 @@ const STOCK_REFUSALS = new Set([
   'stock_base_missing',
 ])
 
-export function isStockRefusal(code: string) {
-  return STOCK_REFUSALS.has(code)
+export function isDefiniteRefusal(code: string) {
+  return DEFINITE_REFUSALS.has(code)
 }
 
 export function failureMessage(failure: CommandFailure): string {

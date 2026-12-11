@@ -1,11 +1,16 @@
-import type { CaptureSnapshotDto, InventoryPartSpecDto } from '@invimport/contracts'
+import {
+  isDraftReference,
+  specReferenceLabel,
+  type CaptureSnapshotDto,
+  type CapturePartSpecDto,
+} from '@invimport/contracts'
 import { mappingsFor, partTemplates, referenceTo } from '#/records/model'
 import { Button } from '#/components/ui'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
 
-type Parameter = InventoryPartSpecDto['parameters'][number]
+type Parameter = CapturePartSpecDto['parameters'][number]
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -17,20 +22,25 @@ type Props = {
 }
 
 const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
-  batch.observations.find((item) => item.id === parameter.template.observation_id)?.label ??
-  parameter.template.pk
+  specReferenceLabel(batch, parameter.template) ?? 'A template no longer in this batch'
+
+/** The record a parameter is, by its template's PK or draft identity. */
+export function parameterTarget(partId: string, template: Parameter['template']) {
+  return isDraftReference(template)
+    ? { kind: 'parameter' as const, part_subject_id: partId, template_draft_id: template.draft_id }
+    : { kind: 'parameter' as const, part_subject_id: partId, template_pk: template.pk }
+}
 
 /** One parameter on one Part: change its value or remove it. */
 export function ParameterEditor({ batch, partId, parameter, save, disabled, report }: Props) {
-  const [value, setValue, dirty] = useDraft(parameter.value, report)
+  const [value, setValue, dirty, , baseValue] = useDraft(parameter.value, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const { saving } = useRecordSaving()
   const name = templateLabel(batch, parameter)
-  const target = {
-    kind: 'parameter' as const,
-    part_subject_id: partId,
-    template_pk: parameter.template.pk,
-  }
+  const target = parameterTarget(partId, parameter.template)
+  // A parameter on a draft says what it was edited from, so a newer value is refused.
+  const drafted =
+    isDraftReference(parameter.template) || isDraftReference(parameter.category_mapping)
   return (
     <>
       <Label>
@@ -58,6 +68,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
               template: parameter.template,
               category_mapping: parameter.category_mapping,
               value: trimmed,
+              ...(drafted ? { base: { ...parameter, value: baseValue } } : {}),
             },
           })
           // Keep what the server stored, so the accepted value reads as saved.
@@ -91,16 +102,20 @@ export function NewParameter({
   save,
   disabled,
   report,
-}: Omit<Props, 'parameter'> & { spec: InventoryPartSpecDto }) {
+}: Omit<Props, 'parameter'> & { spec: CapturePartSpecDto }) {
   const [draft, setDraft, , reset] = useDraft<NewDraft>(
     { template: '', mapping: '', value: '' },
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const used = new Set(spec.parameters.map((item) => item.template.pk))
+  const used = new Set(
+    spec.parameters.flatMap((item) => ('pk' in item.template ? [item.template.pk] : [])),
+  )
   const templates = partTemplates(batch).filter((item) => !used.has(item.pk))
   const template = templates.find((item) => item.id === draft.template)
-  const mappings = template ? mappingsFor(batch, spec.category.pk, template.pk) : []
+  // A draft category has no existing mappings; its parameters come from draft links.
+  const mappings =
+    template && 'pk' in spec.category ? mappingsFor(batch, spec.category.pk, template.pk) : []
   const mapping = mappings.find((item) => item.id === draft.mapping)
   return (
     <>

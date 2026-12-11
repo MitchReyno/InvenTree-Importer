@@ -120,10 +120,10 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 - Verification: the PG test files; frontend checks as in task 2; `pnpm lint:readability`.
 - Risks and decisions: the BI-022 text for "Unsupported record changes are honest" may change before this merges. Rebase the wording then, and note it in `notes.md`.
 
-- [ ] 3.1 Baseline: run the catalogue assessment and records tests.
-- [ ] 3.2 RED: add the draft, cycle, conflict and capability-text tests.
-- [ ] 3.3 GREEN: implement drafts, records choices and the editors.
-- [ ] 3.4 Refactor; verify location and supplier draft tests unchanged.
+- [x] 3.1 Baseline: run the catalogue assessment and records tests.
+- [x] 3.2 RED: add the draft, cycle, conflict and capability-text tests.
+- [x] 3.3 GREEN: implement drafts, records choices and the editors.
+- [x] 3.4 Refactor; verify location and supplier draft tests unchanged.
 - [ ] 3.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 4. The fake follows InvenTree 1.5.0 for `/5`

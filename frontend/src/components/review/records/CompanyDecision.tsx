@@ -8,12 +8,16 @@ type Props = {
   likely: { label: string; reason: string } | null
   scope: string
   onUseLikely: () => void
+  /** What the deployment can do with a new company of this role, as the records read says. */
+  note: string
+  /** Present when the deployment can create this company: drafts it and uses it. */
+  onCreate?: () => void
   disabled?: boolean
 }
 
 /**
- * A proposed new company: use the likely existing match, or pick another. Creating one is not
- * supported, and each choice states what changes.
+ * A proposed new company: use the likely existing match, pick another, or, where the deployment
+ * can create one, draft it. Each choice states what changes.
  */
 export function CompanyDecision({
   role,
@@ -21,6 +25,8 @@ export function CompanyDecision({
   likely,
   scope,
   onUseLikely,
+  note,
+  onCreate,
   disabled = false,
 }: Props) {
   return (
@@ -38,8 +44,16 @@ export function CompanyDecision({
           <Small>{likely.reason}</Small>
         </Option>
       )}
+      {onCreate && (
+        <Option>
+          <Button size="sm" disabled={disabled} onClick={onCreate}>
+            Create {proposed.name} as a new {role}
+          </Button>
+          <Small>It is kept with this batch as a draft until it is created.</Small>
+        </Option>
+      )}
       <Small>Or pick another observed {role} below.</Small>
-      <Small>Creating a new {role} is not supported yet.</Small>
+      <Small>{note}</Small>
       <Small>{scope}</Small>
     </Card>
   )
