@@ -2109,3 +2109,23 @@ Removing each fix failed a test.
 ### PR-E impact check before round 18
 
 - **`checked.ts` and `capture.ts`.** Their readers are unchanged from round 16. Both suites pass.
+
+### PR-E round 18 (2026-12-12, GPT-6.2 Sol, reviewed `fab92aeb8`)
+
+One blocking finding, and one Low finding that was a one-line change, folded in. Both are fixed here.
+
+- **#1, check order.** `captureSnapshot` read arrays before checking the contract, so an explicit `undefined` override threw a `TypeError`. `checkedCapture` now runs the contract check first. `nextCapture` checks the callback's result against the contract before any step rule reads it. Regressions cover `notes`, `lots` and `parts`.
+
+  Two earlier tests are now refused earlier, by the contract. The partial evidence observation became a contract-valid one, with a raised control, and the `formed_at` case now reports the contract's pattern path.
+- **#2 (Low, fidelity), the exclusion time.** `lots[].excluded.at` is now checked: the time check matches `at` as well as `*_at`.
+
+Removing each fix failed a test.
+
+### PR-E adversarial pass before round 19
+
+- **Contract check before the step rules.** A callback that sets a revision to a non-string is now refused by the contract rather than by `capture_step_owns_revisions`. Either way it is refused. The tests that assert `capture_step_owns_revisions` set valid revision strings and still pass.
+- **`at` keys elsewhere in a Capture read.** Only `LotExclusion.at` exists.
+
+### PR-E impact check before round 19
+
+- **`capture.ts`.** Its readers are unchanged from round 17.

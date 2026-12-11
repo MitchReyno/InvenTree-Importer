@@ -31,7 +31,7 @@ export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNot
 }
 
 /**
- * The path and value of the first time field (`*_at`, at any depth) that the repository would not
+ * The path and value of the first time field (`at` or `*_at`, at any depth) that the repository would not
  * write; it writes every one with `toISOString()` (`capture/repository.ts`, `capture/context.ts`).
  */
 function unparsedTime(value: unknown, path = ''): string | undefined {
@@ -45,7 +45,7 @@ function unparsedTime(value: unknown, path = ''): string | undefined {
   } else if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
       const found =
-        key.endsWith('_at') && typeof item === 'string'
+        (key === 'at' || key.endsWith('_at')) && typeof item === 'string'
           ? isoTime(item)
             ? undefined
             : `${path}/${key} ${item}`
@@ -96,6 +96,8 @@ export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDt
  * source (`capture_lots`' unique key in `intake-server/migrations/0002_capture.sql`).
  */
 function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
+  // The contract first, so a malformed field is named before the rules below read it.
+  checked('CaptureSnapshot', value)
   // A batch is created empty at revision 1; adding a lot or Part raises it (`capture/repository.ts`).
   if (value.revision === '1' && (value.lots.length > 0 || value.parts.length > 0)) {
     throw new Error('CaptureSnapshot refuses the built value: /revision holds subjects at creation')
@@ -117,7 +119,7 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
       `CaptureSnapshot refuses the built value: /lots contribution_key ${repeated} repeats`,
     )
   }
-  return checked('CaptureSnapshot', value)
+  return value
 }
 
 /**
@@ -239,7 +241,7 @@ export function nextCapture(
       parts[part.id] ? { ...part, revision: raised(part.revision, parts[part.id]) } : part,
     ),
   }
-  const after = change(structuredClone(stepped))
+  const after = checked('CaptureSnapshot', change(structuredClone(stepped)))
 
   const kept = (
     was: { id: string; revision: string }[],

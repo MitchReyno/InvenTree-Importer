@@ -156,6 +156,15 @@ test('a part builder names a missing field', () => {
   assert.throws(() => captureLot({ label: undefined }), /refuses the built value: \/label/)
 })
 
+test('a snapshot names a field left undefined before reading it', () => {
+  for (const field of ['notes', 'lots', 'parts'] as const) {
+    assert.throws(
+      () => captureSnapshot({ [field]: undefined }),
+      new RegExp(`CaptureSnapshot refuses the built value: /${field}`),
+    )
+  }
+})
+
 test('a time nested anywhere in a snapshot is checked', () => {
   const lots = twoLots()
   assert.throws(
@@ -166,7 +175,19 @@ test('a time nested anywhere in a snapshot is checked', () => {
           index === 0 ? { ...lot, formed_at: '2026-11-02 00:00' } : lot,
         ),
       })),
-    /\/lots\/0\/formed_at 2026-11-02 00:00 is not an ISO time/,
+    /\/lots\/0\/formed_at/,
+  )
+  assert.throws(
+    () =>
+      nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
+        ...read,
+        lots: read.lots.map((lot, index) =>
+          index === 0
+            ? { ...lot, excluded: { reason: 'Damaged', at: '2026-11-02T00:00:00Z' } }
+            : lot,
+        ),
+      })),
+    /\/lots\/0\/excluded\/at 2026-11-02T00:00:00Z is not an ISO time/,
   )
   assert.doesNotThrow(() =>
     nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
@@ -442,9 +463,27 @@ test('a Capture step compares content, not key order, and a new observation need
   // raised control for the same content rule.
   const evidence = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
     ...read,
-    evidence_observations: [{ id: testId('e', 1) }] as CaptureSnapshotDto['evidence_observations'],
+    evidence_observations: [
+      {
+        id: testId('e', 1),
+        evidence_version_id: testId('e', 2),
+        page: 1,
+        region: { kind: 'lines', from_line: 1, to_line: 1 },
+        readings: { markings: ['R1'] },
+        visible_count: null,
+        status: 'active',
+        supersedes_observation_id: null,
+        origin: 'operator',
+        agent_session_id: null,
+        operator_edited: false,
+        revision: '1',
+        lot_id: null,
+        suggested_lot_ids: [],
+      },
+    ],
   })
   assert.throws(() => nextCapture(lots, { events: 1 }, evidence), /capture_step_edit_unraised/)
+  assert.doesNotThrow(() => nextCapture(lots, { events: 1, batch: 1 }, evidence))
   // An edit and an observation in one step publish an event each.
   const both = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
     ...observe(read),
