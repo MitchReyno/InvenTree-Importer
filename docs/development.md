@@ -55,7 +55,7 @@ Each setting below is independent, and its name says what it controls. Switches 
 | `INTAKE_USE_MOCK_INVENTREE` | unset | `true` uses the built-in mock inventory even when the two settings below are set. Unset uses the mock only when neither is set; `false` requires one of them. |
 | `INTAKE_USE_LOCAL_INVENTREE` | `false` | `true` reads the [local development InvenTree](#local-development-inventree). |
 | `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN` | unset | Read an external InvenTree server with this API token. |
-| `INTAKE_INVENTREE_READ_ONLY` | `false` for the mock, `true` otherwise | `true` never writes. A read-only mock starts no apply worker, so Apply cannot run. |
+| `INTAKE_INVENTREE_READ_ONLY` | `false` for the mock, `true` otherwise | `true` never writes, and no apply worker starts, so Apply cannot run. `false` with the local switch makes the [local development InvenTree writable](#writing-to-the-local-development-inventree). `false` with an external server is refused (`inventree_writes_need_designation`): see [Designating a writable InvenTree](../tooling/deployment/README.md#designating-a-writable-inventree). |
 | `INTAKE_USE_MOCK_AI_AGENTS` | `true` | `false` uses real Claude or Codex agents. |
 | `INTAKE_USE_AGENT_SESSIONS` | `true` | `false` produces one result per stage instead of Examine sessions. |
 | `INTAKE_RUN_AGENTS_IN_VM` | `false` | `true` runs agents through the shared VM, with the pairing in `INTAKE_VM_PAIR` (default `vm-pair` in the development state directory) on `INTAKE_VM_PORT` (default 14313), and serves the VM's credential management. |
@@ -135,7 +135,9 @@ Close any relay you started by hand before switching to this. With `INTAKE_VM_MA
 
 ## Local development InvenTree
 
-`pnpm inventree:dev up` starts a full InvenTree 1.5.0 (API 530) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned to the `inventree/inventree:stable` image by digest. A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token. The `inventree-server` and `inventree-worker` containers start only after init succeeds. Every port binds to loopback only.
+`pnpm inventree:dev up` starts a full InvenTree 1.5.0 (API 530) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned to the `inventree/inventree:stable` image by digest. A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token. The `inventree-server`, `inventree-worker` and `inventree-proxy` containers start only after init succeeds. Every port binds to loopback only.
+
+`inventree-proxy` is the stack's front door at port 4320, as in InvenTree's own deployment: Caddy (`proxy/Caddyfile`) serves `/media/` once InvenTree's `/auth/` accepts the request's token or session, and passes everything else to gunicorn, which publishes no port. Any valid token, the reader's included, can download an attachment or Part image; no token gets 401. A stack started before the proxy existed gets it at the next `up`, which recreates `inventree-server` to move port 4320 to the proxy.
 
 A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded. Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes. The file holds the image digest, a hash of the bootstrap script and the migration count, and no secrets.
 
@@ -151,7 +153,15 @@ pnpm inventree:dev down         # stop InvenTree; inventree-db keeps running
 pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 ```
 
-To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state. Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused. The app only reads from the instance, as with an external server. For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
+To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state. Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused. The app only reads from the instance unless it is made writable (below). For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
+
+### Writing to the local development InvenTree
+
+Set `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false` to let approvals add records to the instance. At startup, setup designates the local stack for the local app namespace, as `pnpm apply:designate` would: it checks the server version and that `intake-writer` is a separate user with the permissions approvals need, then records the deployment and publishes its gate under the namespace's `retained/gate`. It does this once; later starts reuse the designation. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`. The server menu, Settings › InvenTree and Changes name "Local development InvenTree" as where approvals write, and Settings names the writer user.
+
+The writer token goes only into the runner's private configuration, `retained/runner.json` (mode 0600), which setup rewrites on each writable start and removes on a read-only one. It never reaches the API's environment, `app.json`, the logs or the browser. A designated namespace started read-only again keeps its designation but starts no runner, and readiness reports `apply_target: none`.
+
+Approvals write real records to the instance, which other sessions may share; nothing in the app deletes them.
 
 Seeding first runs `invimport parameters --write` and `categories --write` with `--env-file /dev/null`, so the instance matches `backend/config/` and the root `.env` is never read. A dry-run check then fails seeding if anything is still pending. Finally it loads `tooling/inventree-dev/seed/fixtures.json` over REST: locations, companies, parts, manufacturer and supplier parts, and stock. Each seeded record carries `metadata.bench_intake_seed`, so re-runs create nothing and records seeded under another key are left alone. An untagged record that matches a fixture's natural key (name, IPN, MPN, SKU, or part and location) is adopted and tagged, which recovers from a run interrupted between create and tag.
 

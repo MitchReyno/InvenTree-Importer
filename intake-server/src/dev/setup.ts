@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
+import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
 import { raiseConnectionLimit } from './connection-limit.ts'
@@ -16,12 +17,14 @@ import {
   schedulerUrl,
   type DevState,
   type FakeDevState,
+  type LocalDevState,
 } from './state.ts'
 import { reownProcessingRows } from './scheduler-owner.ts'
 import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
-import { readLocalInventree } from './local-inventree.ts'
+import { readLocalInventree, readLocalWriter } from './local-inventree.ts'
+import { ensureLocalWriter, removeLocalRunnerConfig, saveDevState } from './local-writer.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { bindRetainedRunner, grantRetainedRunner } from './retained-grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
@@ -136,6 +139,26 @@ async function newState(
   }
 }
 
+/**
+ * A writable local start designates the stack and writes its runner's private configuration; a
+ * read-only start removes that configuration, so no writer token stays on disk unused.
+ */
+async function localWriter(pool: Pool, root: string, state: LocalDevState) {
+  if (process.env.INTAKE_INVENTREE_WRITABLE !== '1') {
+    await removeLocalRunnerConfig(root)
+    return
+  }
+  const publicOrigin = process.env.INTAKE_ORIGIN
+  if (!publicOrigin) {
+    throw new Error('public_origin_required')
+  }
+  const tokens = await readLocalWriter(process.env)
+  const writable = await ensureLocalWriter(pool, root, state, { ...tokens, publicOrigin })
+  if (!state.writer) {
+    await saveDevState(root, writable)
+  }
+}
+
 async function main() {
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
@@ -194,6 +217,9 @@ async function main() {
       process.stderr.write(
         `The retained apply runner's claim location was not bound (${refused}); it won't write until a trusted bind names its gate.\n`,
       )
+    }
+    if (state.version === 3) {
+      await localWriter(db.pool, root, state)
     }
   } finally {
     await db.close()

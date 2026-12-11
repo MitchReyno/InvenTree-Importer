@@ -242,11 +242,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - Verification: `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, the tooling tests, and readiness contract tests.
 - Risks and decisions: the readiness `apply` literal is a contract change; update the frontend in the same PR.
 
-- [ ] 7.1 Baseline: run the launcher, readiness and affected frontend tests.
-- [ ] 7.2 RED: add the launcher profile cases, readiness values and the four UI label cases.
-- [ ] 7.3 GREEN: implement the launcher profile, contracts, readiness and UI labels.
-- [ ] 7.4 Verify the writer token appears only in the runner's private config, never in the API environment, logs or browser bundles.
-- [ ] 7.5 Update `docs/development.md` (writable local profile, external designation) and `frontend/ARCHITECTURE.md` if labels move.
+- [x] 7.1 Baseline: run the launcher, readiness and affected frontend tests.
+- [x] 7.2 RED: add the launcher profile cases, readiness values and the four UI label cases.
+- [x] 7.3 GREEN: implement the launcher profile, contracts, readiness and UI labels.
+- [x] 7.4 Verify the writer token appears only in the runner's private config, never in the API environment, logs or browser bundles.
+- [x] 7.5 Update `docs/development.md` (writable local profile, external designation) and `frontend/ARCHITECTURE.md` if labels move.
 - [ ] 7.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 8. Local qualification and documentation

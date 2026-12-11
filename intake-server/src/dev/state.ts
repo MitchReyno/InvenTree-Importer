@@ -37,10 +37,48 @@ export interface ReadOnlyDevState {
   target: Extract<DevelopmentTarget, { kind: 'read-only' }>
 }
 
+/**
+ * A writable local stack's runner: its roles, its designated deployment and where its private
+ * configuration is. The writer token is never here; setup puts it in that configuration only.
+ */
+export interface LocalWriterState {
+  runnerUrl: string
+  applyUrl: string
+  deploymentId: string
+  runnerConfigPath: string
+}
+
 export interface LocalDevState extends Omit<ReadOnlyDevState, 'version' | 'target'> {
   version: 3
   instanceId: string
   target: Extract<DevelopmentTarget, { kind: 'local-inventree' }>
+  /** Present once the local stack has been designated and given a runner. */
+  writer?: LocalWriterState
+}
+
+/** The runner's private configuration, beside the gate in retained state. */
+export function localRunnerConfigPath(root: string) {
+  return join(root, 'retained/runner.json')
+}
+
+function localWriter(value: unknown, root: string, databaseName: string): LocalWriterState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('invalid_local_writer_state')
+  }
+  const fields = value as Record<string, unknown>
+  if (
+    Object.keys(fields).sort().join(',') !== 'applyUrl,deploymentId,runnerConfigPath,runnerUrl' ||
+    typeof fields.deploymentId !== 'string' ||
+    !new RegExp(Id.pattern!).test(fields.deploymentId) ||
+    fields.runnerConfigPath !== localRunnerConfigPath(root) ||
+    typeof fields.runnerUrl !== 'string' ||
+    typeof fields.applyUrl !== 'string'
+  ) {
+    throw new Error('invalid_local_writer_state')
+  }
+  developmentRuntimeUrl(fields.runnerUrl, databaseName)
+  developmentRuntimeUrl(fields.applyUrl, databaseName)
+  return fields as unknown as LocalWriterState
 }
 
 export type DevState = FakeDevState | ReadOnlyDevState | LocalDevState
@@ -101,6 +139,12 @@ function readonlyState(
   const state = value as unknown as ReadOnlyDevState | LocalDevState
   for (const url of [state.apiUrl, state.processingUrl, state.mediaUrl, state.schedulerUrl]) {
     developmentRuntimeUrl(url, state.databaseName)
+  }
+  if (!local && value.writer !== undefined) {
+    throw new Error('invalid_local_writer_state')
+  }
+  if (local && value.writer !== undefined) {
+    localWriter(value.writer, root, state.databaseName)
   }
   return state
 }

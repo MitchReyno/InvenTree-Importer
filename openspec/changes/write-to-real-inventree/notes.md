@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C, #613) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Task 5 (PR-D) adds `bench-effects-plan/4` and its executor. Tasks 6–9 remain.
+Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C, #613) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Task 5 (PR-D, #649) adds `bench-effects-plan/4` and its executor. Task 7 (PR-F) makes the local stack writable from `pnpm dev`, adds its media proxy and says where approvals write. Tasks 6, 8 and 9 remain.
 
 ## Changes to the plan
 
@@ -22,6 +22,11 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T08:01+11:00, task 5 (PR-D):** A stock attachment depends on its line's link as well as its create, so no file is uploaded to an item the run can't attribute. The executor runs each stock line's link and attachments right after its create.
 - **2026-12-11T08:01+11:00, task 5 (PR-D):** The run result names a `/4` link's or stock attachment's confirmed item (`stock_item`), so the Added view can say which stock item to inspect after a lost upload.
 
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** The branch is `feat/write-to-real-inventree-local-profile`, as Mitch named it, not the task's `feat/write-to-real-inventree-local-target`.
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** Connection status carries `write_label` and `writer_username` beside `writes`: the server menu names a designated target by its label and Settings names the writer user, and neither can be derived in the browser.
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** `recordGone` takes the model it read (`StockItem` or `Part`) and accepts only that model's recorded body, `{"detail": "No <model> matches the given query."}` with no other key. A proxy page, DRF's generic "Not found." or another model's 404 now leaves the record's state unknown.
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** The lost-create wording ("Lost create on a designated server") applies when approvals write to a designated target. The Added view decides by the connection's `writes`, since a designated deployment runs only `/4`.
+
 ## Unexpected challenges
 
 - **2026-12-11T04:38+11:00, task 1:** The shared local stack was already running for other work, so it was not reset to a fresh seed as task 1.1 says. The recording created its own category, location and Part, named `bi042-recording-<run>`, and wrote nothing else. The fixtures pin the PKs it got.
@@ -32,6 +37,9 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T08:01+11:00, task 5:** Seed 14 of an 80-seed search failed: a foreign barcode applied after the item read and before the link was overwritten. It can't be prevented without a conditional link (see design "Risks and open decisions"); the invariant now checks that no link follows a read that showed another barcode.
 - **2026-12-11T08:01+11:00, task 5:** The effects plan module and the stage scope import each other, so a derived bound computed at load time hit an uninitialised constant; it is now a function.
 - **2026-12-11T08:01+11:00, task 5:** `requireRunProfile` now takes the plan's capability, so `intake-server/tests/functional/pg/execution/effects-cutover.test.ts`'s direct call passes it.
+
+- **2026-12-11T13:51+11:00, task 7:** The proxy must answer at `127.0.0.1:4320`, the designated origin fixed in migration 0069 and the transport, because downloads go to the designated origin. The running stack publishes that port from `inventree-server`, which the hard rules for this session forbid recreating. The compose change (`inventree-proxy` publishes 4320; `inventree-server` publishes nothing) is committed but not applied; it takes effect at the next `pnpm inventree:dev up`, which recreates `inventree-server`. The recordings ran the same Caddyfile in a separate container beside the stack (on the stack's network, the data volume mounted read-only, loopback port 4329), removed afterwards; the stack's containers were not touched.
+- **2026-12-11T13:51+11:00, task 7:** The recording created only `bi04x-recording-51d508` records on the shared stack: category 126, location 11, Part 14 with an image, stock item 40 with attachment 15, and then created and deleted its own stock item 41, Part 15 and attachment 16 to record the deleted reads.
 
 ## Decisions made during implementation
 
@@ -54,6 +62,12 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T08:01+11:00, task 5:** Apply's profile check (`requireRunProfile`) and the effects source binding now accept a designated profile for a designated capability; both had required an owned profile.
 - **2026-12-11T08:01+11:00, task 5:** RED was confirmed per file before the code: the plan, transport and runner-config unit tests failed on the missing module and refusals, and `intake-server/tests/integration/pg/execution/fourth-effects.test.ts` on the missing module. The two preparation tests were written after the preparation change; the over-limit test was confirmed failing with the check disabled.
 
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** A writable local start designates the existing local target in place (the same retained namespace the read-only local profile uses), with the label "Local development InvenTree" and the gate `retained/gate`. Setup reads the writer token (`readLocalWriter`, the only reader of it) and writes it into `retained/runner.json` whole, mode 0600, on every writable start; a read-only start removes that file. `app.json` keeps a token-free `writer` block (state table). Once designated, a read-only start gives the API no deployment, so readiness reports `apply_target: none`.
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** One function, `operations/apply-target.ts`'s `applyTarget`, derives where approvals write from the API's deployment: readiness per request, connection status once per process.
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** Token confinement (7.4) is shown by `pg/dev-local-writer.test.ts` (app state has no token; only `runner.json`, mode 0600, holds the writer's and not the reader's), `dev-local-inventree.test.ts` (the read path never returns the writer token; app state with a token in its writer block is refused), and `dev-stack.test.cjs` (the API's target environment gains only the deployment ID). The browser bundle takes no environment value but `__APP_BUILD__` (`frontend/vite.config.ts`'s `define`; nothing reads a `VITE_` variable), and `runner.json` sits in the private development state directory, outside the workspace the Vite dev server serves. Setup prints no token, and designation refusals carry none (PR-B's tests).
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** The fake now replays task 7's proxy recordings for attachment and Part image downloads: any known token gets the bytes, no token or an unknown one the recorded 401, a missing file Caddy's empty 404. Its deleted-record reads replay `stock_read_deleted.json`, `part_read_deleted.json` and `attachment_read_deleted.json`.
+- **2026-12-11T13:51+11:00, task 7 (PR-F):** RED was confirmed before the code for the recorded downloads (`pg/inventree-1.5.0-fake.test.ts`, 2 failing on the missing `Content-Disposition`), `recordGone` (2 failing), the proxy compose and CLI (2), the contracts (2), the apply target (missing module), connection status (2), the four UI labels (6), the launcher settings (2), the runner start (2) and the writer block in app state (1). `readLocalWriter`, `ensureLocalWriter` and the readiness assertions were written before their tests ran, so their tests passed on first run.
+
 ## Open items
 
 - #592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
@@ -64,7 +78,9 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - `review/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
-- A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
+- A full "run stays queued" scenario test waits for a designated deployment that runs `/4`. `pnpm dev` can start one since task 7; task 8's local qualification owns the end-to-end run.
+- The shared local stack has not adopted the media proxy: the next `pnpm inventree:dev up` recreates `inventree-server` so `inventree-proxy` can take `127.0.0.1:4320`. Until then downloads on the stack still get 302, and a writable local run can't confirm attachments. Coordinate with other sessions before running it (task 8).
+- `tooling/deployment/README.md` still says no plan version selects a designated deployment's writes; `/4` does since PR-D. Task 9's documentation owns it.
 - A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"; task 8 decides whether an operator release is needed).
 - #632 (merged code): a `/3` Part attachment left unknown whose Part was deleted offers only a verification that can't succeed, and the run stays `recovery_required`. `/3` and `/4` datasheet fills, Part images and parameter fills (stage effects) do the same. Marked `TODO(#632)` in `part-attachment-apply.ts` and `stage-effects-apply.ts`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
