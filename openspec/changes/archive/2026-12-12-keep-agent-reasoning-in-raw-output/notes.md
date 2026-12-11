@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan merged in #738. PR-A (budgets) merged in #766. PR-B (readable reasoning) is in progress; PR-Z remains.
+The plan merged in #738. PR-A (budgets) merged in #766. PR-B (readable reasoning) merged in #770, closing #664, #665, #666, #429 and #430. PR-Z syncs the delta and archives the change.
 
 ## Changes to the plan
 
@@ -279,3 +279,24 @@ No blocking finding; the loop stops here. Three non-blocking test-coverage findi
 3. The quoted-reasoning property applies one threshold across four routes, so one route could regress to withholding.
 
 Open items: #720, #763, #764, #765, #769.
+
+CI on `33ca84762`: the Closing references check first failed because `tasks.md` spelled the five removed TODO markers literally; the task now names the issues without the marker syntax. Merged in #770.
+
+## Sync and archive (PR-Z)
+
+- `pnpm openspec:overlap --change keep-agent-reasoning-in-raw-output`: no conflicts. Six other active changes touch `processing-agent-sessions` (`agent-stage-inputs-outputs`, `catch-version-skew-early`, `explicit-agent-turn-state`, `match-with-examine`, `name-agent-failure-causes`, `push-agent-activity-live`); none modifies any of this delta's four requirements, so the sync order does not matter.
+- The four MODIFIED requirements replace the main spec's whole; none drops a scenario the main spec had. `openspec validate --specs`: 38 passed. Its two "very long requirement" warnings are this delta's capture and redaction requirements, as the plan wrote them; four other requirements on main already exceed the same length.
+
+- `capture-agent-raw-output` is still active (its real-VM task waits on a go-ahead), and its delta had carried the four requirements this change modifies. After the sync its overlap check reported its ADDED "VM turns carry their raw output" as differing from the main spec, so its delta now carries the synced text of all four, and its notes say why. Its overlap check reads 15 operations already applied, with no conflicts.
+- Task 4.6's box is checked in the PR's last commit, after review and CI on the commit before it, since the archive's acceptance allows no unchecked box.
+
+## Open items
+
+All in merged code, as known issues:
+
+- #720: raw output's final Claude token read never sees a token saved during the turn.
+- #763: the VM trailer tests don't send a recorder-built record, or a new record to an old receiver.
+- #764: the stderr marker can count more bytes omitted than the CLI printed.
+- #765: raw output checks stderr lines it then discards.
+- #769: some fragment markers and per-route kept reasoning are not pinned by tests.
+

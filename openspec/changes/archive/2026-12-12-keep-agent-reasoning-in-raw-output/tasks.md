@@ -66,7 +66,7 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - [x] 2.6 Repeat task 1.2's two measurements on PR-B's final head and record them in `notes.md`; the gate is task 1.6's, and missing it stops the PR for Mitch's decision.
 - [x] 2.7 Run intake typecheck, `pnpm test:intake`, `pnpm lint:readability`, `pnpm test:known-issues`, and the changed process files.
 - [x] 2.8 Check PR-B's rows of the design's acceptance matrix the same way, and work through the non-blocking plan-review items in `notes.md` that touch PR-B.
-- [ ] 2.9 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge with `Fixes #664`, `Fixes #665`, `Fixes #666`, `Fixes #429` and `Fixes #430`.
+- [x] 2.9 Independent review of the exact PR head until a round finds nothing blocking; CI green; merge with `Fixes #664`, `Fixes #665`, `Fixes #666`, `Fixes #429` and `Fixes #430`.
 
 ## 3. Docs
 
@@ -87,9 +87,9 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 - Prerequisites: PR-A and PR-B merged.
 - Acceptance: `openspec validate --specs` passes, and the archived `tasks.md` has no unchecked box.
 
-- [ ] 4.1 Reconcile `tasks.md`: check each line whose action was done; finish or ask about any that was not.
-- [ ] 4.2 Run `pnpm openspec:overlap --change keep-agent-reasoning-in-raw-output`.
-- [ ] 4.3 Sync the delta into the main specs and run `openspec validate --specs`.
-- [ ] 4.4 Record the final open items in `notes.md`.
-- [ ] 4.5 Archive the change and update BI-058's link to the archive.
+- [x] 4.1 Reconcile `tasks.md`: check each line whose action was done; finish or ask about any that was not.
+- [x] 4.2 Run `pnpm openspec:overlap --change keep-agent-reasoning-in-raw-output`.
+- [x] 4.3 Sync the delta into the main specs and run `openspec validate --specs`.
+- [x] 4.4 Record the final open items in `notes.md`.
+- [x] 4.5 Archive the change and update BI-058's link to the archive.
 - [ ] 4.6 Review, CI green, merge.

@@ -2,19 +2,49 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record: at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or stdout refusal; refused stderr is counted in the totals only. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL only mark the record incomplete; a turn whose finalization fails or misses its wait SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
+For each provider turn that starts a CLI and whose settlement finalizes its capture ("Raw output is stored at settlement and kept 14 days" says when), the app SHALL build a raw output record: at most 64 KiB of stdout's opening lines and 512 KiB of its newest, with one marker between them giving the lines and bytes left out; the last 64 KiB of the stderr it kept; totals; a marker for each stdout refusal; and a marker wherever text is cut or kept only as its size. The opening lines are chosen while the CLI runs, as those whose sizes as captured fit 64 KiB together, a line over the 1 MiB step limit counting as its size marker; once the record is built, the ones that fit 64 KiB stay in the head, the first cut with a marker if it alone does not, and the rest become candidates for the newest lines. The head, tail and stderr budgets SHALL count the kept text as the bytes it adds to the stored record, its JSON-escaped UTF-8 length, after the last check and with every marker, so a record's stored size is bounded whatever its text; the live head counts bytes as captured. Stderr SHALL be kept only until the child refuses output (it fails, or stderr passes 128 KiB) or the capture cutoff passes; stderr read after that is counted in the totals only. When the turn ends the child early (an adapter refusal reaps it), stderr the child prints while it exits is still captured, and a secret it cuts off partway is cut, not kept. A turn SHALL have no record when its CLI fails to spawn, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL leave a record marked incomplete that keeps its totals, keeps the stdout lines captured before the failure only as size markers, and keeps nothing read after it; a turn whose finalization fails, misses its wait or reaches the capture cutoff SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
 
 #### Scenario: No record without a confirmed start or capture time
 
-- **GIVEN** a Codex VM turn whose launch wrapper starts but whose CLI never writes stdout, and a VM turn whose capture cutoff has passed, or was never sent by an older coordinator, when its CLI closes
+- **GIVEN** a turn whose CLI fails to spawn, and a VM turn whose capture cutoff has passed, or was never sent by an older coordinator, when its CLI closes
 - **WHEN** each turn settles
 - **THEN** each keeps its existing outcome and has no record.
 
+#### Scenario: A CLI that starts but prints nothing
+
+- **GIVEN** a Codex VM turn on an API key whose CLI spawns but writes no stdout before it fails
+- **WHEN** the turn settles
+- **THEN** it keeps its existing outcome, and its record holds no stdout text and totals of zero stdout lines.
+
 #### Scenario: A long turn keeps its start and end
 
-- **GIVEN** a Claude VM tool turn, under the tool-session output limits, that prints 3 MiB of stdout in 4,000 lines and then fails
+- **GIVEN** a Claude VM tool turn, under the tool-session output limits, whose stdout is 3 MiB in 4,000 lines of plain tool output text, which no rule shortens, and which then fails
 - **WHEN** its raw output record is read
-- **THEN** stdout holds the turn's first lines up to 32 KiB and its last lines up to 224 KiB, with a marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
+- **THEN** stdout holds the turn's first lines up to 64 KiB and its last lines up to 512 KiB, with one marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
+
+#### Scenario: A first line larger than the head
+
+- **GIVEN** a host turn whose first stdout line is 70 KiB, followed by more short lines of tool output text than the 512 KiB tail holds once rendered
+- **WHEN** its raw output record is read
+- **THEN** stdout has no opening lines and starts with the marker giving the lines and bytes left out, followed by the newest lines.
+
+#### Scenario: An oversized frame at the start
+
+- **GIVEN** a Claude VM tool turn whose first stdout line is a 1.5 MiB image echo, followed by short lines
+- **WHEN** its raw output record is read
+- **THEN** stdout opens with that line's size marker and keeps the short lines after it in the head, as far as they fit.
+
+#### Scenario: Escaped text is counted as stored
+
+- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not
+- **WHEN** its raw output record is stored
+- **THEN** the tail keeps exactly the newest lines whose stored form fits 512 KiB less the 256 bytes it keeps for its markers, by number, and the stored stdout is at most 576 KiB.
+
+#### Scenario: Stdout that spends the work budget
+
+- **GIVEN** a Claude VM tool turn whose newest stdout lines are a dozen 900 KiB image echoes, and whose stderr is numbered plain-text lines that stay over 64 KiB after redaction
+- **WHEN** its raw output record is read
+- **THEN** stderr holds its newest lines with a marker giving the bytes left out, the two together within 64 KiB, however much work the stdout lines took.
 
 #### Scenario: Output the child refuses
 
@@ -30,31 +60,31 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 #### Scenario: Unterminated last line
 
-- **GIVEN** a turn whose CLI exits after printing a last line with no newline
+- **GIVEN** a turn that has not failed whose CLI exits after printing a last line with no newline
 - **WHEN** the turn ends however `AgentChild` reports it
 - **THEN** the record holds a marker giving the unterminated line's size, and the turn's outcome is the same as without capture.
 
 #### Scenario: Capture fails
 
-- **GIVEN** a turn whose capture throws while handling a line
+- **GIVEN** a turn whose capture throws while handling a line, and whose CLI then prints more stdout and stderr
 - **WHEN** the turn finishes
-- **THEN** the turn settles as it would have without capture, and its record keeps its totals, with the stdout lines captured before the error kept only as size markers, and is marked incomplete.
+- **THEN** the turn settles as it would have without capture, and its record is marked incomplete and keeps its totals, with the stdout lines captured before the error kept only as size markers and nothing from the output printed after it.
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and encrypted reasoning with placeholders, and SHALL keep the provider's readable reasoning as text, wherever it appears. In stdout, the app SHALL look for JSON printed inside a string with a bounded scan for balanced candidates, parse each candidate up to four levels deep, redact its strings the same way and re-serialize it if anything in it changed; JSON nested deeper is redacted as text. A string whose candidates exceed the scan's restart, attempt or size limits, or whose candidate the remaining work budget can't parse or re-serialize, keeps only its size, and the frame's other values are kept; a frame whose walk itself the work budget refuses keeps only its size as a whole ("A line that can't be inspected safely"). Stderr is redacted as text and not searched for JSON. The app SHALL also keep streamed fragments in the provider's own stream events and any string over 256 KiB only as their size, cut control replies to the fields the recorder reviews, show home directories as `~`, and keep strings with their `\uXXXX` and `\/` escapes undone. Streamed fragments are Claude text, thinking and tool-input deltas, and Codex agent message, plan, reasoning, command output and file change deltas; the completed item carries the whole text. Encrypted reasoning is a Claude thinking block's `signature`, a `redacted_thinking` block's `data` and a `signature_delta`'s `signature`, where Claude's protocol carries reasoning: an `assistant` message's `message.content[]`, and a `stream_event`'s `event.content_block` on `content_block_start` and `event.delta` on `content_block_delta`; each SHALL become a marker giving its size. Codex app-server reasoning items carry no encrypted reasoning; Codex's raw response notifications, which the app does not request, are an unrecognized layout. The same shapes anywhere else, such as a tool result or a tool call's input, are ordinary text. Secrets SHALL be matched by exact value (plain, JSON-escaped and with escapes undone), by the `sk-` pattern (`sk-` followed by 16 or more letters, digits, `_` or `-`, wherever it starts, so a word that happens to contain one is redacted too), and by `Bearer` and JSON Web Token patterns. Base64 data is a run of 2,048 or more base64 or base64url characters with no break in it. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. A kept line that still holds a 10-character piece of a known value outside a key's public prefix, or a credential pattern, in any form the recorder reads SHALL keep only its size. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
 
 #### Scenario: A Bearer word is redacted with everything in its reach
 
 - **GIVEN** a turn whose output prints `Bearer`, in any letter case, followed by colour codes, escapes or other formatting and then a token not known to the app
 - **WHEN** its raw output record is read
-- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to, through to the next whitespace, are replaced by one placeholder, however many layers of JSON escaping the formatting is behind, and no `bearer` remains in the record.
+- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to, through to the next whitespace, are replaced by one placeholder; a string escaped more than four layers deep is kept only as its size, and past 32 layers of quoting everything from the word on is dropped; no `bearer` remains in the record.
 
 #### Scenario: Secrets and images are redacted
 
-- **GIVEN** a turn whose stdout echoes an image as base64, includes a `thinking` block, and prints the session capability, and whose stderr prints a `Bearer` header
+- **GIVEN** a turn whose stdout echoes an image as base64, includes a `thinking` block with its signature, and prints the session capability, and whose stderr prints a `Bearer` header
 - **WHEN** its raw output record is read
-- **THEN** the image data, the thinking text and the capability are each replaced by a placeholder, the `Bearer` word and its value are replaced by one placeholder, and the rest of each line beyond that reach is kept.
+- **THEN** the image data, the signature and the capability are each replaced by a placeholder, the `Bearer` word and its value are replaced by one placeholder, the thinking text is kept, and the rest of each line beyond that reach is kept, with the changes this requirement lists.
 
 #### Scenario: Secret-named environment values
 
@@ -62,17 +92,41 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 - **WHEN** its raw output record is read
 - **THEN** the value is replaced by a placeholder naming the variable.
 
+#### Scenario: Claude reasoning
+
+- **GIVEN** a Claude turn on an API key whose stdout includes a `thinking` block with its signature, a `redacted_thinking` block, and stream events carrying `thinking_delta` and `signature_delta`
+- **WHEN** its raw output record is read
+- **THEN** the thinking text is kept, the signature, the redacted data and the signature delta are each replaced by a marker giving their size, and each thinking delta is kept only as its size.
+
 #### Scenario: Codex reasoning
 
-- **GIVEN** a Codex turn on an API key whose app-server notifications include reasoning items and reasoning delta events
+- **GIVEN** a Codex turn on an API key whose app-server item notifications, and the turn notifications that carry those items, include a reasoning item with `summary` and `content` strings, and whose `item/reasoning/summaryTextDelta` and `item/reasoning/textDelta` notifications carry deltas
 - **WHEN** its raw output record is read
-- **THEN** the reasoning text is replaced by a placeholder and each item's type and ID are kept.
+- **THEN** the summary and content text is kept, each delta is kept only as its size, and each item's type and ID are kept.
+
+#### Scenario: Secrets inside reasoning
+
+- **GIVEN** a turn whose `thinking` text and a Codex reasoning summary each quote a known secret value and a `Bearer` token
+- **WHEN** its raw output record is read
+- **THEN** the value and the `Bearer` word with its reach are each replaced by a placeholder, and the rest of the reasoning is kept.
+
+#### Scenario: A secret inside nested JSON
+
+- **GIVEN** a tool that prints JSON holding another JSON document as a string, two and three levels deep, whose innermost value is a known secret containing `"` and `\`, beside an ordinary field
+- **WHEN** its raw output record is read
+- **THEN** each copy of the secret is replaced by a placeholder and the ordinary field is kept; the same holds for a `Bearer` token, whose placeholder stays inside its own string, and for a base64 image whose `/` characters are escaped at each level.
+
+#### Scenario: A reasoning-shaped tool result
+
+- **GIVEN** a Codex turn whose MCP tool returns a structured result holding an object with `type` `reasoning` and an `encrypted_content` string, a Claude tool call whose input holds a `redacted_thinking`-shaped object, and a real Claude `redacted_thinking` block
+- **WHEN** its raw output record is read
+- **THEN** the tool result's and the tool input's strings are kept, and only the real block's data is replaced by a marker giving its size; a `thinking_delta`-shaped object inside a tool result likewise keeps its text.
 
 #### Scenario: A quoted Codex rollout
 
 - **GIVEN** a turn whose reply or tool output quotes lines of a Codex rollout file holding `agent_reasoning` or `agent_reasoning_raw_content` events, their deltas, a `Reasoning` turn item with `summary_text` and `raw_content`, or a `reasoning` item with its summary and content parts
 - **WHEN** its raw output record is read
-- **THEN** none of that reasoning text is kept, whatever order the line's keys are in: a line that parses keeps everything but its reasoning, and a line cut short inside its reasoning keeps only the tool output's size.
+- **THEN** those lines are kept as the reply or tool output they appear in, cut short or not, with the changes this requirement lists.
 
 #### Scenario: A line that can't be inspected safely
 
@@ -94,25 +148,25 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: Tool output is kept as tool output
 
-- **GIVEN** a tool result whose text is an ordinary file's contents
+- **GIVEN** a tool result whose text is an ordinary file's contents, including JSON cut short partway through
 - **WHEN** it is captured
-- **THEN** the text is kept after secret and base64 redaction.
+- **THEN** the text is kept, with the changes this requirement lists.
 
 #### Scenario: Reasoning inside tool output
 
 - **GIVEN** a Claude VM tool turn whose shell tool prints lines of the agent's own transcript containing `thinking` blocks, and another tool result holding a file with JSON shaped like a reasoning block
 - **WHEN** they are captured
-- **THEN** in both, each reasoning block is replaced by a placeholder and the rest of the tool output is kept.
+- **THEN** in both, the reasoning is kept as tool output, with the changes this requirement lists; a signature in it is kept unless it is a base64 run of 2,048 characters or more.
 
 #### Scenario: Plain-text transcript excerpt in tool output
 
 - **GIVEN** a Claude VM tool turn whose shell tool prints a reasoning passage from the agent's transcript as plain text, without its JSON wrapper
 - **WHEN** it is captured
-- **THEN** the text is kept after secret and base64 redaction, as the documented limit of reasoning redaction.
+- **THEN** the text is kept, with the changes this requirement lists.
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the environment token and every token read from the credential store at turn start and at finalization, as well as every `sk-ant-` token by pattern. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the turn's token, from its environment and from the token version mounted for the turn (read at turn start and again at finalization), and every `sk-ant-` token by pattern; the pattern is what covers a token saved during the turn. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
@@ -122,13 +176,13 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 #### Scenario: Claude token saved during a turn
 
-- **GIVEN** a Claude VM tool turn during which the operator saves two new tokens one after the other, and a tool that prints each token it can read
+- **GIVEN** a Claude VM tool turn during which the operator saves two new `sk-ant-` tokens one after the other, and a tool that prints each token it can read
 - **WHEN** the record is finalized, stored and read
 - **THEN** none of the three tokens appears in the worker frame, the stored row or the read response.
 
 #### Scenario: The credential store can't be read at the end
 
-- **GIVEN** a Claude VM tool turn whose credential store read throws, and another whose read stalls, when the record is finalized
+- **GIVEN** a Claude VM tool turn whose credential store read throws, and another whose read stalls, when the record is finalized well before the capture cutoff
 - **WHEN** the turn finishes, and in a second case fails
 - **THEN** each turn settles as it would have, and its record is redacted with the tokens already known and the patterns, and marked incomplete.
 
@@ -140,7 +194,7 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 ### Requirement: VM turns carry their raw output
 
-A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on both VM routes, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms for the trailing frame and SHALL drop a late, invalid or oversized record. A journal-recovered turn, or one whose connection is lost or cancelled before its final frame, SHALL have no record.
+A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on both VM routes, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms, and never past the capture cutoff, for the trailing frame, and SHALL drop a late, unreadable, invalid or oversized record, or one with text on a route that keeps none. A record's budgets SHALL keep its serialized size within the 4 MiB frame limit whatever its text. In the scenarios below, a record retained is one that arrived within the wait and that storage accepted. A journal-recovered turn SHALL have no record, nor SHALL a turn whose connection either side closes, or that is lost or cancelled, before the receiver reads its final frame, including a turn the coordinator fails after dispatch.
 
 #### Scenario: A failed VM tool turn
 
@@ -153,6 +207,12 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 - **GIVEN** a VM turn that runs on the guest without a tool worker and finishes
 - **WHEN** the coordinator settles it
 - **THEN** its record is retained.
+
+#### Scenario: A record at every limit
+
+- **GIVEN** a Claude VM tool turn whose stdout head, stdout tail and stderr are each filled to their budget with control characters
+- **WHEN** the tool worker sends the turn's outcome and record
+- **THEN** the record fits the frame and, when it arrives within the receivers' wait, is retained.
 
 #### Scenario: A record that would break the frame
 
@@ -168,9 +228,15 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 #### Scenario: Mixed versions
 
-- **GIVEN** a guest built before this change with a new coordinator, or a new guest with a coordinator built before it
+- **GIVEN** a guest built before raw output capture with a new coordinator, or a new guest with a coordinator built before it
 - **WHEN** one of its turns finishes or fails
 - **THEN** the turn settles as before, and the turn shows no saved output.
+
+#### Scenario: Guest and coordinator with different budgets
+
+- **GIVEN** a guest whose record uses the 512 KiB tail, sent to a coordinator that still checks stdout at 256 KiB, and a guest with the 256 KiB tail sent to a coordinator with the new budgets
+- **WHEN** each turn finishes
+- **THEN** the first record is dropped if its stdout passes the older limit and retained otherwise, the second is retained whatever its text, and each turn settles from its terminal frame.
 
 #### Scenario: Cancelled VM turn
 

@@ -1092,3 +1092,8 @@ PR-F review round 12 (GPT-6.2 Sol, at `170e849ab`): one P3, fixed, and one filed
 Rounds 5 to 12 have each found one or two new places where the synced spec's capture and redaction text (written and reviewed in PR-A to PR-E, synced here) says slightly more or less than the recorder does. Each is a P3 with no runtime effect. Raised with Mitch whether to stop the loop here.
 
 Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. Every blocking finding since round 5 was a P3 mismatch in the capture and redaction text written in PR-A to PR-E, never a runtime problem. The follow-up change that keeps reasoning rewrites those requirements, and starts with a full audit of them against the recorder.
+
+## Requirements superseded by keep-agent-reasoning-in-raw-output (2026-12-12)
+
+`keep-agent-reasoning-in-raw-output` modified four of this change's synced requirements ("Raw provider output is captured per turn", "Raw output is redacted where the CLI runs", "Provider credentials never enter raw output", "VM turns carry their raw output") and synced them when it archived. This change's delta now carries the same text, so the overlap check still reads it as already applied and its archive changes nothing in the main spec.
+
