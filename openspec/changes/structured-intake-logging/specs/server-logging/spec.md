@@ -46,7 +46,7 @@ A record SHALL carry only the fields its event declares, each a string, number, 
 
 - **GIVEN** code that passes a defined field its event does not declare
 - **WHEN** the record is written
-- **THEN** typechecking refuses it when it is written in an inline object literal, and at runtime the field is dropped and the record carries `dropped_fields: 1`
+- **THEN** at runtime the field is dropped and the record carries `dropped_fields: 1`; the runtime allowlist is authoritative, and typechecking catches only an extra field written explicitly in an object literal for an event that declares fields
 
 ### Requirement: Error records carry full detail
 

@@ -651,7 +651,7 @@ The sweep checked every comment and doc claim the change adds or edits, as round
 
 1. Request records: "every request gets a record" now says one terminal classification per request that reaches `onRequest`, written subject to level, with the drain-time 503 named (proposal, design, the spec requirement, the recorder and log-controller comments).
 2. `request_failed` follows an *attempted* `internal_error` answer and uses the ID that response would carry (spec, task 3).
-3. WebSocket boundaries: handoff is marked just before the plugin hijacks the reply; a malformed handshake's refusal is written by `ws` to the socket, unseen by the recorder; the plugin answers a HEAD. The duplicate post-handoff text is one statement naming `accepted()` and the socket's `close`.
+3. WebSocket boundaries: handoff is marked just before the plugin hijacks the reply; a malformed handshake's refusal is written by `ws` to the socket, unseen by the recorder; the plugin answers a HEAD. The post-handoff text (round 16) is one statement naming `accepted()` and the socket's `close`, and the hooks' calls are written as the code makes them.
 4. Whole-line writing holds while the sink stays writable, retrying `EAGAIN` without a deadline; one logger's records are not interleaved, not unrelated writers' (design, `writeWhole`).
 5. The field allowlist: TypeScript refuses an undeclared field only in an inline literal; undefined fields are omitted uncounted; `level` is an override (spec, catalogue, `WriteOptions`).
 6. Record caps: clipped values keep their limit plus the marker; step 4 keeps bindings; the fallback keeps `type` and `code`; the cap assumes short role and event names; VM relay framing is task 5 (PR-C); non-error values and `[unprintable value]` are described.
@@ -662,9 +662,23 @@ The sweep checked every comment and doc claim the change adds or edits, as round
 11. Level forwarding is tested in separate pieces; readiness matches the `"web_ready"` substring in both launchers.
 12. Match: scan recovery can come from an empty pass; drift searches are enqueued; the observer reports each attempted request (`lotId`, logged as `lot_id`); a failed backoff save ends the pass; a missing row counts as settled with no outcome.
 13. Catch audit: the header probe reads status and content type; Capture's answer is the refusal envelope; the Settings wrapper covers removal; a refusal can be an issue in a successful answer; a deliberately silent class; the audit listing is pinned to b0f4ff2ca.
-14. Startup: the guarded block's catch wraps, earlier failures are recorded unwrapped, within the record caps; the migration test checks the event name and absence of the key and full URL; task 3.5 scans the restarted child's stderr and the password alone; task 3.6 names the record's fields.
+14. Startup: the guarded block's catch wraps in `WebStartupRefused`, earlier failures reach the logger without it (which records them as `UnexpectedError` with the original as cause, round 16), within the record caps; the migration test checks the event name and absence of the key and full URL; task 3.5 scans the restarted child's stderr and the password alone; task 3.6 names the record's fields.
 15. Error classes: 34 at delivery, not 32; the guard checks direct `class … extends Error` other than `IntakeError`; the abstract `code` guarantees a string, and the snake_case literal is a convention.
 
 Non-blocking, fixed (small): a non-OK capture or catalogue answer whose body had already failed let the cancel rejection replace the HTTP refusal. The three cancels are now best-effort, as the probe's are. Regression in `capture-read.test.ts`: an errored 502 body keeps `context.status: 502` in `inventory_read_failed`. Control: an awaited cancel fails it.
 
 Adversarial pass (by hand): every change is text, except the three best-effort cancels. A cancel cannot change an answer already refused, and the same pattern is in `credential-routes.ts` and `header/connection.ts`. A search (`rg -n "await response\.body\??\.cancel\(\)$" src`) found ten more. Seven in task 3's directories had the same defect and are now best-effort too: `header/connection.ts` (two), `inventory/transport.ts` (the redirect refusal), `records/existing.ts` (three) and `capture/catalogue.ts` (`exactId`'s 404). `inventory/match-reads.ts` already wraps its cancel in a catch. The two in `agents/model-catalog/readers.ts` belong to task 5 (PR-C), whose catch audit covers them. Capture, catalogue, records-existing, transport and header-route tests pass (58 and the header file).
+
+## 2026-12-11 — PR-A review round 16 (GPT-6.2 Sol, at 46780c960): 7 blocking, all documentation
+
+Round 15's other fixes and the best-effort cancels were confirmed. The seven remaining mismatches, all fixed:
+
+1. The proposal and `SilentLogController`'s comment now use the spec's wording: requests that reach `onRequest`, written subject to level, and `request_failed` per attempted 500 under the ID that response would carry.
+2. The post-handoff lists were duplicated; there is now one paragraph. The hooks' calls are written as the code makes them (`requestRecorder(request)?.markUpgradeCandidate()`, `?.handedOff()`).
+3. The field-allowlist scenario and catalogue comment say the runtime allowlist is authoritative; TypeScript catches only an extra field written in an object literal for an event that declares fields.
+4. The credential guard is described as a literal-text check with its exact exclusions (`redaction/secrets.ts` and four named files); registration of a new credential reader is still a review rule.
+5. The launcher's current framing limit is 65,536 UTF-16 code units, not bytes; the 1 MiB byte cap and discard are task 6 (PR-D).
+6. The generator's populations are stated separately: registered values in five encodings, shape plants in three, and `ready` registered but never planted.
+7. An early startup failure reaches the logger without `WebStartupRefused`, and the logger records it as `UnexpectedError` with the original as its cause.
+
+Adversarial pass (by hand): text only; each claim was rechecked against the cited code (the hooks' calls, `SECRET_SITES_PENDING`, `ENCODINGS` and the plant cases, `createLineWriter`'s `pending.length`).

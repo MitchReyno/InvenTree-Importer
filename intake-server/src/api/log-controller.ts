@@ -1,9 +1,10 @@
 import { LogController } from 'fastify'
 
 /**
- * Fastify's own request log lines, switched off: the request recorder decides the one terminal
- * record each request gets, and the error handler writes `request_failed`. Every method writes nothing,
- * including `serviceUnavailable`, so nothing competes with them.
+ * Fastify's own request log lines, switched off: the request recorder classifies each request that
+ * reaches `onRequest` once, written subject to its level, and the error handler writes
+ * `request_failed` for each attempted 500. Every method writes nothing, including
+ * `serviceUnavailable`, so nothing competes with them.
  */
 export class SilentLogController extends LogController {
   override incomingRequest() {}

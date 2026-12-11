@@ -26,9 +26,10 @@ const requestFields = {
 const frameworkFields = { message: 'string', error: 'error', request_id: 'string' } as const
 
 /**
- * Every event written through the event log, with its level and fields. TypeScript refuses an
- * undeclared field in an inline object literal, but not one passed in a variable or for an event
- * that declares no fields; at runtime the writer drops any undeclared defined field and counts it.
+ * Every event written through the event log, with its level and fields. The runtime allowlist is
+ * authoritative: the writer drops any undeclared defined field and counts it. TypeScript's
+ * excess-property check only catches an extra field written in an object literal for an event
+ * that declares fields.
  */
 export const CATALOGUE = {
   framework_debug: { level: 'debug', fields: frameworkFields },
