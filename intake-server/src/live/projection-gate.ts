@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** The `application_name` of the projection pool's session, so operators can tell it apart. */
 export const LIVE_PROJECTION_APPLICATION = 'intake-live-projection'
@@ -14,9 +15,11 @@ export const PROJECTION_DEADLINE_MS = 5_000
 export const CANCEL_SETTLE_MS = 1_000
 
 /** Why a pass stopped before finishing: its socket closed, or it missed its deadline. */
-export class ProjectionAborted extends Error {
+export class ProjectionAborted extends IntakeError {
+  readonly code = 'projection_aborted'
+
   constructor(readonly reason: 'closed' | 'deadline') {
-    super(`projection_${reason}`)
+    super(`projection_${reason}`, { context: { reason } })
   }
 }
 

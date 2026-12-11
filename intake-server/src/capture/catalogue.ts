@@ -13,6 +13,7 @@ import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
 import { readBoundedBody } from './bounded-body.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { fail } from './model.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export type { ListOperation }
 
@@ -49,7 +50,9 @@ const NUMERIC_ID = /^[1-9][0-9]{0,18}$/
 const TEXT_MAX_CHARACTERS = 2048
 
 /** Raised for any target response that is not exactly the admitted shape. */
-class InvalidCatalogueResponse extends Error {
+class InvalidCatalogueResponse extends IntakeError {
+  readonly code = 'catalogue_response_invalid'
+
   constructor() {
     super('catalogue_response_invalid')
   }

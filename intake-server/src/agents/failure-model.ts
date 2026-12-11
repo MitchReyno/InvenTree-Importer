@@ -8,6 +8,7 @@ import {
   continuationAdvice,
   type SessionContinuationDto,
 } from '@invimport/contracts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 type Category = SessionFailureDto['category']
 /** Typed into the contracts' code list, so a code the summaries can't name doesn't compile. */
@@ -145,7 +146,7 @@ export function retainedProviderError(
   })
 }
 
-export class NativeSessionError extends Error {
+export class NativeSessionError extends IntakeError {
   /** The provider's own error kind, when a turn failed with one. */
   readonly providerError?: ProviderErrorDto
 

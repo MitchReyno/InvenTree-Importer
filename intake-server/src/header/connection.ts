@@ -2,6 +2,7 @@ import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/con
 import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
 import type { DevConfig } from '#/config.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'>
 type Observation = ConnectionStatusDto['target']
@@ -13,7 +14,9 @@ const DEADLINE_MS = CONNECTION_PROBE_TIMEOUT_MS
 const VERSION_BODY_MAX_BYTES = 16 * 1024
 const VERSION_PATTERN = /^[ -~]{1,64}$/
 
-class ProbeTimeout extends Error {}
+class ProbeTimeout extends IntakeError {
+  readonly code = 'probe_timeout'
+}
 
 export function observationFreshness(
   observedAt: number | null,

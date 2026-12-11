@@ -21,6 +21,7 @@ import {
   runRetirements,
 } from './schema.ts'
 import { executorTransaction } from './transaction.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /**
  * The effects cutover moves a target's writes from its earlier deployments to one
@@ -42,7 +43,7 @@ export interface CutoverBlocker {
   reason: CutoverBlockerReason
 }
 
-export class CutoverBlockedError extends Error {
+export class CutoverBlockedError extends IntakeError {
   readonly code = 'cutover_blocked'
 
   constructor(readonly blockers: CutoverBlocker[]) {

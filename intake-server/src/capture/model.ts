@@ -1,10 +1,11 @@
 import type { DevConfig } from '#/config.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /**
  * A refusal with a stable public code; routes publish it without a stack or cause. `fields` names
  * the stock fields a `stock_field_changed` refusal is about.
  */
-export class CaptureError extends Error {
+export class CaptureError extends IntakeError {
   constructor(
     public readonly statusCode: number,
     public readonly code: string,

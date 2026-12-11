@@ -17,6 +17,7 @@ import {
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { InventoryCredentialReplace, MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import type { SavedCredential } from './credential.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** The saved read token with the target it was checked against, alone in its file. */
 export const CREDENTIAL_FILE = 'inventory-read-token'
@@ -49,7 +50,7 @@ export type SecretStoreFailure =
   /** Another running server already owns this store. */
   | 'secret_store_in_use'
 
-export class SecretStoreError extends Error {
+export class SecretStoreError extends IntakeError {
   readonly code: SecretStoreFailure
 
   constructor(code: SecretStoreFailure, options?: ErrorOptions) {

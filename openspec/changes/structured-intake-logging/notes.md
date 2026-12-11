@@ -311,3 +311,28 @@ Six Important findings and one Minor; no Critical. All held against the code and
 ## 2026-12-11T18:50+11:00 — Plan review stopped (decision by Mitch)
 
 After round 10 the loop was reported as not converging: every round from 6 to 10 found about six Important findings and none Critical, each a narrower case of Rules 1 or 2. Mitch chose to stop plan review and apply the delivery review bar now in the design's "Risks and open decisions": in delivery PRs, a Rule 1 or 2 edge case blocks only on an ordinary path, and rarer cases are fixed where cheap or recorded as Low known issues once merged. No round 11 was run, so the round 10 fixes in `3cd905d51` have not been reviewed again.
+
+## 2026-12-11 — PR-A, task 1: the logging layer
+
+Built on `feat/structured-intake-logging-core`. Departures from the plan:
+
+- **#534 was already fixed.** [#601](https://github.com/MitchReyno/InvenTree-Importer/pull/601) closed it in the capture redactor before delivery began, so PR-A does not say `Fixes #534`. Setting the issue's status to In progress reopened it; it was set back to Done.
+- **34 error classes, not 32.** Two were added on `main` after the plan. Private classes can't be constructed from a test, so the per-class code test covers the 24 exported ones. The abstract `code` makes TypeScript refuse any class, private or not, that has none.
+- **`SyntheticRefusal`** kept its optional tool error under a new name, `toolError`, and its `code` is its refusal name. Its two checks in `synthetic-turn.ts` read `toolError`.
+- **A separate logging redactor.** The capture `Redactor` returns the decoded form, but the logging policy must replace spans in the original text. So `src/redaction/log-redaction.ts` is its own class, reusing the moved engine's `quotingUndone` (now exported), `startOf` and `jwtSpans`. The capture policy is unchanged.
+- **The secret registry is process-wide.** The design says helpers such as `generatePassword()` register with "the process's redactor" and take no redactor argument. So `src/redaction/secrets.ts` holds one module-level redactor, documented as deliberate: a credential is a fact about the process, as its environment is. Tests pass their own `LogRedactor`.
+- **Record cap step 1** drops every cause's stack at once rather than deepest first. The steps that follow are as designed.
+- **The URL-password pattern** first restarted at every letter of a long run, so one 16 KB value took minutes. The scheme is now anchored to the start of a word and at most 32 characters, and a 65 KB value redacts in under 20 ms.
+
+Checks:
+
+| Check | Result |
+| --- | --- |
+| `tests/event-log.test.ts` (26 tests) | Passed |
+| `tests/log-redaction-property.test.ts` (300 seeds) | Passed; with redaction switched off in `log.ts`, it fails at seed 1 |
+| `tests/process/log-writing.test.ts`: whole lines through a 3-second stalled pipe (1.8 MB), with and without a non-blocking fd; records before `process.exit` and an uncaught throw | Passed; with `EAGAIN` treated as fatal, the non-blocking case fails |
+| `tests/pg/log-error-record.test.ts` against the test server | Passed |
+| Raw-output, guest-bundle and build-guest tests after the move | 115 passed |
+| `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm format` | Passed |
+
+A Node detail found while testing: a child that exits while its paused stdio stream has no reader has that data discarded by Node. The process test therefore writes far more than a pipe holds, so the child must wait for its reader.

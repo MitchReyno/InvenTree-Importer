@@ -1,0 +1,83 @@
+/** Log levels, lowest first. */
+export const LEVELS = ['debug', 'info', 'warn', 'error'] as const
+export type Level = (typeof LEVELS)[number]
+
+/** What a declared field may hold; `error` values pass through `errorRecord`. */
+export type FieldKind = 'string' | 'number' | 'boolean' | 'error'
+
+export interface EventSpec {
+  level: Level
+  /** Lifecycle events are written whatever the configured minimum level. */
+  always?: boolean
+  fields: Readonly<Record<string, FieldKind>>
+}
+
+/** Fields a child logger may bind to every record it writes. */
+export const BINDINGS = ['request_id', 'batch_id', 'lot_id', 'session_id', 'job_id'] as const
+export type Binding = (typeof BINDINGS)[number]
+
+const requestFields = {
+  request_id: 'string',
+  method: 'string',
+  route: 'string',
+  duration_ms: 'number',
+} as const
+
+const frameworkFields = { message: 'string', error: 'error', request_id: 'string' } as const
+
+/**
+ * Every event an intake-server process logs, with its level and fields. A writer names the event
+ * and passes only fields declared here; TypeScript checks them, and the writer drops any other.
+ */
+export const CATALOGUE = {
+  framework_debug: { level: 'debug', fields: frameworkFields },
+  framework_info: { level: 'info', fields: frameworkFields },
+  framework_warn: { level: 'warn', fields: frameworkFields },
+  framework_error: { level: 'error', fields: frameworkFields },
+
+  request_completed: {
+    level: 'info',
+    fields: { ...requestFields, status: 'number', upgrade_refused: 'boolean' },
+  },
+  request_aborted: { level: 'info', fields: requestFields },
+  request_failed: { level: 'error', fields: { ...requestFields, error: 'error' } },
+
+  web_draining: { level: 'info', always: true, fields: {} },
+  web_startup_refused: { level: 'error', always: true, fields: { code: 'string', error: 'error' } },
+  target_health: { level: 'info', fields: { outcome: 'string', elapsedMs: 'number' } },
+  target_health_scope_failed: { level: 'warn', fields: { error: 'error' } },
+  credential_probe_failed: { level: 'warn', fields: { refusal_code: 'string', error: 'error' } },
+  live_socket_closed: { level: 'warn', fields: { reason: 'string', error: 'error' } },
+  operator_review_delivery_failed: { level: 'warn', fields: { error: 'error' } },
+
+  match_scan_failed: { level: 'warn', fields: { error: 'error' } },
+  match_scan_recovered: { level: 'info', fields: {} },
+  match_settle_failed: {
+    level: 'warn',
+    fields: { lot_id: 'string', generation: 'string', error: 'error' },
+  },
+  match_settle_recovered: { level: 'info', fields: { settled: 'number', superseded: 'number' } },
+} as const satisfies Record<string, EventSpec>
+
+export type EventCode = keyof typeof CATALOGUE
+
+type ValueOf<K extends FieldKind> = K extends 'string'
+  ? string | null
+  : K extends 'number'
+    ? number | null
+    : K extends 'boolean'
+      ? boolean
+      : unknown
+
+/** The fields an event may carry, each optional and typed by its declared kind. */
+export type FieldsOf<E extends EventCode> = {
+  -readonly [
+    F in keyof (typeof CATALOGUE)[E]['fields']
+  ]?: (typeof CATALOGUE)[E]['fields'][F] extends FieldKind
+    ? ValueOf<(typeof CATALOGUE)[E]['fields'][F]>
+    : never
+}
+
+export function eventSpec(event: EventCode): EventSpec {
+  return CATALOGUE[event]
+}

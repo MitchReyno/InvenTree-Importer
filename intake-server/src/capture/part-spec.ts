@@ -1,7 +1,8 @@
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import type { CaptureObservationDto, InventoryPartSpecDto } from '@invimport/contracts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
-export class PartSpecError extends Error {
+export class PartSpecError extends IntakeError {
   constructor(public readonly code: string) {
     super(code)
   }

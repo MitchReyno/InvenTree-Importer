@@ -13,6 +13,7 @@ import {
   closeClient,
   type ConnectionOptions,
 } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Whether settled turns' records are stored. Off until keeping them is safe (the change's task 7.1). */
 export const RAW_OUTPUT_RETENTION = false
@@ -156,7 +157,9 @@ export function jsonStringBytes(text: string) {
   return bytes
 }
 
-class StoreDeadline extends Error {
+class StoreDeadline extends IntakeError {
+  readonly code = 'raw_output_store_deadline'
+
   constructor() {
     super('raw_output_store_deadline')
   }
@@ -322,7 +325,9 @@ const CLOSE_WAIT_MS = 1000
 export const RAW_OUTPUT_APPLICATION = 'bench-raw-output'
 
 /** Work given to raw output's connection once it is lost, or after the worker gave it up. */
-export class RawOutputUnavailable extends Error {
+export class RawOutputUnavailable extends IntakeError {
+  readonly code = 'raw_output_unavailable'
+
   constructor() {
     super('raw_output_unavailable')
   }

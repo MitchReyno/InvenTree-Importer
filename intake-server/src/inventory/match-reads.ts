@@ -12,6 +12,7 @@ import {
   type MatchListOperation,
   type ReadOperation,
 } from './transport.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Part fields Match uses; `category` and `variant_of` are absent from InvenTree's brief Part. */
 export interface MatchPart {
@@ -131,9 +132,12 @@ const MAX_PK = 9223372036854775807n
 const JSON_CONTENT_TYPE = /^application\/json\s*(;.*)?$/i
 
 /** A target answer Match can't use, tagged with why. */
-class Unavailable extends Error {
+class Unavailable extends IntakeError {
+  readonly code: string
+
   constructor(readonly reason: MatchUnavailableReason) {
     super(`match_read_${reason}`)
+    this.code = `match_read_${reason}`
   }
 }
 
