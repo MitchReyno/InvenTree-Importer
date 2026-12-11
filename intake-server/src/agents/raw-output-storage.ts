@@ -14,8 +14,8 @@ import {
   type ConnectionOptions,
 } from '#/db/database.ts'
 
-/** Whether settled turns' records are stored. Off until keeping them is safe (the change's task 7.1). */
-export const RAW_OUTPUT_RETENTION = false
+/** Whether settled turns' records are stored; a worker still stores none without room for its connection. */
+export const RAW_OUTPUT_RETENTION = true
 /**
  * Raw output's connections: the one `RawOutputConnection`, apart from the turns' pool, which the
  * store and the sweep take turns on, each within its own deadline.
