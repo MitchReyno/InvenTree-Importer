@@ -635,3 +635,12 @@ Adversarial pass (by hand): documentation, plus three test fixture values; typec
 Non-blocking, left: `log.write` drops an explicit `error: undefined` (a caught `throw undefined`) before serializing it. No path in this change throws `undefined`; filed as [#725](https://github.com/MitchReyno/InvenTree-Importer/issues/725) (Low), marked `TODO(#725)`.
 
 Adversarial pass (by hand): comments and notes only; no code paths changed.
+
+## 2026-12-11 — PR-A review round 14 (GPT-6.2 Sol, at 44054ce73, narrowed bar): 2 blocking, both wording
+
+1. **Minor: the whole-line guarantee implied a reader never receives a partial line.** The writer never leaves a fragment in the stream, but a reader can receive a long line across chunks. The design and `writeWhole`'s comment now say readers frame lines on the newline, as the launcher does.
+2. **Minor: `secretFromUrl`'s comment said it registers the URL.** It registers the passwords and returns the URL unchanged; the comment now says so.
+
+**Loop convergence.** Rounds 11 to 14 found no runtime blocker. Each found one to three comment or doc claims that no longer match the code (one class: documentation drift). Instead of patching one or two per round, round 15's brief asks for a single sweep of every comment and doc claim this change adds or edits, with every mismatch listed in that round. All of them are fixed together, then the change goes to a PR.
+
+Adversarial pass (by hand): comments and design text only; no code paths changed.

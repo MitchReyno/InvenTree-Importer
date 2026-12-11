@@ -325,8 +325,8 @@ const sleeper = new Int32Array(new SharedArrayBuffer(4))
 
 /**
  * Writes every byte of `line`, waiting while a full pipe refuses more. Once a line has started it
- * is finished, so no reader ever sees part of a record; a reader that stops reading blocks this
- * process, as a blocked terminal does.
+ * is finished, so the stream never holds part of a record, though a reader may receive it across
+ * several chunks. A reader that stops reading blocks this process, as a blocked terminal does.
  */
 export function writeWhole(fd: number, line: string) {
   const bytes = Buffer.from(line, 'utf8')

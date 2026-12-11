@@ -60,7 +60,7 @@ function decodedComponent(text: string) {
   }
 }
 
-/** Registers a database URL's passwords and the URL itself, and returns the URL. */
+/** Registers a database URL's passwords for redaction, and returns the URL unchanged. */
 export function secretFromUrl(url: string): Secret {
   for (const password of urlPasswords(url)) {
     registerSecret(password, 'database password')
