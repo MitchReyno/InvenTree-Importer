@@ -292,19 +292,6 @@ function lostReport(answer: Record<string, unknown>) {
   }
 }
 
-/** The turn's final report arrives as `frame`. */
-function finalReport(frame: Record<string, unknown>) {
-  return async ({ peer }: InlineGuest) => {
-    const guest = await peer()
-    await guest.frames.read()
-    await guest.frames.send({
-      provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
-    })
-    assert.equal((await guest.frames.read()).ok, true)
-    await guest.frames.send(frame)
-  }
-}
-
 /** The stored fields a journal probe answer decides. */
 function retained(diagnostic: Record<string, unknown> | undefined) {
   const causes = (diagnostic?.causes ?? []) as { code: string }[]
@@ -357,29 +344,6 @@ test(
       category: 'provider_network',
       provider_error: rateLimit,
       cause: null,
-    })
-  },
-)
-
-test(
-  'a probe answer with both fields stores them as the final report would',
-  { timeout: 90000 },
-  async (t) => {
-    // Injected: no guest records both today, since the adapter reports a failed result and a
-    // frame-capacity error as separate failures. The two rows above are the produced controls.
-    const fields = { provider_error: rateLimit, cause: 'agent_frame_capacity' }
-    const probed = await settledFrom(
-      t,
-      lostReport({ terminalOutcome: 'agent_turn_failed', ...fields }),
-    )
-    const reported = await settledFrom(t, finalReport({ failure: 'agent_turn_failed', ...fields }))
-    assert.equal(probed.state, 'failed')
-    assert.deepEqual(retained(probed.diagnostic), {
-      code: 'agent_turn_failed',
-      // Compared with the final report's, since the category follows the failure model.
-      category: retained(reported.diagnostic).category,
-      provider_error: rateLimit,
-      cause: 'agent_frame_capacity',
     })
   },
 )

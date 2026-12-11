@@ -4,7 +4,7 @@
 // input no current sender produces (a newer or forged peer, or a mutated error).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   finalFrame,
@@ -564,4 +564,35 @@ test('turnEndError rebuilds the error each end stands for', () => {
   assert.ok(bare instanceof NativeSessionError)
   assert.equal(bare.providerError, undefined)
   assert.equal(bare.cause, undefined)
+})
+
+test('a probe answer with both fields settles as a final frame with them would (injected)', () => {
+  // Injected: no guest records both. Claude's failed result carries a provider error and no cause
+  // (session-adapters.ts:290–297), and the turn's latch keeps one failure, never combining it
+  // with the child's frame-capacity failure (turn-error.ts:143–160). The process tier runs the
+  // two produced single-field answers; this pins the decoders on the pair.
+  const fields = { provider_error: listed, cause: 'agent_frame_capacity' }
+  const drops: FieldDrop[] = []
+  const report = (drop: FieldDrop) => drops.push(drop)
+  const probed = readProbeAnswer(
+    { terminalOutcome: 'agent_turn_failed', ...fields },
+    'claude',
+    report,
+  )
+  const reported = readFinalFrame({ failure: 'agent_turn_failed', ...fields }, 'claude', report)
+  assert.deepEqual(probed, reported)
+  assert.deepEqual(drops, [])
+  const context = {
+    attemptId: '00000000-0000-4000-8000-000000000001',
+    lineageId: '00000000-0000-4000-8000-000000000002',
+    turn: '1',
+    stage: 'turn' as const,
+    provider: 'claude' as const,
+  }
+  const stored = (end: TurnEnd | undefined) => {
+    const { category, code, provider_error, causes } = sessionFailure(turnEndError(end!), context)
+    return { category, code, provider_error, causes }
+  }
+  assert.deepEqual(stored(probed), stored(reported))
+  assert.equal(stored(probed).causes[0]?.code, 'agent_frame_capacity')
 })

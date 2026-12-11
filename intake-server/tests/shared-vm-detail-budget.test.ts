@@ -227,6 +227,20 @@ function traceFinalFrame<Socket extends TLSSocket>(socket: Socket, trace: string
   return socket
 }
 
+/** A fresh direct Claude turn's command. */
+function directTurn() {
+  return {
+    protocol,
+    attemptId: randomUUID(),
+    lineage: randomUUID(),
+    turn: '1',
+    manifest: guestManifest('shared-vm-agent/1', 'claude'),
+    text: 'Opening',
+    instructions: 'Rules',
+    tools: [],
+  }
+}
+
 /** A negotiated failed turn through the real plain guest, with its journal I/O replaced. */
 async function guestTurn(
   t: TestContext,
@@ -237,16 +251,7 @@ async function guestTurn(
   beforeReport?: () => Promise<void>,
 ) {
   const root = await guestRoot(t)
-  const command = {
-    protocol,
-    attemptId: randomUUID(),
-    lineage: randomUUID(),
-    turn: '1',
-    manifest: guestManifest('shared-vm-agent/1', 'claude'),
-    text: 'Opening',
-    instructions: 'Rules',
-    tools: [],
-  }
+  const command = directTurn()
   const turn = await pairedGuestSocket(t, root)
   const serving = serveGuestTurn(traceFinalFrame(turn.socket, trace), {
     ...guestOptions(root),
@@ -265,7 +270,7 @@ async function guestTurn(
 
 for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_sync'] as const) {
   test(`a record whose ${step} stalls waits its budget, then the report and trailer go out`, async (t) => {
-    const clock = detailClock(t)
+    const clock = detailClock(t, { trailerTimers: true })
     const { files, trace, finish, reached } = tracedFiles(step)
     // Publication holds at the step; the guest reports only once the clock passes its deadline.
     const turn = await guestTurn(t, files, trace, HOST_BUDGET, 10_000, async () => {
@@ -280,6 +285,10 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
     assert.deepEqual(turn.trailer, { raw_output: produced.record })
     assert.deepEqual(turn.end, Buffer.alloc(0))
     assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS], 'one wait, for the whole budget')
+    assert.deepEqual(
+      clock.trailerTimers.map(({ origin }) => origin),
+      ['guest take'],
+    )
     assert.equal(
       await readFile(turn.entry, 'utf8'),
       commandDigest(turn.command) + '\nagent_turn_failed\n',
@@ -292,7 +301,7 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
 test('publication starts before the entry is closed, and a record in time precedes the report', async (t) => {
   // The detail wait can end only by publication finishing, and the rename is let through only
   // once the guest is waiting: no real file operation races a live timer.
-  const clock = detailClock(t)
+  const clock = detailClock(t, { trailerTimers: true })
   const { files, trace, finish } = tracedFiles('rename', true)
   void clock.armed().then(finish)
   const turn = await guestTurn(t, files, trace)
@@ -311,6 +320,11 @@ test('publication starts before the entry is closed, and a record in time preced
   assert.ok(at('record_open') < at('entry_close'), trace.join(' '))
   assert.ok(at('directory_synced') < at('final_frame'), trace.join(' '))
   assert.deepEqual(turn.final, finalFrame)
+  assert.deepEqual(turn.trailer, { raw_output: produced.record })
+  assert.deepEqual(
+    clock.trailerTimers.map(({ origin }) => origin),
+    ['guest take'],
+  )
   const probe = await pairedGuestSocket(t, turn.root)
   const probing = serveGuestTurn(probe.socket, guestOptions(turn.root))
   await probe.coordinator.frame()
@@ -325,24 +339,131 @@ for (const [name, budget, cutoffMs] of [
   ['the capture cutoff is spent', HOST_BUDGET, DETAIL_REPORT_RESERVE_MS - 1],
 ] as const) {
   test(`a guest whose ${name} arms no wait and reports at once`, async (t) => {
-    const clock = detailClock(t)
+    const clock = detailClock(t, { trailerTimers: true })
     const { files, trace, finish, reached } = tracedFiles('rename')
     const turn = await guestTurn(t, files, trace, budget, cutoffMs)
     await reached
     assert.deepEqual(turn.final, finalFrame)
     assert.deepEqual(turn.trailer, { raw_output: produced.record })
     assert.deepEqual(clock.delays, [])
+    assert.deepEqual(
+      clock.trailerTimers.map(({ origin }) => origin),
+      ['guest take'],
+    )
     await turn.serving
     await finish()
   })
 }
+
+/**
+ * Holds the callback of the guest's final-frame write on `socket` until `release`, writing the
+ * bytes at once, or with `fail` reports that error to it and writes nothing. The socket stays
+ * open either way, so its close handler can't stand in for what the guest does next.
+ */
+function heldFinalWrite<Socket extends TLSSocket>(socket: Socket, trace: string[], fail?: Error) {
+  const write = socket.write.bind(socket) as (...args: unknown[]) => boolean
+  const seen = deferred()
+  let release = () => {}
+  socket.write = ((...args: unknown[]) => {
+    const callback = args.find((arg) => typeof arg === 'function') as
+      ((error?: Error | null) => void) | undefined
+    if (trace.includes('final_write') || !Buffer.from(args[0] as Buffer).includes('"failure"')) {
+      return write(...args)
+    }
+    trace.push('final_write')
+    seen.resolve()
+    if (fail) {
+      queueMicrotask(() => callback?.(fail))
+      return false
+    }
+    return write(args[0], (error?: Error | null) => {
+      release = () => callback?.(error)
+    })
+  }) as typeof socket.write
+  return { socket, seen: seen.promise, release: () => release() }
+}
+
+/** Notes in `trace` each start of a raw-output take and each discard. */
+function watchSink(t: TestContext, trace: string[]) {
+  const take = RawOutputSink.prototype.take
+  const discard = RawOutputSink.prototype.discard
+  t.mock.method(RawOutputSink.prototype, 'take', function (this: RawOutputSink, waitMs?: number) {
+    trace.push('take')
+    return take.call(this, waitMs)
+  })
+  t.mock.method(RawOutputSink.prototype, 'discard', function (this: RawOutputSink) {
+    trace.push('discard')
+    return discard.call(this)
+  })
+}
+
+test('capture finalization starts only once the final frame is written', async (t) => {
+  const clock = detailClock(t, { trailerTimers: true })
+  const { files, trace, finish, reached } = tracedFiles('rename')
+  watchSink(t, trace)
+  const root = await guestRoot(t)
+  const command = { ...directTurn(), ...HOST_BUDGET, raw_output: { cutoff_ms: 10_000 } }
+  const turn = await pairedGuestSocket(t, root)
+  const final = heldFinalWrite(turn.socket, trace)
+  const serving = serveGuestTurn(final.socket, {
+    ...guestOptions(root),
+    runNative: failsWithRecord(),
+    journalFiles: files,
+  })
+  await turn.coordinator.frame()
+  turn.coordinator.send(command)
+  // Publication held: the guest is in its detail wait, and nothing has started the record.
+  await reached
+  await clock.armed()
+  await ioSettled()
+  assert.ok(!trace.includes('take'), trace.join(' '))
+  // Publication done and the final frame on the wire, its write not yet confirmed.
+  await finish()
+  await final.seen
+  assert.deepEqual(await turn.coordinator.frame(), finalFrame)
+  await ioSettled()
+  assert.ok(!trace.includes('take'), trace.join(' '))
+  final.release()
+  assert.deepEqual(await turn.coordinator.frame(), { raw_output: produced.record })
+  assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0))
+  await serving
+  assert.ok(trace.indexOf('final_write') < trace.indexOf('take'), trace.join(' '))
+  assert.ok(!trace.includes('discard'), trace.join(' '))
+  const origins = clock.trailerTimers.map(({ origin }) => origin)
+  assert.deepEqual(origins, ['guest take'])
+})
+
+test('a final frame whose write fails discards the record and takes none', async (t) => {
+  detailClock(t, { trailerTimers: true })
+  const { files, trace, finish } = tracedFiles()
+  watchSink(t, trace)
+  const root = await guestRoot(t)
+  const command = { ...directTurn(), ...HOST_BUDGET, raw_output: { cutoff_ms: 10_000 } }
+  const turn = await pairedGuestSocket(t, root)
+  const final = heldFinalWrite(turn.socket, trace, new Error('write refused'))
+  const serving = serveGuestTurn(final.socket, {
+    ...guestOptions(root),
+    runNative: failsWithRecord(),
+    journalFiles: files,
+  })
+  await turn.coordinator.frame()
+  turn.coordinator.send(command)
+  await assert.rejects(serving, /write refused/)
+  // Still open: the discard came from the failed send, not from the connection closing.
+  assert.equal(turn.socket.destroyed, false)
+  assert.deepEqual(
+    trace.filter((event) => event === 'final_write' || event === 'discard' || event === 'take'),
+    ['final_write', 'discard'],
+  )
+  await finish()
+})
 
 test('a record whose setup throws leaves the report intact and rejects nothing unobserved', async (t) => {
   const unhandled: unknown[] = []
   const onUnhandled = (reason: unknown) => unhandled.push(reason)
   process.on('unhandledRejection', onUnhandled)
   t.after(() => process.off('unhandledRejection', onUnhandled))
-  detailClock(t)
+  const clock = detailClock(t, { trailerTimers: true })
   const { files, trace } = tracedFiles()
   const events: string[] = []
   const write = process.stderr.write.bind(process.stderr)
@@ -374,6 +495,10 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(turn.final, finalFrame)
   assert.deepEqual(turn.trailer, { raw_output: produced.record })
+  assert.deepEqual(
+    clock.trailerTimers.map(({ origin }) => origin),
+    ['guest take'],
+  )
   assert.deepEqual(unhandled, [])
   assert.deepEqual(events, ['{"event":"journal_detail_unavailable","reason":"setup"}'])
 })

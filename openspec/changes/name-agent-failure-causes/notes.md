@@ -2163,13 +2163,16 @@ One test helper followed #629's new `trailerSource` signature. The budget test's
 
 ### How the two bounds compose
 
-The design's "How the detail wait composes with the raw-output bounds (#629)" bullet records this. In order:
+The design's "How the detail wait composes with the raw-output bounds (#629)" bullet records this. Review round 15 split the guest's sequence from the host's.
+
+On the guest, in order:
 
 1. The detail wait: at most 200 ms, ending at least 1000 ms before both the cutoff and the deadline.
 2. The final frame.
 3. The guest's `take`: at most 500 ms, never past the cutoff.
 4. The trailer.
-5. The coordinator's `awaitTrailer`, once the runner takes the record: at most 500 ms, never past the cutoff.
+
+On the host, the coordinator's `awaitTrailer` starts once the runner takes the record, after the final frame settles the turn: at most 500 ms, never past the cutoff. It can run alongside the guest's `take`, so the host's timer can expire while the guest is still finalizing. That overlap is #629's, not this PR's.
 
 The detail wait can't reach the last second before the cutoff, and #629's waits all come after the final frame, so neither consumes the other's reserve.
 
@@ -2178,7 +2181,7 @@ The detail wait can't reach the last second before the cutoff, and #629's waits 
 - **Unchanged:** the greeting, and the order of frames (final frame, then trailer).
 - **Changed:** when the guest's record is finalized. It now starts only after the final frame is sent, so on a capturing turn the trailer follows the final frame by up to the guest's 500 ms `take` wait. Before, finalization overlapped the detail wait.
 
-The change comes from #629's rule. Its composition with the detail wait hasn't run on a VM: the last VM runs used `b405778c`, before #629. Under Mitch's rule, the VM smoke is left to the coordinator to ask for.
+The change comes from #629's rule. Its composition with the detail wait ran on a VM in round 15, at `3fe7da45` (see that round).
 
 ### Checks on the merge
 
@@ -2195,3 +2198,67 @@ These ran on the merged working tree that became the merge commit:
 The one `pnpm test:intake` failure was `raw-output-capture`'s "a partial line is counted when the turn is cancelled": its record came back empty under the full suite's load. It is `main`'s test, last changed in #362. This PR's tree is identical to `main` for that test and the code it exercises (`raw-output.ts`, `child.ts`). Run alone, it passed three times in a row. No issue covers it yet; it is reported to the coordinator as a possible known issue already on `main`.
 
 A second `pnpm test:intake` on the pushed merge commit (`4a49b72df`) passed in full: 327, 114 and 1469.
+
+## 2026-12-11 — PR-D review round 15 (at 3fe7da45)
+
+The review found the merge resolution sound. It found four blocking findings, all introduced by this change and all in tests and docs. There were no runtime blockers.
+
+### VM run at 3fe7da45
+
+Mitch approved this run. It ran on `bench-agent-m1-local` under the VM lock, using a bundled `controlled-provider` runner built from `3fe7da45` (`bench-intake-runner:journal-3fe7da45-controlled`). The smoke used its own isolated pairing and synthetic credentials, with `INTAKE_VM_STATUS_FORWARDING=0`, and there was no `pnpm dev`.
+
+| Run | Result |
+| --- | --- |
+| Bundled smoke, default mode | passed: the sealed Claude and Codex sessions, and the synthetic session's answer and resume (the subscription cases skip in this mode) |
+| Bundled smoke, `raw-output` mode | passed: the Claude VM tool turn and the Codex subscription tool turn each stored their record |
+| `journal-recovery.sh` on the candidate image | passed |
+| `journal-recovery.sh` on the previous image (`codec-controlled-fd99270a`) | passed |
+| `turn_end_field_dropped`, `journal_detail_unavailable` or `raw_output_dropped` in either smoke log | none |
+
+The default mode runs no capturing turn. The `raw-output` mode does, so it was run too. In that mode both capturing turns delivered their trailer within the guest's 500 ms `take`, after the final frame, and stored the record.
+
+Throughout the run:
+
+- **The keeper** was untouched. `bench-turn status` read the same before and after: open, the same digest, and no runs.
+- **The personal `bench-*` services** kept the same start times.
+- **The images** were removed from the VM afterwards, and the lock was released.
+
+### Findings and fixes
+
+1. **Nothing pinned when capture finalization starts.**
+   - A new guest test, "capture finalization starts only once the final frame is written", spies on `RawOutputSink.take`. It holds publication, then holds the final frame's write callback while the frame is already on the wire. At each point, it asserts that `take` hasn't started.
+   - A second test rejects the final write without closing the socket. It asserts the record is discarded and never taken, and that the socket is still open, so the close handler can't stand in for the discard.
+   - **Mutations:**
+     - starting `take` before the detail wait fails both tests;
+     - starting it before the write is confirmed fails both tests;
+     - removing the discard on a failed send fails the second test.
+2. **Held-publication tests raced a live capture timer.** Every guest test in `shared-vm-detail-budget` and `shared-vm-raw-output` that requires a trailer now runs with `trailerTimers: true` and asserts that it held the guest's `take` timer. The review named three groups: the stalled-step tests, the no-wait tests, and the probe and replay tests in `shared-vm-raw-output`. The same applies to two more found by search: the publication-order test and the setup-throw test. Every remaining `detailClock(t)` test was checked by a search for trailer, `raw_output` or `guestTurn` in its body, and none requires a trailer.
+3. **The process tier's combined-field peer sent a pair no guest produces.**
+   - Claude's failed result carries a provider error and no cause (`session-adapters.ts:290–297`), and the turn's latch keeps one failure (`turn-error.ts:143–160`). So the pair moved to an injected decoder test in `shared-vm-turn-end-codec`, "a probe answer with both fields settles as a final frame with them would (injected)". It compares the two decoded turn ends and their stored category, code, provider error and causes.
+   - The process tier keeps the two produced single-field cases and the neither case.
+   - Task 6.2.2 and the design's test section now describe the split.
+4. **Docs.**
+   - The design's composition bullet and this file's merge section now give the guest's sequence and the host's separately. They say the host's 500 ms trailer wait can start, and expire, while the guest is still in its own `take`.
+   - The design and the runbook now say `deadline_ms` goes on terminal-outcome probes only. A removal-proof probe carries `requireReap` instead (`coordinator.ts`, the probe send).
+
+Out of scope and already filed, and left alone: #642 (the inherited guest-finalization test allows 1 s for the final frame) and #641 (the intermittent cancelled-partial-line test).
+
+### Impact check
+
+- **Production code** is unchanged this round, so no new VM run is needed. The VM run above used `3fe7da45`, whose production code is the same.
+- **Spying on `RawOutputSink.prototype`** is scoped to the two new tests through `t.mock`, which restores it when each test ends.
+- **`heldFinalWrite`** wraps only the first write that holds a final frame. Writes before it (the greeting) and after it (the trailer) pass through.
+- **Removing the combined-field process test** also removed its only helper, `finalReport`. Nothing else in the file used it.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 32, 31, 29 and 17 of each, all passing every time |
+| `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
+| `pnpm test:intake` | 327, 114 and 1472, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
+| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 (one fewer than before: the combined-field process test moved to the codec file) |
+

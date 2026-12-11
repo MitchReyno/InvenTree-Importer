@@ -423,7 +423,7 @@ test('the guest offers the trailer and sends it after the final frame when asked
 })
 
 test('a probe of a turn asked for its trailer matches the journaled command, and sends none', async (t) => {
-  detailClock(t)
+  const clock = detailClock(t, { trailerTimers: true })
   const root = await guestRoot(t)
   const command = directCommand()
   // The turn models a coordinator that sends no time left, so its guest doesn't wait for the
@@ -457,12 +457,17 @@ test('a probe of a turn asked for its trailer matches the journaled command, and
   })
   assert.deepEqual(await second.coordinator.end(), Buffer.alloc(0))
   await probing
+  // Only the first delivery's capture wait, held to the clock; the probe takes no record.
+  assert.deepEqual(
+    clock.trailerTimers.map(({ origin }) => origin),
+    ['guest take'],
+  )
 })
 
 test('a command replayed to its completed entry runs no turn and sends no trailer', async (t) => {
   // The first delivery's guest waits for its record, as its timer can't run; the replay's read
   // ends by its own I/O.
-  detailClock(t)
+  const clock = detailClock(t, { trailerTimers: true })
   const root = await guestRoot(t)
   const command = { ...directCommand(), raw_output: { cutoff_ms: 10_000 } }
   // Produced together: a line over the frame limit, through the real child and recorder
@@ -494,6 +499,11 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   assert.deepEqual(await again.coordinator.frame(), final)
   assert.deepEqual(await again.coordinator.end(), Buffer.alloc(0))
   await replaying
+  // Only the first delivery's capture wait, held to the clock; the replay takes no record.
+  assert.deepEqual(
+    clock.trailerTimers.map(({ origin }) => origin),
+    ['guest take'],
+  )
 })
 
 test('the coordinator asks a guest that offers it, settles at once and keeps the trailer', async (t) => {
