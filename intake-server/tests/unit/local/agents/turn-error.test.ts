@@ -11,18 +11,7 @@ import {
   type TurnEndFacts,
   type TurnFailureSource,
 } from '#/agents/session/turn-error.ts'
-import { executedTuples, runs } from '@invimport/test-kit'
-
-/** A promise and the functions that settle it. */
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (error: unknown) => void
-  const promise = new Promise<T>((settle, fail) => {
-    resolve = settle
-    reject = fail
-  })
-  return { promise, resolve, reject }
-}
+import { executedTuples, runs, deferred } from '@invimport/test-kit'
 
 const failure = (code: string) => new NativeSessionError(code)
 

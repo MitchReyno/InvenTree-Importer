@@ -1,26 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:net'
-import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HISTORY_HEADER } from '@invimport/contracts'
+import { freePort } from '@invimport/test-kit/io'
 import { captureProcess } from '../../../support/capture-process.ts'
 import { clientLevel } from '../../../support/client-level.ts'
 
 const PLANTED = 'planted-replacement-0123456789abcdef'
-
-async function freePort() {
-  const reservation = createServer()
-  reservation.listen(0, '127.0.0.1')
-  await once(reservation, 'listening')
-  const address = reservation.address()
-  assert.ok(address && typeof address !== 'string')
-  reservation.close()
-  await once(reservation, 'close')
-  return address.port
-}
 
 test('a replaced token is used by the running server and again after a restart, and never leaves it', async (t) => {
   const parent = await mkdtemp(join(tmpdir(), 'intake-secrets-'))

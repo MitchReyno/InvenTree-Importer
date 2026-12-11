@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { compactTuples, executedTuples } from '../../../src/executed.ts'
+import {
+  compactTuples,
+  executedTable,
+  executedTuples,
+  parseExecuted,
+} from '../../../src/executed.ts'
 import { deferred, sha256Hex } from '../../../src/helpers.ts'
 
 test('sha256Hex hashes bytes and UTF-8 text to the published digests', () => {
@@ -66,4 +71,21 @@ test('a harness reports its variant, profile, count and tuples on one line', () 
       process.env.TEST_PROFILE = previous
     }
   }
+})
+
+test('executed lines are found in a log and tabled for a summary', () => {
+  const line = executedTuples('intake/turn-error', 'default', { TEST_PROFILE: 'ci' })
+    .add(1, 8)
+    .add(2, 8)
+    .line()
+  const parsed = parseExecuted(`noise\n  ✔ passed\nℹ ${line}\nmore noise\n`)
+  assert.deepEqual(parsed, [
+    { harness: 'intake/turn-error', variant: 'default', profile: 'ci', count: 2, tuples: '1-2@8' },
+  ])
+  assert.equal(
+    executedTable(parsed),
+    '| Harness | Variant | Profile | Count | Tuples |\n| --- | --- | --- | --- | --- |\n' +
+      '| intake/turn-error | default | ci | 2 | `1-2@8` |\n',
+  )
+  assert.equal(executedTable([]), 'No executed lines found.\n')
 })

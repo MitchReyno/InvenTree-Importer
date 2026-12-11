@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
-import { executedTuples, runs } from '@invimport/test-kit'
+import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
 import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 
@@ -42,8 +42,6 @@ const pinned = (digit: string, note: string): Photo => ({
   versionId: `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(11)}2`,
   note,
 })
-
-const digestOf = (text: string) => createHash('sha256').update(text).digest('hex')
 
 function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): SessionInputDto {
   const media = scopeMediaInputs(
@@ -1068,7 +1066,7 @@ test('revisions from a brief view that expired mid-read are not used', async () 
             kind: 'note',
             note_id: noteIdOf(PHOTO),
             evidence_id: PHOTO.evidenceId,
-            text_sha256: digestOf(PHOTO.note),
+            text_sha256: sha256Hex(PHOTO.note),
           },
         ],
         next_page_token: null,
@@ -2029,7 +2027,7 @@ test('a /7 fallback passes over a note saved again with the same text', async ()
         kind: 'note',
         note_id: randomUUID(),
         evidence_id: resaved.evidenceId,
-        text_sha256: digestOf(resaved.note),
+        text_sha256: sha256Hex(resaved.note),
       },
     ])
     const { call, proposals } = scripted([read], [EMPTY_BATCH], [], {
@@ -2073,7 +2071,7 @@ test('a /7 reading is not cited once its note is cleared before publication', as
             kind: 'note',
             note_id: noteIdOf(kept),
             evidence_id: kept.evidenceId,
-            text_sha256: digestOf(kept.note),
+            text_sha256: sha256Hex(kept.note),
           },
         ],
         next_page_token: null,
@@ -4743,7 +4741,7 @@ function reviewWorld(rng: ReturnType<typeof seeded>, log: string[], mode: 6 | 7)
     return photo.sealed !== undefined && !photo.removed && photo.text.trim()
       ? {
           id: noteIdOf({ evidenceId: photo.evidenceId, versionId, note: photo.text }),
-          digest: digestOf(photo.text),
+          digest: sha256Hex(photo.text),
         }
       : undefined
   }

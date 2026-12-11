@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import pg, { type Pool, type PoolClient } from 'pg'
 import { validate, type ProcessingQuestionFigureDto } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '../../../support/processing.ts'
 import { lotSession } from '../../../support/sessions.ts'
 import { mediaEditor } from '../../../support/media-removal.ts'
@@ -71,8 +72,6 @@ const VM_PROFILE = {
 type FigureSessionOptions = { vm?: boolean | 'v1' }
 
 const V1_PROFILE = 'shared-vm-agent/1' as const
-
-const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 /**
  * A lot session whose manifest holds a 320 × 240 photo and a two-page document (400 × 300 and
@@ -492,7 +491,7 @@ for (const delivery of ['file', 'inline'] as const) {
         const imageItems = staged.content.filter((item: { type: string }) => item.type === 'image')
         assert.equal(imageItems.length, delivery === 'inline' ? 1 : 0)
         assert.equal(
-          digest(await readFile(staged.structuredContent.local_file.path)),
+          sha256Hex(await readFile(staged.structuredContent.local_file.path)),
           sent.delivered!.sha256,
         )
         const granted: unknown[] = []
@@ -638,7 +637,7 @@ test('a preview returns its marked renders within the image budget, stores no qu
     const renderer = fakeRenderer()
     const stop = consumer(setup, renderer)
     try {
-      const run = digest(Buffer.from(token))
+      const run = sha256Hex(Buffer.from(token))
       const budgetBefore = context.imageBudget.get(run) ?? 0
       const figures = [photoFigure(), pageTwoFigure()]
 
@@ -650,7 +649,7 @@ test('a preview returns its marked renders within the image budget, stores no qu
       const bytes = output.images!.map((image) => Buffer.from(image.base64, 'base64'))
       assert.deepEqual(
         first.preview?.map((entry) => [entry.figure, entry.sha256]),
-        bytes.map((image, index) => [index + 1, digest(image)]),
+        bytes.map((image, index) => [index + 1, sha256Hex(image)]),
       )
       for (const [index, image] of bytes.entries()) {
         const decoded = await sharp(image).metadata()
@@ -1270,7 +1269,7 @@ test('five near-limit preview pictures cross the VM relay in file and inline del
             [1, 2, 3, 4, 5],
           )
           for (const [index, file] of files.entries()) {
-            assert.equal(digest(await readFile(file.path)), file.sha256)
+            assert.equal(sha256Hex(await readFile(file.path)), file.sha256)
             assert.equal(file.sha256, reply.result.structuredContent.preview[index].sha256)
             assert.equal((await stat(file.path)).mode & 0o777, 0o600)
           }
@@ -1289,7 +1288,7 @@ test('five near-limit preview pictures cross the VM relay in file and inline del
       // Five pictures over the aggregate limit are refused as correctable, sending nothing.
       options.preview = await noiseOfDeliveredSize(1_262_000, 1_305_000, 23)
       await fetched(setup, setup.photo)
-      const run = digest(Buffer.from(token))
+      const run = sha256Hex(Buffer.from(token))
       const spent = setup.context.imageBudget.get(run) ?? 0
       const over = await tools.ask(
         token,
@@ -1708,7 +1707,7 @@ test('a restored photo’s question picture renders again after the sweep cleare
     assert.deepEqual([again.id, again.state, again.attempts], [first.id, 'ready', 1])
     const view = await served()
     assert.equal(view.status, 200)
-    assert.equal(digest(view.bytes), again.view)
+    assert.equal(sha256Hex(view.bytes), again.view)
 
     // The blob released while the photo was removed is referenced again, so a sweep a day
     // later clears its release and keeps the file the restored picture serves.
@@ -2466,8 +2465,8 @@ test('a sweep meeting a settling render leaves its batch for later, holds up no 
         recipe: { ...input.recipe, view: { ...input.recipe.view, region: first.view.region } },
       })
       if (rendered.state === 'ready') {
-        outputs.add(digest(rendered.view.bytes))
-        outputs.add(digest(rendered.thumb.bytes))
+        outputs.add(sha256Hex(rendered.view.bytes))
+        outputs.add(sha256Hex(rendered.thumb.bytes))
       }
       return rendered
     }
@@ -2623,10 +2622,10 @@ test('the read shows each figure’s state, and the figure route serves it withi
     const ready = (await figureRender(setup, questionId, 1))!
     const view = await get(path(1, 'view'))
     assert.deepEqual([view.status, view.type], [200, 'image/webp'])
-    assert.equal(digest(view.bytes), ready.view)
+    assert.equal(sha256Hex(view.bytes), ready.view)
     const thumb = await get(path(1, 'thumb'))
     assert.deepEqual([thumb.status, thumb.type], [200, 'image/webp'])
-    assert.equal(digest(thumb.bytes), ready.thumb)
+    assert.equal(sha256Hex(thumb.bytes), ready.thumb)
     assert.notEqual(ready.view, ready.thumb)
 
     const errorCode = (response: { bytes: Buffer }) =>

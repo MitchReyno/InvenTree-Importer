@@ -1,8 +1,8 @@
 # Testing
 
-This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md) and [media decoder](media-decoder/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
+This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md), [media decoder](media-decoder/TESTING.md) and [test kit](test-kit/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
 
-Status: the taxonomy, the placement checks and the speed report are in place, and every TypeScript package's tests are in the layout below. The shared test kit and the run profiles arrive in later pull requests of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
+Status: the taxonomy, the placement checks, the speed report, the shared test kit and the run profiles are in place, and every TypeScript package's tests are in the layout below. Contract-validated builders, the frontend's contract-checked fake server and the end-to-end layer arrive in later pull requests of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
 
 ## Kinds of test
 
@@ -65,15 +65,21 @@ Each package file says how the kind shows in a path or a file name.
 
 ## Run profiles and the test kit
 
-The shared test kit arrives in a later pull request of the change. It holds the seeded sequence harness, contract-validated builders and owned-resource disposal that several packages now copy. Sequence and property tests will then read their counts from a run profile, which `TEST_PROFILE` selects:
+[`@invimport/test-kit`](test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test cannot import them.
+
+Seeded sequence and property tests read their counts from a run profile, which `TEST_PROFILE` selects. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
 | Profile | When | Counts |
 | --- | --- | --- |
-| `quick` | Local default | About a tenth of `ci` |
-| `ci` | Every CI job that runs tests | Today's counts, unchanged |
-| `deep` | Nightly and on demand | Ten times `ci` |
+| `quick` | Local default | A tenth of `ci`, at least 5 and never more than `ci` |
+| `ci` | Every CI job that runs tests | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
+| `deep` | `deep.yml`: nightly, on demand, and on pull requests that change the kit or the workflow | Ten times `ci` |
 
-Until then, every harness runs its full count everywhere.
+- Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
+- Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
+- Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. CI logs and the `deep.yml` summary carry these lines, so a run's corpus can be compared with an earlier one.
+- A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
+- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"seed":…,"path":"…"}'`; set it to rerun only that case. Shrinking stops after 20 s and reports the smallest case found by then.
 
 ## Good tests anywhere
 
@@ -92,7 +98,7 @@ Run from the repository root.
 | --- | --- |
 | `pnpm test` | The frontend, the fast intake tiers and the backend's normal suite |
 | `pnpm test:frontend` | Every frontend Vitest project |
-| `pnpm test:intake` | Contracts, media decoder and the intake server's fast tier |
+| `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's fast tier |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
 | `pnpm lint:tests` | The static placement check and its ESLint rule |

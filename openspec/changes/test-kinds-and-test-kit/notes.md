@@ -1113,3 +1113,63 @@ The loop is not converging on doc wording: rounds 2 to 5 each found new, accurat
 
 No blocking finding, so the loop ended. One Low finding: the proposal's benchmark, recorded at `1f428c9f`, named the renamed `App.feature.test.tsx`. It now names `App.test.tsx`, and says what the file is called now. Fixed in PR-D's first commit, so PR-C merged at its reviewed head. [#675](https://github.com/MitchReyno/InvenTree-Importer/pull/675) merged as `74ca5c06` on `a7a7268a`, with CI green on that SHA.
 
+
+## PR-D implementation
+
+### What the harnesses were written to catch (4.1)
+
+- **`raw-output-property.test.ts` targets a class, not one defect.** It came in with #362 (`13440e72`); its parent `a2ee1b24` has no recorder, so no commit has the defect with the test present. Its change's notes name the mutation it was proven with: turn the early-output cut off and the second test fails. The proof defect is therefore `if (this.early) {` → `if (false) {` in `intake-server/src/agents/raw-output.ts` (the `cutStart` cut in `stderrText`); only "the redaction steps hold the rule without the final check withholding a line" catches it. Two later defects were also candidates: the run-on loop in `raw-output-redaction.ts` (#534/#601, fixed in `1d1c62b9`, which failed that generator at seed 5) and a dropped `REASONING_FIELDS` entry in `raw-output-frames.ts` (#532/#670).
+- **Seeds that caught defects.** Synthetic lead: 4732 (`21846142a`), and 36, 95 and 1195 (`e36847a4f`), all pinned as regressions in the file. Child differential: 110, 18 and 28, then 5, 8, 12, 14 and 15 across its fixes. Continuation: `CONTINUATION_SEED=4900`. Turn keeper: 39. The fourth-effects sequence's catches were mutation seeds.
+- **No baseline seed table was ever recorded.** Only "Changes to the plan" lists the twelve harnesses. The baseline for 4.5.3 is therefore `main`'s knobs at `74ca5c06`, which the pinned `ci` table copies.
+- **`design.md` said "both 400-seed loops"; the file has five.** Four loops run `SEEDS` (400) and one runs `20 * SEEDS` (8,000). The profile scales all five through `SEEDS`, and the design now says so.
+- **Harnesses added since the plan's base stay on fixed counts.** The fourth-effects sequence, the stock-details and catalogue-draft captures, raw-output serialization, match work, the turn keeper's sequence and the frontend's `usePanZoom`, `workSegments`, `openBatch`, stock-details and catalogue-drafts sequences are not among the twelve. Moving them onto profiles is a deferred limit: it is mechanical, but each needs its own baseline tuples, which this PR's scope does not include. The PR body lists it.
+
+### Decisions and departures
+
+- **fast-check fits (4.4).** The port draws every choice from a fast-check tape of 32-bit values (zeros once it runs out), so the existing turn builder runs unchanged and shrinking moves every choice towards the first option. Both turn rules run as `intake/raw-output-property-fc` at 400 runs beside the legacy loops. With the proof defect reintroduced, the `ci` profile failed on run 1 and on run 7 in two runs. The printed `SEQUENCE_REPLAY` reran exactly one case and failed it in 0.24 s. The source was restored from a copy and its diff is empty. fast-check 4.11.0, MIT; its one dependency, `pure-rand` 8.4.2, is MIT.
+- **Shrinking has a 20 s limit.** Shrinking a 2,000-value tape took 260 s on the first try. `check` now finds a failure with `endOnFailure`, then shrinks from that case's path with `interruptAfterTimeLimit`. An interrupted shrink still reports a failure with the smallest case so far, and its path replays; a kit test covers that.
+- **Executed lines go to `process.stdout`.** Vitest 5 drops console output from passing tests, so `console.log` lines never reached the frontend's CI log. `check` returns its line, and the kit's tests assert on that instead of mocking stdout, which swallowed node:test's own reports (23 tests became 20).
+- **The executed line's profile follows the `env` passed in,** not `process.env`; under `CI` a kit test saw `ci` where it passed `quick`.
+- **Reach checks outside `quick`.** `ChatGPTSignIn`'s and `useRetainedCommand`'s `saw…` flags, `PersonalClaudeCredential`'s `lockChecks` and `MediaUpload`'s `settledPhases` run only when `fullCorpus()` holds. `MediaUpload` at 16 steps settled only `rev`. The child differential already gates its required-reach check on 600 seeds.
+- **Step-scaled harnesses.** `write-gate` and `MediaUpload` run one seed, so the profile scales their steps (120 and 160 in `ci`).
+- **`SEQUENCE_SEED`** replays one seed in each synthetic-lead variant; before, it also set the seed count to the seed's value.
+- **#484 chunks.** The synthetic lead's sequence is one top-level test per variant (`mode6`, `mode6-label-only`, `mode7-label-only`) and 25 seeds, in the old order. Each chunk took 0.5–1.2 s locally under `ci`.
+- **The decoder image needs no change.** Built without `test-kit/package.json`, it still installs: its filtered `--prod` install never reaches the kit. The app image's workspace stage copies the manifest and the `ui` stage copies `test-kit/src`, because the UI build runs `tsc -b` over tests that import the kit. Both images built.
+- **`deep.yml`** runs the kit, the contracts deep test and intake-server's local tiers in one job, the three seeded PostgreSQL harnesses in a second, and the frontend in a third, each with a 30-minute budget and the executed lines in the job summary.
+- **Every raw-output-property loop logs its tuples.** The three loops added after the plan's base (Bearer, raw-text cut and quoted reasoning) log as variants `bearer`, `raw-text-cut` and `quoted-reasoning`, one step per seed.
+
+### Migrating the duplicates and #425 (4.7)
+
+- **Migrated.**
+  - SHA-256 helpers in 21 intake and media-decoder files and `parity.ts`'s `sha` became `sha256Hex`.
+  - Every `freePort` copy and `tests/support/free-port.ts` became the kit's `io` export.
+  - Ten `until` copies with the kit's shape became the kit's, each with a `what` label.
+  - Six `deferred` copies became the kit's.
+  - Four hand-written pools became `fakePool`. An instrumented run showed the channel and lock pools send no unknown SQL.
+- **#425.** The process and PG files that start a worker or relay after their fixture now register both through `ownedResources(t)`, so the fixture is released after its users. The files left on `t.after` or `finally` have no user after the fixture.
+- **Behaviour that changed.** Error codes changed: `free_port_unavailable`, `until_deadline` and `fake_pool_unknown_sql` replace codes no test asserted. Polls now run at 30 ms (`dbos` was 100 ms, `executor` 25 ms), and a deadline error carries the last value read.
+- **Left as they are.** Waiters with another shape: `until(condition, what)`, `until(read, done, label)`, `waitFor` and the purpose-built ones. Pools that control connect timing or failure.
+- **Titles.** The multiset of test titles over the 59 changed files is unchanged, and so is each file's count of `test`, `it` and `describe` calls.
+
+### The comparison with the baseline (4.5.3) and #484 (4.6)
+
+- **Baseline.** The tuples `main`'s knobs give at `74ca5c06`, read from the base source: 20 harness variants. Run with `TEST_PROFILE=ci`, all 20 match in harness, variant, count, tuples and variant order: the intake local files, the three PG files (69/69 passed) and the five frontend files (174/174 passed).
+- **Negative control.** With the two `/6` variants swapped, the tests still pass but the comparison fails on variant order. The file was restored from a copy and compared byte for byte.
+- **Five loaded runs.** The synthetic lead ran five times under `ci` with the intake fast tier alongside, at load averages of 10 to 19. All five passed 152/152 with matching tuples, taking 84, 27, 28, 30 and 31 s for the whole file.
+  - The fast tier running alongside failed once: `child-differential`'s `cancelledAtExit` probe saw a real ordering under load. That is the class #513 tracks, and the case was added there.
+
+### The first `deep` run found three defects on `main`
+
+Each reproduces at `74ca5c06` with the seed added. The run profile is not their cause.
+
+- **Synthetic lead, `mode6-label-only` seed 197:** a settled identity cites a crystal whose reading was edited midway through its write. Filed as #721 (Low).
+- **Raw output, quoted reasoning seed 437:** a cut fragment closed by `}` into `{"text": …}` keeps the reasoning. This is #664's second case; the reproduction was added there.
+- **ChatGPT sign-in, derived seed 2349019073:** a late answer after an update boundary releases the unconfirmed lock. Filed as #722 (Low).
+
+**Departure from 4.8.** The task asks for `deep.yml` to run green on PR-D, but it now fails until these three are fixed. Fixing them is outside this change. Skipping their seeds would hide what `deep` exists to find. `deep.yml` is not a required check, so 4.8 is accepted once PR-D's `deep` run fails only on these three and every job reaches its executed-tuples summary.
+
+### Budgets for `deep`
+
+- **The intake local harnesses** ran under `deep` in 163 s, every test inside the fast tier's 60 s limit.
+- **The PG harnesses** took 142 s (one-lot) and 124 s (groups) under `ci` on a loaded machine, so ten times that would overrun one 30-minute job. `deep.yml` runs one matrix job per file with a 60-minute budget.
+- **The frontend sequence tests** outrun Vitest's 5 s default at ten times the steps: `PersonalClaudeCredential`'s timed out, and its render broke the three tests after it. The `deep` frontend job passes `--testTimeout=120000`; `quick` and `ci` keep the default.

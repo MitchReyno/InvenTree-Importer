@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import {
   expectedRenditionSizes,
   MEDIA_TOOLCHAIN,
@@ -17,10 +17,8 @@ async function webpSize(bytes: Buffer) {
   return { width: metadata.width, height: metadata.height }
 }
 
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-
 function input(bytes: Buffer, recipe?: DecodeInput['recipe']): DecodeInput {
-  return { version: 'media-decode/1', digest: sha(bytes), bytes, recipe }
+  return { version: 'media-decode/1', digest: sha256Hex(bytes), bytes, recipe }
 }
 
 function photo(width: number, height: number, orientation?: number) {
@@ -134,7 +132,7 @@ test('a documentary crop is sized from the crop output, not the source page', as
   const recipe = {
     version: 'documentary-crop/1' as const,
     source_version_id: '00000000-0000-4000-8000-000000000001',
-    source_digest: sha(bytes),
+    source_digest: sha256Hex(bytes),
     page: 1,
     source_width: 1200,
     source_height: 900,
@@ -176,7 +174,7 @@ test('a retained page is malformed only on positive evidence; other failures pro
     .toBuffer()
   const input = (bytes: Buffer, width = 1200, height = 800) => ({
     version: 'media-renditions/1' as const,
-    digest: sha(bytes),
+    digest: sha256Hex(bytes),
     bytes,
     width,
     height,

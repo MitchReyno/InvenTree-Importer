@@ -21,6 +21,8 @@ Unit and policy tests exist only in `local`. `tests/support/` and `tests/fixture
 
 `test:unit` runs `tests/unit/` and `tests/policy/` alone, and `test:policy` runs `tests/policy/`. `test` runs both too, so CI's fast job covers them. The placement guard loads with these scripts and acts on every file under `tests/unit/` and `tests/policy/`.
 
+Shared helpers that are not particular to this server come from [`@invimport/test-kit`](../test-kit/README.md): `sha256Hex`, `deferred`, `freePort`, `until`, `ownedResources` and the fake pool. The seeded harnesses (turn errors, child lifecycle, the child differential, raw-output redaction and storage, the synthetic lead and continuation) read their counts from the [run profile](../TESTING.md#run-profiles-and-the-test-kit), so a local `pnpm test` runs a tenth of CI's corpus. Set `TEST_PROFILE=ci` to run CI's. The synthetic lead's sequence runs as one top-level test per variant and chunk of 25 seeds, so each chunk has the fast tier's 60 s deadline to itself.
+
 ## Distinct test tiers
 
 The fast intake-server suite runs with a default test-runner timeout of 60 seconds. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
@@ -89,7 +91,7 @@ Faults on the `fake_control` row exercise the `/4` steps: `drop_response`, `stoc
 - Verify lock ordering through a competing transaction and PG's lock timeout/error code, not an arbitrary sleep followed by a boolean. Verify rollback restores the stream head and event count. Retain transaction-boundary and privilege assertions, not private helper call order or generated SQL spelling.
 - For protected-target refusal, assert both zero injected transport invocations and zero hits on a controlled endpoint configured as protected. Separately assert independent actual method/path/body and exact counts on an allowed disposable endpoint. Redirects must not reach their controlled sink. Never substitute the protected real URL, even to prove a guard works.
 - Process tests must observe a durable checkpoint before killing, reap the child before recovery, and check retained workflow identity/full inputs and actual executing-handler version. Bound polling and clean up owned children in `finally`. An observed scheduler restart is not proof of physical writer ownership, lost remote ACK recovery, cross-host exclusion or all future interleavings. T03 must add those at the actual apply seam.
-- A test that starts a worker or other user of its fixture's database registers both with `ownedResources` (`tests/support/owned-resources.ts`), which releases them in reverse order. `t.after` hooks run in registration order, so a fixture disposed by its own hook drops its database while a worker started after it may still be connected.
+- A test that starts a worker or other user of its fixture's database registers both with `ownedResources` (`@invimport/test-kit/owned`), which releases them in reverse order. `t.after` hooks run in registration order, so a fixture disposed by its own hook drops its database while a worker started after it may still be connected.
 
 ## T01 self-assessment and applied improvements
 

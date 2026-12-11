@@ -8,6 +8,7 @@ import { lotSession } from '../../../support/sessions.ts'
 import { guestTurn } from '../../../support/guest-turn.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { ownedResources } from '@invimport/test-kit/owned'
 
 const RESEARCH = 'Open the manufacturer’s own datasheet before any distributor page.'
 
@@ -19,16 +20,17 @@ async function hostOpening(
   provider: 'claude' | 'codex',
   stageInstructions?: string,
 ) {
+  const own = ownedResources(t)
   const fixture = await processingFixture()
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   const server = await startSessionToolServer({
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,
   })
-  t.after(() => server.close())
+  own(() => server.close())
   const root = await mkdtemp(join(tmpdir(), 'step-instructions-process-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'provider.cjs')
   const source = await readFile(
     new URL('../../../fixtures/session-agent.cjs', import.meta.url),

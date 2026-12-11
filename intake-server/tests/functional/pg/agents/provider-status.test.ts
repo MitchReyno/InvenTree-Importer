@@ -8,6 +8,7 @@ import {
   type ProviderSignInFailuresDto,
   type ProviderStatusDto,
 } from '@invimport/contracts'
+import { ownedResources } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { lotSession } from '../../../support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
@@ -408,10 +409,11 @@ test(
   'the last-session line shows only a subscription sign-in the provider refused',
   { timeout: 90000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'sign-in-line-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    own(() => rm(root, { recursive: true, force: true }))
     const slots = await freeSlots(fixture, 3)
     const claudeSubscription = { provider: 'claude', authentication: 'subscription' } as const
     const codexSubscription = { provider: 'codex', authentication: 'subscription' } as const

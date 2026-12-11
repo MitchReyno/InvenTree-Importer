@@ -8,6 +8,7 @@ import { leadSession, lotSession } from '../../../support/sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+import { ownedResources } from '@invimport/test-kit/owned'
 
 type Provider = 'claude' | 'codex'
 type Fields = Map<string, string>
@@ -175,23 +176,26 @@ for (const provider of ['claude', 'codex'] as const) {
       const folder = '/home/node/sessions/' + fixtureName
       const marker = process.env.INTAKE_TEST_IMAGE_WORD
       assert.match(marker ?? '', /^[A-Z]{5}$/)
+      const own = ownedResources(t)
       const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-      t.after(() => fixture.dispose())
+      own(() => fixture.dispose())
       const stateRoot = await mkdtemp(join(tmpdir(), 'bench-tool-test-'))
-      t.after(() => rm(stateRoot, { recursive: true, force: true }))
+      own(() => rm(stateRoot, { recursive: true, force: true }))
       const server = await startSessionToolServer({
         pool: fixture.runner.pool,
         config: fixture.config,
         statusIntervalMs: 0,
       })
-      t.after(() => server.close())
+      own(() => server.close())
       const bridge = await startSessionBridge(
         process.env.INTAKE_VM_PAIR!,
         Number(process.env.INTAKE_VM_PORT),
         // The qualification turn reaches no deployment, so nothing needs protecting.
         { protectedHosts: [], confirmEvidence: server.confirmEvidence },
       )
-      t.after(() => bridge.close())
+      own(async () => {
+        bridge.close()
+      })
       const capture = await fixture.seedCapture()
       const session = {
         state: 'queued',

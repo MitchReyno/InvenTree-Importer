@@ -61,3 +61,42 @@ export function executedTuples(
   }
   return recorder
 }
+
+export type Executed = {
+  harness: string
+  variant: string
+  profile: string
+  count: number
+  tuples: string
+}
+
+/** Every executed line in a log, in order. A line a reporter indented or prefixed still counts. */
+export function parseExecuted(log: string): Executed[] {
+  const found: Executed[] = []
+  for (const line of log.split('\n')) {
+    const at = line.indexOf(EXECUTED_PREFIX)
+    if (at >= 0) {
+      found.push(JSON.parse(line.slice(at + EXECUTED_PREFIX.length)) as Executed)
+    }
+  }
+  return found
+}
+
+const SHOWN_TUPLES = 120
+
+/** A Markdown table of executed lines, for a workflow summary. */
+export function executedTable(executed: readonly Executed[]): string {
+  if (executed.length === 0) {
+    return 'No executed lines found.\n'
+  }
+  const rows = executed.map(({ harness, variant, profile, count, tuples }) => {
+    const shown = tuples.length > SHOWN_TUPLES ? `${tuples.slice(0, SHOWN_TUPLES)}…` : tuples
+    return `| ${harness} | ${variant} | ${profile} | ${count} | \`${shown}\` |`
+  })
+  return [
+    '| Harness | Variant | Profile | Count | Tuples |',
+    '| --- | --- | --- | --- | --- |',
+    ...rows,
+    '',
+  ].join('\n')
+}

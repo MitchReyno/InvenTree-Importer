@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { ownedResources } from '@invimport/test-kit/owned'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
@@ -50,13 +51,15 @@ test(
   'image tools and an Images session run through the dispatcher, and the sweep keeps proposed crops',
   { skip, timeout: 600_000 },
   async (t) => {
+    // Released in reverse: the tool server, then the batch's fixture, then the dispatcher.
+    const own = ownedResources(t)
     const dispatcher = await startDispatcher(image!)
     process.env.INTAKE_MEDIA_DISPATCH_SOCKET = dispatcher.socket
-    t.after(async () => {
+    own(async () => {
       delete process.env.INTAKE_MEDIA_DISPATCH_SOCKET
       await dispatcher.close()
     })
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch({ after: own }, { stageInputs: true, images: true })
     const { fixture } = batch
     // The session worker's own wiring: the pinned image and the dispatcher's socket.
     const operations = configuredImageOperations({
@@ -89,7 +92,7 @@ test(
       ...batch.serverOptions,
       imageOperations: operations,
     })
-    t.after(() => server.close())
+    own(() => server.close())
     await runSessionTurn(
       { ...batch.deps, toolUrl: server.url },
       images.attempt_id,

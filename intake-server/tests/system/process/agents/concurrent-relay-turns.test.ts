@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { freePort } from '@invimport/test-kit/io'
+import { ownedResources, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
-import { freePort } from '../../../support/free-port.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
 import { lotSession } from '../../../support/sessions.ts'
@@ -43,7 +44,7 @@ interface GuestOptions {
 }
 
 /** A real tool-capable Claude relay with its whole process group killed afterwards. */
-function startRelay(t: TestContext, root: string, port: number, guest: GuestOptions) {
+function startRelay(own: Own, root: string, port: number, guest: GuestOptions) {
   const child = spawn(
     process.execPath,
     [relay, 'bench-agent-test', String(port), '/guest', 'runner:test'],
@@ -64,7 +65,7 @@ function startRelay(t: TestContext, root: string, port: number, guest: GuestOpti
       },
     },
   )
-  t.after(() => {
+  own(async () => {
     try {
       process.kill(-child.pid!, 'SIGKILL')
     } catch {
@@ -75,15 +76,16 @@ function startRelay(t: TestContext, root: string, port: number, guest: GuestOpti
 
 /** Two queued Claude tool sessions, a coordinator and a relay whose guests behave as `guest` says. */
 async function twoSessions(t: TestContext, guest: GuestOptions) {
+  const own = ownedResources(t)
   // Short: the pairing directory sits in it.
   const root = await mkdtemp('/tmp/relay-turns-')
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   await mkdir(join(root, 'bin'))
   await writeFile(join(root, 'bin', 'limactl'), FAKE_LIMACTL)
   await chmod(join(root, 'bin', 'limactl'), 0o755)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   const selection = { provider: 'claude', authentication: 'subscription', model: 'haiku' } as const
   await saveAgentSettings(
     fixture.api.pool,
@@ -100,8 +102,10 @@ async function twoSessions(t: TestContext, guest: GuestOptions) {
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
     protectedHosts: [],
   })
-  t.after(() => bridge.close())
-  startRelay(t, root, port, guest)
+  own(async () => {
+    bridge.close()
+  })
+  startRelay(own, root, port, guest)
 
   const run = (attemptId: string) =>
     runSessionTurn(

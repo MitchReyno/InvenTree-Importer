@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createHash } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sha256Hex } from '@invimport/test-kit'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { stagePreview } from '#/agents/shared-vm/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-
 /** A trusted `ask` preview reply with the given images, listed as the tool server lists them. */
-function previewReply(id: number, images: Buffer[], listed = images.map((bytes) => sha(bytes))) {
+function previewReply(
+  id: number,
+  images: Buffer[],
+  listed = images.map((bytes) => sha256Hex(bytes)),
+) {
   const preview = listed.map((digest, index) => ({
     figure: index + 1,
     width: 4,
@@ -67,7 +69,7 @@ test('a staged preview must match the trusted listing, at most five images, with
       file.figure,
       file.sha256,
     ]),
-    five.map((bytes, index) => [index + 1, sha(bytes)]),
+    five.map((bytes, index) => [index + 1, sha256Hex(bytes)]),
   )
   assert.equal(staged.content.length, 2, 'file delivery sends metadata and guidance only')
   assert.match(staged.content[1].text, /don't load it into a script/)
@@ -80,9 +82,9 @@ test('a staged preview must match the trusted listing, at most five images, with
     ['six images', previewReply(4, images(6))],
     [
       'a swapped digest',
-      previewReply(4, images(2), [sha(Buffer.from('other')), sha(images(2)[1]!)]),
+      previewReply(4, images(2), [sha256Hex(Buffer.from('other')), sha256Hex(images(2)[1]!)]),
     ],
-    ['a missing listing', previewReply(4, images(2), [sha(images(2)[0]!)])],
+    ['a missing listing', previewReply(4, images(2), [sha256Hex(images(2)[0]!)])],
     ['another call', previewReply(5, images(1))],
   ]
   const before = (await readdir(dir)).length

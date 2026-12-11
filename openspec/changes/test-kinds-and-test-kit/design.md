@@ -266,7 +266,7 @@ Rejected:
 - **Explicit seed overrides still win.** `SEQUENCE_SEED` replays one seed and no longer overrides the count (the quirk at `synthetic-lead.test.ts:5118`).
 - **The legacy corpus stays in required CI.**
   - A seed only means something with the generator that consumed it. So porting a harness to fast-check reuses no seed numbers.
-  - The old generator and its seed loops keep running in the `ci` profile; for `raw-output-property.test.ts` that is both 400-seed loops.
+  - The old generator and its seed loops keep running in the `ci` profile; for `raw-output-property.test.ts` that is all five loops (four of 400 seeds, one of 8,000).
   - fast-check runs alongside, additively.
   - The legacy corpus is removed only by a later, separately reviewed change, which shows that the replacement finds the same recorded defects and mutations. A nightly pass alone is never enough.
 - **#484.** The synthetic lead's sequence test today runs every mode and seed inside one test with the fast tier's 60 s timeout.

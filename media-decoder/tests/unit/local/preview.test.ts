@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import zlib from 'node:zlib'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
 import { decode, pngChunksIntact } from '../../../src/decode.ts'
 import { renderLitCrop } from '../../../src/lit-crop.ts'
 import { MONTAGE_GEOMETRY, renderPreview } from '../../../src/preview.ts'
@@ -14,7 +15,6 @@ import {
   parityFixtures,
   recipeForCrop,
   rgbRaster,
-  sha,
   sourceOf,
   type Raster,
 } from '../../support/parity.ts'
@@ -24,12 +24,12 @@ async function benchPage() {
   const original = await fixtureBytes(fixtures.photo)
   const decoded = await decode({
     version: 'media-decode/1',
-    digest: sha(original),
+    digest: sha256Hex(original),
     bytes: original,
   })
   assert.equal(decoded.state, 'ready')
   const page = decoded.pages[0]
-  return { originalDigest: sha(original), page, digest: sha(page.bytes) }
+  return { originalDigest: sha256Hex(original), page, digest: sha256Hex(page.bytes) }
 }
 
 function recipe(
@@ -213,7 +213,7 @@ test('a declared page that is not its PNG is malformed even when no crop uses it
       source_version_id: '00000000-0000-4000-8000-000000000008',
       source_digest: 'e'.repeat(64),
       page: 1,
-      digest: sha(bytes),
+      digest: sha256Hex(bytes),
       width: 50,
       height: 40,
       bytes,
@@ -401,9 +401,9 @@ test('a refused crop is reported and the others still render', async () => {
     .toBuffer()
   const base = recipeForCrop(
     { region: [0, 0, 64, 64], quarter_turns: 0, straighten: 0, wb: false },
-    { width: 64, height: 64, digest: sha(bytes) },
+    { width: 64, height: 64, digest: sha256Hex(bytes) },
   )
-  const page = { ...sourceOf(base), digest: sha(bytes), width: 64, height: 64, bytes }
+  const page = { ...sourceOf(base), digest: sha256Hex(bytes), width: 64, height: 64, bytes }
   const result = await renderPreview({
     version: 'media-preview/1',
     pages: [page],
@@ -445,7 +445,7 @@ test('crops on two pages render from their own page', async () => {
   ])
   input.pages.push({
     ...sourceOf(secondRecipe),
-    digest: sha(second),
+    digest: sha256Hex(second),
     width: 50,
     height: 40,
     bytes: second,
@@ -473,8 +473,8 @@ test('a recipe naming another page of the same size is malformed, not rendered f
   const result = await renderPreview({
     version: 'media-preview/1',
     pages: [
-      { ...sourceOf(redRecipe), digest: sha(red), width: 40, height: 30, bytes: red },
-      { ...blueSource, digest: sha(blue), width: 40, height: 30, bytes: blue },
+      { ...sourceOf(redRecipe), digest: sha256Hex(red), width: 40, height: 30, bytes: red },
+      { ...blueSource, digest: sha256Hex(blue), width: 40, height: 30, bytes: blue },
     ],
     crops: [{ label: 'swapped', page: 1, recipe: redRecipe }],
   })
@@ -486,7 +486,14 @@ test('a recipe naming another page of the same size is malformed, not rendered f
     const other = await renderPreview({
       version: 'media-preview/1',
       pages: [
-        { ...sourceOf(redRecipe), ...changed, digest: sha(red), width: 40, height: 30, bytes: red },
+        {
+          ...sourceOf(redRecipe),
+          ...changed,
+          digest: sha256Hex(red),
+          width: 40,
+          height: 30,
+          bytes: red,
+        },
       ],
       crops: [{ label: 'other', page: 0, recipe: redRecipe }],
     })
@@ -510,8 +517,8 @@ test('two slots claiming the same evidence page with different pixels are malfor
   const result = await renderPreview({
     version: 'media-preview/1',
     pages: [
-      { ...sourceOf(redRecipe), digest: sha(red), width: 40, height: 30, bytes: red },
-      { ...sourceOf(redRecipe), digest: sha(blue), width: 40, height: 30, bytes: blue },
+      { ...sourceOf(redRecipe), digest: sha256Hex(red), width: 40, height: 30, bytes: red },
+      { ...sourceOf(redRecipe), digest: sha256Hex(blue), width: 40, height: 30, bytes: blue },
     ],
     crops: [
       { label: 'first', page: 0, recipe: redRecipe },
@@ -533,8 +540,8 @@ test('two slots giving one evidence version different originals are malformed', 
   const result = await renderPreview({
     version: 'media-preview/1',
     pages: [
-      { ...sourceOf(first), digest: sha(red), width: 40, height: 30, bytes: red },
-      { ...sourceOf(second), digest: sha(red), width: 40, height: 30, bytes: red },
+      { ...sourceOf(first), digest: sha256Hex(red), width: 40, height: 30, bytes: red },
+      { ...sourceOf(second), digest: sha256Hex(red), width: 40, height: 30, bytes: red },
     ],
     crops: [
       { label: 'first', page: 0, recipe: first },
@@ -666,7 +673,7 @@ test('crops whose full-resolution sizes together pass 104 MP exceed the limit; e
   })
   const input = (crops: PreviewInput['crops']): PreviewInput => ({
     version: 'media-preview/1',
-    pages: [{ ...sourceOf(crops[0].recipe), digest: sha(bytes), width, height, bytes }],
+    pages: [{ ...sourceOf(crops[0].recipe), digest: sha256Hex(bytes), width, height, bytes }],
     crops,
   })
   // 35 + 35 + 34 MP = exactly 104 MP.

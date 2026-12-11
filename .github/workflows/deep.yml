@@ -1,0 +1,117 @@
+name: Deep
+
+# The deep profile: every seeded harness at ten times its ci count. Nightly and on demand; a pull
+# request that changes this workflow or the test kit runs it too, so a change proves it before
+# merge. A nightly failure opens nothing; read the run's summary.
+on:
+  schedule:
+    - cron: '17 15 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/deep.yml
+      - test-kit/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deep-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TEST_PROFILE: deep
+
+jobs:
+  intake-local:
+    name: Intake local tiers and contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test the test kit
+        run: pnpm --filter @invimport/test-kit test 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Test contracts at depth
+        run: pnpm --filter @invimport/contracts test:deep 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Test intake-server's local tiers
+        run: pnpm --filter @invimport/intake-server test 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Executed tuples
+        if: ${{ !cancelled() }}
+        run: node test-kit/scripts/executed-summary.ts "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+
+  intake-pg:
+    name: Intake PostgreSQL harness (${{ matrix.file }})
+    runs-on: ubuntu-latest
+    # One job per file: at ten times the ci counts each continuation file runs for about 25 minutes.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - tests/functional/pg/agents/session-continuation.test.ts
+          - tests/functional/pg/agents/session-continuation-groups.test.ts
+          - tests/integration/pg/agents/raw-output-storage.test.ts
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-owned-disposable-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --cpus 1 --memory 512m --pids-limit 128
+    env:
+      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
+      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test the seeded PostgreSQL harnesses
+        working-directory: intake-server
+        env:
+          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+          FILE: ${{ matrix.file }}
+        run: >-
+          npx tsx --test --test-global-setup=tests/support/global-setup.ts "$FILE"
+          2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Executed tuples
+        if: ${{ !cancelled() }}
+        run: node test-kit/scripts/executed-summary.ts "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test the frontend
+        # Ten times the ci steps outrun Vitest's 5 s default in the seeded sequence tests.
+        run: pnpm --filter @invimport/frontend test --testTimeout=120000 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Executed tuples
+        if: ${{ !cancelled() }}
+        run: node test-kit/scripts/executed-summary.ts "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"

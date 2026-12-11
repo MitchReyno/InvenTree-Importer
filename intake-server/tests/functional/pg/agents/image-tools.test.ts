@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
+import { ownedResources } from '@invimport/test-kit/owned'
 import { formedBatch, photoWithNote } from '../../../support/lot-pipeline.ts'
 import { running, withClients, type StageToolResult } from '../../../support/stage-sessions.ts'
 import { fakeRenderer, figureQuestion } from '../../../support/question-figures.ts'
@@ -23,8 +25,6 @@ import { grantMedia } from '#/media/grants.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 type Result = StageToolResult
-
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 function tools(
   batch: Batch,
@@ -157,7 +157,7 @@ test('inspect_region, preview_images and match_logo return the decoder image wit
   assert.equal(gridResult.grid!.boxes[0].name, 'part')
   assert.equal(grid.images?.length, 1)
   const gridBytes = Buffer.from(grid.images![0].base64, 'base64')
-  assert.equal(gridResult.images![0].sha256, sha(gridBytes))
+  assert.equal(gridResult.images![0].sha256, sha256Hex(gridBytes))
   assert.equal((await sharp(gridBytes).metadata()).width, gridResult.images![0].width)
 
   const preview = await session.preview_images(imager, {
@@ -208,16 +208,12 @@ test('inspect_region, preview_images and match_logo return the decoder image wit
   const spent = tools(
     batch,
     childImageOperations(),
-    new Map([[sha256Run(imager), 8 * 1024 * 1024]]),
+    new Map([[sha256Hex(imager), 8 * 1024 * 1024]]),
     'inline',
   )
   const over = await result(spent.inspect_region(imager, { evidence_id: source.evidence_id }))
   assert.equal(over.error, 'capacity_reached')
 })
-
-function sha256Run(token: string) {
-  return createHash('sha256').update(token).digest('hex')
-}
 
 test('image tools refuse what the session was not given, or a recipe that does not fit', async (t) => {
   const batch = await formedBatch(t, { stageInputs: true, images: true })
@@ -606,12 +602,13 @@ test('propose_images publishes images/1 and queues the app’s rendering of each
 })
 
 test('a synthetic /7 Images session publishes an accepted images/1 through propose_images', async (t) => {
-  const batch = await formedBatch(t, { stageInputs: true, images: true })
+  const own = ownedResources(t)
+  const batch = await formedBatch({ after: own }, { stageInputs: true, images: true })
   const server = await startSessionToolServer({
     ...batch.serverOptions,
     imageOperations: childImageOperations(),
   })
-  t.after(() => server.close())
+  own(() => server.close())
   const images = await stageJob(batch, '16 mhz crystal', 'images')
   const deps = { ...batch.deps, toolUrl: server.url }
   // Its quantity question may be asked or, when another covers it, returned instead.
@@ -750,7 +747,7 @@ test('a spent image budget refuses before the decoder runs', async (t) => {
   const spent = tools(
     batch,
     childImageOperations(calls),
-    new Map([[sha256Run(imager), 8 * 1024 * 1024]]),
+    new Map([[sha256Hex(imager), 8 * 1024 * 1024]]),
     'inline',
   )
   const over = await result(
@@ -760,12 +757,12 @@ test('a spent image budget refuses before the decoder runs', async (t) => {
   assert.deepEqual(calls, [])
 
   const fileCalls: string[] = []
-  const fileBudget = new Map([[sha256Run(imager), 8 * 1024 * 1024]])
+  const fileBudget = new Map([[sha256Hex(imager), 8 * 1024 * 1024]])
   const filed = tools(batch, childImageOperations(fileCalls), fileBudget, 'file')
   const evidenceId = (await photo(batch)).evidence_id
   const opened = await result(filed.inspect_region(imager, { evidence_id: evidenceId }))
   assert.equal(opened.ok, true, JSON.stringify(opened))
-  assert.equal(fileBudget.get(sha256Run(imager)), 8 * 1024 * 1024)
+  assert.equal(fileBudget.get(sha256Hex(imager)), 8 * 1024 * 1024)
   assert.deepEqual(fileCalls, ['grid'])
 })
 

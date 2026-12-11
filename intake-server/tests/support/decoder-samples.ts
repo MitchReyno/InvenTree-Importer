@@ -1,6 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { MediaViewRecipeDto } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
 import { decodeIsolated, renderIsolated, renderViewIsolated } from '#/media/decoder-runner.ts'
 import { literalResearchPdf } from './research-input.ts'
 
@@ -15,10 +16,6 @@ export async function decoderSamples() {
     photo: await readFile(BENCH_PHOTO),
     pdf: literalResearchPdf(),
   }
-}
-
-function sha(bytes: Buffer) {
-  return createHash('sha256').update(bytes).digest('hex')
 }
 
 /** What `decodeSummary` keeps of one sample's decode, renditions and view. */
@@ -53,7 +50,7 @@ export async function decodeSummary(
   original: Buffer,
   request: DecoderRequest = unreserved,
 ) {
-  const digest = sha(original)
+  const digest = sha256Hex(original)
   const decoded = await request(() =>
     decodeIsolated(image, { version: 'media-decode/1', digest, bytes: original }),
   )
@@ -67,7 +64,7 @@ export async function decodeSummary(
     return { state: decoded.state, pages, renditions: null, view: null }
   }
   const retained = {
-    digest: sha(first.bytes),
+    digest: sha256Hex(first.bytes),
     bytes: first.bytes,
     width: first.width,
     height: first.height,

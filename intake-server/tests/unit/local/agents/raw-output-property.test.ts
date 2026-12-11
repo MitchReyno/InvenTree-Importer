@@ -397,7 +397,9 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
   const tail = 'TAILWORD'
   let tailsChecked = 0
   let withheldCount = 0
+  const executed = executedTuples('intake/raw-output-property', 'bearer')
   for (let seed = 1; seed <= SEEDS; seed += 1) {
+    executed.add(seed, 1)
     const random = generator(seed)
     const word = random.pick(['Bearer', 'bearer', 'BEARER', 'BeArEr'])
     const units = random.int(120)
@@ -467,6 +469,7 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
   assert.ok(tailsChecked >= SEEDS / 10, `only ${tailsChecked} seeds checked the tail`)
   // Most seeds must reach redaction, or the rule is barely tested.
   assert.ok(withheldCount <= SEEDS / 4, `${withheldCount} seeds were withheld before redaction`)
+  executed.report()
 })
 
 test('raw text cut before any kept character decodes to the kept text before it', () => {
@@ -485,7 +488,9 @@ test('raw text cut before any kept character decodes to the kept text before it'
     '\\/',
     '\\\\',
   ]
+  const executed = executedTuples('intake/raw-output-property', 'raw-text-cut')
   for (let seed = 1; seed <= 20 * SEEDS; seed += 1) {
+    executed.add(seed, 1)
     const random = generator(seed)
     const raw = Array.from({ length: random.int(24) + 1 }, () => random.pick(pieces)).join('')
     const kept = decodedWithStarts(raw)
@@ -497,6 +502,7 @@ test('raw text cut before any kept character decodes to the kept text before it'
       assert.equal(before, kept.text.slice(0, at), `seed ${seed}, ${JSON.stringify(raw)}, at ${at}`)
     }
   }
+  executed.report()
 })
 
 /** Where a shape is written: bare, as a rollout line, or as a rollout line's turn item. */
@@ -638,7 +644,9 @@ function quotingFrame(route: QuotingRoute, content: string) {
 test('reasoning quoted in any pinned shape, depth or route is never kept', async () => {
   let cut = 0
   let separated = 0
+  const executed = executedTuples('intake/raw-output-property', 'quoted-reasoning')
   for (let seed = 1; seed <= SEEDS; seed += 1) {
+    executed.add(seed, 1)
     const random = generator(seed)
     // Reasoning about JSON or code quotes braces and quotes, which must not end its string.
     const punctuation = random.pick(['', 'quote "} ', '{"text": ', 'a \\"} b '])
@@ -694,4 +702,5 @@ test('reasoning quoted in any pinned shape, depth or route is never kept', async
   }
   assert.ok(cut >= SEEDS / 10, `only ${cut} seeds cut a line`)
   assert.ok(separated >= SEEDS / 10, `only ${separated} seeds parsed a whole line`)
+  executed.report()
 })

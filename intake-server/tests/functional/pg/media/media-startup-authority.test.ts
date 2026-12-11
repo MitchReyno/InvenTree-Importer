@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { freePort, until } from '@invimport/test-kit/io'
 import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
-import { freePort, until } from '../../../support/manual-process.ts'
 
 async function startMain(
   url: string,
@@ -56,6 +56,7 @@ async function startMain(
 
 async function awaitReady(runtime: Awaited<ReturnType<typeof startMain>>) {
   await until(
+    'healthy startup',
     async () => {
       assert.equal(runtime.child.exitCode, null, 'Owned startup must remain alive')
       try {
@@ -65,7 +66,7 @@ async function awaitReady(runtime: Awaited<ReturnType<typeof startMain>>) {
       }
     },
     Boolean,
-    5000,
+    { timeoutMs: 5000 },
   )
   const response = await fetch(`${runtime.origin}/api/v1/bootstrap`)
   assert.equal(response.status, 200)

@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import {
   validate,
   type CaptureSnapshotDto,
@@ -39,10 +40,6 @@ function captureValue(value: unknown): CaptureSnapshotDto {
   return value as CaptureSnapshotDto
 }
 
-function hex(bytes: Buffer) {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
 const plainLight: MediaLitViewRecipeDto['light'] = {
   white_balance: false,
   contrast_clip_permille: null,
@@ -59,7 +56,7 @@ function lit(
   return {
     version: 'bench-intake-view/2',
     source_version_id: photo.version,
-    source_digest: hex(photo.original),
+    source_digest: sha256Hex(photo.original),
     page: 1,
     page_width: 32,
     page_height: 24,
@@ -314,7 +311,7 @@ test('recipes that do not name a present original page, retired lots and stale r
       ],
       [
         'wrong digest',
-        selectImages(lotA, null, [{ ...good, source_digest: hex(removed.original) }]),
+        selectImages(lotA, null, [{ ...good, source_digest: sha256Hex(removed.original) }]),
         [409, 'invalid_recipe_source'],
       ],
       [

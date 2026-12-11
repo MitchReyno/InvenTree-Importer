@@ -45,7 +45,8 @@
         "src/owned.ts",
         "src/fake-pool.ts",
         "src/sequence.ts",
-        "tests/**/*.ts"
+        "tests/**/*.ts",
+        "scripts/*.ts"
       ],
       "project": ["src/**/*.ts", "tests/**/*.ts"]
     }
