@@ -9,7 +9,7 @@ PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
 - **Layout example.** The design's example `tests/unit/agents/session/continuation.test.ts` omits the tier; the layout is `tests/unit/local/agents/session/continuation.test.ts`.
 - **`typescript` at the root.** `check.cjs` parses tests with the TypeScript compiler, which the root could not resolve, so `typescript` 6.0.3 is a root development dependency. `vitest` 5.0.5 is one too, because the unused-code check reads `tooling/test-placement/vitest-guard.mjs` as root code and it imports `vitest`.
 - **Machine-readable budgets.** Budgets live in `tooling/test-budgets/budgets.json`, which the report reads; `TESTING.md` explains them and will state the numbers from 1.7.
-- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may.
+- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may. PR-C gives it files and drops the flag.
 - **Component and feature share a CI run.** Run apart they took 113 s and 71 s, losing the overlap that kept the job near its old length. The fast projects still run alone, so their elapsed time is gated.
 - **Three undocumented smoke scripts.** `fixture-smoke.sh`, `journal-recovery.sh` and `tool-worker-smoke.sh` were in no README section; the new "Manual smoke scripts" section describes them from their headers.
 
@@ -154,7 +154,7 @@ Seven blocking findings and one minor. All were accepted and fixed in the next c
    - Fixed: Vitest files use their per-file elapsed time. `node:test` budgets are defined as summed case time, plus an elapsed-time gate on each package's whole `test:unit` run.
 4. **A dispatch-only `deep.yml` can't run before it is merged.**
    - Fixed: a path-filtered `pull_request` trigger proves it on PR-D; the first manual dispatch is a post-merge check.
-5. **The validating fake would block `App.test.tsx`'s deliberate malformed-reply test.**
+5. **The validating fake would block `App.feature.test.tsx`'s deliberate malformed-reply test.**
    - Fixed: a scoped `raw(...)` reply for adverse wire cases, which asserts that the malformed body reached the client boundary.
 6. **Screenshot retirement could move coverage out of the required frontend job.**
    - Fixed by descoping. The screenshot and masthead scripts stay unchanged, recorded as a deferred limit in the design's risks, until `e2e` is required.
@@ -668,7 +668,7 @@ Impact check: the key normalisation changes only how the runner records a proper
 
 Three blocking findings: two fixed, and one documented as a limit and recorded as Low.
 
-1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
+1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.dom.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
 2. **`pnpm lint:tests` did not run the frontend placement rule.** Only `lint:frontend` ran it. Fixed: `lint:tests` also runs the frontend ESLint config over `src/**/*.test.ts`, which takes about 6 seconds. CI's `Lint / TypeScript` job runs `lint:tests`; it is selected by frontend and intake changes and installs the whole workspace. A regression checks the command; it failed against `1c845d0d`'s `package.json`. `TESTING.md` now says that the rule covers frontend unit files.
 3. **Documented limit, Low: a Vitest case that skips itself while running is left out of its file's span.** Vitest 5.0.5 keeps the case's duration but reports no start time. The speed report is evidence for budgets, not a gate on any test, so this is documented in `TESTING.md` and will be filed as a Low known issue after merge.
 
@@ -996,3 +996,115 @@ The commits after `e42655b2` change only that file's line wrapping and this entr
 1. **The contracts guide and the design said "only `test:unit`" leaves out the four client tests** (blocking: a false statement). `test:deep` and `test:policy` leave them out too. Both now say that `test` runs them in CI and `test:unit` leaves them out. Coverage is unchanged.
 
 No other finding. The reviewer checked that the three new #643 allow entries match the report's paths, and that an unlisted unit file over budget still fails. It also confirmed that the grid change only rewraps lines. No new placement disagreement beyond #656.
+
+### PR-B round 13 (2026-12-11, GPT-6.2 Sol, reviewed `94787d02..213575f0`)
+
+No blocking finding, so the loop ended. [#652](https://github.com/MitchReyno/InvenTree-Importer/pull/652) merged as `c4ba787f` on the reviewed head `213575f0`, with CI green on that SHA.
+
+## PR-C implementation
+
+- **Every one of the ten listed `*.test.ts` files needed a document.** With the temporary lists removed, all ten failed under `node` (78 cases), and `unit-dom` and `feature` collected nothing. The plan counted nine: `masthead-motion.test.ts` joined the list later.
+- **`write-gate` touches the DOM only indirectly.** Its case table reads the `location` global, so it is `*.dom.test.ts` although nothing in it renders or uses `document`.
+- **`location-fact` renders `ReviewTable`** through `createElement`, so it is `location-fact.test.tsx`, in `component`. Its content is unchanged.
+- **`ProcessingProof` has no source-only part.** Both of its cases drive `window.history`, so the whole file is `*.dom.test.ts` and nothing is split out as policy. This departs from the task text.
+- **Two cases read text alone and are split out as policy:** `theme`'s "runs before the app module" and `masthead-motion`'s "is set before first paint by the page script, under the same key". Each keeps its `describe` name, so its full name is unchanged. `masthead-style`'s pre-paint cases run the script against a document, so they stay in its DOM file.
+- **No `unit` file writes files.** A search of `frontend/src` tests for `mkdtemp` and `writeFile` found none.
+- **Budgets.** `file:frontend:unit` and `file:frontend:component` are enforced. Three files were over budget on #652's CI and are allowed under [#671](https://github.com/MitchReyno/InvenTree-Importer/issues/671): `AgentsSection.test.tsx` (27.5 s), `OperatorReview.test.tsx` (21.1 s) and `scene.dom.test.ts` (3.9 s).
+- **Elapsed gate for `node:test` packages (3.5).** `tooling/test-budgets/time-runs.cjs` times each package's `test:unit` run whole in the Intake job, and the speed report reads the times as elapsed gates. The gates report only until this PR's CI measures them.
+- **`main` failed CI on `c4ba787f`.** `App.media.test.tsx`'s "media requests require an explicit enabled bootstrap flag: true" timed out at 5 s in `Test / Frontend`. This is the load timeout #419 tracks, not a PR-B regression: PR-B changed no frontend file. A rerun of the job was cancelled when `main` moved on to `5962c3a7`, whose own run replaces it.
+- **Guard controls through the `policy` project.** The Vitest probes in `tooling/tests/test-placement.test.mjs` ran only through `unit` and `unit-dom`, because `policy` could not collect a file before. A control pair now runs through `policy`: a swallowed file write fails the file, and a read of `index.html` passes. With the guard removed from the `policy` project, the pair fails.
+- **The base comparison (3.3).** At `c4ba787f` and at the head, every project was run through `vitest-projects.cjs`. Both sides have 3,046 cases with identical full names through the path map, and every base file is collected once at the head, with the two split files added. Statuses differ only by local load timeouts: ten at the base, in files this PR does not touch, and one at the head in `App.feature.test.tsx`, which passed 75/75 alone. `main` moved to `5962c3a7` with no frontend or tooling change, so the baseline stands.
+
+### PR-C adversarial pass (before round 1, on `0f99c142`)
+
+A read-only pass tried each part against the projects' include and exclude patterns, the policy project's environment and guard, the report's package keys and allow paths, the new CI step's cwd, failure handling and missing-file handling, `ci_paths.py` routing, and stale references. No blocking finding. Fixed:
+
+1. `frontend/package.json`'s `test:policy` still passed `--passWithNoTests`, so an emptied policy project would have passed silently. The flag is dropped.
+2. The notes' PR-A entry on the empty policy project now says PR-C gives it files.
+3. The design's deferred limit on the `node:test` elapsed gate is now marked delivered by task 3.5.
+
+The "declared empty" mechanism in `vitest-projects.cjs` and the design stays: it is dormant, with `DECLARED_EMPTY` now empty, and its tests inject a set.
+
+### PR-C CI on `0f99c142` and the elapsed gates
+
+- Every test passed, but the frontend speed report failed: `RecordsStage.test.tsx` took 16.9 s against the 15.9 s component budget (15.4 s on #652's run). It sits at the line, and task 7 splits it, so it is allowed under #671 with the other three.
+- Elapsed gates are set from this run: twice each measured time, rounded up. The `frontend` unit and unit-dom gates also took #652's run into account, and use the larger time. The `policy` run's 1.4 s is mostly Vitest start-up, so enforced gates get a 10 s floor. The three `test:unit` gates and the frontend `unit`, `unit-dom` and `policy` gates are enforced; `scripts` and the component-and-feature run report only. Replaying this run's reports against the new budgets passes both jobs.
+
+### PR-C round 1 (2026-12-11, GPT-6.2 Sol, reviewed `3bceca44`)
+
+1. **Task 3 still said nine files and a `ProcessingProof` split** (blocking: a false statement in the active plan). It now says ten files, and that `ProcessingProof` moves whole.
+2. **Two design references to `App.feature.test.tsx` kept stale line numbers** (blocking: they pointed at other tests). The numbers were already stale at the base. Both now name their test instead.
+3. **The new policy guard probe writes to a fixed `/tmp` path** (non-blocking, Low). It copies the sibling unit probes' target; under the guard-removal mutation the file would be left behind. Filed as #684 for all the probes.
+
+Impact check: the fixes change only plan text. A search of `design.md`, `tasks.md` and `proposal.md` for `test.tsx:` and `test.ts:` line references to renamed files found no other.
+
+### PR-C CI on `3bceca44`: file budgets flake on a slow runner
+
+- Every test passed, but the speed report failed again. This runner was about 1.5× slower across the board: the median file took 1.53× its time on #652's run, and the component-and-feature run took 362 s against 276 s. `ProcessingWorkspace.test.tsx` took 19.2 s (12.3 s on #652) and `ProcessingProof.dom.test.ts` 3.4 s (1.9 s).
+- This is the second run in a row where a fixed budget failed a file that was slow only because the runner was. That is the same class twice, so the fix targets the rule rather than adding files to the allow list. File budgets now scale per package by the run's speed: the median of its files over 50 ms against the reference median from #652's run, never below 1, and only with at least 20 such files. Elapsed gates stay fixed, so a slowdown across every file still fails a gate.
+- Replaying the three CI runs (#652, `0f99c142`, `3bceca44`) through the new report passes every job; the slow run's frontend factor is 1.35. The scaling's tests cover a uniform slowdown, a file slow beyond it, a fast run, too few files and unscaled gates. Forcing the factor to 1 fails them.
+- `ProcessingProof.dom.test.ts` stays near its budget even scaled (3.38 s against 3.51 s), so it joins #671.
+- Impact check: the factor feeds only the per-file check in `evaluate`. Per-test feature budgets and elapsed gates read their budgets directly, and are unchanged. `markdown` shows the factors. The tooling tests that build budgets without `runSpeed` get no scaling, as before.
+
+
+### PR-C adversarial pass before round 2 (on `3932ee55`)
+
+- **A change that slows many files raises the median, and so loosens every file budget.** The unscaled elapsed gates still fail the unit, unit-dom, policy and `test:unit` runs. The component-and-feature gate reports only, so a slowdown across every component file would not fail CI. Before this PR, component files were not enforced at all, so this is a limit, not a regression.
+- **The frontend factor is computed over every kind**, mostly component files, and also scales its unit files. A slow runner slows both.
+- **media-decoder has 7 timed files**, under the 20 needed, so it is not scaled. Its slow unit files are allowed under #643.
+- **No reference median for media-decoder**, and none is needed while it has too few files.
+- **Round 1's fixes change only plan text.** No `design.md`, `tasks.md` or `proposal.md` still points at a renamed file by a line number.
+
+### PR-C round 2 (2026-12-11, GPT-6.2 Sol, reviewed `4eaaf7ad`)
+
+1. **The scaling loosened the existing `node:test` unit budget** (blocking: lowered CI coverage). In the Intake job, integration and functional timings set the package factor, so a slower integration sample let a 3.1 s unit file pass. Fixed: only the frontend has a reference median, so the `node:test` packages keep the fixed budgets they had before this PR. A regression test over the checked-in budgets shows a slow integration run leaves a 3.1 s unit file failing.
+2. **The guides promised failures CI does not make** (blocking: a false statement). They called 2.6 s and 15.9 s hard limits, and said a slowdown across every file fails an elapsed gate. They now say the frontend's budgets scale, and that only enforced gates fail. The component blind spot is recorded in the design and #689.
+3. **The design still said nine DOM files** (blocking: one more case of round 1's stale plan text). It now says ten, names `masthead-motion`, and says which two files have a policy case split out.
+4. **The 50 ms cutoff can move files into the cohort on a slow run, keeping the factor near 1** (non-blocking: a speed issue, which Mitch ruled non-blocking on 2026-12-11). Filed as #689 with the other two limits of the scaling.
+
+Impact check: the scaling's only reader is `evaluate`'s per-file check. Removing the `node:test` references makes those packages behave exactly as at the base. A search of the active docs for "2.6 s", "15.9 s" and "elapsed gate" found only the three updated statements.
+
+### PR-C adversarial pass before round 3 (on `c4a420af`)
+
+- CI on `4eaaf7ad` passed every job, the first CI run with the frontend scaling.
+- Round 2's fix only removes the `node:test` packages' reference medians. With no reference, `runSpeedFactors` leaves those packages unscaled, so their budgets behave exactly as at the base. The new regression test checks this over the checked-in budgets.
+- The frontend's factor still comes from every frontend file of 50 ms or more, so it carries #689's limits. Those are logged, and speed findings are non-blocking.
+- Doc statements on the budgets and gates were checked against `report.cjs` and `budgets.json`: the scaling is frontend only, the floor is 1, the cohort needs 20 files, and only the enforced gates fail.
+
+### PR-C round 3 (2026-12-11, GPT-6.2 Sol, reviewed `1d86e729`)
+
+1. **`TESTING.md` said each placed file runs under its tier's script and no other** (blocking: a false statement). The new timing step runs each `node:test` package's `test:unit` a second time. The guide now says the check is about which script owns a file, not how often CI runs it.
+2. **`push-agent-activity-live/notes.md` paired the renamed file with old line numbers** (blocking: one more case of round 1's stale anchors). The #456 reference now names its two tests. The other is history, so it names `App.test.tsx` as the file was then.
+3. **The design's project table gave no setup for the guarded projects, and said no project was empty in PR-A** (blocking: plan drift). The table now lists the placement guard, the `scripts` row no longer says "today", and the text says `policy` was declared empty until task 3.
+
+Impact check: all three fixes are text. A search of active docs and other changes' notes for a renamed file followed by `:<line>` finds none left (`grep -E "(feature|dom|policy)\.test\.tsx?:[0-9]"`).
+
+### PR-C adversarial pass before round 4
+
+Round 3's fixes are text only, in `TESTING.md`, the design and another change's notes. Each statement was checked against the code: `vite.config.ts` loads the guard in `unit`, `unit-dom` and `policy` and not in `scripts`; the workflow's timing step runs `test:unit` after `test`. A search for a renamed file with a line number found none left. No code changed since round 3.
+
+### PR-C round 4 (2026-12-11, GPT-6.2 Sol, reviewed `afdc326a`)
+
+1. **The design said policy tests run once** (blocking: a false statement). The timing step reruns them in the Intake job, and the design now says so.
+2. **`frontend/TESTING.md`'s project table left out the exclusions** (blocking: a reader picks the wrong project for a feature file). It now has an "Except" column, and the one-file command says to name the file's own project.
+3. **The design named the built-in restoration options, not the custom runner PR-A built** (blocking: following it would clear stubs an `aroundEach` hook sets). The design and task 1's text now name the runner.
+
+**The loop was not converging.** Rounds 2 to 4 each found new doc drift, so instead of another round of one-at-a-time fixes, a read-only sweep checked every statement in the sections PR-C touches against the code: the placement, speed and command sections of `TESTING.md`, all of `frontend/TESTING.md`, the design's frontend, budgets and CI sections, and task 3. It found five more mismatches, all fixed here:
+- contracts' `test:unit` also runs its contract files;
+- the collection check runs `vitest list` once;
+- `policy` and `scripts` also run alone;
+- `lint.yml`'s line range;
+- the formatting test's repair is history now.
+
+Tasks 3.1 to 3.5 are ticked. From round 5, drift in text PR-C did not write or edit is non-blocking.
+
+### PR-C round 5 (2026-12-11, GPT-6.2 Sol, reviewed `6addcb1f`)
+
+Four blocking doc findings and one non-blocking, all fixed here:
+1. The design's CI section treated static-only selection as workflow-wide. It is per package group, and the section now says when the intake server's policy tests run once, twice or not at all.
+2. `TESTING.md`'s timing note now leaves out the deep contract file, which only `test:deep` runs.
+3. The design's adverse-wire example said the test delays `Response.clone()`. It defers the first clone's `.json()` read, and the design now says so, because task 7 must keep that race.
+4. The design and task 3 grouped `masthead-motion` with the `renderHook` tests. It builds a root with `document` instead.
+5. (Non-blocking) Task 1's count of DOM files and the design's "runs nowhere in CI today" for `test:formatting` were stale history, and are corrected.
+
+The loop is not converging on doc wording: rounds 2 to 5 each found new, accurate, small doc drift, and no code or CI fault since round 2. Round 6 is the last. Any doc finding it makes is fixed without another round when the fix is a wording change checked against the code. Only a code, test or CI finding, or a doc error that would make a reader do something wrong in a planned task or ordinary use, gets another round.

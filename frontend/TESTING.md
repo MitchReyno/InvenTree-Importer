@@ -6,16 +6,16 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 `vite.config.ts` splits the tests into projects by file name. Each test file is in exactly one project, which CI checks with `tooling/test-placement/vitest-collection.cjs`.
 
-| Project | Files | Environment | Placement guard |
-| --- | --- | --- | --- |
-| `unit` | `src/**/*.test.ts` | Node | Yes |
-| `unit-dom` | `src/**/*.dom.test.ts` | jsdom, with `src/test-setup.ts` | Yes |
-| `component` | `src/**/*.test.tsx` | jsdom, with `src/test-setup.ts` | No |
-| `feature` | `src/**/*.feature.test.tsx` | jsdom, with `src/test-setup.ts` | No |
-| `policy` | `src/**/*.policy.test.ts` | Node | Yes |
-| `scripts` | `scripts/**/*.test.mjs` | Node | No |
+| Project | Files | Except | Environment | Placement guard |
+| --- | --- | --- | --- | --- |
+| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | Node | Yes |
+| `unit-dom` | `src/**/*.dom.test.ts` | – | jsdom, with `src/test-setup.ts` | Yes |
+| `component` | `src/**/*.test.tsx` | `*.feature.test.tsx` | jsdom, with `src/test-setup.ts` | No |
+| `feature` | `src/**/*.feature.test.tsx` | – | jsdom, with `src/test-setup.ts` | No |
+| `policy` | `src/**/*.policy.test.ts` | – | Node | Yes |
+| `scripts` | `scripts/**/*.test.mjs` | – | Node | No |
 
-Some files are placed by a list in `vite.config.ts` until a later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) renames them: ten `*.test.ts` files that need a DOM run in `unit-dom`, and `App.test.tsx`, `App.media.test.tsx` and `ProcessingShell.test.tsx` run in `feature`. The `policy` project has no files yet.
+A test that needs a document but renders no component, such as a hook test or one that reads `location`, is `*.dom.test.ts`. A test of the whole app with its providers is `*.feature.test.tsx`. A test that reads source or a page as text and nothing else is `*.policy.test.ts`, even when its subject also has DOM tests, as the theme's pre-paint script does.
 
 A unit file is TypeScript without JSX. A test that renders goes in a `*.test.tsx` file.
 
@@ -25,11 +25,11 @@ Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
-- `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file.
+- `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.
 
 For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
 
-CI runs `unit`, `unit-dom` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and skips a project declared empty, such as `policy` today. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact.
+CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact. A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue.
 
 ## Helpers
 

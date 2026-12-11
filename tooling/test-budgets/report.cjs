@@ -149,11 +149,41 @@ function allowedFor(allow, file) {
   return allow.find((entry) => entry.file === file) ?? null
 }
 
+/**
+ * How much slower this run is than the reference measurement, per package: the median time of the
+ * package's files that take at least `minimumFileSeconds`, over its recorded reference median, and
+ * never below 1. A package with fewer than `minimumFiles` such files, or no reference, gets 1.
+ * File budgets scale by it, so a slow runner does not fail files that are slow only because the
+ * whole run is; elapsed gates do not, so a slowdown across every file still fails its gate.
+ */
+function runSpeedFactors(files, runSpeed = {}) {
+  const references = runSpeed.referenceMedianSeconds ?? {}
+  const minimumFileSeconds = runSpeed.minimumFileSeconds ?? 0
+  const minimumFiles = runSpeed.minimumFiles ?? 1
+  const timed = new Map()
+  for (const file of files) {
+    if (file.seconds >= minimumFileSeconds) {
+      timed.set(file.package, [...(timed.get(file.package) ?? []), file.seconds])
+    }
+  }
+  const factors = {}
+  for (const [pkg, seconds] of timed) {
+    const reference = references[pkg]
+    if (reference == null || seconds.length < minimumFiles) {
+      continue
+    }
+    factors[pkg] = Math.max(1, percentile(seconds, 0.5) / reference)
+  }
+
+  return factors
+}
+
 /** Evaluates files and gates against budgets; returns rows, violations and summaries. */
 function evaluate(files, elapsed, budgets, allow) {
   const violations = []
   const notices = []
   const enforced = new Set(budgets.enforced ?? [])
+  const runSpeed = runSpeedFactors(files, budgets.runSpeed)
 
   function record(target, kind, message, enforcedHere) {
     const exception = allowedFor(allow, target)
@@ -168,11 +198,13 @@ function evaluate(files, elapsed, budgets, allow) {
 
   for (const file of files) {
     const budget = budgets.perFileSeconds?.[file.kind]
-    if (budget != null && file.seconds > budget) {
+    const factor = runSpeed[file.package] ?? 1
+    if (budget != null && file.seconds > budget * factor) {
+      const scaled = factor > 1 ? ` × ${factor.toFixed(2)} for this run's speed` : ''
       record(
         file.file,
         file.kind,
-        `${file.file}: ${file.seconds.toFixed(2)} s over the ${file.kind} budget of ${budget} s`,
+        `${file.file}: ${file.seconds.toFixed(2)} s over the ${file.kind} budget of ${budget} s${scaled}`,
         enforced.has(`file:${file.kind}`) || enforced.has(`file:${file.package}:${file.kind}`),
       )
     }
@@ -223,7 +255,7 @@ function evaluate(files, elapsed, budgets, allow) {
       }
     })
 
-  return { violations, notices, summary }
+  return { violations, notices, summary, runSpeed }
 }
 
 function formatSeconds(value) {
@@ -238,6 +270,13 @@ function markdown(files, elapsed, budgets, result, title = 'Test speed') {
     lines.push(
       `| ${row.kind} | ${row.files} | ${formatSeconds(row.p50)} | ${formatSeconds(row.p95)} | ${formatSeconds(row.max)} | ${formatSeconds(row.total)} | ${formatSeconds(row.suggested)} | ${formatSeconds(row.budget)} |`,
     )
+  }
+  const factors = Object.entries(result.runSpeed ?? {})
+  if (factors.length > 0) {
+    lines.push('', '| Package | Run speed factor |', '| --- | --- |')
+    for (const [pkg, factor] of factors) {
+      lines.push(`| ${pkg} | ${factor.toFixed(2)} |`)
+    }
   }
   const gates = Object.entries(elapsed)
   if (gates.length > 0) {
@@ -353,7 +392,14 @@ function run(argv) {
   }
 }
 
-module.exports = { evaluate, nodeTestKind, readJunit, readVitest, run }
+module.exports = {
+  runSpeedFactors,
+  evaluate,
+  nodeTestKind,
+  readJunit,
+  readVitest,
+  run,
+}
 
 if (require.main === module) {
   const { text, failed, data, json } = run(process.argv.slice(2))

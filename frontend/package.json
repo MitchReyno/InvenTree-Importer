@@ -15,7 +15,7 @@
     "screenshots": "node scripts/check-screenshots.cjs",
     "test": "vitest run",
     "test:unit": "vitest run --project unit --project unit-dom --project policy",
-    "test:policy": "vitest run --project policy --passWithNoTests"
+    "test:policy": "vitest run --project policy"
   },
   "dependencies": {
     "@dnd-kit/dom": "0.5.3",

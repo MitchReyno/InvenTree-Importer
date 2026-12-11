@@ -150,11 +150,6 @@ describe('pre-paint script', () => {
     return root.dataset.theme
   }
 
-  it('runs before the app module', () => {
-    expect(script).not.toBe('')
-    expect(html.indexOf('<script>')).toBeLessThan(html.indexOf('src="/src/main.tsx"'))
-  })
-
   it('sets the stored or OS theme before first paint', () => {
     expect(runPrePaint('dark', false)).toBe('dark')
     expect(runPrePaint('light', true)).toBe('light')
