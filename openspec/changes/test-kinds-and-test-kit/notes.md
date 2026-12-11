@@ -1978,3 +1978,45 @@ Two blocking findings, both fixed here, and two Low findings in the closed class
 
 - **`processingJob`.** Searching for `processingJob(` finds only the builder tests. Frontend tests build jobs inside `processingSnapshot` and `nextProcessing`, which run `jobsProblem`; the full suite passes.
 - **`nextCapture` note rule.** Callers are the four frontend files, the builder tests and PG parity. All existing multi-note steps use one event.
+
+### PR-E round 13 (2026-12-12, GPT-6.2 Sol, reviewed `415de09d3`)
+
+Four blocking findings, fixed here, and one Low finding, filed.
+
+- **#1, malformed timestamps.** The multi-commit note window let a malformed time through, because comparisons with `NaN` are false. Every time the step compares must now be an ISO string, as the repository writes them.
+- **#2, partial attempt metadata.** A claimed job must carry `attempt_id`, `input_sha256`, `attempt_number` and `qualification`, as the claimed projection in `processing/read.ts` always does.
+- **#3, a step changing its batch.** A Processing step keeps `batch_id`, whether or not it is given a Capture read.
+- **#4, a history added through overrides.** `bootstrapReply(overrides, { database: false })` refuses a `history_id` from its overrides. The stacked doc comment on `bootstrapProblem` and `bootstrapReply` is split between them.
+- **#5 (Low, counters).** A lot rename can keep its lot revision. Filed as #751, with a TODO at the step's revision check.
+
+Removing each of the four fixes failed a test.
+
+The full frontend run had one `App.media.feature.test.tsx` timeout (#715). That run overlapped the contracts mutation runs; the file passed alone twice.
+
+**Convergence decision (my call, per the session instruction to decide and proceed).** Rounds 12 and 13 found new cases of one class: a builder accepts a state the server cannot produce. The shared rule is that a builder should check every server invariant. That set is open-ended, so patching one case per round does not converge.
+
+The design change is to scope the claim instead. `contracts/TESTING.md` now says:
+- the builders check only the rules it lists;
+- a fixture gets any other server fact right itself;
+- task 7 adds the rules its migrated tests need.
+
+Round 14 is the last round:
+- **Blocks:** a listed rule that is wrong or can be got round, a fake defect on an ordinary path, or anything outside fixture fidelity.
+- **Filed as Low known issues** (with TODOs) for task 7: an unlisted server fact a builder does not check, or another case in the counters or fake-edge classes.
+
+Nothing consumes the builders until task 7, so nothing blocking is merged.
+
+### PR-E adversarial pass before round 14
+
+- **ISO check against existing fixtures.** Every `updated_at` and note time in the builders and tests is a full `.000Z` ISO string. `captureSnapshot({ updated_at })` callers in the frontend use the same form; the full suite passes.
+- **`CLAIMED_FIELDS` against existing claimed jobs.** All are built from `processingJob`, which sets all four fields. A superseded job keeps its attempt fields.
+- **`batch_id` in steps.** No caller changes it. Multi-batch fixtures build each batch's snapshot separately.
+- **The bootstrap history guard.**
+  - `database: false` with `history_id: undefined` in the overrides passes.
+  - The fake's default no-database bootstrap passes no history.
+
+### PR-E impact check before round 14
+
+- **`bootstrapReply`.** Callers: the fake, the fake tests, the builder tests and frontend bootstrap tests. None passes a history with `database: false`.
+- **`jobsProblem` and `nextProcessing`.** Readers are unchanged from round 12.
+- **The `nextCapture` time check.** Callers are the four frontend files, the builder tests and PG parity.

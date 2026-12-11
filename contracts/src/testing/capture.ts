@@ -207,6 +207,7 @@ export function nextCapture(
     return now.every((each) => each.revision === (revisions.get(each.id) ?? '1'))
   }
 
+  // TODO(#751): a lot edit such as a rename also needs that lot's raise.
   const owned =
     after.revision === stepped.revision &&
     after.cursor.stream_id === stepped.cursor.stream_id &&
@@ -235,6 +236,21 @@ export function nextCapture(
   // revision update in `capture/repository.ts`). A one-event step is one transaction; over several,
   // each note falls between the two reads.
   const earlier = new Set(before.notes.map((each) => each.id))
+
+  // The repository writes every time with `toISOString()`.
+  const iso = (time: string) => {
+    const at = new Date(time)
+    return !Number.isNaN(at.getTime()) && at.toISOString() === time
+  }
+
+  const unparsed = [
+    before.updated_at,
+    after.updated_at,
+    ...after.notes.map((each) => each.created_at),
+  ].find((time) => !iso(time))
+  if (unparsed !== undefined) {
+    throw new Error(`capture_step_note_time: ${unparsed} is not an ISO time`)
+  }
   const misdated = after.notes.find(
     (each) =>
       !earlier.has(each.id) &&

@@ -116,6 +116,8 @@ const UNCLAIMED_FIELDS = new Set([
   'questions',
 ])
 
+const CLAIMED_FIELDS = ['attempt_id', 'input_sha256', 'attempt_number', 'qualification'] as const
+
 /** Why a job is neither an unclaimed row nor a claimed attempt, or undefined. */
 export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
   for (const job of jobs) {
@@ -124,8 +126,10 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
       return `job ${job.id} has no can_cancel`
     }
     if (job.state !== 'unclaimed') {
-      if (job.attempt_id === undefined) {
-        return `job ${job.id} is ${job.state} with no attempt`
+      // A claimed row always names its attempt in full (`processing/read.ts`).
+      const missing = CLAIMED_FIELDS.find((field) => job[field] === undefined)
+      if (missing) {
+        return `job ${job.id} is ${job.state} with no ${missing}`
       }
       continue
     }
@@ -202,13 +206,14 @@ export function nextProcessing(
   const after = change(structuredClone(stepped))
   const steppedJobs = new Map(stepped.jobs.map((job) => [job.id, job.revision]))
   const owned =
+    after.batch_id === stepped.batch_id &&
     after.cursor.stream_id === stepped.cursor.stream_id &&
     after.cursor.sequence === stepped.cursor.sequence &&
     after.capture_revision === stepped.capture_revision &&
     after.jobs.every((job) => job.revision === (steppedJobs.get(job.id) ?? '1'))
   if (!owned) {
     throw new Error(
-      'processing_step_owns_revisions: set job revisions and the cursor through the step',
+      'processing_step_owns_revisions: keep the batch, and set job revisions and the cursor through the step',
     )
   }
   // Queueing a job publishes `processing_changed` (`processing/commands.ts`).

@@ -149,6 +149,7 @@ test('a step over several commits keeps each note at its own time between the tw
     }))
   assert.equal(twice('2026-11-02T00:03:00.000Z').notes.length, 3)
   assert.throws(() => twice('2026-11-02T00:06:00.000Z'), /capture_step_note_time/)
+  assert.throws(() => twice('not-a-date'), /not-a-date is not an ISO time/)
 })
 
 test('a snapshot refuses a note another actor wrote, as the repository writes the batch actor', () => {
@@ -425,6 +426,13 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
     () => processingSnapshot(lots, { jobs: [{ ...waiting, session_state: 'running' as const }] }),
     /is unclaimed but carries session_state/,
   )
+  // A claimed row names its attempt in full.
+  const { input_sha256: _input, ...partial } = processingJob()
+  void _input
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [partial] }),
+    /is queued with no input_sha256/,
+  )
   // A claimed row says so too, from the builder on.
   assert.throws(() => processingJob({ can_cancel: undefined }), /can_cancel/)
   // A step with no Capture read still checks each job's shape.
@@ -448,6 +456,27 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   assert.doesNotThrow(() =>
     processingSnapshot(archived, { jobs: [{ ...waiting, can_cancel: false }] }),
   )
+})
+
+test('a Processing step keeps its batch', () => {
+  const read = processingSnapshot(twoLots())
+  assert.throws(
+    () => nextProcessing(read, { events: 0 }, (each) => ({ ...each, batch_id: testId('1', 9) })),
+    /processing_step_owns_revisions/,
+  )
+})
+
+test('a bootstrap without a database refuses a history from its overrides', () => {
+  assert.throws(
+    () => bootstrapReply({ history_id: TEST_IDS.history }, { database: false }),
+    /history_id with no database/,
+  )
+  assert.throws(
+    () =>
+      bootstrapReply({ history_id: TEST_IDS.history, media_enabled: true }, { database: false }),
+    /history_id with no database/,
+  )
+  assert.doesNotThrow(() => bootstrapReply({ media_enabled: true }))
 })
 
 test('a new attempt on a job raises the job under an event', () => {
