@@ -12,7 +12,7 @@ The outcome sought is the common service and repository convention, with table o
 
 - Each module keeps the SQL for its own tables in `*.repository.ts` files, one per aggregate.
 - Its use cases (transactions, ordering, validation, events and DTOs) are in `*.service.ts` files.
-- Other modules reach its data only through its services.
+- Other modules reach its data only through its services, apart from listed joined statements and fragments.
 - A policy test fails when SQL for a table appears outside its owner's repositories, apart from reviewed exceptions. It is a best-effort guard with documented gaps, not a completeness proof.
 
 Product behaviour does not change. The SQL text of every statement is kept, so this is a move and rename of code. Each PR shows that every test still runs with the same outcome, and review reads the diff as a move; Mitch chose tests and review over a machine proof on 2026-12-11.
@@ -60,7 +60,7 @@ In scope, for `intake-server/src`:
 
 1. **Rules and naming**, written into the intake-server code guidelines and architecture: what a repository, a service and a plain module may do, how files are named, which module owns each table, and how other modules reach another module's data.
 2. **An ownership map and check.** A data file names the owner of every table. A policy test fails when a migration adds a table the map does not name, or when SQL or a Drizzle table import for a table appears outside its owner's repositories, apart from listed exceptions. Existing violations are listed as legacy entries that may only shrink. ESLint gives faster feedback on the import rules.
-3. **Per-owner moves.** For each owner, every single-owner statement on its tables moves into its `*.repository.ts` files, its use cases move into `*.service.ts` files, `repository.ts` and the use-case `commands.ts` files are split and removed, and callers in other modules switch to its services. Joined statements are listed in the map: a joined read moves into its consumer's repository in that module's PR, and a joined write in its written table's owner's PR.
+3. **Per-owner moves.** For each owner, every single-owner statement on its tables moves into its `*.repository.ts` files, its use cases move into `*.service.ts` files, `repository.ts` and the use-case `commands.ts` files are split and removed, and other modules' single-owner statements on its tables switch to its services. Joined statements are listed in the map: a joined read moves into its consumer's repository in that module's PR, and a joined write in its written table's owner's PR.
 4. **Documents and active plans** that cite moved paths are updated in the PR that moves them.
 
 Non-goals:

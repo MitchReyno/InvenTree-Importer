@@ -17,7 +17,7 @@ This change adds no runtime behaviour. Its complexity is in the size of the move
 ## Goals and constraints
 
 - Every statement on a table lives in its owner's `*.repository.ts` files, or in a listed exception. A policy test enforces this.
-- Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services.
+- Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services, apart from the listed exceptions.
 - **Behaviour neutrality.** Statement text, results, locks, transaction boundaries and statement order are unchanged. The [non-goals](proposal.md#scope-and-non-goals) list what is out.
 - The lock order and the "intent, send, checkpoint" sequence stay readable in the service that runs them.
 - Tests move once, into the [test-kinds layout](../test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area), and every tier keeps the same tests.
@@ -131,11 +131,11 @@ An owner's use case often writes a table whose owner has not moved yet. `review/
 
 When owner `O`'s PR moves such a use case:
 
-1. The foreign single-owner statement moves unchanged into one of `O`'s repositories, next to the statements it runs with. A joined statement in the use case follows the joined rule instead: a joined write whose written table's owner moves later stays where it is under its legacy entry.
-2. It keeps a legacy entry, as a carry-over.
-3. The later owner `P`'s PR moves it into `P`'s repository and replaces the call with `P`'s service. That PR's legacy conditions require it.
+1. Each foreign single-owner statement in the use case moves unchanged into one of `O`'s repositories, next to the statements it runs with.
+2. That single-owner statement keeps a legacy entry, as a carry-over.
+3. The later owner `P`'s PR moves the carried-over statement into `P`'s repository and replaces the call with `P`'s service. That PR's legacy conditions require it.
 
-Reads and writes are carried over the same way. So the PR order constrains no statement, and no use case is split across PRs.
+Single-owner reads and writes are carried over the same way, so the PR order constrains no single-owner statement. Joined statements in the use case do not move as carry-overs: they follow the [joined rule](#joined-statements-stay-whole-reads-with-the-consumer-writes-with-the-written-tables-owner). A joined write whose written table's owner moves later stays where it is under its legacy entry, so a use case holding one can be split across PRs: if processing keeps `processing_figure_render`, the media sweep's other statements move in PR-E and its joined `DELETE … USING` in PR-F.
 
 Rejected:
 
@@ -256,7 +256,7 @@ Rejected:
 
 ### One PR per table owner, in dependency order
 
-Each owner PR moves every single-owner statement on that owner's tables, wherever it sits today. It creates the owner's repositories and services, splits or removes its `repository.ts` and `commands.ts`, and switches every caller in other modules to its services. Joined statements move in the PR the [legacy conditions](#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) assign them: a joined read in its consumer's PR, and a joined write in its written table's owner's PR. The PR also moves its own module's foreign single-owner statements into its repositories as carry-overs. This way, each table's single-owner SQL is gathered in its owner's PR, and that PR's legacy conditions hold.
+Each owner PR moves every single-owner statement on that owner's tables, wherever it sits today. It creates the owner's repositories and services, splits or removes its `repository.ts` and `commands.ts`, and switches other modules' single-owner statements on its tables to its services. Joined statements move in the PR the [legacy conditions](#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) assign them: a joined read in its consumer's PR, and a joined write in its written table's owner's PR. The PR also moves its own module's foreign single-owner statements into its repositories as carry-overs. This way, each table's single-owner SQL is gathered in its owner's PR, and that PR's legacy conditions hold.
 
 The alternative, one PR per consuming module, would touch each table's SQL in several PRs and leave owners half-migrated between them.
 

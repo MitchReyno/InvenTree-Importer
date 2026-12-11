@@ -114,7 +114,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 2. `execution` and `operations`
 
 - PR delivery: PR-B.
-- Outcome: `execution`'s 37 tables, and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services. `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
+- Outcome: `execution`'s 37 tables, and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services, apart from joined statements, which follow the design's joined rule (`priorDesignation()` stays an `operations` joined read). `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
 - Scope and approach: the [standard owner move](#standard-owner-move) for both `execution` and `operations`, which has no later PR of its own. Both join `migratedModules` in this PR. Consumers of execution tables: `review` (5 files), `operations` (2), and one file each in `processing`, `media` and `dev`.
 - Prerequisites: task 1.
 - Acceptance: the owner PR gates, which include the legacy conditions for `execution` and `operations`.
@@ -134,7 +134,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 3. `review` and `operator-review`
 
 - PR delivery: PR-C.
-- Outcome: `review`'s tables, including the `manual_transfer_read_*` tables if task 1 moved them, are reached only through review's repositories and services. `review/repository.ts`, `review/commands.ts` and `operator-review/repository.ts` are replaced.
+- Outcome: `review`'s tables, including the `manual_transfer_read_*` tables if task 1 moved them, are reached only through review's repositories and services, apart from joined statements, which follow the design's joined rule. `review/repository.ts`, `review/commands.ts` and `operator-review/repository.ts` are replaced.
 - Scope and approach: the standard owner move for `review`. `operator-review` owns no tables. Its statements, including the join of `manual_preparation` and `manual_approval` in `operator-review/impact.ts`, read only review's tables, so they move whole into review repositories and are called through review services on the existing client. It gets a repository of its own only if PR-C's inventory finds a statement that spans several owners. The existing `capture-boundaries` audit, which stops `capture` from importing `operator-review`, keeps passing with the new file names.
 - Prerequisites: task 2.
 - Acceptance: the owner PR gates, which include the legacy conditions for `review`.
@@ -172,7 +172,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 5. `media`
 
 - PR delivery: PR-E.
-- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached through media repositories and services. `media/commands.ts` is split: its caller-facing functions stay services, because `lockMediaBatch` checks capture authority and refuses archived batches and revision conflicts, while their SQL and lock primitives (the revision lock and advance, and the advisory lock) move into repositories. The revision lock that Review takes (`review/approve-preparation.ts`) keeps a thin service entry point. `media/repository.ts` is replaced.
+- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached, for single-owner statements, through media repositories and services. `media/commands.ts` is split: its caller-facing functions stay services, because `lockMediaBatch` checks capture authority and refuses archived batches and revision conflicts, while their SQL and lock primitives (the revision lock and advance, and the advisory lock) move into repositories. The revision lock that Review takes (`review/approve-preparation.ts`) keeps a thin service entry point. `media/repository.ts` is replaced.
 - Scope and approach: the standard owner move for `media`. Consumers: `processing` (8 files), `agents` (7), `review` (5), `capture` (2) and `operations` (1).
 - Prerequisites: task 4.
 - Acceptance: the owner PR gates, which include the legacy conditions for `media`.
@@ -190,7 +190,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 6. `processing` without `match`
 
 - PR delivery: PR-F.
-- Outcome: `processing`'s tables outside `match` are reached through processing repositories and services. `agents`' writes to processing tables (`handlers.ts`, `question-dedupe.ts`, `lot-delivery.ts`, `group-turn.ts`) go through processing services.
+- Outcome: `processing`'s tables outside `match` are reached, for single-owner statements, through processing repositories and services. `agents`' writes to processing tables (`handlers.ts`, `question-dedupe.ts`, `lot-delivery.ts`, `group-turn.ts`) go through processing services.
 - Scope and approach:
   - The standard owner move for `processing`, outside `processing/match`.
   - Likely aggregates: jobs, attempts, questions, proposals, messages, inputs and currentness.
@@ -218,7 +218,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 7. `processing/match`
 
 - PR delivery: PR-G.
-- Outcome: the `match` tables are reached through match repositories and services under `processing/match`, and `match/commands.ts` is replaced by `match.service.ts` or aggregate services.
+- Outcome: the `match` tables are reached, for single-owner statements, through match repositories and services under `processing/match`, and `match/commands.ts` is replaced by `match.service.ts` or aggregate services.
 - Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables (`local-reads.ts`, `held.ts`, `modes.ts`) move into match repositories and are listed.
 - Prerequisites: task 6.
 - Acceptance: the owner PR gates, which include the legacy conditions for `match`.
@@ -235,7 +235,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 8. `agents`
 
 - PR delivery: PR-H.
-- Outcome: `agents`' 17 tables are reached through agent repositories and services, and `processing`'s single-owner reads and writes of agent tables go through agent services. Its joined reads of agent tables moved in PR-F. `agents/tools/handlers.ts` holds no SQL.
+- Outcome: `agents`' 17 tables are reached, for single-owner statements, through agent repositories and services, and `processing`'s single-owner reads and writes of agent tables go through agent services. Its joined reads of agent tables moved in PR-F. `agents/tools/handlers.ts` holds no SQL.
 - Scope and approach: the standard owner move for `agents`. Consumers: `processing` (16 files, including the `agent_session` writes in `attempts.ts` and `session-attempts.ts`), `header` (2) and one file each in `media`, `capture` and `operations`. The agent model catalogue's `store.ts` is split, not renamed: `observeCatalogGeneration()` opens a transaction and `publishCatalogRead()` locks the row, checks the sign-in fence and decides whether to publish or discard, so those stay in `model-catalog.service.ts`, and only their SQL primitives move into `model-catalog.repository.ts`. PR-H's adversarial pass names the lock-then-fence-then-publish order.
 - Prerequisites: task 7.
 - Acceptance: the owner PR gates, which include the legacy conditions for `agents`.
