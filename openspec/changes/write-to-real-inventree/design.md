@@ -70,17 +70,18 @@ The proposal's reuse assessment stands. The work extends the existing TypeScript
 ### D2. Designation is an operator command that provisions the deployment
 
 **Decision:**
-- Add `pnpm apply:designate` (intake-server `src/operations/designate-main.ts`). It takes the target, origin, writer-token file and label.
+- Add `pnpm apply:designate` (intake-server `src/operations/designate-main.ts`). It takes the target, origin, writer-token file, reader-token file and label. The reader token is the deployment's existing read credential, needed to show the writer is a different user.
 - **Reads:** it makes only identity reads: `GET /api/` for the API version, and `GET /api/user/me/` and `GET /api/user/me/roles/` for the writer.
 - **Checks:**
   - the version is in the capability manifest;
   - the writer differs from the read token's user;
   - the roles grant add and change on the InvenTree rulesets that cover parts and parameters (`part`), stock items (`stock`), stock locations (`stock_location`), and companies with their manufacturer and supplier parts (`purchase_order`), plus view on `part_category`. Attachments follow their parent's ruleset. Task 1 confirms these names and the reply shape on the local stack.
-- **Writes:** then, in one database transaction plus filesystem steps ordered like the test fixture `tests/support/manual.ts`, it:
-  1. inserts the `executor_deployment` row and a `deployment_designation` row;
-  2. writes the private gate directory and `witnesses/`;
-  3. writes `activation.json` last.
-- **Order:** a crash before `activation.json` leaves a deployment that can't write (the gate refuses a missing activation). Rerunning designation detects it and finishes or reports it.
+- **Before any write** it also refuses a target that is owned, already deployed or without a context; an origin another target uses; a gate that exists and holds anything but an empty `witnesses/`; and a gate path another target has claimed. A refused designation creates nothing, gate included.
+- **Writes:** then it:
+  1. in one transaction, marks the target designated and inserts the `executor_deployment` row, the `deployment_designation` row and the gate's real path as its claim location;
+  2. creates the private gate directory and `witnesses/`, which grant nothing alone;
+  3. publishes `activation.json` last, synced in a temporary file and hard-linked into place, so it is whole or absent.
+- **Order:** a crash before `activation.json` leaves a deployment that can't write (the gate refuses a missing activation). Rerunning designation with the same origin, label, writer and gate finishes it; anything else is refused.
 - **Launcher:** `pnpm dev` with the local stack writable calls the same module for `127.0.0.1:4320`.
 - **External origins:** require `--confirm-origin` with the origin retyped.
 
@@ -220,7 +221,8 @@ The key stays `bi1:<originalSourceKey>:<contributionKey>` (`plan.ts` `contributi
 | `target.profile = 'designated-inventree'` | The target may gain a designated deployment | Designation (new value admitted by migration) | Never; a target's profile is immutable once a deployment exists | `checkDeployment`, source readers, readiness, header | The web transport stays `protected-read-only` whatever this says |
 | `executor_deployment` row with build `bench-effects/4` and capability `owned-fake-effects/4` or `inventree-effects/1` | One writer authority for a target | Dev setup (fake) or designation | Never (immutable); disabling is by activation | Runner, reservation, cutover | One deployment per (target, build); one origin per target |
 | `deployment_designation` (deployment, kind local or external, label, writer username and user ID, API version, designated_at) | Who and what was designated | Designation, same transaction as the deployment | Never (append-only) | Runner identity check, readiness `apply_target`, header sentence, Settings row | Exists exactly for designated deployments; holds no secret |
-| `activation.json` with existing fields plus `target_class` | External gate for the deployment | Designation, written last | Operator disables (`enabled: false`) | `ExternalGate.check` | Must match the deployment row and designation exactly |
+| `activation.json` with existing fields plus `targetClass` | External gate for the deployment | Designation, published whole and last | Operator disables (`enabled: false`) | `ExternalGate.check`, designation rerun | Must match the deployment row and designation exactly; never partial |
+| `executor_target_claim` row for a designated target | The gate path every writer of the target must use | Designation, same transaction as the deployment (owned targets: first writer or trusted bind, unchanged) | Never (immutable) | `ExternalGate.check`, effects switch, designation rerun | One target per claim path (0069 trigger); the path holds no other deployment's activation |
 | `executor_supported_operation.kind` gains `link_stock_barcode` and `stock_attachment`; journal results gain `attribution_key_taken`, `attribution_conflict` and `attribution_unreadable` | Per-step authority and outcome | Reservation and apply | Never | Apply, recovery, Added view | A link step exists only after its create, depending on it; a key-taken outcome blocks the create |
 
 ### Authority
@@ -297,6 +299,7 @@ An external designation happens only when Mitch asks for it.
   Two findings changed the plan: a link replaces an existing key (D4 now reads the item first), and uploads are capped at 10 MiB (D6). `intake-server/tests/inventree-1.5.0-recordings.test.ts` holds the recorded facts.
 - **Cross-tool duplicates.** The CLI (`invimport:` keys) and the app (`bi1:` keys) can both import the same physical stock. Mitigation: Match already shows existing stock for a Part before approval. A shared claim store is out of scope. The limit is listed here and in the plan PR body as a deferred limit, with no follow-up item yet.
 - **Unattributed stock after a lost create.** Accepted (D4). The Added view names what to inspect.
+- **Attachment downloads on the local stack.** D6 confirms a `/4` attachment by downloading its file and checking the bytes against the approved digest. The local stack (`tooling/inventree-dev`) runs gunicorn with no media proxy, so nothing serves `/media/`: a read-only probe of `/media/attachments/stockitem/5/<file>` returned 302 to `/web` with the writer token and 401 with no token. The token does pass InvenTree's middleware; only the file service is missing. Until task 7 adds a media proxy, attachment confirmation can't succeed or be qualified locally. Upstream deployments serve `/media/` through a proxy that authenticates first; nobody has yet verified that a token download works through it. Task 7 adds that proxy and a recorded token-download test, and task 8 qualifies attachment confirmation through it.
 - **Upload deadline.** Five seconds held on the local stack: 1 MiB in 39 ms and 5 MiB in 54 ms, and nothing over 10 MiB is accepted. A remote server over a slow link may still need more. The external qualification measures it before any change.
 - **CLI defects found in passing.** The dotted attachment `model_type` is confirmed and filed as #592. The `received` concern is dismissed: 1.5.0 declares `received` as a read-only number on order lines, which is how the CLI reads it.
 - **External write authority.** Mitch decides when, and to which server.

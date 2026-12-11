@@ -97,6 +97,12 @@ Capability-gated effects SHALL show as supported only when the deployment's capa
 - **WHEN** the Part record opens
 - **THEN** the datasheet shows as a fill that approval can apply, and the description change shows as not supported yet.
 
+#### Scenario: Stock details on an earlier capability
+
+- **GIVEN** a lot with saved stock details and a deployment that adds stock without them
+- **WHEN** its stock record opens
+- **THEN** the stock details say they are not applied by this deployment yet, and stay editable, and Batch settings' stock defaults say the same.
+
 ## ADDED Requirements
 
 ### Requirement: Stock details are proposed until confirmed
@@ -114,3 +120,37 @@ Examine's date code, packaging and seal, condition, new-old-stock signals and NS
 - **GIVEN** batch context tags `surplus` that the operator has not confirmed on a lot's stock record
 - **WHEN** the lot is prepared
 - **THEN** the plan's stock create carries no tags for it.
+
+### Requirement: Confirm all names tags that don't fit
+
+Confirm all SHALL name each proposed tag past the 32 a lot's own tags hold, instead of dropping it.
+
+#### Scenario: More proposed tags than fit
+
+- **GIVEN** a lot with no tags of its own and 34 proposed tags
+- **WHEN** the operator chooses Confirm all
+- **THEN** 32 tags are added, and the other two are listed by name as not fitting.
+
+### Requirement: The stock editor never saves over a value saved meanwhile
+
+Review's stock editor and Batch settings' stock defaults SHALL send each edited field with the value it was edited from. When a field the operator is editing is saved otherwise meanwhile, the editor SHALL show it beside the field as "Changed since you started editing: now X." and SHALL send nothing until the operator takes the new value or keeps their own. Keeping their own SHALL send it with the new value as its base.
+
+#### Scenario: A Confirm lands while the operator edits tags
+
+- **GIVEN** the operator has typed tags `spares` in a lot's stock editor
+- **WHEN** a Confirm on the same card saves tags `NOS`, and the batch is read again
+- **THEN** the Tags field keeps `spares`, shows "Changed since you started editing: now NOS.", and Save waits
+- **AND WHEN** the operator chooses Keep mine and saves
+- **THEN** the edit sets tags `spares` with base `NOS`, and is accepted.
+
+#### Scenario: A default saved by another client
+
+- **GIVEN** Batch settings read with no default currency, and another client then saves `AUD`
+- **WHEN** this operator's settings save is refused with `stock_field_changed`
+- **THEN** the Currency field shows "Changed since you started editing: now AUD.", and taking the new value or keeping their own sends the settings again.
+
+#### Scenario: Tags merged lots disagreed on
+
+- **GIVEN** a lot merged from one with tags `NOS` and one that inherits, with batch default tags `spares`
+- **WHEN** its stock record opens
+- **THEN** its tags read as undecided, not as `spares`, and choosing the batch default saves them as inherited.

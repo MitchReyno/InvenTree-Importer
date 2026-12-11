@@ -287,3 +287,23 @@ test('transport compatibility preserves non-JSON bytes rather than decoding them
   assert.ok(retained instanceof ArrayBuffer)
   assert.deepEqual(new Uint8Array(retained), original)
 })
+
+test('a stock_field_changed refusal keeps the fields it names', async () => {
+  const failure = {
+    code: 'stock_field_changed',
+    message: 'Capture request could not be accepted.',
+    recovery: 'none',
+    correlation_id: 'owned-test',
+    fields: ['tags', 'price'],
+  }
+  const client = captureClient('http://127.0.0.1:4310', 'csrf-fixture', async () =>
+    json(failure, 409),
+  )
+  await assert.rejects(
+    client.read(id),
+    (error) =>
+      error instanceof IntakeRequestError &&
+      error.code === 'stock_field_changed' &&
+      JSON.stringify(error.fields) === '["tags","price"]',
+  )
+})

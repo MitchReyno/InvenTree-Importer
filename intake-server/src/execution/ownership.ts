@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
+import { link, lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Client, type Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -21,6 +21,7 @@ async function privatePath(path: string, directory: boolean) {
   }
 }
 
+// TODO(#607): writes in place, so a crash can leave a partial witness or writer claim; use publishExclusive.
 export async function durableExclusive(path: string, bytes: string): Promise<void> {
   const file = await open(path, 'wx', 0o600)
   try {
@@ -28,6 +29,32 @@ export async function durableExclusive(path: string, bytes: string): Promise<voi
     await file.sync()
   } finally {
     await file.close()
+  }
+  const directory = await open(resolve(path, '..'), 'r')
+  try {
+    await directory.sync()
+  } finally {
+    await directory.close()
+  }
+}
+
+/**
+ * Like `durableExclusive`, but the file appears whole or not at all: the bytes are synced in a
+ * temporary file first, then hard-linked into place, which fails if the path exists.
+ */
+export async function publishExclusive(path: string, bytes: string): Promise<void> {
+  const temporary = resolve(path, '..', `.${randomUUID()}.tmp`)
+  const file = await open(temporary, 'wx', 0o600)
+  try {
+    await file.writeFile(bytes)
+    await file.sync()
+  } finally {
+    await file.close()
+  }
+  try {
+    await link(temporary, path)
+  } finally {
+    await unlink(temporary)
   }
   const directory = await open(resolve(path, '..'), 'r')
   try {
@@ -47,6 +74,8 @@ export interface Activation {
   continuity: string
   build: string
   capability: string
+  /** Present only on a designated server's activation. */
+  targetClass?: 'designated'
 }
 /** Trusted deployment provisioning creates this private external state. Runtime never activates it.
  * Witnesses are NEVER deleted/overwritten, including after results and across later rounds.
@@ -82,6 +111,8 @@ export class ExternalGate {
       continuity: plan.continuity,
       build: plan.build,
       capability: plan.capability,
+      // Designation marks its activation, so an owned fake's activation can't stand in for it.
+      ...(deployment.profile === 'designated-inventree' ? { targetClass: 'designated' } : {}),
     }
     if (canonical(active) !== canonical(expected)) {
       throw new Error('external_epoch_mismatch')

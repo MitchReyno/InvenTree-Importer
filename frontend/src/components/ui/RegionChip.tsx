@@ -4,6 +4,9 @@ import type { ImageAttributes } from '#/media/images'
 import { chipFrame } from '#/media/photo-frame'
 import { PhotoStage } from './PhotoStage'
 
+/** Chip heights beside readings: Examine's denser list, and Review's observation lists. */
+export const REGION_CHIP_HEIGHT = { examine: 56, review: 64 } as const
+
 type RegionChipProps = {
   image: ImageAttributes
   alt: string
@@ -22,10 +25,16 @@ export function RegionChip({ image, alt, height, className }: RegionChipProps) {
       style={{ width: frame.width, height: frame.height }}
     >
       <PhotoStage
-        image={image}
+        // The chip is drawn at its own width, whatever the caller's crop was sized for.
+        image={{ ...image, sizes: `${frame.width}px` }}
         alt={alt}
         fit={frame.fit}
-        fallback={<span aria-hidden="true">▧</span>}
+        // A failed region keeps its name for assistive technology.
+        fallback={
+          <span role="img" aria-label={alt}>
+            ▧
+          </span>
+        }
       />
     </Chip>
   )

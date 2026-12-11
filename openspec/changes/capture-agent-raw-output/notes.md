@@ -226,9 +226,9 @@ Round 1 (GPT-6.2 Sol, on `ca1deff1`): six blocking findings and two minor ones, 
 2. `ALTER ROLE ... SET log_parameter_max_length` in the runner's grant batch would stop a provisioner without that superuser right from granting the rest. It is now a separate last step that logs `raw_output_parameter_logging_unset` on 42501 and rethrows anything else; unit tests cover both.
 3. Verbose `auto_explain` could print bound values in a custom plan. The store now refuses while `auto_explain.log_min_duration` is set in the session, and forces generic plans for its transaction; a PG test turns `auto_explain` on for the role.
 4. A socket error while the store held its client was unhandled. 5. The 2 s deadline stopped at checkout and didn't cover `COMMIT` or an unanswered statement. Both fixed by one helper, `boundedClient`, shared by store and sweep: an `error` listener while the client is held, one app-side deadline from checkout to the end, the connection destroyed (never reused, never a retried commit) when it passes.
-6. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
-7. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
-8. #534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
+5. The `EXISTS` turn guard could pass just before a claim committed the next turn. The store now share-locks the session row with `FOR SHARE NOWAIT` while it still holds the turn, then inserts; a claim already holding the row drops the record, a later claim waits for the store. A seeded test (24 rounds, `RAW_OUTPUT_STORE_SEED`) lands a claim, a cancellation or a sweep between the store's statements.
+6. Tests not exercising what they claimed: the capacity refusal now prints nothing, the unknown-session test is named for what it checks, a serialized-size refusal is added, and the slow check is made slow through the store's test hook.
+7. #534 raised to High and named, with #532 and #533, as a blocker for turning capture on.
 
 Shared rule behind 1, 4 and 5: every wait on the database after settlement must end by the app's own clock and release its connection deliberately. `boundedClient` is now the one place that does it.
 
@@ -432,12 +432,12 @@ Review loop ended after round 5 (Mitch, 2026-12-10). Known limit of the `control
 
 Task 4.4 (2026-12-10, with Mitch's go-ahead): real Claude and Codex VM turns on a test build with retention on. Departure from "an isolated dev build": instead of `pnpm dev`, a local harness that was never committed ran the smoke world against a throwaway Postgres, with the worker's raw output writer passed in (the effect of `RAW_OUTPUT_RETENTION` on), and started the two personal relays as `pnpm dev` does (`tooling/dev/vm.cjs`), with this branch's `personal` runner image under its own tag and status forwarding off. Mitch's dev namespace, `personal-dev` image and personal services were untouched; the image was removed from the VM afterwards. Results, with each stored row searched for a 64-hex run (the guest-local capability's form, `mcp-proxy.ts`):
 
-| Turn | Outcome | Stored record | 64-hex runs |
-| --- | --- | --- | --- |
-| Claude subscription, `haiku` | `waiting_input` | text kept, 17,028 bytes | 0 |
-| Claude subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | text kept, 6,133 bytes | 0 |
-| Codex subscription, `gpt-6.1-sol` | `waiting_input` | withheld (`credentials_unestablished`) | 0 |
-| Codex subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | withheld | 0 |
+| Turn                                              | Outcome                        | Stored record                          | 64-hex runs |
+| ------------------------------------------------- | ------------------------------ | -------------------------------------- | ----------- |
+| Claude subscription, `haiku`                      | `waiting_input`                | text kept, 17,028 bytes                | 0           |
+| Claude subscription, a model the provider rejects | `failed` (`agent_turn_failed`) | text kept, 6,133 bytes                 | 0           |
+| Codex subscription, `gpt-6.1-sol`                 | `waiting_input`                | withheld (`credentials_unestablished`) | 0           |
+| Codex subscription, a model the provider rejects  | `failed` (`agent_turn_failed`) | withheld                               | 0           |
 
 No Claude record held a capability redaction marker either, so neither turn printed its capability. The canary tests, not this run, are the proof that nothing leaks. The four turns' session directories stay in the personal guest directory, as a `pnpm dev` turn's would.
 
@@ -526,3 +526,363 @@ Tasks 6.4 and 6.5 (2026-12-11, on `pnpm dev` from this branch with a local, unco
 - Real turn: one message to the only session of a paused one-session batch, after resuming that batch's agents and pausing them again once the turn settled. The turn settled `resume_unavailable` (the provider couldn't resume the older conversation), which the app shows as failed, and its record was kept: 800 bytes of Claude's error result frame, with no 64-hex capability and no `sk-ant` token in it. An earlier message sent to a session in another paused batch stays queued until that batch is resumed.
 - 6.4: in light and dark themes, Enter on a row's Raw output button opens the dialog with focus inside it, and Escape closes it with focus back on the button. A 256 KiB stdout, served for the real turn through a browser route override, took 855 ms from the click to the whole text drawn in the dialog's `<pre>` (both reads included), so no virtualization is needed.
 - 6.5: a 35-second demo and screenshots of the Agents row, the drawer, the session page header and an earlier failed attempt's divider are on PR #572. The headless browser blocks the app's live WebSocket as local-network access, so the film's header shows "Updating…" and a stale InvenTree status; nothing else is staged.
+
+## PR-E
+
+Plan (2026-12-11), with Mitch's two decisions: close the connection limits with runtime checks on the one runner role (no new login role), and move all parsing and redaction after settlement, in yielding slices (no worker thread). #533 is set to In progress. #532 and #534 are being fixed in their own PRs by another agent and are prerequisites for task 7.6.
+
+A constraint that shaped the plan: a check needs a connection, and opening one is the very thing that can take the last slot. So every check borrows an idle connection from the worker's turn pool and never opens one; with none idle, raw output work waits.
+
+PR-E plan review round 1 (GPT-6.2 Sol, at `f49bfb61`): six blocking findings.
+
+- Three showed that runtime headroom checks can't meet their guarantee, whatever the patch:
+  1. a check observes a spare slot but can't reserve it;
+  2. a backend leaves `pg_stat_activity` before its slot is freed, and a sweep queued behind a cut store can dial a replacement before any check runs;
+  3. node-postgres has no idle-only checkout.
+
+  The loop wouldn't converge on these, so the design changed: Mitch chose a fixed budget opened once at startup, with raw output off for the process after any cut.
+
+- VM capture and trailer reads still ran before settlement: the order is now fixed at each hop, and the coordinator waits on settlement.
+- Writes to stderr on a file or terminal are synchronous in Node: the sink writes with asynchronous `fs.write`.
+- The live tap kept bytes after the cutoff: it now stops at the cutoff.
+
+PR-E plan review round 2 (at `bc1ec74a`): five blockers, in the same two classes as round 1.
+
+- Connections that must reopen at full capacity, and a sweep that dials before the pool ends.
+- Event-loop and ordering windows: one parse delaying another turn, a VM socket write that isn't a settlement barrier, and an uncancellable stderr write at shutdown.
+
+The loop wasn't converging, because the guarantee "raw output never affects a turn" isn't reachable while capture shares the worker's process and database. Mitch chose a bounded bar (2026-12-11): stated, tested bounds (one-line work units, one connection opened at startup and never replaced, a bounded event sink), with the remaining windows recorded as accepted limits in `design.md`.
+
+Round 2's Medium (the head is chosen by raw size while its budget counted redacted text) is now part of the plan: the head is chosen by raw size, with a boundary test in 7.1.
+
+PR-E plan review round 3 (at `c0bdbd7b`, under the bounded bar): six findings, folded into the plan.
+
+1. Startup counted pools that weren't open yet: every other connection now opens and is held first, counted after DBOS launch.
+2. Ending a node-postgres pool doesn't fail checkouts already queued: raw output now uses one `pg.Client` behind its own queue.
+3. A per-recorder unit cap isn't a worker-wide bound: one capture queue runs one unit per event-loop turn, and the trailer parse and the serialization are units with caps too.
+4. Line-by-line stderr redaction would reopen a leak across a `Bearer` line break: stderr stays one 64 KiB unit, with a split-token test.
+5. A blocked event write ties up a libuv thread that turn file I/O shares: now an accepted limit, with a process test that turn I/O still completes.
+6. The delta specs contradicted the plan: amended (no record when raw output is off, units after settlement, storage and sweep stop when the connection is lost).
+
+Out of scope: #428's self-overlapping known-secret scan (existing issue).
+
+PR-E plan review round 4 (at `a8209497`): eight blockers, all wiring and test details under a design the reviewer now accepts:
+
+1. the guest's early read of the tool worker's trailer;
+2. DBOS's lazy pools;
+3. a cut backend's slot;
+4. stderr's 128 KiB redaction input;
+5. the copy bound per completed line;
+6. serialization caps;
+7. per-turn capture admission;
+8. a test-only cutoff for the #533 regression.
+
+Mitch chose (2026-12-11) to fold them into tasks.md as requirements and start building, with code review rounds checking each against the code, rather than run a fifth plan round. Also reconciled: the older pool description in the design, section 7's outcome, and the delta spec's settlement wording.
+
+Out of scope: #428's self-overlapping known-secret scan (existing issue).
+
+PR-E task 7.1 (#533):
+
+- **Live tap:** it only copies and counts. The head holds raw entries chosen by raw size, with a first line of any size kept and cut at close. Nothing is kept once the turn's capture cutoff has passed: lines are counted as omitted, stderr as refused. The session recorder gets the cutoff from the turn's sink when the adapter creates it.
+- **`finalize`:** it learns the final token first, then walks the head in order. Head lines whose redacted text doesn't fit go to the tail, ahead of the ring, as already-walked entries. `liveWalkBytes`, the live `frameText` call and the head rescan are gone.
+- **Units:** finalization yields through one worker-wide queue (`nextCaptureUnit`, one `setImmediate` turn at a time), so recorders finalizing at once take turns with each other and with other callbacks. A unit processes whole lines for up to 1 ms (`UNIT_MS`) before yielding, so it is bounded by 1 ms plus one line.
+  - Departure: one line per unit made 4,000 small lines take 343 ms, close to the 500 ms capture wait. Batching within 1 ms brought that to 248 ms, which is mostly the walk itself.
+- **Measured** on the dev machine (M-series, Node 24), as the longest gap between event-loop turns while a recorder finalizes:
+
+  | Input | Longest gap |
+  | --- | --- |
+  | a stdout line near the 1 MiB step limit | 15.0 ms |
+  | stderr at its 128 KiB input cap, Bearer-dense | 12.0 ms |
+  | 4,000 small lines | 2.2 ms |
+
+- **Tests:**
+  - the old "exception partway" test relied on the tap reading the parsed frame; it now checks that the tap never reads the frame;
+  - new: the cutoff stop (fails with the stop disabled), the head edge case (a large frame that becomes a short placeholder, then small lines), units taking turns across recorders, and `Bearer` tokens split across a stderr line and chunks and across the retained-tail cut;
+  - new: the redactor has made no replacements before close, and a session recorder honours its cutoff.
+
+  Departure: the adapter-level near-deadline regression is shown deterministically by these, not by a timing race in a real child.
+
+PR-E tasks 7.2 and 7.3 (startup budget, one connection):
+
+- **Inventory of the worker's connections:**
+  - the turn pool (4), the writer pool (4, a different role), DBOS's system database pool (3) and its client's pool (1);
+  - raw output's one connection.
+
+  DBOS 5.4.0 accepts a caller-owned `systemDatabasePool` in both `DBOS.setConfig` and `DBOSClient.create`, and takes its LISTEN connection from that pool, so the worker now owns both DBOS pools.
+- **Startup:** with retention on, every pool is kept open (no idle timeout) and opened in full (`prewarm`) before raw output's connection, and before `DBOS.launch()`, so recovery turns also capture.
+  - The check (`rawOutputConnectionAvailable`) now reads the spare connections at the role (the limit must still allow five, and one must be spare), the database (`datconnlimit`) and the server (`max_connections` less the reserved slots and client backends).
+  - With retention off nothing changes: pools keep their idle timeout and nothing is prewarmed.
+- **The connection:** `RawOutputConnection` replaces the raw output pool. It is one `pg.Client`, labelled `bench-raw-output`, with its own queue of waiters.
+  - A broken release, a socket error or the connection ending loses it: `raw_output_disabled` is logged once, every waiter fails with `RawOutputUnavailable`, and the writer and the sweep stop.
+  - Nothing reopens it. A cut still sends one protocol cancel (a socket, no session).
+- **Per-turn admission:** the runner creates a turn's sink only while the writer is running (`running()`, which has no side effect, unlike `accepts()`), decided before the driver starts.
+- **Tests (`tests/pg/raw-output-connection.test.ts`):**
+  - role and database headroom: the database case uses a database of its own, so other fixture pools can't change its count;
+  - an idle disconnect: a waiting checkout fails, raw output never reconnects, and the loss is reported once;
+  - a store cut at its deadline: a sweep queued before the cut fails without dialing, and raw output never has more than one backend.
+
+  The related PG files pass (57).
+- **Departures:**
+  - the server limit isn't lowered in a test, since `max_connections` needs a server restart; its arithmetic is the same query;
+  - the worker's startup order is exercised by the process tests once 7.6 switches retention on;
+  - found on the way: `t.after` hooks run in registration order, so a test holding a fixture client must release it in `finally`; otherwise `dispose` waits for it forever.
+
+PR-E task 7.4 (VM ordering):
+
+- **`trailerSource` is lazy:** it takes a function that starts the trailer read, which runs only when the sink is taken. A sink discarded first closes the socket unread.
+  - On the host, the coordinator's sink is taken only after the runner's settlement commits, so no trailer is parsed or checked in the worker before the turn has settled.
+  - In the guest, the tool worker's trailer is read only when the guest takes its own record.
+- **Guest and tool worker:** each now sends its terminal frame before taking its record, and the guest discards the record if that send fails. The guest's take therefore comes after its final frame, so the tool worker's trailer is read only after the guest's own terminal send, as round 4 required.
+- **Tests:**
+  - an arrived trailer is unread until the sink is taken (fails with an eager read);
+  - a discarded source closes its socket unread;
+  - the tool worker takes its record only once its terminal write completes (fails with the old order).
+
+  The shared-VM unit suite passes (23 in the raw output file; 185 across `shared-vm-*`), and so does the direct VM process test.
+- **Departure:** the guest's order (send, then take) has no test of its own. It shares the lazy source with the tool worker's test, and the direct VM process test runs it.
+
+PR-E task 7.5 (the event sink):
+
+- **The sink:** `raw-output-events.ts` holds raw output's events: the storage reports, `raw_output_queue_full`, `raw_output_dropped` and the worker's `raw_output_connection_unavailable`.
+  - It writes them one at a time with asynchronous `fs.write` on fd 2, on libuv's thread pool, because `process.stderr.write` can be synchronous for a terminal or a file.
+  - At most 64 wait. Later ones are counted and reported as `raw_output_events_dropped` once there's room.
+  - The worker's shutdown drops what is still queued; a write in flight finishes on its own (an accepted limit).
+  - The provisioning event in `processing/grants.ts` isn't a worker event and stays as it was.
+- **Tests:** they read events through a writer swap (`useWriter`) that passes each line to the patched `process.stderr.write`. New unit tests cover the order, the bound and the dropped count, and dropping at close. A test with a write blocked on a FIFO nobody reads shows file I/O and the event loop still run. The raw output unit (165) and PG (44) suites pass.
+
+PR-E pre-review impact check (at `3a5faa88`, tasks 7.1–7.5; 7.6 waits for #532 and #534):
+
+- **Readers of the changed state.**
+  - The recorder's raw head and cutoff: read only by `finalize` and the live tap.
+  - The lazy trailer source: read only when its sink is taken or discarded.
+  - `RawOutputConnection`: used by the writer, the sweep and `rawOutputRetentionAllowed`; the startup check runs on the turns' pool.
+  - `running()`: read by the runner's per-turn admission only.
+- **Sibling sites,** found with `grep -rn "\.take()\|trailerSource(\|\.discard()" intake-server/src` (outside `raw-output.ts`):
+  - guest-turn 178, 272, 277 and 280: discard on abort, on a replayed turn, and on a failed send; take after the final frame;
+  - worker-turn 69, 121, 124 and 127: discard on abort and on a pending reap; take after the terminal frame on both paths;
+  - tool-client 39 and coordinator 1090: lazy sources;
+  - session-runner 1372, 1515, 1702, 1719 and 1825: discard on shutdown, a pending reap, a settlement error and an unkept record; take after settlement.
+
+  Every path ends in a take or a discard, so a lazy source never holds its socket.
+- **What moved:**
+  - the recorder's walk moved from the live tap to `finalize`;
+  - the guest's and the worker's take moved after their terminal send;
+  - the trailer read moved from hand-off to take;
+  - the raw output check moved after every pool is open;
+  - event writes moved off `process.stderr`.
+- **Set and cleared:** the connection's `lost` is set once, by a loss or `close()`, and never cleared; the writer stops on loss; admission is read once per turn, before its driver.
+
+PR-E code review round 1 (GPT-6.2 Sol, at `13c4fdc9`): seven findings. All but the remaining test gaps are fixed.
+
+1. **P1:** retention could never start. The supervisor lock holds a client from the turns' pool, and `prewarm` waited for four more from that four-client pool. `prewarm` now counts clients already checked out toward its target.
+2. **P1:** capture work outside the queue, and serialization before the size check.
+   - The slicer's first call now waits for a unit.
+   - Stderr's redaction, the trailer's parse and its check are each a unit of their own.
+   - The writer takes a unit before each record's serialization.
+   - The store counts the JSON-escaped size (`jsonStringBytes`, exact against `JSON.stringify` over seeded random text) before building anything.
+   - node-postgres's own encode of the bound text is a unit listed in the design.
+3. **P1:** dial deadlines. The worker's DBOS pools keep the SDK's 10 s connection timeout, and a raw output dial that times out has its socket destroyed.
+4. **P2:** a lazy trailer source held its socket past the cutoff while settlement ran. It now arms a timer at the cutoff that closes the socket unread. New test.
+5. **P2:** ring eviction used `Array.shift()`. The ring is now an indexed deque, compacted when its dead front passes its live part. New test: the array stays bounded with six times the ring's lines.
+6. **P2:** the event sink held 65. The write in flight now counts toward the 64.
+7. **P2:** the regressions don't exercise every boundary they claim.
+   - **Still open:** a near-deadline adapter test, a held settlement commit with an early trailer, and telling a cancel apart from a refused login in the PG test.
+   - **Fixed in the design:** the cut backend's slot is now an accepted limit.
+
+Same classes as the plan rounds (startup budget, unit bounds, ownership while waiting); no new class.
+
+PR-E code review round 2 (at `d7396924`): four findings, each an extension of a round-1 class, all fixed.
+
+1. **P1:** the trailer's JSON parse and node-postgres's bind encoding still ran outside a unit. The rule: gate the expensive operation itself, not an earlier step.
+   - `Frames` now has `readBytes` and `parseFrame`. The trailer reads the bytes, then parses and checks them each in a unit of its own.
+   - The store takes a unit immediately before the insert that encodes the text.
+2. **P1:** evicted ring buffers stayed referenced until compaction. The ring is now 4,096 fixed slots, and eviction clears its slot. The test counts the bytes still referenced after streaming lines near 1 MiB.
+3. **P2:** once a trailer read started, a wait for a unit could outlast the cutoff or shutdown with the socket open. The socket now closes at the deadline or on abort, independent of the queue, and every unit rechecks both.
+4. **P2:** the worker's own DBOS pools dropped the SDK's 60 s `idle_in_transaction_session_timeout`, even with retention off. The worker now supplies its own pools only with retention on, and then with that timeout and the 10 s dial bound.
+
+Suites at the fix: unit 334, PG and process 60.
+
+PR-E code review round 3 (at `8616edc5`): four findings, again in the same classes (startup budget, gating, ownership while waiting). Asked whether to stop, Mitch chose to keep looping (2026-12-11). All fixed:
+
+1. **P1:** the startup check counted only sessions this role can see, since `pg_stat_activity` hides other roles' backend type. It now counts the database's and server's backends from `pg_stat_database.numbackends`. Test: another role's session in the room database leaves no room.
+2. **P2:** assembling a trailer's bytes copied up to the frame limit outside a unit. `Frames.readBytes` now takes a pacing step that runs before each chunk is copied, and the trailer waits for a capture unit there, stopping once its wait has ended.
+3. **P2:** a write the full nonblocking pipe refused (`EAGAIN`), or a partial one, was lost uncounted. The writer reports whether all of the line was written. A failed line counts as dropped, and a failed drop report gives its count back. Test added.
+4. **P2:** on a writer close or connection loss, records already queued still finished their capture work. Each pending record now carries its sink's `discard`. Closing discards every queued record and the one in progress, and the writer rechecks after each unit wait. Test added.
+
+Suites at the fix: unit 336, PG and process 60.
+
+PR-E code review round 4 (at `154c8f4a`): four findings, in the same three classes, all fixed (Mitch: keep looping).
+
+1. **P1:** a failed drop report retried itself at once, without end. After a refused write, the sink now writes again only when another event is queued; the count waits for a write that succeeds. Tests: two attempts at most with every write failing, and the report following once a write succeeds.
+2. **P2:** turns recovered during `DBOS.launch()` could capture, since the writer existed before launch. Pools are still prewarmed before launch. Raw output's check, connection, writer and sweep now start after launch and the scheduler client, and the writer is set on the runner's dependencies only then.
+3. **P2:** the trailer's frame header copy, and the record's final join, encoding and check, ran outside their own unit. The header read is paced too, and finalize takes a unit before joining stdout and before building the record.
+4. **P2:** the tool worker took its record after a terminal send failed. It now sends exactly one terminal frame and takes the record only if that send succeeds, otherwise discarding it. A pending reap still sends no frame. Test added.
+
+Also fixed: the connection test's queued checkout could reject before the test attached its check (an unhandled rejection), so it's now handled at creation.
+
+Suites: unit 339, PG and process 60 (the connection file three times).
+
+PR-E code review round 5 (at `b5111a80`): four findings, all fixed.
+
+1. **P1:** the startup check ran after launch, when a pool might have lost a client or have a dial still in flight that it counted as held. Raw output's check and connection now come right after the pools are prewarmed and before `DBOS.launch()`, while nothing else uses the pools. Turns are admitted to capture (`deps.rawOutputWriter`) only after launch, so recovered turns still keep no record.
+2. **P2:** round 4 made the sweep depend on the logging-safety check, so a refusal stopped expiry deletion. The sweep binds no text and runs again whenever the connection is open; only the writer needs the check.
+3. **P2:** the frame reader copied each whole incoming chunk, which could include a trailer's bytes, before hand-off. It now keeps a view of the chunk and copies only the bytes each frame takes.
+4. **P2:** a turn that rejects with `undefined` was reported as done. Success is now tracked by a flag of its own. Test added; it fails with the old check.
+
+Suites: unit 340, PG and process 60.
+
+PR-E code review round 6 (at `737d8a00`): three findings, all fixed.
+
+1. **P1:** the provider-status listener began its connection checkout before prewarming, so its dial could be in flight while the budget was counted. It now starts only after raw output's connection is settled, and takes one of the pool's open connections.
+2. **P2:** Node's stream async iterator joins buffered chunks into a new buffer before the frame reader sees them, so a terminal read could copy a buffered trailer. `Frames` now takes bytes with length-limited `socket.read(n)`, at most what the frame still needs, and waits for `readable` between reads. A terminal read leaves a buffered trailer in the socket. Test added; it fails with the old reader. The shared-VM suites (192) and the sessions process test pass on the new reader.
+3. **P2:** the tail's bookkeeping (gathering the ring, counting omissions, reversing) ran thousands of entries without a slicer check. It now checks every 256 entries (`BOOKKEEPING_STRIDE`) and before the reverse.
+
+Suites: unit 341; PG and process 106, including `sessions.test.ts`.
+
+PR-E code review round 7 (at `361d3d19`): two findings, both fixed.
+
+1. **P1, a regression from round 6's reader:** `Frames` removed its `error` listener between reads, which the old async iterator kept. A socket reset while the guest journals, relays a tool request or holds a lazy trailer could end the process with an uncaught `ECONNRESET`, even with retention off. The reader now keeps one `error` listener for the socket's whole life and the next read rejects with the error. Test added; it fails without the listener.
+2. **P2:** an early pool that lost an idle client while a later pool warmed would leave a slot the check counts as spare. Raw output now checks that every budgeted pool still holds all its connections before the check and again after its dial, and closes its connection if one doesn't.
+
+Suites: unit 342; PG and process 106.
+
+PR-E code review round 8 (at `6d83e65b`): three findings and a low item, all fixed.
+
+1. **P1:** a client that dropped while `prewarm` held it, with other dials still pending, raised an unhandled `error`, since pg-pool removes its idle listener at checkout. `prewarm` now watches each client from checkout to release, and a lost client fails the warmup, which leaves raw output off. Test with a stand-in pool.
+2. **P2:** stderr's final leak scan used stdout's slicer, so it could run in the same turn as the whole-stderr redaction. It now has a slicer of its own, whose first check waits for a unit.
+3. **P2:** the dropped count was reported only when the queue emptied, so a busy, healthy stderr could hold it back indefinitely. After a write that succeeded, a pending count goes ahead of the queue. After a failure it still waits, so round 4's retry loop stays closed. Tests updated and added.
+4. **Low:** the pre-dial refusal when a pool is short now logs `raw_output_connection_unavailable`.
+
+Suites: unit 344; PG and process 106.
+
+PR-E code review round 9 (at `d3e0e0a1`): two findings, both fixed.
+
+1. **P1:** a prewarm that failed partway left the earlier pools holding their connections, with no idle timeout, so DBOS could be starved of the connections it needs (for its LISTEN self-test) even though raw output stayed off. When raw output stays off for any reason, the worker now returns every budgeted pool to ordinary use (`relax`): its idle timeout is restored (5 s for the app pools, 10 s as the SDK's own) and its idle connections are closed, so the worker holds what it would have held with retention off. Test with a stand-in pool.
+2. **P2:** after an overflow, drop reports could take every write while new events kept being dropped, starving events already queued. Two reports never go out in a row now. A test feeds one dropped event per write and checks queued events keep moving.
+
+Suites: unit 346; PG and process 106.
+
+PR-E code review round 10 (at `814db7ea`): one finding, fixed.
+
+1. **P1:** `relax` released each idle client as broken but didn't wait for its socket to end. pg-pool drops it from its count at once, so startup could open new connections while PostgreSQL still counted the old ones. `relax` now waits for each client's `end` event, at most 2 s each, before releasing the next.
+   - Tests: the stand-in pool's clients end after release, and `relax` must finish well inside the fallback wait. A real-PG test (`tests/pg/db-relax.test.ts`) fills a role's limit of four, relaxes the pool and logs in again at once; it passed three times.
+   - Departure: on loopback that test also passes without the wait, since PostgreSQL frees the slot faster than a new login completes, so it checks the boundary but can't catch the race. The fix rests on waiting for `end`.
+
+Suites: unit 346; PG and process 107.
+
+PR-E code review round 11 (at `1c0c4dc4`): one finding, fixed.
+
+1. **P1:** `relax` treated its 2 s timeout as a confirmed close, and a `prewarm` that failed partway released its other clients without waiting for them to end. One helper, `closeClient`, now does both closes: it releases the client as broken and waits for its `end`. Past 10 s it destroys the socket and goes on, which `design.md` now lists as an accepted limit.
+   - Tests: the stand-in pools hold `end` until the test sends it. `relax` doesn't go on, or touch the next connection, until each has ended, and a failed warmup doesn't reject until its clients have ended. Both tests fail with the wait removed, unlike round 10's.
+
+Suites: unit 346; PG and process 107.
+
+PR-E code review round 12 (at `d16284ec2`): two findings, both fixed.
+
+1. **P1:** `events.once(client, 'end')` rejected on an `error` first, which skipped the destroy fallback and stopped the drain. `closeConnection` now ignores errors while it waits, and ends its wait only on `end` or the 10 s deadline, then destroys the socket.
+2. **P2:** `relax` checked clients out to close them, so a client that dropped in the meantime could make the checkout dial a new one. `relax` now closes only the clients in pg-pool's own idle list (`_idle`, removed with `_remove`, as `pool.end()` does), without checking any out.
+
+Tests: the stand-in pool holds its `_idle` clients and fails any checkout. `relax` waits for each `end` and never calls `connect`, and an `error` during a close doesn't end the wait.
+
+Suites: unit 347; PG and process 107.
+
+PR-E code review round 13 (at `1bcb7654c`): two findings, both fixed.
+
+1. **P2:** the startup headroom check borrows a prewarmed turn connection. When its query hit the 2 s deadline, `boundedClient` released that connection as broken without waiting for its end, so `relax` couldn't see it. `boundedClient` now takes `confirmClose`, and the startup check sets it: a broken connection is closed through `closeClient`, which waits for its end, up to the 10 s fallback. New test with a query that never answers; it fails with `confirmClose` off.
+2. **P2:** whether to relax the pools was decided before the logging check. A connection lost during that check left every pool pinned for the worker's life. The pools are now relaxed after the check, whenever raw output's connection isn't available.
+
+Suites: unit 348; PG and process 107.
+
+PR-E code review round 14 (at `9b3f0b5a3`): two findings, both fixed.
+
+1. **P2:** a cut startup check closed its borrowed turn connection and took the local socket's `end` as proof the server's slot was free; it isn't, while the cancel may not have landed. The check no longer gives up the connection.
+   - With `confirmClose`, a statement cut at the deadline is cancelled and waited for, up to 10 s. A `ROLLBACK` then confirms the connection is usable, and it goes back to its pool healthy, so its slot never moves.
+   - Only a connection whose socket failed, or one that doesn't recover in time, is closed, through `closeClient`.
+   - Tests: a cut check returns its connection unbroken once the statement stops and the rollback completes; a socket error closes the connection and waits for its end.
+2. **P2:** a raw output connection lost during `DBOS.launch()`, after the post-check decision, left the pools pinned. Losing the connection at any time now relaxes the pools. `relaxPools` runs once, so a loss before the handler is registered can't relax them twice.
+
+Suites: unit 349; PG and process 107.
+
+PR-E code review round 15 (at `7efe7a843`): one finding, fixed.
+
+1. **P1, a regression from round 14:** relaxing the pools when raw output is lost mid-run took a snapshot of the idle clients and then closed each in turn. A turn could check out a later client while an earlier close was held open, and the drain would close it under the turn. `relax` now checks each client is still in the pool's idle list right before closing it, and skips one that has been checked out. Regression test: the first close is held while the second client is checked out, and only the first is removed. It fails without the check.
+
+Suites: unit 350; PG and process 107.
+
+PR-E code review round 16 (at `dc8f46f9b`): one finding, fixed.
+
+1. **P1, a regression from round 14:** draining live pools when raw output was lost mid-run made an idle client unavailable before its backend freed its slot. A settlement could then dial a replacement and be refused at the five-connection role limit. The eager drain (`relaxPools`) now runs only at startup, before any turn uses the pools. A loss later restores each pool's idle timeout only, so clients close once they sit idle and none is taken from a turn that needs it.
+   - Departure: the loss handler is in the worker's entrypoint, which has no unit tests. The behaviour rests on `relax` (tested) running only on the startup path, and on the handler only setting `idleTimeoutMillis`.
+
+Suites: unit 350; PG and process 107.
+
+PR-E code review round 17 (at `292a07684`): one finding, fixed.
+
+1. **P2:** after a later loss, setting `idleTimeoutMillis` didn't expire clients already idle, since pg-pool arms a client's idle timer only on release. `restoreIdleExpiry` now sets the option and gives each client idle now the timer pg-pool would have given it: `_remove` with `_pulseQueue` when it fires while the client is still idle. A checkout clears it as it clears any idle timer, and nothing is closed at once.
+   - Tests: a stand-in pool where the checked-out client is never removed and the idle one is, after the timeout; a real pg-pool on PostgreSQL whose three prewarmed idle clients close after a restored 50 ms expiry.
+
+Suites: unit 351; PG and process 108.
+
+PR-E code review round 18 (at `2501b3d5a`): one finding, fixed.
+
+1. **P2:** a first stdout line over the head's 32 KiB budget was still admitted to the head, which held up to 1 MiB of raw bytes beyond its budget while the turn ran. The head now admits only lines that fit. A longer first line goes to the ring, whose 8 MiB budget counts it, and the tail keeps it whole if it fits in 224 KiB and cuts it if not. That still meets the spec ("the last 224 KiB of stdout in whole lines").
+   - The record changes for such a turn: a 40 KiB first line is now kept whole rather than cut to 32 KiB. The old test asserted the cut and was replaced by two that check the live head stays empty and the record's bound; both fail with the old admission.
+
+Suites: unit 352; PG and process 108.
+
+PR-E code review round 19 (at `e4bb8e497`): one finding, fixed.
+
+1. **P2:** `RawOutputConnection.open` returned a connection whose dial completed after its deadline but before the overdue timer ran. It now checks the deadline and the abort signal again once the dial completes; a late dial is destroyed and refused. Test: `pg.Client`'s `connect` is stubbed to stall past the deadline and then resolve, and the open must reject and end the client. It fails without the recheck.
+
+Also: round 18's change to `design.md` hadn't applied (its anchor had moved); the design now says that a line not fitting the head, the first included, goes to the ring.
+
+Suites: unit 353; PG and process 108.
+
+PR-E code review round 20 (at `93d649b6a`): two findings, both fixed.
+
+1. **P2:** the startup check's answer was accepted if it beat the timer callback, even past its deadline. `rawOutputConnectionAvailable` now finds no room when the answer comes after the deadline or the abort. The check is there rather than in `boundedClient`, which a first version changed: that would have turned a store or sweep finishing just after its deadline into a broken connection, ending raw output for the process. Test with a query that answers after the deadline; it fails without the check.
+2. **P2:** `design.md`'s PR-E section still gave superseded rules. It now says:
+   - a unit is 1 ms plus one line;
+   - stderr's redaction input is up to 128 KiB;
+   - all the unit kinds are listed;
+   - the budget is counted before `DBOS.launch()`, with admission after;
+   - the pools are returned at startup, and only the idle timeout is restored after a later loss.
+
+Suites: unit 354; PG and process 108.
+
+PR-E code review round 21 (at `bdbda4495`): three findings, all fixed.
+
+1. **P2:** the pools' fullness was last checked after raw output's dial, before the logging probe. A pool that lost a client during the probe went unnoticed. The worker now checks again after the last startup probe. If a pool is short, it closes raw output's connection (logged as `raw_output_connection_unavailable`), and the pools are then relaxed before launch.
+2. **P2:** `tailCandidates` copied the head's whole overflow before its first slicer check. The overflow now goes through the same 256-entry stride as the ring.
+3. **P2:** the accepted limit on recovered turns contradicted the startup order. It now says a turn DBOS recovers during launch keeps no record even when raw output's connection is open, since turns are admitted only after launch.
+
+Departure: the worker's startup sequence has no unit tests; finding 1 rests on `poolsFull` and the `close` path, which existing tests cover.
+
+Suites: unit 354; PG and process 108.
+
+PR-E code review round 22 (at `71f2fe57c`): two findings, both fixed.
+
+1. **P2:** a pool could lose a client during the room probe and raw output would still dial. Fullness is now checked again right before the dial, besides before the probe and after the dial.
+2. **P2:** `buildTail` reversed its kept lines and added the gap marker with `unshift` in one step, and finalize copied head and tail into one array for the leak check. The tail is now put in order into a new array with the same 256-entry stride, the marker first. `checked` takes several arrays and walks them in place, one line per slicer check.
+
+Suites: unit 354; PG and process 108.
+
+PR-E code review round 23 (at `02955f133`): two findings, both fixed.
+
+1. **P2:** stderr's leak check split the whole retained text into lines in the redaction's unit, before its first slicer check. `checked` now also takes a text and finds its lines one at a time as it reaches them.
+2. **P2:** the tail's omission pass checked the slicer only at indexes that were multiples of 256, so after a unit's last line it could count up to 255 entries more. It now checks on entry and then every 256 entries counted. The other stride loops already start their count at 0.
+
+Suites: unit 354; PG and process 108.
+
+PR-E code review round 24 (at `47c175022`): one finding, fixed.
+
+1. **P2:** `for…of` advanced the line iterator, and so scanned the next stderr line, before `await slice()`. The first line was thus found in the redaction's unit. `checked` now waits for the slicer first and only then takes the next line. Regression test: with a slicer that refuses at once, the text is never scanned (`indexOf` is counted); it fails with the old order.
+
+Suites: unit 355; PG and process 108.
+
+PR-E code review round 25 (at `bb97b92fd`): one finding and one cleanup.
+
+1. **P2, accepted as a limit, not changed:** `pg_stat_database.numbackends` counts parallel workers, which don't use login slots, so a parallel query at startup can make the check find no room when one is free. Telling them apart needs `backend_type` or `leader_pid` on other roles' rows. The runner role sees both as NULL there; checked on the PostgreSQL 17 test container with an unprivileged role. Seeing them would need `pg_monitor`, a provisioning change. The error only ever refuses: raw output stays off until restart, and logs why. `design.md` lists it under the accepted limits.
+2. **P3:** the stale #533 TODO marker at `child-lifecycle.ts`'s `recordAccepted` effect is replaced by a comment saying the recorder only copies and counts there. #533 is closed by this PR (`Fixes #533`).
+
+PR-E review loop: 26 code rounds; round 26 found nothing at `93f415ddd`. Plan change (Mitch, 2026-12-11): PR-E ships tasks 7.1–7.5 with retention still off, and a new PR-F switches retention on and syncs the specs (7.6–7.7) once #532 and #534 merge.

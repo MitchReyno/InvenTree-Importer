@@ -1,32 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import {
+  caseNamed,
+  cases,
+  declaredStatuses,
+  firstRow,
+  objectBody,
+  schemaPath,
+  sequenceNamed,
+  sequences,
+  type RecordedStep,
+} from './support/inventree-recordings.ts'
 
 // Recorded replies from the local InvenTree 1.5.0 that the /4 executor and fake are built on.
-// Each single request is checked to be a schema operation whose success status the schema
-// declares, or a listed deviation; reply bodies are not validated against the schema. The
+// Each single request in the folder is checked to be a schema operation whose success status the
+// schema declares, or a listed deviation; reply bodies are not validated against the schema. The
 // facts later work depends on are pinned case by case below, so a re-recording that changes
-// them fails.
-
-interface RecordedStep {
-  request: { method: string; path: string; token: 'reader' | 'writer'; body?: unknown }
-  response: { status: number; body: unknown }
-}
-
-interface RecordedCase extends RecordedStep {
-  source: string
-  name: string
-}
-
-interface RecordedSequence {
-  source: string
-  name: string
-  steps: RecordedStep[]
-}
-
-const FIXTURES = new URL('./fixtures/inventree-1.5.0/', import.meta.url)
-const SCHEMA_TEXT = readFileSync(new URL('../../docs/InvenTree API.yaml', import.meta.url), 'utf8')
+// them fails. The /5 facts are pinned in inventree-1.5.0-parity-recordings.test.ts.
 
 /** Success statuses the server returns that the schema declares differently. */
 const SUCCESS_DEVIATIONS: Record<string, { declared: string; reason: string }> = {
@@ -43,46 +34,6 @@ const ABSENT_ROUTES = new Set(['legacy_stock_attachment_route'])
 /** The dev stack's API token shape (`tooling/inventree-dev`), a token header, or a local origin. */
 const LEAK = /inv-[A-Za-z0-9]{20,}|Token |127\.0\.0\.1|localhost:\d+/
 
-function loadFixtures(): unknown[] {
-  const names = readdirSync(FIXTURES)
-    .filter((name) => name.endsWith('.json'))
-    .sort()
-  return names.map((name) => JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8')) as unknown)
-}
-
-function isSequence(value: unknown): value is RecordedSequence {
-  return typeof value === 'object' && value !== null && 'steps' in value
-}
-
-const fixtures = loadFixtures()
-const cases = fixtures.filter((value): value is RecordedCase => !isSequence(value))
-const sequences = fixtures.filter(isSequence)
-
-function caseNamed(name: string): RecordedCase {
-  const found = cases.find((entry) => entry.name === name)
-  assert.ok(found, `missing recorded case ${name}`)
-  return found
-}
-
-function sequenceNamed(name: string): RecordedSequence {
-  const found = sequences.find((entry) => entry.name === name)
-  assert.ok(found, `missing recorded sequence ${name}`)
-  return found
-}
-
-function objectBody(step: RecordedStep): Record<string, unknown> {
-  const body = step.response.body
-  assert.ok(typeof body === 'object' && body !== null && !Array.isArray(body))
-  return body as Record<string, unknown>
-}
-
-function firstRow(step: RecordedStep): Record<string, unknown> {
-  const body = step.response.body
-  assert.ok(Array.isArray(body), 'expected a list reply')
-  assert.equal(body.length, 1)
-  return body[0] as Record<string, unknown>
-}
-
 /** InvenTree stores a barcode as the MD5 of its data. */
 function barcodeHash(data: string): string {
   return createHash('md5').update(data).digest('hex')
@@ -95,53 +46,6 @@ function assertMiss(step: RecordedStep): void {
   assert.equal(body.error, 'No match found for barcode data')
   assert.equal(body.plugin, 'None')
   assert.equal(body.barcode_hash, barcodeHash(String(body.barcode_data)))
-}
-
-/** The schema path for a recorded request: no query, numeric segments as `{id}`. */
-function schemaPath(path: string): string {
-  const withoutQuery = path.split('?')[0] ?? path
-  return withoutQuery.replace(/\/\d+\//g, '/{id}/')
-}
-
-/**
- * Response codes the schema declares for one path and method, read by indentation: paths sit
- * at two spaces, methods at four, `responses:` at six and codes at eight.
- */
-function declaredStatuses(path: string, method: string): string[] | undefined {
-  const lines = SCHEMA_TEXT.split('\n')
-  const pathStart = lines.indexOf(`  ${path}:`)
-  if (pathStart === -1) {
-    return undefined
-  }
-  const methodLine = `    ${method.toLowerCase()}:`
-  let index = pathStart + 1
-  while (index < lines.length && !/^ {2}\S/.test(lines[index] ?? '')) {
-    if (lines[index] === methodLine) {
-      return statusesFrom(lines, index + 1)
-    }
-    index += 1
-  }
-  return undefined
-}
-
-function statusesFrom(lines: readonly string[], start: number): string[] {
-  const statuses: string[] = []
-  let inResponses = false
-  for (let index = start; index < lines.length; index += 1) {
-    const line = lines[index] ?? ''
-    if (/^ {0,4}\S/.test(line)) {
-      break
-    }
-    if (line === '      responses:') {
-      inResponses = true
-      continue
-    }
-    const code = /^ {8}'(\d{3})':$/.exec(line)
-    if (inResponses && code?.[1]) {
-      statuses.push(code[1])
-    }
-  }
-  return statuses
 }
 
 test('every fixture names its source and keeps tokens and local origins out', () => {
@@ -310,6 +214,13 @@ test('stock attachments use model_type stockitem, refuse dotted names, and cap u
   assert.deepEqual(objectBody(caseNamed('attachment_over_upload_limit')), {
     attachment: ['File size exceeds maximum upload limit of 10 MB'],
   })
+})
+
+test('an unknown token is refused with 401 on every identity read', () => {
+  for (const step of sequenceNamed('sequence_invalid_token').steps) {
+    assert.equal(step.response.status, 401)
+    assert.deepEqual(step.response.body, { detail: 'Invalid token.' })
+  }
 })
 
 test('a parameter reply names its model with the dotted label', () => {

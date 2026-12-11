@@ -1,4 +1,9 @@
 import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
+import {
+  initializeInventreeFake,
+  inventreeFakeRequest,
+  type FakeBehaviour,
+} from './inventree-1.5.0-fake.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
@@ -16,7 +21,13 @@ export async function inventoryFake(
   initialize = true,
   /** `loopbacks` also answers on `[::1]`, the listener a retained `[::1]` origin names; only loopback. */
   host: '127.0.0.1' | 'loopbacks' = '127.0.0.1',
+  /** `inventree-1.5.0` answers as the recorded server for `/4`; it needs `effects`. */
+  behaviour: FakeBehaviour = 'owned-fake',
 ) {
+  const inventree = behaviour === 'inventree-1.5.0'
+  if (inventree && !effects) {
+    throw new Error('inventree_fake_needs_effects')
+  }
   if (initialize) {
     await pool.query(`CREATE TABLE IF NOT EXISTS fake_request (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,method text NOT NULL,path text NOT NULL,body bytea NOT NULL);
       CREATE TABLE IF NOT EXISTS fake_stock (pk bigint GENERATED ALWAYS AS IDENTITY (START WITH 7101) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),part text NOT NULL,location text,quantity text NOT NULL,barcode text NOT NULL);
@@ -28,6 +39,9 @@ export async function inventoryFake(
     }
     if (media) {
       await initializeAttachmentFake(pool)
+    }
+    if (inventree) {
+      await initializeInventreeFake(pool)
     }
   }
   const handle = (request: IncomingMessage, response: ServerResponse) => {
@@ -45,7 +59,9 @@ export async function inventoryFake(
         const fault = (await client.query('SELECT fault FROM fake_control WHERE id=1')).rows[0]
           .fault
         let stock
-        if (request.method === 'POST' && request.url === '/api/stock/' && fault !== 'redirect') {
+        const ownedFakeStock =
+          !inventree && request.method === 'POST' && request.url === '/api/stock/'
+        if (ownedFakeStock && fault !== 'redirect') {
           const value = JSON.parse(bytes.toString())
           stock = (
             await client.query(
@@ -56,10 +72,18 @@ export async function inventoryFake(
         }
         return { row, fault, stock }
       })
+      const answered =
+        inventree && (await inventreeFakeRequest(pool, request, response, bytes, fault, row.id))
+      if (answered) {
+        return
+      }
       if (request.method === 'GET' && (await matchFakeRequest(pool, request, response, fault))) {
         return
       }
-      if (effects && (await effectsFakeRequest(pool, request, response, bytes, fault, row.id))) {
+      if (
+        effects &&
+        (await effectsFakeRequest(pool, request, response, bytes, fault, row.id, behaviour))
+      ) {
         return
       }
       if (media && (await attachmentFakeRequest(pool, request, response, bytes, fault))) {
@@ -199,6 +223,19 @@ export async function inventoryFake(
       return (
         await pool.query('SELECT pk,part,location,quantity,barcode FROM fake_stock ORDER BY pk')
       ).rows
+    },
+    /** Stock items under the InvenTree 1.5.0 behaviour, with the key hash each carries. */
+    async items() {
+      const result = await pool.query(
+        'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock ORDER BY pk',
+      )
+      return result.rows as {
+        pk: string
+        part: string
+        location: string | null
+        quantity: string
+        barcode_hash: string
+      }[]
     },
   }
 }
@@ -700,7 +737,8 @@ async function createdListRows(pool: Pool, path: string, query: URLSearchParams)
       return []
     }
     const created = await pool.query(
-      'SELECT pk, part, filename, comment FROM fake_part_attachment WHERE part = $1 ORDER BY pk',
+      `SELECT pk, part, filename, comment FROM fake_part_attachment
+       WHERE model_type = 'part' AND part = $1 ORDER BY pk`,
       [modelId],
     )
     return created.rows.map((row) => ({

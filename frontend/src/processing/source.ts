@@ -283,6 +283,7 @@ export function retainedJobsSource(
         jobs: jobs.length,
         queued: count((job) => QUEUED.has(job.state)),
         running: count((job) => job.state === 'running'),
+        // TODO(#558): a parked group member counts as waiting here; read its `parked`.
         waiting: count((job) => WAITING.has(sessionAwareState(job.state, job.session_state))),
         ready: count((job) => job.state === 'ready'),
         failed: count((job) => FAILED.has(sessionAwareState(job.state, job.session_state))),

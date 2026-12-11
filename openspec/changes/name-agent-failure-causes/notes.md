@@ -2147,3 +2147,49 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+## 2026-12-11 — PR-D merge of main (#629)
+
+#576 conflicted with `main` again. `main` (`4f8154b9f`) brought #629, "bound raw output work so it can't delay or crowd out a turn", and nine other changes. Two files conflicted.
+
+### Conflict resolutions
+
+| File | What `main` (#629) wanted | What this PR wanted | What was kept |
+| --- | --- | --- | --- |
+| `shared-vm/guest-turn.ts`, the end of `serveGuestTurn` | Finalize the raw-output record (`rawOutput.take()`) only after the final frame is sent, so nothing the record needs runs ahead of the outcome. Discard the record if the final frame's send fails. | Commit the outcome with `commitTurnEnd`, then wait for the detail record within `detailDeadline` (200 ms at most, ending `DETAIL_REPORT_RESERVE_MS` before both the host's deadline and the capture cutoff) before the final frame. Until now this PR also started `take()` before that wait. | Both rules. `commitTurnEnd`; discard on a replay; the bounded detail wait; the final frame, with `main`'s discard on a failed send; then `take()` and the trailer. The final frame still precedes the trailer. Only the record's finalization moved, from before the detail wait to after the final frame, as #629 requires. |
+| `session/session-runner.ts`, the turn's `RawOutputSink` | Decide once whether the turn captures (`capturesRawOutput`, from `rawOutputWriter.running()`). | Compute the turn deadline once (`deadlineAt`), shared by the sink's cutoff and `SessionDriverContext.deadline`. | `main`'s `capturesRawOutput` decision, with the sink's cutoff at `deadlineAt - RAW_OUTPUT_CUTOFF_RESERVE_MS`, the same instant the context's deadline counts from. |
+
+One test helper followed #629's new `trailerSource` signature. The budget test's provider runner now hands its sink a plain source (`{ provider, finalize }`), as `main`'s raw-output tests do.
+
+### How the two bounds compose
+
+The design's "How the detail wait composes with the raw-output bounds (#629)" bullet records this. In order:
+
+1. The detail wait: at most 200 ms, ending at least 1000 ms before both the cutoff and the deadline.
+2. The final frame.
+3. The guest's `take`: at most 500 ms, never past the cutoff.
+4. The trailer.
+5. The coordinator's `awaitTrailer`, once the runner takes the record: at most 500 ms, never past the cutoff.
+
+The detail wait can't reach the last second before the cutoff, and #629's waits all come after the final frame, so neither consumes the other's reserve.
+
+### What the guest sends, and when
+
+- **Unchanged:** the greeting, and the order of frames (final frame, then trailer).
+- **Changed:** when the guest's record is finalized. It now starts only after the final frame is sent, so on a capturing turn the trailer follows the final frame by up to the guest's 500 ms `take` wait. Before, finalization overlapped the detail wait.
+
+The change comes from #629's rule. Its composition with the detail wait hasn't run on a VM: the last VM runs used `b405778c`, before #629. Under Mitch's rule, the VM smoke is left to the coordinator to ask for.
+
+### Checks on the merge
+
+These ran on the merged working tree that became the merge commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 129 of 129 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 29 and 17 of each, all passing every time |
+| `pnpm test:intake` | 327 and 114 passing; 1468 of 1469 in the third suite |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
+| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 107 of 107 |
+
+The one `pnpm test:intake` failure was `raw-output-capture`'s "a partial line is counted when the turn is cancelled": its record came back empty under the full suite's load. It is `main`'s test, last changed in #362. This PR's tree is identical to `main` for that test and the code it exercises (`raw-output.ts`, `child.ts`). Run alone, it passed three times in a row. No issue covers it yet; it is reported to the coordinator as a possible known issue already on `main`.

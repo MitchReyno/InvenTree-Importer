@@ -2,9 +2,12 @@
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
+import { Duplex } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,6 +24,7 @@ import {
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
+import { serveWorkerTurn } from '#/agents/shared-vm/worker-turn.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
@@ -80,9 +84,15 @@ async function dropEvents(run: () => Promise<unknown>) {
     }
     return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
   }) as typeof process.stderr.write
+  // Raw output events go through their sink; here it writes them where this helper reads.
+  const restoreWriter = rawOutputEvents.useWriter((line, done) => {
+    process.stderr.write(line)
+    done(true)
+  })
   try {
     await run()
   } finally {
+    restoreWriter()
     process.stderr.write = write
   }
   return events
@@ -299,7 +309,7 @@ function leaves(
       const finalized = new Promise<RawOutputCaptureDto>((resolve) =>
         setTimeout(() => resolve(record), delayMs),
       )
-      context.rawOutput?.collect(trailerSource('claude', finalized))
+      context.rawOutput?.collect({ provider: 'claude', finalize: () => finalized })
     }
     if (error) {
       throw error
@@ -756,4 +766,202 @@ test("a delayed command counts against each hop's cutoff", async (t) => {
   assert.deepEqual(await turn.coordinator.frame(), { done: true })
   assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'no trailer past its cutoff')
   await serving
+})
+
+// PR-E task 7.4: no trailer is read, and no record taken, ahead of the outcome.
+
+test('a trailer that has arrived is read only when its sink is taken', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: capture() }))
+  await sleep(50)
+  let reads = 0
+  const read = frames.readBytes.bind(frames)
+  frames.readBytes = (...args) => {
+    reads += 1
+    return read(...args)
+  }
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  sink.collect(
+    trailerSource(
+      'claude',
+      () =>
+        awaitTrailer({
+          frames,
+          socket: reader,
+          route: claude,
+          hop: 'final',
+          cutoff: sink.cutoff,
+          signal: sink.discarded,
+        }),
+      reader,
+      sink.discarded,
+      sink.cutoff,
+    ),
+  )
+  // Settlement would run here; the trailer waits, unread.
+  await sleep(50)
+  assert.equal(reads, 0)
+  assert.deepEqual(await sink.take(), capture())
+  assert.equal(reads, 1)
+})
+
+test('a trailer source discarded before it is taken closes its socket unread', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: capture() }))
+  let reads = 0
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  sink.collect(
+    trailerSource(
+      'claude',
+      () => {
+        reads += 1
+        return awaitTrailer({
+          frames,
+          socket: reader,
+          route: claude,
+          hop: 'final',
+          cutoff: sink.cutoff,
+        })
+      },
+      reader,
+      sink.discarded,
+      sink.cutoff,
+    ),
+  )
+  sink.discard()
+  await closes(reader)
+  assert.equal(reads, 0)
+})
+
+test('the tool worker takes its record only once its terminal frame is written', async () => {
+  let releaseWrite: (() => void) | undefined
+  let written = 0
+  const socket = new Duplex({
+    read() {},
+    write(_chunk, _encoding, done) {
+      written += 1
+      releaseWrite = () => done()
+    },
+    final(done) {
+      done()
+    },
+  })
+  let taken = 0
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  const take = sink.take.bind(sink)
+  sink.take = (...args) => {
+    taken += 1
+    return take(...args)
+  }
+  const serving = serveWorkerTurn(socket, async (_frames, raw) => {
+    raw.sink = sink
+  })
+  while (written === 0) {
+    await sleep(5)
+  }
+  // The terminal frame is still being written.
+  await sleep(30)
+  assert.equal(taken, 0)
+  releaseWrite!()
+  await serving
+  assert.equal(taken, 1)
+})
+
+test('a trailer still unread at the cutoff has its socket closed', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: capture() }))
+  const sink = new RawOutputSink(performance.now() + 50)
+  let reads = 0
+  sink.collect(
+    trailerSource(
+      'claude',
+      () => {
+        reads += 1
+        return awaitTrailer({
+          frames,
+          socket: reader,
+          route: claude,
+          hop: 'final',
+          cutoff: sink.cutoff,
+        })
+      },
+      reader,
+      sink.discarded,
+      sink.cutoff,
+    ),
+  )
+  // Settlement still running past the cutoff: the socket closes without being read.
+  await closes(reader)
+  assert.equal(reads, 0)
+  assert.equal(await sink.take(), undefined)
+})
+
+test('a tool worker whose terminal frame fails to send keeps no record', async () => {
+  const socket = new Duplex({
+    read() {},
+    write(_chunk, _encoding, done) {
+      done(new Error('peer gone'))
+    },
+    final(done) {
+      done()
+    },
+  })
+  socket.on('error', () => undefined)
+  let taken = 0
+  const sink = new RawOutputSink(performance.now() + 10_000)
+  const take = sink.take.bind(sink)
+  sink.take = (...args) => {
+    taken += 1
+    return take(...args)
+  }
+  await serveWorkerTurn(socket, async (_frames, raw) => {
+    raw.sink = sink
+  })
+  assert.equal(taken, 0)
+  assert.equal(sink.discarded.aborted, true)
+})
+
+test('a tool worker turn that rejects without a reason still reports a failure', async () => {
+  const written: Buffer[] = []
+  const socket = new Duplex({
+    read() {},
+    write(chunk, _encoding, done) {
+      written.push(Buffer.from(chunk))
+      done()
+    },
+    final(done) {
+      done()
+    },
+  })
+  await serveWorkerTurn(socket, () => Promise.reject(undefined))
+  const bytes = Buffer.concat(written)
+  const frame = JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32BE(0)).toString('utf8'))
+  assert.notEqual(frame.outcome, 'done')
+})
+
+test('reading the terminal frame leaves an already-buffered trailer unread in the socket', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  const terminal = frameBytes({ done: true })
+  const trailer = frameBytes({ raw_output: capture('x'.repeat(60_000)) })
+  sender.write(terminal)
+  sender.write(trailer)
+  // Both chunks buffered before the first read.
+  while (reader.readableLength < terminal.length + trailer.length) {
+    await sleep(10)
+  }
+  assert.deepEqual(await frames.read(), { done: true })
+  assert.equal(reader.readableLength, trailer.length)
+})
+
+test('a socket error between frame reads is held for the next read, not thrown', async () => {
+  const socket = new Duplex({
+    read() {},
+    write(_chunk, _encoding, done) {
+      done()
+    },
+  })
+  const frames = new Frames(socket)
+  // No read is waiting: without the reader's own listener this would be an uncaught error.
+  socket.emit('error', new Error('reset by peer'))
+  await assert.rejects(frames.read(), /reset by peer/)
 })

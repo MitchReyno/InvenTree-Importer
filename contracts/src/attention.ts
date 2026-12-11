@@ -1,5 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, Revision } from './scalars.ts'
+import { MatchWork } from './match.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -80,6 +81,8 @@ export const BatchAttention = object({
     paused: Type.Boolean(),
     /** A `/7` batch's Match step: its open questions and lots being searched. */
     match: Type.Optional(object({ questions: count, searching: count })),
+    /** The same batch's Match work as the header read counts it, for the activity popover. */
+    match_work: Type.Optional(MatchWork),
     /** Exact per step, since the item list can be truncated. */
     steps: object({
       examine: stepWork,

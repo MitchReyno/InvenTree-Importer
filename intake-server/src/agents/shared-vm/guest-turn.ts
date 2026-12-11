@@ -312,8 +312,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     signal: abort.signal,
     readBy,
   })
-  // Finalized alongside the final frame; a replayed turn has none.
-  const capture = ran && rawOutput ? rawOutput.take() : undefined
+  // A replayed turn has no record.
   if (!ran) {
     rawOutput?.discard()
   }
@@ -329,8 +328,15 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     )
     await settledBy(detail, deadline)
   }
-  await frames.send(finalFrame(end))
-  const record = await capture
+  // The raw-output record is finalized only once the final frame is sent, so nothing the record
+  // needs, the tool worker's trailer included, runs ahead of the outcome.
+  try {
+    await frames.send(finalFrame(end))
+  } catch (error) {
+    rawOutput?.discard()
+    throw error
+  }
+  const record = ran && rawOutput ? await rawOutput.take() : undefined
   const bytes = record && trailerBytes(record, 'final')
   if (bytes) {
     await frames.sendBytes(bytes).catch(() => {})

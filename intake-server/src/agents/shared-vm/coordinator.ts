@@ -1095,14 +1095,18 @@ export async function startSessionBridge(
       trailer.collect(
         trailerSource(
           selection.provider,
-          awaitTrailer({
-            frames,
-            socket,
-            route: selection,
-            hop: 'final',
-            cutoff: trailer.cutoff,
-            signal: trailer.discarded,
-          }),
+          () =>
+            awaitTrailer({
+              frames,
+              socket,
+              route: selection,
+              hop: 'final',
+              cutoff: trailer.cutoff,
+              signal: trailer.discarded,
+            }),
+          socket,
+          trailer.discarded,
+          trailer.cutoff,
         ),
       )
     }

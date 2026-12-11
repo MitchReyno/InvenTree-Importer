@@ -335,6 +335,29 @@ Include `host-apply.compose.yaml` only for an installation with the existing own
 
 To upgrade an installed Apply service to a build with migration `0065`, stop `apply` and confirm its runner and any writer child have exited. Let `provision` apply the migration, then run the trusted upgrade step once with `INTAKE_EARLIER_WRITER_EXITED=1` and the `apply-upgrade` profile, for example `docker compose --profile apply-upgrade run --rm apply-upgrade`. It refreshes the runner and apply roles' grants and names the runner's own gate as its target's claim location. It prints `retained_apply_bound`, or `retained_apply_not_retained` for a deployment provisioned after the migration. Without the confirmation it refuses (`earlier_writer_exit_unconfirmed`), as it does while the gate still holds a writer claim (`earlier_writer_still_claimed`). Until it has run, Apply refuses to write (`claim_location_unbound`). Then start `apply` from the new image and keep its runner configuration, since nothing stops the earlier build from writing from another gate. The claim location is bound by path, so `apply`, `apply-upgrade` and whatever later runs the effects switch must mount the same `apply-gates` volume at `/var/lib/intake/apply`; never mount another volume or a copy of it there.
 
+### Designating a writable InvenTree
+
+Designation gives one target authority to write to a real InvenTree server. Approvals can't use it yet: no plan version selects a designated deployment's writes, so the Apply service above still serves owned fakes only.
+
+1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view on part categories, and a separate reader. Only InvenTree API version 530 (InvenTree 1.5.0) is supported.
+2. Put each user's API token alone in its own file, owned by the operator and readable by nobody else (`chmod 600`).
+3. Run the command with the operations database URL in `INTAKE_OP_DATABASE_URL`:
+
+   ```sh
+   pnpm apply:designate --target=<target id> --origin=https://inventory.example \
+     --confirm-origin=https://inventory.example --label='Bench stock' \
+     --gate-root=<private gate directory> \
+     --writer-token-file=<writer token file> --reader-token-file=<reader token file>
+   ```
+
+   An external origin must be HTTPS with no path, user or default port, and a lower-case DNS name or IPv4 host (`--confirm-origin` must repeat it exactly). The local development stack, `http://127.0.0.1:4320`, needs no confirmation. An origin another target already uses is refused (`designation_origin_in_use`).
+
+4. Choose the gate directory. Its parent must exist. The gate itself must not exist yet, or be an empty directory holding at most an empty `witnesses/`, mode `0700`. A gate that holds anything else, such as another deployment's `activation.json`, is refused (`designation_gate_refused`), and so is a path another target's writer already uses (`designation_gate_in_use`).
+
+   The runner checks that the gate and `activation.json` are owned by its own user, so run designation as the user the runner runs as. The command records the gate's real path as the target's claim location, and the runner must name exactly that path as `gateRoot`. The Compose files have no designation service yet. Under Compose, run the command from the app image as UID 1000 with a volume of its own, for example `designated-gates` mounted at `/var/lib/intake/designated`, and name a new directory in it such as `/var/lib/intake/designated/<target id>`. The runner for the target must later mount the same volume at the same path. Never use `/var/lib/intake/apply`: that is the owned Apply service's gate, which designation refuses. The runner refuses a gate made on the host under another user or path.
+
+The command makes only identity reads, and checks the target, origin and gate, before it writes anything. It prints `designation_complete` or one `designation_refused` line with a code (and, for `designation_permission_missing`, the missing rulesets). It never prints a token or a token file path, and refuses a server that sends a token back (`designation_token_echoed`). A target is designated once. If the command stops after recording the deployment but before publishing `activation.json`, run it again with the same origin, label, writer and gate to finish (`activation_completed`); nothing writes until then. The activation appears whole or not at all. The runner refuses to dispatch if its write token belongs to any user other than the designated writer (`writer_identity_changed`).
+
 ### Qualification, restart and troubleshooting
 
 On the Pi, finish image import and digest verification before starting agent sessions. Drain the dedicated VM before running the restart fixture. From this directory run `tests/guest-restart.sh` with the dedicated VM name, candidate runner image and compatible previous runner image. It changes the VM boot ID, reads the persisted terminal journal with both images and refuses repeated execution. The candidate also records a failed entry with its cause, which the previous image reads as the outcome alone and the candidate reads back with the cause. The host Compose project continues running during a guest reboot.

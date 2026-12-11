@@ -17,6 +17,7 @@
     "contracts:generate": "pnpm --filter @invimport/contracts generate",
     "contracts:check": "pnpm --filter @invimport/contracts check:generated",
     "db:intake": "pnpm --filter @invimport/intake-server db:dev",
+    "apply:designate": "pnpm --filter @invimport/intake-server apply:designate",
     "inventree:dev": "node tooling/inventree-dev/cli.cjs",
     "lint": "pnpm run lint:readability && pnpm run lint:tooling && pnpm run lint:unused && pnpm run lint:frontend && pnpm run lint:backend && pnpm run lint:markdown",
     "lint:frontend": "pnpm --filter @invimport/frontend lint",

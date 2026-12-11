@@ -8,6 +8,7 @@ import {
 } from './effects.ts'
 import { valueEvidence } from './value-evidence.ts'
 import { object } from './capture-primitives.ts'
+import { CaptureLotStockEdit } from './capture-stock.ts'
 
 const text = Type.String({ minLength: 1, maxLength: 256 })
 const CompanyRole = Type.Union([Type.Literal('manufacturer'), Type.Literal('supplier')])
@@ -201,7 +202,7 @@ export const ConfirmLocationChange = object({
 
 /**
  * The capture change that confirms a proposed value, sent as the operator's own edit: a record
- * edit on a Part with a spec, a Part's first spec, or a lot's label or quantity.
+ * edit on a Part with a spec, a Part's first spec, or a lot's label, quantity or stock details.
  */
 export const RecordConfirmChange = Type.Union([
   RecordChange,
@@ -217,7 +218,15 @@ export const RecordConfirmChange = Type.Union([
     id: Id,
     quantity: object({ mode: Type.Literal('set'), value: Quantity }),
   }),
+  object({
+    kind: Type.Literal('lot'),
+    id: Id,
+    quantity: Type.Optional(object({ mode: Type.Literal('set'), value: Quantity })),
+    stock: CaptureLotStockEdit,
+  }),
 ])
+/** Who proposed a value: a processing step, or the operator's own lot and batch context. */
+const ProposingStep = choice(['examine', 'research', 'context'])
 
 /**
  * A value a `/7` stage proposed for a record, shown with its stage and source until the
@@ -225,17 +234,36 @@ export const RecordConfirmChange = Type.Union([
  * `suggestion`: the operator's value stands and differs.
  */
 export const RecordProposedValue = object({
-  field: choice(['name', 'description', 'category', 'mpn', 'parameter', 'label', 'quantity']),
+  field: choice([
+    'name',
+    'description',
+    'category',
+    'mpn',
+    'parameter',
+    'label',
+    'quantity',
+    'batch',
+    'stock_tags',
+    'packaging',
+    'condition',
+    'stock_notes',
+    'approximate',
+  ]),
   /** A parameter's template. */
   template_pk: Type.Optional(PositivePk),
   /** The field as Records names it, such as a parameter's template. */
   label: text,
   value: text,
-  /** The stage that owns the field. */
-  step: choice(['examine', 'research']),
+  /** What the step wrote, when the value maps it, such as a free-text condition. */
+  original: Type.Optional(text),
+  /** The stage that owns the field, or `context` for the operator's own lot and batch context. */
+  step: ProposingStep,
+  /** Every source a value combines, first `step`, when there are several. */
+  steps: Type.Optional(Type.Array(ProposingStep, { minItems: 2, maxItems: 3, uniqueItems: true })),
   /** Set when the value is the lot's merged identity, as Match merged Research's amendments. */
   via: Type.Optional(Type.Literal('match')),
-  proposal_id: Id,
+  /** The step's proposal; absent for context, which is no proposal. */
+  proposal_id: Type.Optional(Id),
   ...valueEvidence,
   state: choice(['proposed', 'suggestion']),
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
@@ -323,6 +351,11 @@ export const BatchRecord = object({
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
   /** Confirms every proposed (not suggested) value in one edit. */
   confirm_all: Type.Optional(RecordConfirmChange),
+  /**
+   * On a stock item: this deployment adds stock without its stock details, so saving them here
+   * doesn't yet change what is added to InvenTree.
+   */
+  stock_details_unapplied: Type.Optional(Type.Literal(true)),
   /** The Match decision of the lots taking an existing Part. */
   match_target: Type.Optional(
     object({ decision: choice(['add_stock', 'fill_gaps']), part_pk: PositivePk, name: text }),

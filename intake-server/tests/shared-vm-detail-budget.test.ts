@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { protocol } from '#/agents/shared-vm/frames.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
-import { trailerSource } from '#/agents/shared-vm/raw-output-trailer.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import {
   awaitRecordedEnd,
@@ -51,7 +50,7 @@ const withCause = { terminalOutcome: 'agent_turn_failed', cause: 'agent_frame_ca
 function failsWithRecord(before?: () => Promise<unknown>): typeof nativeTurn {
   return async (context) => {
     await before?.()
-    context.rawOutput?.collect(trailerSource('claude', Promise.resolve(produced.record)))
+    context.rawOutput?.collect({ provider: 'claude', finalize: async () => produced.record })
     throw new NativeSessionError('agent_turn_failed', { cause: produced.cause })
   }
 }

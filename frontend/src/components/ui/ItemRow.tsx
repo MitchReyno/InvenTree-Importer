@@ -7,6 +7,9 @@ import { media } from './media'
 import { hoverTransition } from './motion'
 import { PhotoStage } from './PhotoStage'
 
+/** The row's thumbnail box, for callers sizing its crop. Matches Thumb below. */
+export const ITEM_ROW_THUMB = { width: 48, height: 48 }
+
 type ItemRowProps = {
   /** Keys the state element that describes the row. */
   id: string
@@ -113,8 +116,6 @@ const Open = styled.button`
     cursor: default;
   }
 `
-/** The row's thumbnail box, for callers sizing its crop. Matches Thumb below. */
-export const ITEM_ROW_THUMB = { width: 48, height: 48 }
 
 const Thumb = styled.span`
   display: grid;

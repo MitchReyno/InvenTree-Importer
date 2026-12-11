@@ -1,4 +1,5 @@
-import { inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
+import { agentSessions } from '#/agents/schema.ts'
 import type { PoolClient } from 'pg'
 import {
   MAX_HEADER_BATCH_STEPS,
@@ -9,16 +10,41 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { processingSummary } from '#/processing/read.ts'
 import { processingJobs } from '#/processing/schema.ts'
+import { unclaimedJobs } from '#/processing/job-state.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
+import { batchMatchIn } from '#/processing/match/read.ts'
+import { readMatchWork } from '#/processing/match/work.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
+
+/** A batch's jobs waiting for a group claim, with the open questions their earlier sessions left. */
+async function unclaimedSummary(client: PoolClient, batchId: string) {
+  const waiting = await unclaimedJobs(client, batchId)
+  if (!waiting.length) {
+    return []
+  }
+  const open = await client.query<{ job_id: string; open_count: number }>(
+    `SELECT job_id, COUNT(*)::int AS open_count FROM public.processing_question
+     WHERE batch_id=$1 AND state='open' AND job_id = ANY($2::uuid[]) GROUP BY job_id`,
+    [batchId, waiting.map((job) => job.id)],
+  )
+  const openByJob = new Map(open.rows.map((row) => [row.job_id, row.open_count]))
+  return waiting.map((job) => ({
+    subject_id: job.subjectId,
+    stage: job.stage,
+    state: 'unclaimed',
+    open_questions: openByJob.get(job.id) ?? 0,
+  }))
+}
 
 export async function processingHeaderWork(
   client: PoolClient,
   config: ProcessingConfig,
   activity: ProcessingActivityDto,
   batchId?: string,
+  /** Paused batches the popover lists, counted after those with active work, within the cap. */
+  pausedIds: readonly string[] = [],
 ): Promise<{ work: HeaderWorkDto['work']; batchSteps: BatchSteps }> {
   const work: HeaderWorkDto['work'] = []
   const batchSteps: BatchSteps = []
@@ -26,13 +52,35 @@ export async function processingHeaderWork(
   const currentJobs = async (id: string) => {
     const capture = await captureInTransaction(client, config, id)
     const current = await processingSummary(client, config, capture.snapshot)
-    const counted = activeSubjectJobs(current.jobs, retiredLotIds(capture.snapshot))
+    // Jobs queued for a group claim have no attempt to list, but count as queued, as the attention
+    // read counts them.
+    const counted = activeSubjectJobs(
+      [...current.jobs, ...(await unclaimedSummary(client, id))],
+      retiredLotIds(capture.snapshot),
+    )
     const live = liveLotIds(capture.snapshot)
+    // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
+    const match = await batchMatchIn(client, config, capture.snapshot)
     batchSteps.push({
       batch_id: id,
       paused: current.paused,
       lots: live.size,
       steps: countStageWork(counted, live),
+      ...(match.pipeline === 'match'
+        ? {
+            match_work: await readMatchWork(
+              client,
+              id,
+              {
+                lots: match.lots,
+                questions: match.questions,
+                jobs: counted,
+                liveLotIds: live,
+              },
+              capture.snapshot.archived,
+            ),
+          }
+        : {}),
     })
     return current.jobs
   }
@@ -50,6 +98,10 @@ export async function processingHeaderWork(
         input_current: active?.input_current ?? null,
         occupies_lane: active?.occupies_lane ?? false,
         blocked_code: job.blocked_code ?? null,
+        ...(job.parked ? { parked: true as const } : {}),
+        ...(job.session_state === 'resume_unavailable'
+          ? { resume_unavailable: true as const }
+          : {}),
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
       })
@@ -73,6 +125,28 @@ export async function processingHeaderWork(
       )
     : []
   const stageById = new Map(stages.map((job) => [job.id, job.stage]))
+  // An interrupted session that can't resume has failed, as the counts read it.
+  const interrupted = remaining.filter((job) => job.state === 'interrupted')
+  const unresumable = new Set(
+    interrupted.length
+      ? (
+          await executeDatabaseQuery(
+            queryDatabase(client)
+              .select({ attemptId: agentSessions.attemptId })
+              .from(agentSessions)
+              .where(
+                and(
+                  inArray(
+                    agentSessions.attemptId,
+                    interrupted.map((job) => job.attempt_id),
+                  ),
+                  eq(agentSessions.sessionState, 'resume_unavailable'),
+                ),
+              ),
+          )
+        ).map((row) => row.attemptId)
+      : [],
+  )
   for (const job of remaining) {
     const stage = stageById.get(job.job_id)
     if (!stage) {
@@ -88,14 +162,16 @@ export async function processingHeaderWork(
       input_current: job.input_current,
       occupies_lane: job.occupies_lane,
       blocked_code: job.blocked_code ?? null,
+      ...(job.parked ? { parked: true as const } : {}),
+      ...(unresumable.has(job.attempt_id) ? { resume_unavailable: true as const } : {}),
       steps: [{ stage, state: job.state }],
       steps_complete: false,
     })
   }
   // Counts come from each batch's current snapshot, as the attention read's do, so a few suffice.
-  const others = [...new Set(remaining.map((job) => job.batch_id))]
-    .filter((id) => id !== batchId)
-    .sort()
+  // TODO(#553): a batch whose only work is Match, with its held jobs unclaimed, is never found here.
+  const active = [...new Set(remaining.map((job) => job.batch_id))].sort()
+  const others = [...new Set([...active, ...[...pausedIds].sort()])].filter((id) => id !== batchId)
   for (const id of others.slice(0, MAX_HEADER_BATCH_STEPS - batchSteps.length)) {
     await currentJobs(id)
   }

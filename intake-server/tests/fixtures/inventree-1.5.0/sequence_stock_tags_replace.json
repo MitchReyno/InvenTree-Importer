@@ -1,0 +1,228 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order, each PATCH followed by a read with ?tags=true: on an untagged item A, set [nsn, NOS]; set the same again; set [NOS]; set [bi043-recording-073aef-Mixed], a tag new to the server; on an untagged item B, set the same tag in upper case; then set B's tags to []. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_stock_tags_replace",
+  "steps": [
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "NOS"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "NOS"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/38/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 38,
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/39/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": [
+            "BI043-RECORDING-073AEF-MIXED"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 39,
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/39/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 39,
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/39/?tags=true",
+        "token": "writer",
+        "body": {
+          "tags": []
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 39,
+          "tags": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/39/?tags=true",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 39,
+          "tags": []
+        }
+      }
+    }
+  ]
+}

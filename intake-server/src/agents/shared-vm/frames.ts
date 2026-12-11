@@ -23,42 +23,91 @@ export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'previ
 export const protocol = 'bench-vm-turn/1'
 // TODO(#442): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
 export class Frames {
-  private readonly chunks: AsyncIterator<Buffer>
-  private remainder = Buffer.alloc(0)
+  /** The socket's error, kept from when it happened until a read reports it. */
+  private failure: Error | undefined
 
   constructor(private readonly socket: Duplex) {
-    this.chunks = socket[Symbol.asyncIterator]()
+    // Kept for the socket's whole life, between reads too: an error with no listener would end
+    // the process. The next read reports it.
+    socket.on('error', (error: Error) => {
+      this.failure ??= error
+    })
   }
 
-  private async bytes(size: number) {
+  /**
+   * Exactly `size` bytes, taken from the socket's buffer no more than are needed, so bytes past
+   * this frame, such as a trailer's, stay unread there until their own read. `beforeCopy` runs
+   * before each piece is taken, so a caller can pace the copying.
+   */
+  private async bytes(size: number, beforeCopy?: () => Promise<void>) {
     const result = Buffer.allocUnsafe(size)
     let offset = 0
     while (offset < size) {
-      if (!this.remainder.length) {
-        const next = await this.chunks.next()
-        if (next.done) {
-          throw new Error('runner_disconnected')
-        }
-        this.remainder = Buffer.from(next.value)
+      await beforeCopy?.()
+      const available = this.socket.readableLength
+      const piece =
+        available > 0
+          ? (this.socket.read(Math.min(size - offset, available)) as Buffer | null)
+          : null
+      if (piece) {
+        piece.copy(result, offset)
+        offset += piece.length
+        continue
       }
-      const count = Math.min(size - offset, this.remainder.length)
-      this.remainder.copy(result, offset, 0, count)
-      this.remainder = this.remainder.subarray(count)
-      offset += count
+      await this.readable()
     }
     return result
   }
 
-  async read(maxBytes = limit): Promise<Record<string, unknown>> {
-    const size = (await this.bytes(4)).readUInt32BE()
+  /** Resolves when more bytes may be read; rejects when the socket has ended, closed or failed. */
+  private readable() {
+    if (this.failure) {
+      return Promise.reject(this.failure)
+    }
+    if (this.socket.readableEnded || this.socket.destroyed) {
+      return Promise.reject(new Error('runner_disconnected'))
+    }
+    return new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        this.socket.off('readable', onReadable)
+        this.socket.off('end', onEnd)
+        this.socket.off('close', onEnd)
+        this.socket.off('error', onError)
+      }
+
+      const onReadable = () => {
+        cleanup()
+        resolve()
+      }
+
+      const onEnd = () => {
+        cleanup()
+        reject(new Error('runner_disconnected'))
+      }
+
+      const onError = (error: Error) => {
+        cleanup()
+        reject(error)
+      }
+
+      this.socket.on('readable', onReadable)
+      this.socket.on('end', onEnd)
+      this.socket.on('close', onEnd)
+      this.socket.on('error', onError)
+    })
+  }
+
+  /** One frame's bytes, unparsed, for a caller that parses them when it chooses. */
+  async readBytes(maxBytes = limit, beforeCopy?: () => Promise<void>): Promise<Buffer> {
+    const size = (await this.bytes(4, beforeCopy)).readUInt32BE()
     if (size === 0 || size > maxBytes) {
       throw new Error('invalid_runner_frame')
     }
-    const value = JSON.parse((await this.bytes(size)).toString('utf8'))
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      throw new Error('invalid_runner_frame')
-    }
-    return value
+    return this.bytes(size, beforeCopy)
+  }
+
+  async read(maxBytes = limit): Promise<Record<string, unknown>> {
+    return parseFrame(await this.readBytes(maxBytes))
   }
 
   async send(value: Record<string, unknown>, maxBytes = limit) {
@@ -78,6 +127,15 @@ export class Frames {
       ),
     )
   }
+}
+
+/** A frame's bytes as the object they must hold. */
+export function parseFrame(bytes: Buffer): Record<string, unknown> {
+  const value = JSON.parse(bytes.toString('utf8'))
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('invalid_runner_frame')
+  }
+  return value
 }
 
 export async function readBounded(stream: AsyncIterable<Uint8Array>, maxBytes = limit / 2) {

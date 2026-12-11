@@ -310,7 +310,7 @@ Ready versions decoded before renditions existed SHALL gain renditions rendered 
 
 ### Requirement: Media previews fit their surface
 
-The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition or to open the image on its own, and fall back to the next size up or the full page. Images SHALL declare their intrinsic size, except one clipped to a fixed box, such as the batch-list thumbnail, which requests `thumb` directly.
+The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. Images SHALL declare their intrinsic size, except one drawn whole or cropped in a fixed box (the batch-list thumbnail, for one, requests `thumb` directly).
 
 #### Scenario: Thumbnail surfaces
 
@@ -320,9 +320,9 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 
 #### Scenario: Narrow region on a high-density screen
 
-- **GIVEN** an observation of a 3600 × 400 region shown in a 64 px square thumbnail at a device pixel ratio of 3
-- **WHEN** the thumbnail renders
-- **THEN** it loads the `view` crop, because the cover-fitted image needs about 1728 pixels of width, and not the full-resolution crop.
+- **GIVEN** an observation of a 3600 × 400 region shown in a 64 px high region chip, 192 px wide with the region fitted whole, at a device pixel ratio of 3
+- **WHEN** the chip renders
+- **THEN** it loads the `card` crop, because the fitted image needs about 576 pixels of width, and not the `view` or full-resolution crop.
 
 #### Scenario: Small source thumbnail
 
@@ -339,14 +339,26 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 #### Scenario: Viewer zoom
 
 - **GIVEN** the evidence viewer open on a 4032 × 3024 photo
-- **WHEN** its zoom × rendered width × device pixel ratio is at or below the `view` rendition's 2048 px width, and later exceeds it
+- **WHEN** its zoom, rounded up to the next 0.5 step, × rendered width × device pixel ratio is at or below the `view` rendition's 2048 px width, and later exceeds it
 - **THEN** it shows the `view` rendition or smaller while at or below that width, and loads the full-resolution page once it exceeds it.
+
+#### Scenario: A smooth zoom requests images by step
+
+- **GIVEN** the evidence viewer whose page renders 345 px wide at Fit, at a device pixel ratio of 3
+- **WHEN** a wheel zoom moves smoothly from 100 % to 140 %
+- **THEN** the requested image size follows 150 %, the next 0.5 step, and changes only when the zoom crosses a step.
 
 #### Scenario: Viewer on a high-density screen
 
-- **GIVEN** the evidence viewer rendered 900 CSS pixels wide at a device pixel ratio of 3
+- **GIVEN** the evidence viewer whose page, fitted at zoom 1, renders 900 CSS pixels wide at a device pixel ratio of 3
 - **WHEN** it first renders at zoom 1
 - **THEN** it loads the full-resolution page immediately, because 2700 pixels exceeds the `view` width.
+
+#### Scenario: Fitted portrait page on a high-density screen
+
+- **GIVEN** the evidence viewer showing a 3024 × 4032 photo fitted at zoom 1 into a stage 460 px high, so it renders about 345 px wide, at a device pixel ratio of 3
+- **WHEN** it first renders
+- **THEN** it loads the `view` rendition or smaller, because 1035 pixels is within the `view` width, and the full-resolution page only once zoom takes it beyond.
 
 #### Scenario: Crop selection
 
@@ -357,7 +369,7 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 #### Scenario: Open on its own
 
 - **GIVEN** a page in the Processing images list
-- **WHEN** the operator opens it
+- **WHEN** the operator follows its "Open exact original preview" link
 - **THEN** the full-resolution page opens.
 
 #### Scenario: Missing rendition

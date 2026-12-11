@@ -306,6 +306,12 @@ test('a tile shows the file and its lots; crop, download and byte identity live 
   expect(
     within(viewer).getByRole('button', { name: 'Prepare crop / rotation' }),
   ).toBeInTheDocument()
+  // The page is fitted whole on a stage of fixed height, whatever its shape.
+  expect(
+    within(viewer)
+      .getByRole('img', { name: 'Packet front, original, page 1' })
+      .closest('[data-photo-stage]'),
+  ).toHaveAttribute('data-photo-stage', 'contain')
   expect(within(viewer).getByRole('link', { name: 'Download retained original' })).toHaveAttribute(
     'href',
     expect.stringContaining(version.id),
