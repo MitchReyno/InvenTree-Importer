@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan merged in #676. PR-A is open as #731 on `feat/zoom-previews-with-pan-zoom-library`.
+The plan merged in #676 and PR-A in #731. PR-Z synced the specs and archived the change.
 
 ## Changes to the plan
 
@@ -349,6 +349,13 @@ The plan merged in #676. PR-A is open as #731 on `feat/zoom-previews-with-pan-zo
 - **2026-12-11T20:08+11:00, impact check for these fixes:** `hold()` is called by every owned ctrl event on the stage (live and now spent), by the off-stage handler and by the Safari events. Only `expireHolder` and `release` (unbind) clear it. A spent gesture's holder lapses 200 ms after its last event, as a live one's does. The generator changes alter every seed's sequence. Both tiers pass 300 seeds.
 
 - **2026-12-11T20:15+11:00, PR-A review round 14 (d7577d96, Codex GPT-6.2-Sol):** no blocking findings, the fourth round in a row. Codex confirmed the spent branch now holds on and off the stage, and found no unmatched D3 activity or stale settle across reset or unbind. Its three non-blocking findings are about the seeded test's checks, not the controller: it checks only the owned side of D2's rule, sends no still wheel events, and accepts a missing settle. They are outside the bar and recorded as #730 (Low), with `TODO(#730)` at the generator, not fixed in the loop. **The loop ends here:** nothing new within the bar.
+
+- **2026-12-11, PR-Z sync and archive:**
+  - Tasks 1–6 were all checked; only task 7's boxes were open.
+  - `pnpm openspec:overlap` reported no conflicts. Three active changes also touch `capture-media` (agent-stage-inputs-outputs, import-parity-with-cli, push-agent-activity-live), but each changes different requirements, so the sync order doesn't matter.
+  - The sync renamed `Zoomable previews zoom with the wheel` to `Zoomable previews zoom with a pinch, ctrl+scroll or a double-click`. It replaced that requirement and the three other `photo-framing` requirements, and `Media previews fit their surface` in `capture-media`. Each main block now matches its delta exactly, and the overlap check reports all 6 operations applied.
+  - The change validates strictly. Strict validation of the main specs warns that the four synced zoom requirements in `photo-framing` run past 500 characters, which strict mode counts as failing. Twenty other main specs already fail strict validation on `main`, and CI doesn't run it. The requirement text is the reviewed plan's, so it is kept as it is.
+  - Known issues: each open item below has an issue except pen input and the hardware checks, which are unverified cases rather than defects; the design files a failure found on hardware when one appears. This change fixed none.
 
 ## Open items
 

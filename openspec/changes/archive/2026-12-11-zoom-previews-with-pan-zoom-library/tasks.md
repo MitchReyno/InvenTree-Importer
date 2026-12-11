@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Reuse recommendation: adopt `react-zoom-pan-pinch` 4.4.0 for rendering, panning, momentum, touch, double-click and click suppression. Keep our own wheel rule, Safari pinch, zoom settling, buttons and keys.
 - Design: [design.md](design.md): D1–D7, built on the prototype's observations O1–O16.
 - Specs: one RENAMED and four MODIFIED requirements in [photo-framing](specs/photo-framing/spec.md); one MODIFIED requirement in [capture-media](specs/capture-media/spec.md).
-- Change name: `zoom-previews-with-pan-zoom-library`. Item: BI-057 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Change name: `zoom-previews-with-pan-zoom-library`. Item: BI-057 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Completion and commit ordering
 
@@ -179,9 +179,9 @@
   - the archive output shows both deltas applied, and no delta remains pending;
   - no unchecked box.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
-- [ ] 7.2 Run the overlap check, then sync the `photo-framing` and `capture-media` deltas. Confirm from the output that the RENAMED requirement and every MODIFIED one applied. If the sync is refused or conflicts, stop and resolve it before archiving.
-- [ ] 7.3 Record final open items in `notes.md`, archive the change, update the index link, and set BI-057 to Done with its evidence.
+- [x] 7.1 Reconcile `tasks.md` so every box outside this task is checked, checking only work already done.
+- [x] 7.2 Run the overlap check, then sync the `photo-framing` and `capture-media` deltas. Confirm from the output that the RENAMED requirement and every MODIFIED one applied. If the sync is refused or conflicts, stop and resolve it before archiving.
+- [x] 7.3 Record final open items in `notes.md`, archive the change, update the index link, and set BI-057 to Done with its evidence.
 
 ## Delivery evidence and lifecycle follow-up
 
