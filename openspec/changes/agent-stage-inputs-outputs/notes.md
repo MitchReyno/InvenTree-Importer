@@ -1412,6 +1412,29 @@ No runtime finding. Codex confirmed that round 6's claim restores `main`'s outco
 
 It found three test gaps, each a mutation a test would miss with no defect in the code today: the held-slot start's hand-written VM command and unconditional reap proof, the API refusal tests probing health only after exit, and no sequence injection at settlement's requeue decision. Under the weak-test bar (a weak test blocks only when the missed mutation is a present defect) these are filed together as #754 (Testing, Low) and the loop stops here.
 
+### CI on #755
+
+The full PostgreSQL tier failed three tests, all one defect:
+
+- `capture-process`: "actual capture web process restart …";
+- `inventory-credential-process`: "a replaced token is used by the running server …";
+- `live-bounds-process`: "stalled projections under the four-connection role …".
+
+The API refused startup (`web_startup_refused`, caused by `permission denied for table agent_vm_drain_fence`). Every API start of a build without the drain reads the actor's fence (`refuseFenceWithoutDrain` in `src/main.ts`), but only `grantProcessing` and `grantAgentWriter` granted that read. The Capture web process those tests start (`tests/support/capture-process.ts`) connects as a role with only the foundation and Capture grants. It is the same Capture-only role the Capture and Media suites use to catch a missing grant.
+
+- **Fix:** `grantFoundation` (`operations/grants.ts`), which every API role is given, now grants `SELECT` on `agent_vm_drain_fence`, beside `schema_migration`, which the same start reads.
+- **Search:** `grep -rn "agent_vm_drain_fence" src` finds the existing grants in `processing/grants.ts` (`SELECT` for every processing purpose, `INSERT` for the API, `INSERT, UPDATE(completed_at)` for the runner) and in `grantAgentWriter`. Its readers are `refuseFenceWithoutDrain` and `drainFenceSet` (`vm-drain.ts`) and `drainFenced`. `grep -rn "refuseFenceWithoutDrain\|drainFenceSet\|requireDrainComplete\|enterDrain" src` finds the two startup callers below, plus the processing paths (`examine-trigger.ts`, `session-execution.ts`), which run only under processing grants.
+  - `main.ts` runs `refuseFenceWithoutDrain` on every start with a database: the gap. Its `enterDrain` and `requireDrainComplete` run only for a `/3` drain or `/4` switched profile, which needs the processing grants anyway.
+  - `session-worker-main.ts` connects as the processing runner (`grantProcessing(…, 'runner')`), which reads the fence.
+- **Every place an API role is provisioned** (`grep -rn "grantFoundation(" src tests`):
+  - Production and development (`operations/deployment-provision.ts`, `dev/setup.ts`, `dev/readonly-setup.ts`) give the API role foundation, Capture, Manual, Media and Processing, so it already read the fence.
+  - Of the test helpers that start `src/main.ts`, only `capture-process.ts` (also used by `tests/fixtures/capture-browser.ts`) grants foundation and Capture alone: the failing case.
+  - `manual-process.ts` grants processing.
+  - `media-startup-authority.test.ts` and the local startup tests (`app/startup`, `media/media-startup`, `inventory/inventory-credential`) use the admin URL or no database.
+  - The drain process tests and `dev-stack.test.ts` use the provisioned roles.
+- **The other grant plans** (`db/grant-plan.ts` with `execution/grants.ts`, `review/grants.ts` and the projection plan in `operations/grants.ts`) provision the apply runner, Manual and projection roles. None of them starts `src/main.ts`.
+- **Regression** (`capture-process.test.ts`): a Capture-only web process starts with no fence, then refuses with `vm_agent_drain_fence_unsupported` once one is set, with no permission error. Without the grant, its first start fails with `web_startup_refused`.
+
 ### Open items
 
 - #753 (Medium, in merged code): without the fence, the wake scan reads its 50 oldest queued sessions and both it and the slot order count other profiles' work. Found in rounds 4 and 5; `TODO(#753)` at `wakeCandidates` and `queuedAhead`.
