@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   type AgentSessionListDto,
+  type HeaderWorkDto,
   type ProcessingSnapshotDto,
   continuationAdvice,
   CRASHED_TURN_LIMIT,
@@ -19,7 +20,9 @@ import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
 import * as main from '../fixtures/main-level-2-classifier.ts'
 import * as levelOneHeader from '../fixtures/main-level-1-header.ts'
-import { forHeaderReadLevel } from '#/api/read-level.ts'
+import { createServer } from '#/api/server.ts'
+import { devConfig } from '#/config.ts'
+import { registerHeader } from '#/header/routes.ts'
 import { photoWithNote, type Fixture } from '../support/lot-pipeline.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
@@ -125,6 +128,13 @@ async function crashStreak(fixture: Fixture, attemptId: string) {
   )
   return { streak: rows.rows[0].crash_streak, turns: Number(rows.rows[0].turn_count) }
 }
+
+/** A dev server's configuration, for the routes a test serves on its own. */
+const routeConfig = devConfig({
+  INTAKE_ORIGIN: 'http://127.0.0.1:4333',
+  INTAKE_CREDENTIAL_REF: 'crash-wakes',
+  INTAKE_DEV_API_KEY: 'synthetic-only',
+})
 
 /** Every object in a read that has both a state and a session state: jobs, rows, attempts. */
 function sessionStates(value: unknown): { state: string; session_state: string }[] {
@@ -1235,29 +1245,44 @@ test('a crash-limited interrupted session counts as failed, not waiting, in the 
       await readContinuation(fixture, batchId, session.job, session.attempt, 'limited'),
       { action: 'fresh', needs: [], stopped: 'crashed' },
     )
-    // Older tabs' masthead reads the header work item by its own selectors: failed at every level.
-    for (const open of [batchId, undefined]) {
-      const header = await headerWork(
-        fixture.db.pool,
-        fixture.config as unknown as HeaderReadConfig,
-        open,
-      )
-      for (const level of ['0', '1', '2', '3']) {
-        const projected = forHeaderReadLevel({ [READ_LEVEL_HEADER]: level }, header)
-        const item = projected.work.find(
-          (entry) => entry.kind === 'processing' && entry.id === session.job,
-        )!
-        const label = `level ${level}, ${open ? 'inside' : 'outside'} the batch`
-        const select = level < '2' ? levelOneHeader : main
-        assert.equal(select.jobState(item), 'failed', label)
-        assert.deepEqual(select.stepStates(item), ['failed'], label)
-        // The retained state is unchanged in the read itself.
-        assert.equal(
-          header.work.find((entry) => entry.kind === 'processing' && entry.id === session.job)
-            ?.state,
-          'interrupted',
-        )
+    // Older tabs' masthead reads the header work item by its own selectors, through the real
+    // `/header-work` route: failed at every level, inside the batch and from outside it.
+    const app = createServer(routeConfig)
+    registerHeader(
+      app,
+      routeConfig,
+      Object.assign(async () => Promise.reject(new Error('not read')), {
+        check: async () => Promise.reject(new Error('not read')),
+        reset: () => undefined,
+      }),
+      (open) => headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, open),
+    )
+    try {
+      for (const open of [batchId, undefined]) {
+        for (const level of ['0', '1', '2', '3']) {
+          const response = await app.inject({
+            method: 'GET',
+            url: `/api/v1/header-work${open ? `?batch_id=${open}` : ''}`,
+            headers: {
+              host: '127.0.0.1:4333',
+              ...(level === '0' ? {} : { [READ_LEVEL_HEADER]: level }),
+            },
+          })
+          assert.equal(response.statusCode, 200, response.body)
+          const read = response.json() as HeaderWorkDto
+          const item = read.work.find(
+            (entry) => entry.kind === 'processing' && entry.id === session.job,
+          )!
+          const label = `level ${level}, ${open ? 'inside' : 'outside'} the batch`
+          const select = level < '2' ? levelOneHeader : main
+          assert.equal(select.jobState(item), 'failed', label)
+          assert.deepEqual(select.stepStates(item), ['failed'], label)
+          // A build at level 2 or later reads the flag; the state itself stays as retained.
+          assert.equal(item.state, level < '2' ? 'failed' : 'interrupted', label)
+        }
       }
+    } finally {
+      await app.close()
     }
     assert.deepEqual(await counts('at the limit'), [
       { flag: true, failed: 1, waiting: 0 },

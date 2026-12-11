@@ -120,6 +120,27 @@ function session(pair: Pair) {
   return read.session
 }
 
+/**
+ * The Agents list's row for the group, as the server gives it (`sessions.ts`): keyed to its first
+ * lot's job, with the group's attempt, batch and subject, that job's continuation and its lots.
+ * An interrupted session can always start fresh, as its continuation (no refusal) says.
+ */
+function groupRow(pair: Pair) {
+  const row = sessionRow({
+    attempt_id: H.attempt,
+    batch_id: H.batch,
+    job_id: H.job,
+    subject_id: H.lot,
+    state: 'interrupted',
+    session_state: SESSION_STATE[pair],
+    continuation: continuation(pair),
+    start_fresh: { allowed: true },
+    lots: [groupLot(H.lot, pair), groupLot(lotB, pair)],
+  })
+  validate('AgentSessionList', sessionList({ sessions: [row] }))
+  return row
+}
+
 describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session is %s', (pair) => {
   const expected = EXPECTED[pair]
   const read = snapshot(pair)
@@ -172,16 +193,7 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
     )
     // The Agents list's row, with its real group lots, as Processing's session rows read it.
     const fromList = listedSessions(
-      [
-        sessionRow({
-          state: 'interrupted',
-          session_state: SESSION_STATE[pair],
-          continuation: continuation(pair),
-          // An interrupted session can always start fresh, as its continuation (no refusal) says.
-          start_fresh: { allowed: true },
-          lots: [groupLot(H.lot, pair), groupLot(lotB, pair)],
-        }),
-      ],
+      [groupRow(pair)],
       new Map(batch.lots.map((lot) => [lot.id, lot.label])),
       new Set([H.lot, lotB]),
     )[0].lots!.map((lot) => lot.status)
@@ -199,12 +211,7 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
   it('reads the same on its session row, in the Agents table and in the Examine lead summary', () => {
     const subjects = new Map(batch.lots.map((lot) => [lot.id, lot.label]))
     const rowFromSnapshot = retainedJobsSource(read, subjects, new Set([H.lot, lotB])).sessions[0]
-    const listRow = sessionRow({
-      state: 'interrupted',
-      session_state: SESSION_STATE[pair],
-      continuation: continuation(pair),
-      start_fresh: { allowed: true },
-    })
+    const listRow = groupRow(pair)
     const rowFromList = listedSessions([listRow], subjects, new Set([H.lot, lotB]))[0]
     for (const row of [rowFromSnapshot, rowFromList]) {
       const item = render(<SessionRowItem session={row} paused={false} onOpen={vi.fn()} />)
@@ -216,9 +223,10 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
     const table = render(
       <AgentSessionTable caption="Batch" names={{ title: 'Batch', subjects }} rows={[listRow]} />,
     )
-    expect(
-      within(table.getAllByRole('row')[1]).getByText(WORK_STATE[expected.state].word),
-    ).toBeVisible()
+    // The row's own State cell, beside its lots' pills.
+    expect(within(table.getAllByRole('row')[1]).getAllByRole('cell')[1]).toHaveTextContent(
+      WORK_STATE[expected.state].word,
+    )
     table.unmount()
     // The batch's lead, with the continuation the server gives a lead: never `lot_group`.
     const lead = {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerHeader } from '#/header/routes.ts'
+import { CRASH_LIMITED } from '#/api/read-level.ts'
 import { clientLevel } from './support/client-level.ts'
 
 const config = devConfig({
@@ -170,6 +171,22 @@ test('header work leaves Match work and parked jobs out for a build that reads l
           steps: [{ stage: 'research', state: 'waiting_for_user' }],
           steps_complete: false,
         },
+        // A crash-limited job, marked as the header builds it (`CRASH_LIMITED`).
+        {
+          kind: 'processing',
+          id: '00000000-0000-4000-8000-000000000023',
+          batch_id: batch,
+          attempt_id: '00000000-0000-4000-8000-000000000021',
+          stage: 'research',
+          state: 'interrupted',
+          input_current: true,
+          occupies_lane: false,
+          blocked_code: null,
+          resume_unavailable: true,
+          steps: [{ stage: 'research', state: 'interrupted' }],
+          steps_complete: false,
+          [CRASH_LIMITED]: true,
+        },
       ],
       active_sessions: [],
       paused_batches: [],
@@ -207,8 +224,23 @@ test('header work leaves Match work and parked jobs out for a build that reads l
     assert.equal(current.work[0].parked, true)
     assert.deepEqual(current.match_batches, [batch])
     assert.ok(current.batch_steps[0].match_work)
+    // Level 2 and later read the crash-limited job's flag; its state is as retained.
+    for (const level of ['2', '3']) {
+      const crashed = (await read(level)).work[1]
+      assert.deepEqual(
+        [crashed.state, crashed.steps[0].state, crashed.resume_unavailable],
+        ['interrupted', 'interrupted', true],
+        level,
+      )
+    }
     for (const level of ['1', undefined]) {
       const old = await read(level)
+      // Without the flag, it reads failed by its own state and steps; nothing else of it changes.
+      assert.deepEqual(
+        [old.work[1].state, old.work[1].steps[0].state, 'resume_unavailable' in old.work[1]],
+        ['failed', 'failed', false],
+        String(level),
+      )
       assert.equal('parked' in old.work[0], false, String(level))
       assert.equal('match_batches' in old, false, String(level))
       assert.equal('match_work' in old.batch_steps[0], false, String(level))

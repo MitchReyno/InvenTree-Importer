@@ -1743,3 +1743,24 @@ Restored from a copy and checked with `cmp` (0).
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 18 (at e3c0b79a)
+
+Two Medium findings, both in tests and introduced by this branch; no runtime change.
+
+### Findings and decisions
+
+1. **The masthead regression bypassed `/header-work`.** The PG count test now serves the real route (`registerHeader` on a dev server, its work function the real `headerWork`) and makes `/header-work` requests with and without `batch_id` at levels 0 to 3 (level 0 without the header). On each serialized response it runs the matching build's header selectors (level 1's from `b1e350ea` below level 2, level 2's otherwise): each says failed, and the item's state is `failed` below level 2 and `interrupted`, with its flag, from level 2. The route unit test (`tests/header-routes.test.ts`) gains a marked crash-limited item: `failed` with failed steps and no flag at level 1 and without a level, `interrupted` with its flag at levels 2 and 3. Mutation RL8 reverts only the route's call to `forReadLevel` (and its import): it fails both tests.
+2. **The Agents-row fixtures.** Both list checks in the surfaces test now use one `groupRow`, built as the server builds the row (`sessions.ts`): keyed to the group's first lot's job (`H.job`, subject `H.lot`), with the group's attempt (`H.attempt`) and batch (`H.batch`), that job's continuation, `start_fresh` allowed (an interrupted session's continuation has no refusal) and the group's lots, validated as a whole `AgentSessionList`. The row's State cell is asserted directly, since the row now also shows its lots' pills. Agents-row fixtures in this PR's frontend tests, by `grep -c "sessionRow("` over the test files the branch changes: only `InterruptedSessionSurfaces.test.tsx` builds rows, in `groupRow` (both list checks) and the held-lot test's row (keyed to the unheld peer, round 16); `source.test.ts` has two rows (`listedSessions` cases) that are main's own and unchanged by this branch, with no continuation or group lots; `OperatorReview.test.tsx`, `ProcessingOverview.test.tsx` and `workSegments.test.ts` build none.
+
+### Mutations (round 18)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL8 | `/header-work` answers through `forReadLevel` again | the PG count test (through the route) and `header-routes.test.ts` |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
