@@ -467,16 +467,32 @@ function reasoningShape(random: Random, text: string): Record<string, unknown> {
     () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [text], raw_content: [] }),
     () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [], raw_content: [text] }),
     () => ({ type: 'reasoning', id: 'rs_1', summary: [text], content: [] }),
-    // The pinned serializer drops content holding a `reasoning_text` part, so only `text` parts.
+    // The pinned serializer writes content only when it holds a `reasoning_text` part.
     () => ({
       type: 'reasoning',
       summary: [{ type: 'summary_text', text }],
-      content: [{ type: 'text', text }],
+      content: [{ type: 'reasoning_text', text }],
       encrypted_content: null,
     }),
     () => ({ type: 'summary_text', text }),
+    () => ({
+      method: random.pick(['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta']),
+      params: { threadId: 'thr_1', turnId: 'turn_1', itemId: 'rs_1', delta: text },
+    }),
   ]
   return random.pick(shapes)()
+}
+
+/** A value with every object's keys in reverse order, as a tool that reorders them may print. */
+function reversedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(reversedKeys)
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).reverse()
+    return Object.fromEntries(entries.map(([key, item]) => [key, reversedKeys(item)]))
+  }
+  return value
 }
 
 /** A value with every object's keys sorted, as `jq -S` prints it. */
@@ -516,8 +532,9 @@ function quotedReasoning(random: Random, text: string) {
     }),
   ]
   const wrapped = random.pick(wrappings)()
-  // A third of lines have their keys sorted, which can put the reasoning before its `type`.
-  const ordered = random.int(3) === 0 ? sortedKeys(wrapped) : wrapped
+  // Keys sorted or reversed can put the reasoning before its `type` or `method`.
+  const orders = [() => wrapped, () => sortedKeys(wrapped), () => reversedKeys(wrapped)]
+  const ordered = random.pick(orders)()
   return JSON.stringify(ordered, null, random.pick([0, 2]))
 }
 
@@ -552,7 +569,9 @@ test('reasoning quoted in any pinned shape, depth or route is never kept', async
   let separated = 0
   for (let seed = 1; seed <= SEEDS; seed += 1) {
     const random = generator(seed)
-    const text = `${REASONING} ${random.word(8)}`
+    // Reasoning about JSON or code quotes braces and quotes, which must not end its string.
+    const punctuation = random.pick(['', 'quote "} ', '{"text": ', 'a \\"} b '])
+    const text = `${punctuation}${REASONING} ${random.word(8)}`
     let quoted = quotedReasoning(random, text)
     // A line cut inside its reasoning text, which no parse covers.
     const whole = random.int(4) !== 0
@@ -592,9 +611,10 @@ test('reasoning quoted in any pinned shape, depth or route is never kept', async
       `${input}: ordinary output lost`,
     )
     separated += withheld.test(record.stdout.text) ? 0 : 1
-    // A whole line that isn't quoted again parses, so only its reasoning may go.
+    // A whole line that isn't quoted again parses, so the text around it is kept. One of its
+    // strings may still keep only its size, such as a notification's method (#430).
     if (whole && !layers) {
-      assert.ok(!withheld.test(record.stdout.text), `${input}: a parsed line was withheld`)
+      assert.ok(record.stdout.text.includes(kept), `${input}: a parsed line was withheld`)
       separated += 1
     }
   }

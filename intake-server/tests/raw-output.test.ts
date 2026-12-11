@@ -712,15 +712,44 @@ test('reasoning cut short before its type, as sorted keys print it, is withheld'
   }
 })
 
-test('cut JSON that read its type first, and whole sorted JSON, keep their text', async () => {
+test('cut reasoning with an escaped quote and brace, or behind a parsed params, is withheld', async () => {
+  const escaped = JSON.stringify(
+    keysSorted({ ...codexRollout.agentReasoning.payload, text: 'quote "} then more reasoning' }),
+  )
+  const notification = JSON.stringify({
+    params: { delta: 'params first reasoning', itemId: 'rs_1' },
+    method: 'item/reasoning/summaryTextDelta',
+  })
+  const cuts = [
+    escaped.slice(0, escaped.indexOf('more reasoning') + 4),
+    notification.slice(0, notification.indexOf('},') + 1),
+  ]
+  for (const cut of cuts) {
+    const rec = recorder({ provider: 'codex' })
+    line(rec, codex.command(`log:\n${cut}`))
+    const record = await finish(rec)
+    assert.ok(!/more|params first/.test(record.stdout.text), cut)
+    assert.match(record.stdout.text, /reasoning not separable/, cut)
+  }
+})
+
+test('cut JSON with a reasoning field name is withheld; other cut JSON and whole JSON are kept', async () => {
   const rec = recorder({ provider: 'codex' })
+  // The accepted cost: a field name reasoning also uses is enough, whatever its type.
   line(rec, codex.command('{"type":"message","text":"ordinary output'))
+  line(rec, codex.command('{"status":"ok","count":3,"items":["a"'))
   line(rec, codex.command(JSON.stringify(keysSorted(codexRollout.agentReasoning))))
+  // Quoted JSON's brackets read as open, so a quoted object with such a key is withheld too.
+  line(rec, codex.command(JSON.stringify('{"type":"message","text":"ordinary"}')))
+  line(rec, codex.command(JSON.stringify('{"status":"ok"}')))
   const record = await finish(rec)
-  const [cutTyped, sortedWhole] = lines(record).map(
+  const [cutText, cutOther, sortedWhole, quotedText, quotedOther] = lines(record).map(
     (text) => JSON.parse(text).params.item.aggregatedOutput as string,
   )
-  assert.equal(cutTyped, '{"type":"message","text":"ordinary output')
+  assert.match(cutText, /reasoning not separable/)
+  assert.equal(cutOther, '{"status":"ok","count":3,"items":["a"')
+  assert.match(quotedText, /reasoning not separable/)
+  assert.equal(quotedOther, '"{\\"status\\":\\"ok\\"}"')
   assert.ok(sortedWhole.includes('2026-12-10T09:00:00.000Z'))
   assert.ok(!sortedWhole.includes('rollout summary reasoning'))
 })

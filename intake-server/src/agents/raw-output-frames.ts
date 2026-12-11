@@ -131,8 +131,7 @@ const REASONING_FIELDS = new Map<string, readonly string[]>([
   ['signature_delta', ['signature']],
   // Codex response item and v2 thread item.
   ['reasoning', ['summary', 'content', 'text', 'encrypted_content']],
-  // A Codex reasoning item's summary and content parts. The pinned serializer drops content
-  // holding a `reasoning_text` part, but the generated types allow it, so it is matched too.
+  // A Codex reasoning item's summary and content parts.
   ['summary_text', ['text']],
   ['reasoning_text', ['text']],
   // Codex rollout events and their streamed deltas.
@@ -286,80 +285,31 @@ function bracketSpans(text: string, from: number, spans: [number, number][]) {
 
 function hasReasoningResidue(text: string) {
   const read = readings(text)
-  if (read === undefined) {
-    return true
-  }
-  return read.some((reading) => REASONING_RESIDUE.test(reading) || cutBeforeType(reading))
+  return read === undefined || read.some((reading) => REASONING_RESIDUE.test(reading))
 }
 
-/** Every property name that holds reasoning text in a registered shape or notification. */
-const REASONING_TEXT_FIELDS = new Set([...[...REASONING_FIELDS.values()].flat(), 'delta'])
-
-/** One JSON object or array still open in a reading. */
-interface OpenValue {
-  object: boolean
-  /** Whether its `type` has been read. */
-  typed: boolean
-  /** Whether a reasoning field came before any `type`. */
-  untypedReasoning: boolean
-}
+/** A registered reasoning field name used as a JSON key, in a shape or a notification's params. */
+const REASONING_FIELD_KEY = new RegExp(
+  `"(?:${[...new Set([...[...REASONING_FIELDS.values()].flat(), 'delta'])].join('|')})"\\s*:`,
+)
 
 /**
- * Whether a reading ends inside a JSON object that held a reasoning field before any `type`: JSON
- * cut short after its keys were reordered, as `jq -S` sorts them, so the type that marks it as
- * reasoning was never printed. An object that closed printed its type, which `REASONING_RESIDUE`
- * checks. Strings count only inside brackets, as in `jsonSpans`. One pass.
+ * Whether text holds JSON cut short that may hide reasoning: some reading leaves a bracket open,
+ * and some reading uses a reasoning field name as a key. Cut JSON can stop before the `type` that
+ * marks it, as when `jq -S` sorts the keys, and its parts that parse alone lose their parent, so
+ * neither the order of the keys nor where they sit is trusted. Text escaped too deeply to read
+ * counts as such JSON.
  */
-function cutBeforeType(reading: string) {
-  const open: OpenValue[] = []
-  let at = 0
-  while (at < reading.length) {
-    const char = reading[at]!
-    if (char === '{' || char === '[') {
-      open.push({ object: char === '{', typed: false, untypedReasoning: false })
-      at += 1
-      continue
-    }
-    if (char === '}' || char === ']') {
-      open.pop()
-      at += 1
-      continue
-    }
-    if (char !== '"' || !open.length) {
-      at += 1
-      continue
-    }
-    const end = stringEnd(reading, at + 1)
-    const value = open.at(-1)!
-    if (value.object && followedByColon(reading, end + 1)) {
-      const name = reading.slice(at + 1, end)
-      if (name === 'type') {
-        value.typed = true
-      } else if (!value.typed && REASONING_TEXT_FIELDS.has(name)) {
-        value.untypedReasoning = true
-      }
-    }
-    at = end + 1
+function hasCutReasoningJson(text: string) {
+  const read = readings(text)
+  const decoded = decodedFully(text)
+  if (read === undefined || decoded === undefined) {
+    return true
   }
-  return open.some((value) => value.untypedReasoning)
-}
-
-/** Where a JSON string whose content starts at `from` closes, or the reading's end. */
-function stringEnd(reading: string, from: number) {
-  let at = from
-  while (at < reading.length && reading[at] !== '"') {
-    at += reading[at] === '\\' ? 2 : 1
-  }
-  return Math.min(at, reading.length)
-}
-
-/** Whether only whitespace stands between `from` and a colon, so the string before is a key. */
-function followedByColon(reading: string, from: number) {
-  let at = from
-  while (at < reading.length && /\s/.test(reading[at]!)) {
-    at += 1
-  }
-  return reading[at] === ':'
+  // Only readings that keep escaped quotes escaped can tell a string's brace from structure.
+  const open = [text, decoded].some((reading) => bracketSpans(reading, 0, []) !== -1)
+  const all = [text, decoded, ...read]
+  return open && all.some((reading) => REASONING_FIELD_KEY.test(reading))
 }
 
 /**
@@ -688,6 +638,11 @@ class FrameWalk {
    */
   private toolText(text: string, level: number): string {
     this.charge(utf8Bytes(text))
+    // Read whole, so a part that parses alone can't hide the cut parent it came from.
+    this.charge(utf8Bytes(text))
+    if (hasCutReasoningJson(text)) {
+      return withheldToolText(text, 'reasoning')
+    }
     if (level >= EMBEDDED_MAX_LEVELS) {
       return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : text
     }
@@ -831,7 +786,7 @@ class FrameWalk {
   /** A property name, redacted. One that holds a reasoning block can't be kept or replaced. */
   private key(key: string) {
     this.charge(utf8Bytes(key))
-    if (hasReasoningResidue(key)) {
+    if (hasReasoningResidue(key) || hasCutReasoningJson(key)) {
       throw new WalkRefused('reasoning_key')
     }
     // Assigning this name to a plain object sets its prototype instead of keeping the value.

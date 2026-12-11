@@ -191,8 +191,8 @@ export const codexRollout = {
     payload: {
       type: 'reasoning',
       summary: [{ type: 'summary_text', text: 'response summary reasoning' }],
-      // `models.rs` omits `content` when it holds a `reasoning_text` part, so only `text` is written.
-      content: [{ type: 'text', text: 'response content reasoning' }],
+      // `models.rs` writes `content` only when it holds a `reasoning_text` part.
+      content: [{ type: 'reasoning_text', text: 'response content reasoning' }],
       encrypted_content: null,
     },
   },
