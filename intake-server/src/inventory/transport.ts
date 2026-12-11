@@ -541,7 +541,7 @@ export function inventoryTransport(
       },
     })
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       throw new InventoryTransportError()
     }
     return options.refuseEcho ? withoutEcho(response, token) : response

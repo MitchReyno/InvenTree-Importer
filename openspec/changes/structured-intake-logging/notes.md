@@ -359,7 +359,7 @@ Departures and findings:
 
 ### Catch audit (3.4)
 
-Search, from `intake-server/`:
+The listing below is as of the task 3 commit (b0f4ff2ca); later review rounds moved some lines, so its anchors are from that commit. Search, from `intake-server/`:
 
 ```
 rg -n "\.catch\(|catch \(|catch \{|settled\(|on\('error'" src/main.ts src/config.ts src/api src/attention src/capture src/header src/inbox src/inventory src/live src/operator-review src/records src/review src/processing/match --glob '!src/review/runner-main.ts'
@@ -644,3 +644,27 @@ Adversarial pass (by hand): comments and notes only; no code paths changed.
 **Loop convergence.** Rounds 11 to 14 found no runtime blocker. Each found one to three comment or doc claims that no longer match the code (one class: documentation drift). Instead of patching one or two per round, round 15's brief asks for a single sweep of every comment and doc claim this change adds or edits, with every mismatch listed in that round. All of them are fixed together, then the change goes to a PR.
 
 Adversarial pass (by hand): comments and design text only; no code paths changed.
+
+## 2026-12-11 — PR-A review round 15 (GPT-6.2 Sol, at ed84981ce): full documentation sweep, 15 blocking
+
+The sweep checked every comment and doc claim the change adds or edits, as round 14's convergence note asked. It found no runtime blocker. It found 15 documentation mismatches, all fixed together:
+
+1. Request records: "every request gets a record" now says one terminal classification per request that reaches `onRequest`, written subject to level, with the drain-time 503 named (proposal, design, the spec requirement, the recorder and log-controller comments).
+2. `request_failed` follows an *attempted* `internal_error` answer and uses the ID that response would carry (spec, task 3).
+3. WebSocket boundaries: handoff is marked just before the plugin hijacks the reply; a malformed handshake's refusal is written by `ws` to the socket, unseen by the recorder; the plugin answers a HEAD. The duplicate post-handoff text is one statement naming `accepted()` and the socket's `close`.
+4. Whole-line writing holds while the sink stays writable, retrying `EAGAIN` without a deadline; one logger's records are not interleaved, not unrelated writers' (design, `writeWhole`).
+5. The field allowlist: TypeScript refuses an undeclared field only in an inline literal; undefined fields are omitted uncounted; `level` is an override (spec, catalogue, `WriteOptions`).
+6. Record caps: clipped values keep their limit plus the marker; step 4 keeps bindings; the fallback keeps `type` and `code`; the cap assumes short role and event names; VM relay framing is task 5 (PR-C); non-error values and `[unprintable value]` are described.
+7. Redaction: `LogRedactor` is a separate policy reusing the capture helpers; the quoting limit and bounded escaped forms are named; the token-shape test applies only to context matches; markers name what matched; the spec scenario's token is the registered inventory token.
+8. Present versus planned: the registration table is the end state with PR-B to PR-D rows; the SQL guard's allowlist; the launcher does not redact until task 6; the launcher's framing today; the catalogue covers events written through it.
+9. The redaction test description lists the generator, focused registration, marker and cap tests separately; the launcher variant is task 6.
+10. The renderer description covers framing and output assembly, time when it parses, aggregate children, omission counts, and the deepest stack on the main `cause` chain. Two garbled task 3.1 phrases are fixed.
+11. Level forwarding is tested in separate pieces; readiness matches the `"web_ready"` substring in both launchers.
+12. Match: scan recovery can come from an empty pass; drift searches are enqueued; the observer reports each attempted request (`lotId`, logged as `lot_id`); a failed backoff save ends the pass; a missing row counts as settled with no outcome.
+13. Catch audit: the header probe reads status and content type; Capture's answer is the refusal envelope; the Settings wrapper covers removal; a refusal can be an issue in a successful answer; a deliberately silent class; the audit listing is pinned to b0f4ff2ca.
+14. Startup: the guarded block's catch wraps, earlier failures are recorded unwrapped, within the record caps; the migration test checks the event name and absence of the key and full URL; task 3.5 scans the restarted child's stderr and the password alone; task 3.6 names the record's fields.
+15. Error classes: 34 at delivery, not 32; the guard checks direct `class … extends Error` other than `IntakeError`; the abstract `code` guarantees a string, and the snake_case literal is a convention.
+
+Non-blocking, fixed (small): a non-OK capture or catalogue answer whose body had already failed let the cancel rejection replace the HTTP refusal. The three cancels are now best-effort, as the probe's are. Regression in `capture-read.test.ts`: an errored 502 body keeps `context.status: 502` in `inventory_read_failed`. Control: an awaited cancel fails it.
+
+Adversarial pass (by hand): every change is text, except the three best-effort cancels. A cancel cannot change an answer already refused, and the same pattern is in `credential-routes.ts` and `header/connection.ts`. A search (`rg -n "await response\.body\??\.cancel\(\)$" src`) found ten more. Seven in task 3's directories had the same defect and are now best-effort too: `header/connection.ts` (two), `inventory/transport.ts` (the redirect refusal), `records/existing.ts` (three) and `capture/catalogue.ts` (`exactId`'s 404). `inventory/match-reads.ts` already wraps its cancel in a catch. The two in `agents/model-catalog/readers.ts` belong to task 5 (PR-C), whose catch audit covers them. Capture, catalogue, records-existing, transport and header-route tests pass (58 and the header file).

@@ -12,7 +12,7 @@ interface Span {
   kind: string
 }
 
-/** Characters a token, key or password can hold. */
+/** Characters a context-matched credential run is made of; registered values may hold any. */
 const TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/
 /** An unknown run after a credential word counts only when it is at least this long. */
 export const CONTEXT_TOKEN_MIN_CHARS = 16
@@ -80,9 +80,10 @@ function searchedForms(value: string) {
 
 /**
  * Redacts auth tokens and keys from one dynamic log value, keeping everything else byte for
- * byte. Matching runs on the value as written and with every layer of JSON quoting undone, so a
- * secret is found however it was escaped, including one that itself holds an escape; each match
- * is replaced in the original text, so escapes that hold no secret are left as written.
+ * byte. Matching runs on the value as written and with its JSON quoting undone, up to a fixed
+ * number of layers (past which the whole value is replaced); a known value is also searched for in
+ * a bounded set of escaped forms. Each match is replaced in the original text, so escapes that
+ * hold no secret are left as written.
  */
 export class LogRedactor {
   private readonly secrets = new Map<string, string>()

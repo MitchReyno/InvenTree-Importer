@@ -62,7 +62,7 @@ export async function probeResult(
   })
   try {
     const response = await Promise.race([probe(), timeout])
-    // Only the status is read; a failed cancel cannot change the outcome.
+    // Only the status and content type are read; a failed cancel cannot change the outcome.
     void response.body?.cancel().catch(() => undefined)
     if (response.status >= 300 && response.status < 400) {
       return { state: 'unavailable', failure_code: 'redirect_refused' }
@@ -104,11 +104,11 @@ async function versionResult(read: () => Promise<Response>) {
   const attempt = (async () => {
     const response = await read()
     if (!response.ok || !response.body) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return null
     }
     if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
-      await response.body.cancel()
+      await response.body.cancel().catch(() => undefined)
       return null
     }
     const bytes = await readBoundedBody(response.body, VERSION_BODY_MAX_BYTES, DEADLINE_MS)

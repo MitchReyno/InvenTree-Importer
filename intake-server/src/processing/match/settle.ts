@@ -782,9 +782,10 @@ export class MatchDeferFailed extends IntakeError {
 /**
  * Settles the committed, unsettled search requests: each request's reads run outside any
  * transaction, then it settles only if it is still its lot's latest. A request committed before
- * a restart is found here, so nothing is lost between the commit and the read. Each request's
- * outcome goes to `onOutcome` as it happens, so a pass that settles some and fails others still
- * reports each; a failure is reported before its backoff is saved.
+ * a restart is found here, so nothing is lost between the commit and the read. Each attempted
+ * request's outcome goes to `onOutcome` as it happens, so a pass that settles some and
+ * fails others still reports each; a failure is reported before its backoff is saved, and a failed
+ * backoff save ends the pass.
  */
 export async function settlePendingSearches(
   pool: Pool,
@@ -835,8 +836,9 @@ export async function settlePendingSearches(
 
 /**
  * The keys among `keys` whose request has left the pending set by any route, with how: a request
- * settled `discarded` was superseded, any other settlement settled it. Read from storage, so a
- * request another process settled counts.
+ * settled `discarded` was superseded, any other settlement settled it, and a row no longer stored
+ * counts as settled with no recorded outcome. Read from storage, so a request another process
+ * settled counts.
  */
 export async function departedRequests(pool: Pool, keys: readonly MatchRequestKey[]) {
   if (keys.length === 0) {

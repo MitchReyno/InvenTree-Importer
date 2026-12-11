@@ -36,7 +36,8 @@ export function captureRead(
         pk: operation.pk,
       })
       if (!response.ok || !response.body) {
-        await response.body?.cancel()
+        // The answer is already unusable; a failed cancel cannot change that.
+        await response.body?.cancel().catch(() => undefined)
         throw new InventoryAnswerUnusable('inventory_answer_unusable', {
           context: { status: response.status },
         })
@@ -46,7 +47,7 @@ export function captureRead(
     } catch (error) {
       // The refusal carries none of this, so the cause is logged here.
       log.write('inventory_read_failed', { refusal_code: 'inventory_read_unavailable', error })
-      // Kept for callers that log the refusal; the public answer still carries only the code.
+      // Kept for callers that log the refusal; the public answer is the refusal envelope, without it.
       throw new CaptureError(503, 'inventory_read_unavailable', undefined, { cause: error })
     }
   }

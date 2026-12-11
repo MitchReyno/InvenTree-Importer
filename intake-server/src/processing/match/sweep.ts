@@ -74,7 +74,8 @@ export function matchSweepRuns(
   const pass = async () => {
     let reachedSettlement = false
     try {
-      // Lots Capture has rebound since Match saw them are searched first.
+      // Enqueue searches for lots Capture has rebound since Match saw them; the pending query
+      // below applies its own order.
       await requestDriftedSearches(pool, config)
       settle.departed(await departedRequests(pool, settle.keys()))
       await settlePendingSearches(pool, config, search, undefined, (outcome) => {

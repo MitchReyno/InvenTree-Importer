@@ -10,7 +10,10 @@ type Mode = 'http' | 'upgrade_candidate' | 'handed_off'
 export interface RequestRecorder {
   /** The live route's socket plugin has marked this request as an upgrade. */
   markUpgradeCandidate(): void
-  /** The socket plugin has taken the request's socket; the response no longer decides anything. */
+  /**
+   * The socket plugin is about to take the request's socket (called just before its handler
+   * hijacks the reply); from here the response no longer decides anything.
+   */
   handedOff(): void
   /** The live handler received the socket: the upgrade was accepted. */
   accepted(): void
@@ -29,7 +32,8 @@ export function requestRecorder(request: FastifyRequest): RequestRecorder | unde
 }
 
 /**
- * Gives every request that reaches `onRequest` exactly one terminal record. Register it before
+ * Gives every request that reaches `onRequest` exactly one terminal classification, written subject
+ * to its level. Register it before
  * any other `onRequest` hook, so a request a guard refuses is still recorded. A request Fastify
  * answers before `onRequest`, such as the drain-time 503, has no recorder and no record.
  */
@@ -67,7 +71,8 @@ export function installRequestRecorder(
       }
     }
 
-    // A refused upgrade sent no HTTP answer of its own, so its record has no status.
+    // A refused upgrade's answer, if any, is written by `ws` straight to the socket, where the
+    // recorder cannot see its status, so its record has none.
     const completed = (status: number | null, upgradeRefused = false) =>
       once(() =>
         log.write(

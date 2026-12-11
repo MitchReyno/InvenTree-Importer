@@ -26,8 +26,9 @@ const requestFields = {
 const frameworkFields = { message: 'string', error: 'error', request_id: 'string' } as const
 
 /**
- * Every event an intake-server process logs, with its level and fields. A writer names the event
- * and passes only fields declared here; TypeScript checks them, and the writer drops any other.
+ * Every event written through the event log, with its level and fields. TypeScript refuses an
+ * undeclared field in an inline object literal, but not one passed in a variable or for an event
+ * that declares no fields; at runtime the writer drops any undeclared defined field and counts it.
  */
 export const CATALOGUE = {
   framework_debug: { level: 'debug', fields: frameworkFields },

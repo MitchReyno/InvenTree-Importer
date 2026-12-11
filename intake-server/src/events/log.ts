@@ -30,7 +30,7 @@ const FULL_PIPE_WAIT_MS = 5
 export type LogRecord = Record<string, unknown>
 
 export interface WriteOptions {
-  /** A lower level for this record, such as health requests at `debug`. */
+  /** Overrides the event's level for this record, such as health requests at `debug`. */
   level?: Level
 }
 
@@ -324,9 +324,10 @@ function logger(formatter: Formatter, bindings: LogRecord, emit: (line: string) 
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
 
 /**
- * Writes every byte of `line`, waiting while a full pipe refuses more. Once a line has started it
- * is finished, so the stream never holds part of a record, though a reader may receive it across
- * several chunks. A reader that stops reading blocks this process, as a blocked terminal does.
+ * Writes every byte of `line`, retrying `EAGAIN` without a deadline. While the sink stays writable a
+ * started line is finished, though a reader may receive it across several chunks; another write
+ * error can leave a prefix, after which the sink is disabled. A reader that stops reading blocks
+ * this process, as a blocked terminal does.
  */
 export function writeWhole(fd: number, line: string) {
   const bytes = Buffer.from(line, 'utf8')

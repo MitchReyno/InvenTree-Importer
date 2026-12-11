@@ -40,13 +40,13 @@ A process SHALL write only records at or above its minimum level, `info` by defa
 
 ### Requirement: Fields are declared
 
-A record SHALL carry only the fields its event declares, each a string, number, boolean, null or error record. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. An undeclared field SHALL be dropped and counted in `dropped_fields`.
+A record SHALL carry only the fields its event declares, each a string, number, boolean, null or error record. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. An undeclared field with a defined value SHALL be dropped and counted in `dropped_fields`; an undefined one is omitted uncounted.
 
 #### Scenario: An undeclared field
 
-- **GIVEN** code that passes a field its event does not declare
+- **GIVEN** code that passes a defined field its event does not declare
 - **WHEN** the record is written
-- **THEN** typechecking refuses it, and at runtime the field is dropped and the record carries `dropped_fields: 1`
+- **THEN** typechecking refuses it when it is written in an inline object literal, and at runtime the field is dropped and the record carries `dropped_fields: 1`
 
 ### Requirement: Error records carry full detail
 
@@ -88,11 +88,11 @@ Every error a log record carries SHALL have one of the server's own error types 
 
 ### Requirement: Auth tokens and keys are redacted
 
-Every dynamic string value a process logs SHALL pass one redactor before it is clipped and the line is formed, so each record stays valid JSON. It SHALL replace each auth token or key the process holds (inventory tokens, the development API key, session capabilities, provider keys, connection-string passwords) in raw, escaped and URL-encoded forms, and any `Bearer`, `Token`, `sk-`, InvenTree, JWT or URL-password credential.
+Every dynamic string value a process logs SHALL pass one redactor before it is clipped and the line is formed, so each record stays valid JSON. It SHALL replace each auth token or key the process holds (inventory tokens, the development API key, session capabilities, provider keys, connection-string passwords) in raw, URL-encoded and JSON-escaped forms (to a bounded depth), and any `Bearer`, `Token`, `sk-`, InvenTree, JWT or URL-password credential.
 
 #### Scenario: A token inside an error message
 
-- **GIVEN** a target read that fails with an error whose message quotes the request's `Authorization: Token …` header
+- **GIVEN** a target read that fails with an error whose message quotes the request's `Authorization: Token …` header, holding the registered inventory token
 - **WHEN** the failure is logged
 - **THEN** the record keeps the message with the token replaced by `[redacted: inventory token]`
 
@@ -122,7 +122,7 @@ Every dynamic string value a process logs SHALL pass one redactor before it is c
 
 ### Requirement: Web API request IDs and request records
 
-The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. Every request SHALL get exactly one terminal record, written subject to its level: `request_completed` (request ID, method, route pattern or null, status, milliseconds) when its response finishes or fails, or `request_aborted` when it closes first. Health, readiness and static assets SHALL log at `debug`.
+The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. Every request that reaches the recorder's `onRequest` hook SHALL get exactly one terminal classification, written subject to its level (a request the server refuses before that hook, such as the drain-time 503, has none): `request_completed` (request ID, method, route pattern or null, status, milliseconds) when its response finishes or fails, or `request_aborted` when it closes first. Health, readiness and static assets SHALL log at `debug`.
 
 #### Scenario: A normal request
 
@@ -150,7 +150,7 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 ### Requirement: Unexpected request errors are recorded under the client's ID
 
-When a route fails unexpectedly and the server answers `internal_error`, it SHALL write one `request_failed` record at `error` with the request ID the response carries as `correlation_id`, the route pattern and the error record, even if the client has gone. A refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
+When a route fails unexpectedly and the server attempts an `internal_error` answer, it SHALL write one `request_failed` record at `error` with the request ID that response would carry as `correlation_id`, the route pattern and the error record, even if the client has gone. A refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
 
 #### Scenario: An unexpected failure
 

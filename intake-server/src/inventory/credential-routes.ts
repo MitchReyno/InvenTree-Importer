@@ -138,7 +138,7 @@ async function requirePartList(response: Response) {
   }
 }
 
-/** An unexpected failure replacing the read token; the original error is its cause. */
+/** An unexpected failure replacing or removing the read token; the original error is its cause. */
 class CredentialChangeFailed extends IntakeError {
   readonly code = 'credential_change_failed'
 }

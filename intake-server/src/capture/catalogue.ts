@@ -125,12 +125,13 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
 }
 
 async function responseBytes(response: Response, maxBytes: number, deadlineMs = BODY_DEADLINE_MS) {
+  // The answer is already unusable in both cases; a failed cancel cannot change that.
   if (!response.ok || !response.body) {
-    await response.body?.cancel()
+    await response.body?.cancel().catch(() => undefined)
     invalid({ status: response.status, body: response.body !== null })
   }
   if (deadlineMs <= 0) {
-    await response.body.cancel()
+    await response.body.cancel().catch(() => undefined)
     invalid({ reason: 'deadline_spent' })
   }
   return readBoundedBody(response.body, maxBytes, deadlineMs)
@@ -239,7 +240,7 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   async function exactId(model: CatalogueModelDto, pk: string) {
     const response = await target.read({ kind: detailKind(model), pk })
     if (response.status === 404) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return { status: 'not_found' as const }
     }
     const bytes = await responseBytes(response, DETAIL_BODY_MAX_BYTES)

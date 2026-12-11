@@ -253,7 +253,7 @@ export function registerLive(
   })
 }
 
-/** Only a GET is handed to the WebSocket handler; Fastify answers a HEAD itself, as HTTP. */
+/** Only a GET is handed to the WebSocket handler; the plugin answers a HEAD as plain HTTP. */
 function isUpgrade(request: FastifyRequest) {
   return request.ws && request.method === 'GET'
 }

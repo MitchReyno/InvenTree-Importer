@@ -283,7 +283,7 @@ function continued(prefix, text) {
   return [`${prefix}${first}`, ...rest.map((line) => `${pad}${line}`)]
 }
 
-/** The deepest error in a chain that carries a stack: where the failure began. */
+/** The deepest error on the main `cause` chain that carries a stack; not always where it began. */
 function deepestStack(error) {
   let found = typeof error.stack === 'string' ? error : null
   for (let node = error.cause; isErrorRecord(node); node = node.cause) {

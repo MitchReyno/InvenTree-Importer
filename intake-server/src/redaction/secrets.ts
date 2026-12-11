@@ -81,7 +81,7 @@ export async function readSecretFile(path: string, kind = 'secret'): Promise<Sec
   return registerSecret((await readFile(path, 'utf8')).trim(), kind)
 }
 
-/** SQL that sets a role's password. The only place a password is written into SQL. */
+/** SQL that sets a role's password. A guard test refuses any other site outside its allowlist. */
 export function rolePasswordSql(role: string, password: Secret) {
   if (!/^[a-z_][a-z0-9_]*$/.test(role)) {
     throw new Error('invalid_role_name')
@@ -111,7 +111,7 @@ export function environmentSecrets(env: NodeJS.ProcessEnv): LogSecret[] {
   return secrets
 }
 
-/** Registers every credential the environment holds. */
+/** Registers the environment's credentials: named variables whatever their length, others by heuristic. */
 export function registerEnvironmentSecrets(env: NodeJS.ProcessEnv) {
   for (const secret of environmentSecrets(env)) {
     registerSecret(secret.value, secret.kind)
