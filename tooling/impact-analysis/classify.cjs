@@ -285,9 +285,23 @@ function changeLeafKind(change) {
  * Classify each change as exempt (with the rule) or needing analysis (with why).
  * Returns the changes with `exempt`, `rule` and `reason` added.
  */
+/** Paths the change takes away: a deleted path, or the old path of a rename. */
+function removedPaths(change) {
+  if (change.newBlob === null) {
+    return [change.path]
+  }
+  return change.oldPath && change.oldPath !== change.path ? [change.oldPath] : []
+}
+
 async function classifyChanges(root, source, changes) {
-  const leafPaths = changes.filter(changeLeafKind).flatMap(changePaths)
-  const readers = findReaders(root, source, leafPaths)
+  const leaves = changes.filter(changeLeafKind)
+  const readers = findReaders(root, source, leaves.flatMap(changePaths))
+  // A removed path's readers may be removed in the same commit, so look in the base as well.
+  const removed = leaves.flatMap(removedPaths)
+  const baseReaders = findReaders(root, { kind: 'commit', head: source.base }, removed)
+  for (const [path, matches] of baseReaders) {
+    readers.get(path).push(...matches)
+  }
   const blobs = readBlobs(
     root,
     changes.flatMap((change) => [change.oldBlob, change.newBlob]),
@@ -313,6 +327,9 @@ async function classifyChange(root, source, change, { readers, blobs, ignoreRule
     const named = changePaths(change).flatMap((path) => readers.get(path) ?? [])
     if (named.length === 0) {
       return { ...change, exempt: true, rule: kind, reason: EXEMPT_REASONS[kind] }
+    }
+    if (await formattingExemption(change, blobs, ignoreRules)) {
+      return { ...change, exempt: true, rule: 'formatting', reason: EXEMPT_REASONS.formatting }
     }
     const first = named[0]
     const more = named.length > 1 ? ` and ${named.length - 1} more` : ''

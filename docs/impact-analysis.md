@@ -81,6 +81,6 @@ The tools find candidates; they do not decide what breaks.
 - The report's searches skip generated files (`**/generated/**`) and OpenSpec plans; `pnpm impact refs` skips only generated files. Regenerate generated output from its source instead.
 - The formatting rule trusts Prettier, which formats without changing meaning, with embedded-language formatting off so template literals compare exactly. Prettier does treat extra spaces in JSX text as formatting, although the DOM text differs.
 - A merge that Git commits by itself, with no conflict, does not run the commit hook, even where both branches changed the same file. To check such a merge, run `git merge --no-commit`, then report, acknowledge and commit; only files whose result matches neither branch need the pass.
-- `git commit --amend` checks only what the amend adds to the previous commit, which its own commit already checked. Rebases, cherry-picks and reverts do not run the commit hook.
+- `git commit --amend` checks only what the amend adds to the current `HEAD`, not the commit being amended. Rebases, cherry-picks and reverts do not run the commit hook, so a commit they made was never checked: make the pass yourself (`pnpm impact report --base HEAD~1`) before amending or pushing it.
 - `pnpm hooks:check` runs every hook, this one included, so it also reports staged changes that are not acknowledged.
 - `git commit -a` and `git commit PATH` commit a temporary index that the hook reads, but `pnpm impact report` reads the real one. Stage with `git add` first, then report, acknowledge and commit.

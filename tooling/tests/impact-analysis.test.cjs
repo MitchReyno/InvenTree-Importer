@@ -321,6 +321,31 @@ test('a leaf that code names is not exempt', (t) => {
   assert.match(impact(['status']), /docs\/read-by-code\.md \(named by tools\/load\.cjs:1\)/)
 })
 
+test('a named leaf is still exempt when its change is formatting only', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('app/tests/listed.test.ts', 'export {};\n')
+  git('add', '-A')
+  assert.match(impact(['status']), /exempt +M app\/tests\/listed\.test\.ts: formatting/)
+  write('app/tests/listed.test.ts', 'export const listed = 1\n')
+  git('add', '-A')
+  assert.match(
+    impact(['gate'], 1),
+    /M app\/tests\/listed\.test\.ts/,
+    'a real edit still needs analysis',
+  )
+})
+
+test('a removed leaf is named by readers removed with it', (t) => {
+  const { git, impact } = repository(t, BASE_FILES)
+  git('rm', '--quiet', 'py/tests/test_shared.py', 'py/tests/test_uses.py')
+  const refused = impact(['gate'], 1)
+  assert.match(refused, /D py\/tests\/test_shared\.py/)
+  assert.doesNotMatch(refused, /test_uses/, 'nothing named the removed reader')
+  git('reset', '--quiet', '--hard')
+  git('rm', '--quiet', 'py/tests/test_alone.py')
+  impact(['gate'])
+})
+
 test('spacing inside a regular expression is a real change', (t) => {
   const { write, git, impact } = repository(t, {
     ...BASE_FILES,
