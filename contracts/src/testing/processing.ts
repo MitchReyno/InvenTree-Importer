@@ -8,19 +8,26 @@ import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
 /**
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
  * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.ts`).
+ * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.ts`).
  */
 export function processingJob(overrides: Partial<ProcessingJobDto> = {}): ProcessingJobDto {
   checkedArgument('ProcessingJob', overrides)
+  const attempt =
+    overrides.state === 'unclaimed'
+      ? {}
+      : {
+          attempt_id: TEST_IDS.attempt,
+          input_sha256: 'a'.repeat(64),
+          attempt_number: '1',
+          qualification: 'native_unverified' as const,
+        }
   const job: ProcessingJobDto = checkedPart('ProcessingJob', ProcessingJob, {
     id: TEST_IDS.job,
     subject_id: TEST_IDS.lot,
     stage: 'research',
     revision: '1',
     state: 'queued',
-    attempt_id: TEST_IDS.attempt,
-    input_sha256: 'a'.repeat(64),
-    attempt_number: '1',
-    qualification: 'native_unverified',
+    ...attempt,
     can_cancel: true,
     proposals: [],
     questions: [],

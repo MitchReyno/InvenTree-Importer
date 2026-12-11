@@ -56,13 +56,18 @@ function nonJsonPath(
 
 /**
  * Refuses an overrides or options argument that is not a plain object, so `null`, an array or a
- * primitive is named rather than spread as no overrides.
+ * primitive is named rather than spread as no overrides, and one with an explicit `undefined`,
+ * which would read as absent and pick a default.
  */
 export function checkedArgument<T>(label: string, value: T): T {
   const prototype =
     value === null || typeof value !== 'object' ? undefined : Object.getPrototypeOf(value)
   if (prototype !== Object.prototype && prototype !== null) {
     throw new Error(`${label} refuses the built value: / is not an object`)
+  }
+  const unset = Object.entries(value as object).find(([, item]) => item === undefined)
+  if (unset) {
+    throw new Error(`${label} refuses the built value: /${unset[0]} is not JSON data`)
   }
   return value
 }

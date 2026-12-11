@@ -2502,3 +2502,30 @@ Removing each fix made a test fail.
 
 - **`nonJsonPath`.** It is read by `checked` and `checkedPart`, so by every builder and by the fake's checked replies through `checked`.
 - **`processingSnapshot`.** It is read by the Processing steps, which pass no owned fields, and by the frontend fixtures.
+
+### PR-E round 33 (2026-12-12, GPT-6.2 Sol, reviewed `d2d5e0da3`)
+
+Two blocking findings, both fixed. Both came from round 32's rule refusing an explicit `undefined`.
+
+- **#1, inputs that skip `checkedPart`.** `batchRecords` filters `lotGroups` out before its check, and `continuationFor` checks its flags by hand, so `{ lotGroups: undefined }` and `{ paused: undefined }` read as absent.
+  - The rule now sits in one place: `checkedArgument` refuses an explicit `undefined` in any overrides or options argument.
+  - Every builder calls `checkedArgument` on its arguments, directly or through `checkedPart` on an object schema, so the rule covers them all. Nested values are still covered by `nonJsonPath`.
+  - The sibling search was `grep -rLn checkedArgument contracts/src/testing`. Only `ids.ts`, `index.ts`, `operations.ts`, `live.ts` and `steps.ts` don't call it directly. The first three take no input; `live.ts` and `steps.ts` use `checkedPart` on object schemas.
+- **#2, unclaimed jobs.** `processingJob` added attempt defaults even for `state: 'unclaimed'`, and a caller could clear them only with `undefined`, which round 32 refused.
+  - The defaults now apply only to claimed states.
+  - A caller-supplied attempt on an unclaimed row is still refused by `jobsProblem`.
+
+Removing each fix made a test fail.
+
+Two rounds in a row found gaps of the same class: an input path not covered by the shared input check. The shared rule is that every caller-supplied object passes through `checkedArgument` at the top level and `nonJsonPath` below it. With the refusal of `undefined` moved into `checkedArgument`, no builder now has its own top-level check.
+
+### PR-E adversarial pass before round 34
+
+- **Existing fixtures passing `undefined` in overrides.** The full frontend suite was run, and none do.
+- **`processingJob({ state: 'unclaimed', can_cancel: false })`.** It is accepted by the job shape check; whether it fits the batch is still decided by `processingProblem` against the batch.
+- **Moving a job from queued to unclaimed through a step's `change`.** The step builds from a whole job, not from `processingJob`, so it is unaffected.
+
+### PR-E impact check before round 34
+
+- **`checkedArgument`.** It is read by every builder and by `checkedPart` for object schemas.
+- **`processingJob`.** It is read by the tests and the frontend fixtures. Its claimed-state output is unchanged.

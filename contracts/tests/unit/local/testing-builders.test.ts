@@ -390,6 +390,39 @@ test('an explicit undefined is refused at its path, while omitting the field pas
   assert.doesNotThrow(() => captureLot({}))
 })
 
+test('an options or overrides argument refuses an explicit undefined, while omitting it passes', () => {
+  const capture = captureSnapshot()
+  assert.throws(
+    () => batchRecords(capture, { lotGroups: undefined }),
+    /RecordsOptions refuses the built value: \/lotGroups is not JSON data/,
+  )
+  assert.doesNotThrow(() => batchRecords(capture, {}))
+  const view = { session_state: 'failed', attempt_state: 'failed', current: false } as const
+  assert.throws(
+    () => continuationFor({ ...view, paused: undefined }),
+    /continuationFor refuses the built value: \/paused is not JSON data/,
+  )
+  assert.doesNotThrow(() => continuationFor(view))
+})
+
+test('processingJob builds an unclaimed row with no attempt, and refuses one given an attempt', () => {
+  const unclaimed = processingJob({ state: 'unclaimed' })
+  assert.deepEqual(Object.keys(unclaimed).sort(), [
+    'can_cancel',
+    'id',
+    'proposals',
+    'questions',
+    'revision',
+    'stage',
+    'state',
+    'subject_id',
+  ])
+  assert.throws(
+    () => processingJob({ state: 'unclaimed', attempt_id: TEST_IDS.attempt }),
+    /job .* is unclaimed but carries attempt_id/,
+  )
+})
+
 test('processingSnapshot refuses a previous read passed as overrides, as it sets those fields', () => {
   const capture = captureSnapshot()
   const previous = processingSnapshot(capture)
