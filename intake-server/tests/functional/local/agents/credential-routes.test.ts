@@ -91,6 +91,7 @@ test("Claude's revision read is a GET that asks the guest and changes nothing", 
     outcome: 'read',
     saved: true,
     revision,
+    default: { version_id: 'a'.repeat(32), epoch: 'e'.repeat(32), generation: 1 },
   }))
   const read = await app.inject({ url: '/api/v1/agents/credentials/claude', headers: host })
   assert.equal(read.statusCode, 200)

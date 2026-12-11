@@ -4,7 +4,8 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
 import { executorDeployments } from '#/execution/schema.ts'
 import type { StockDeployment } from '#/execution/source.ts'
-import { EFFECTS_VERSIONS, type EffectsBuild, type EffectsCapability } from './effects-plan.ts'
+import { capabilityHeldBy } from './effects-capability.ts'
+import { effectsBuildFor, type EffectsBuild, type EffectsCapability } from './effects-plan.ts'
 export interface EffectsDeployment extends Omit<StockDeployment, 'build' | 'capability'> {
   build: EffectsBuild
   capability: EffectsCapability
@@ -44,10 +45,8 @@ export async function effectsDeployment(
     !row ||
     row.origin !== input.origin ||
     row.current_context_id !== input.contextId ||
-    row.profile !== 'owned-disposable' ||
-    !Object.values(EFFECTS_VERSIONS).some(
-      (version) => version.build === row.build && version.capability === row.capability,
-    )
+    !capabilityHeldBy(row.capability, row.profile) ||
+    effectsBuildFor(row.capability) !== row.build
   ) {
     return null
   }

@@ -187,18 +187,18 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - typecheck.
 - Risks and decisions: watch `MAX_PLAN_EFFECTS` (100) with the extra link operation per stock line. If real batches approach the limit, record it in `notes.md` and decide before merging.
 
-- [ ] 5.1 Baseline: run the supported-effects, stage-effects and record-effects PG tests.
-- [ ] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
-- [ ] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
-  - [ ] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
-  - [ ] 5.3.2 The four attribution steps with committed intents and witnesses, and their outcomes.
-  - [ ] 5.3.3 `/4` reply decoders shared by confirmation and verification.
-  - [ ] 5.3.4 Stock attachments through `/api/attachment/` with byte verification.
-  - [ ] 5.3.5 Recovery: `resend_link` after a scan showing no owner, a confirming scan after a refused resend, and verify for an unreadable scan.
-  - [ ] 5.3.6 The other task 4 limits in the scope: extend the fake from the recordings for any reply field a `/4` decoder reads, let the runner configuration admit `owned-fake-effects/4`, and add the wrong-bytes and redirect attachment faults with their tests.
-- [ ] 5.4 Preparation and review choose `/4` for a `/4` deployment; preview and result labels for the new steps; contracts regenerated.
-- [ ] 5.5 Refactor and verify `/1`–`/3` behaviour and bytes are unchanged.
-- [ ] 5.6 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/4` section.
+- [x] 5.1 Baseline: run the supported-effects, stage-effects and record-effects PG tests.
+- [x] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
+- [x] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
+  - [x] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
+  - [x] 5.3.2 The four attribution steps with committed intents and witnesses, and their outcomes.
+  - [x] 5.3.3 `/4` reply decoders shared by confirmation and verification.
+  - [x] 5.3.4 Stock attachments through `/api/attachment/` with byte verification.
+  - [x] 5.3.5 Recovery: `resend_link` after a scan showing no owner, a confirming scan after a refused resend, and verify for an unreadable scan.
+  - [x] 5.3.6 The other task 4 limits in the scope: extend the fake from the recordings for any reply field a `/4` decoder reads, let the runner configuration admit `owned-fake-effects/4`, and add the wrong-bytes and redirect attachment faults with their tests.
+- [x] 5.4 Preparation and review choose `/4` for a `/4` deployment; preview and result labels for the new steps; contracts regenerated.
+- [x] 5.5 Refactor and verify `/1`–`/3` behaviour and bytes are unchanged.
+- [x] 5.6 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/4` section.
 - [ ] 5.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 6. Cutover generalised and mock on `/4`
@@ -209,7 +209,8 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - `execution/cutover-policy.ts` and `cutover.ts` take an ordered build list instead of the `/3` constant;
   - a migration generalises the `0065` partial indexes;
   - `src/dev/setup.ts` provisions the mock on `/4` with the cutover;
-  - `review/cutover.ts` follows.
+  - `review/cutover.ts` follows;
+  - **limit from task 5:** `cutover.ts`'s `earlierRunFinding` counts a write offer only as a `none` effect or an untouched attachment. A `/4` run whose only offer is `resend_link` (an unknown link, its read-back finding no owner) would not block the switch. No build follows `/4` yet, so this is unreachable until the build list goes past it; when it does, treat `resend_link` as a pending write.
 - Prerequisites: task 5; BI-022 PR-G2c merged (its `/3` activation and cutover run).
 - Acceptance: "Owned fake moves to the fourth version", and the existing `/2`→`/3` scenarios still pass.
 - TDD approach: RED by parameterising the existing cutover tests over `/3`→`/4`; they fail on the hard-coded build. GREEN once generalised.
@@ -234,6 +235,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - **Contracts:** `contracts/src/live.ts` readiness (`apply`, `apply_target`) and connection status (`target.writes`); `operations/readiness.ts`.
   - **Frontend:** the header server menu, the Settings › InvenTree row, the Ready to add button and footer, and the Added notes.
   - **Media proxy:** `tooling/inventree-dev` gains a media proxy, following InvenTree's own deployment, that authenticates a request first and then serves `/media/`. Today gunicorn serves no `/media/`, so an attachment download gets 302 to `/web` (design "Risks and open decisions", "Attachment downloads on the local stack"). A recorded test shows that a token download returns the uploaded bytes. The fake's unrecorded download (`attachmentFile` in `tests/fixtures/inventree-1.5.0-fake.ts`, and Part images) is then replaced by a replay of that recorded proxy download, and the fake serves files to the reader token only if the recording shows the proxy does.
+  - **Deleted-record 404:** record `GET /api/stock/<pk>/` and `GET /api/part/<pk>/` for a record that doesn't exist. Replace the fake's cited, unrecorded DRF body (`notFound` in `tests/fixtures/inventree-1.5.0-fake.ts`) with the recording, and tighten `recordGone` in `attachments/part-attachment-apply.ts` from "any `detail` but the unknown-route one" to the recorded shape.
 - Prerequisites: tasks 3, 5.
 - Acceptance: "Writable local development InvenTree", "Writes to a real server", "Owned fake target label", "Apply target follows the deployment", "Approvals write to a designated server", "Where approvals write", "Approval names a designated server", "Lost create on a designated server".
 - TDD approach: RED with launcher tests (`tooling/tests/dev-settings.test.cjs`, `dev-stack.test.cjs`), contract tests and frontend tests for each label. GREEN once implemented.
@@ -259,6 +261,8 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - Confirm that the run covers attachment confirmation (the downloaded bytes against the approved digest) through task 7's media proxy.
   - Attach the evidence (outcome views, InvenTree record screenshots, trimmed journal) to the PR.
   - Update `ARCHITECTURE.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md` so they state that designated writes exist and what was qualified.
+  - Decide whether a stock photo held by a lot found changed needs an operator release (design "Risks and open decisions", "A stock photo held by a changed lot"). Today nothing sends it once the lot verifies as changed.
+  - Before any external designated write, revisit the priority of #632 (an unknown Part attachment or stage effect can't settle once its Part is deleted). It now applies to `/4` against real servers, where someone else may delete a Part.
 - Prerequisites: tasks 6, 7.
 - Acceptance: the design's "Local qualification" row.
 - TDD approach: not test-first. This is a manual qualification on a real server, whose evidence is the recorded run. Automated coverage comes from tasks 2–7.

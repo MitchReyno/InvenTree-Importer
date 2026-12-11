@@ -30,6 +30,7 @@ import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
 import {
   guestProviderStatus,
+  LEGACY_STATUS_PROTOCOL,
   MIN_STATUS_WITHIN_MS,
   STATUS_FRAME_LIMIT,
   STATUS_PROTOCOL,
@@ -40,15 +41,16 @@ import {
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
   guestCommandAnswer,
+  LEGACY_COMMAND_PROTOCOL,
   type CredentialCommand,
   type GuestCommandAnswer,
 } from './credential-command.ts'
 import {
   CATALOG_FRAME_BYTES,
-  CATALOG_GENERATION_MS,
   CATALOG_PROTOCOL,
   CATALOG_READ_MS,
   guestCatalogAnswer,
+  LEGACY_CATALOG_PROTOCOL,
   type GuestCatalogAnswer,
 } from './model-catalog.ts'
 
@@ -73,19 +75,26 @@ export interface StatusTiming {
   peerWaitMs: number
 }
 
-/** How long a catalogue read and a generation-only read may take, and the wait for a peer. */
+/** How long a catalogue read may take, and the wait for a peer. */
 export interface CatalogTiming {
   readMs: number
-  generationMs: number
   peerWaitMs: number
 }
 
 const CATALOG_TIMING: CatalogTiming = {
   readMs: CATALOG_READ_MS,
-  // The guest's own bound on a generation read, with room for the answer to arrive.
-  generationMs: CATALOG_GENERATION_MS + 1000,
   peerWaitMs: 500,
 }
+
+/** The paired services whose support is decided by their own connection's greeting. */
+type GuestService = 'status' | 'catalog' | 'command'
+
+/** The protocol each service's outdated guest greets with. */
+const LEGACY_SERVICE_PROTOCOLS = new Map<unknown, GuestService>([
+  [LEGACY_STATUS_PROTOCOL, 'status'],
+  [LEGACY_CATALOG_PROTOCOL, 'catalog'],
+  [LEGACY_COMMAND_PROTOCOL, 'command'],
+])
 
 /** What a catalogue request got: the guest's answer, or why there was none. */
 export type BridgeCatalogAnswer = GuestCatalogAnswer
@@ -233,16 +242,17 @@ export async function startSessionBridge(
   const statusSockets = new Set<TLSSocket>()
   const statusProvider = new WeakMap<TLSSocket, StatusProvider>()
   const statusPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  // Whether each provider's latest turn guest greeted with the status capability.
-  const statusCapable = new Map<StatusProvider, boolean>()
   const catalogSockets = new Set<TLSSocket>()
   const catalogPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  // Whether each provider's latest turn guest greeted with the model catalogue capability.
-  const catalogCapable = new Map<StatusProvider, boolean>()
   const commandSockets = new Set<TLSSocket>()
   const commandPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  // Whether each provider's latest turn guest greeted with the credential command capability.
-  const commandCapable = new Map<StatusProvider, boolean>()
+  // Each service's providers whose latest connection greeted with that service's version 1
+  // protocol; a current connection for the same service and provider clears the mark.
+  const outdated: Record<GuestService, Set<StatusProvider>> = {
+    status: new Set(),
+    catalog: new Set(),
+    command: new Set(),
+  }
   const offers = new LaneOffers(MAX_LANE_OFFERS, STARTED_TEARDOWN_MS)
   // Guests asked for on a lane offer, by peer, until the offer's connection closes.
   const launches = new Map<string, GuestLaunch>()
@@ -288,6 +298,10 @@ export async function startSessionBridge(
         try {
           const frames = new Frames(socket)
           const greeting = await frames.read()
+          const legacyService = LEGACY_SERVICE_PROTOCOLS.get(greeting.ready)
+          if (legacyService) {
+            refuseOutdatedPeer(legacyService, greeting)
+          }
           if (greeting.ready === STATUS_PROTOCOL) {
             admitStatusPeer(socket, frames, greeting)
             return
@@ -318,17 +332,13 @@ export async function startSessionBridge(
           if (greeting[RAW_OUTPUT_FIELD] === true) {
             trailerPeers.add(socket)
           }
+          // A turn greeting's service flags say nothing about support: each service's own
+          // connection decides it.
           if (greeting.claudeSubscription === true) {
             subscriptions.set(socket, 'claude')
-            statusCapable.set('claude', greeting.providerStatus === true)
-            catalogCapable.set('claude', greeting.modelCatalog === true)
-            commandCapable.set('claude', greeting.credentialCommands === true)
           }
           if (greeting.codexSubscription === true) {
             subscriptions.set(socket, 'codex')
-            statusCapable.set('codex', greeting.providerStatus === true)
-            catalogCapable.set('codex', greeting.modelCatalog === true)
-            commandCapable.set('codex', greeting.credentialCommands === true)
           }
           if (greeting.builtinTools === true) {
             // An older tool-worker supervisor would ignore protected_hosts and the sealed web
@@ -394,12 +404,24 @@ export async function startSessionBridge(
     socket.once('close', () => clearTimeout(timer))
   }
 
-  /** A status connection carries reads only; it never enters the turn pool. */
-  function admitStatusPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
+  /** A service greeting's provider: exactly `ready` and a known provider, or refused. */
+  function serviceProvider(greeting: Record<string, unknown>): StatusProvider {
     const provider = greeting.provider
     if ((provider !== 'claude' && provider !== 'codex') || Object.keys(greeting).length !== 2) {
       throw new Error('runner_protocol_mismatch')
     }
+    return provider
+  }
+
+  /** A version 1 service connection marks its provider's service outdated and is refused. */
+  function refuseOutdatedPeer(service: GuestService, greeting: Record<string, unknown>): never {
+    outdated[service].add(serviceProvider(greeting))
+    throw new Error('runner_service_outdated')
+  }
+
+  /** A status connection carries reads only; it never enters the turn pool. */
+  function admitStatusPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
+    const provider = serviceProvider(greeting)
     // Per provider, so one provider's relays never crowd out the other's status.
     const admitted = [...statusSockets].filter((other) => statusProvider.get(other) === provider)
     if (admitted.length >= MAX_STATUS_PEERS_PER_PROVIDER) {
@@ -409,28 +431,24 @@ export async function startSessionBridge(
     statusProvider.set(socket, provider)
     socket.setTimeout(0)
     statusPeers[provider].set(socket, frames)
+    outdated.status.delete(provider)
   }
 
   /** A catalogue connection carries reads only, under its own allowance per provider. */
   function admitCatalogPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
-    const provider = greeting.provider
-    if ((provider !== 'claude' && provider !== 'codex') || Object.keys(greeting).length !== 2) {
-      throw new Error('runner_protocol_mismatch')
-    }
+    const provider = serviceProvider(greeting)
     if (catalogPeers[provider].size + catalogBorrowed[provider] >= MAX_CATALOG_PEERS_PER_PROVIDER) {
       throw new Error('runner_capacity')
     }
     catalogSockets.add(socket)
     socket.setTimeout(0)
     catalogPeers[provider].set(socket, frames)
+    outdated.catalog.delete(provider)
   }
 
   /** A command connection carries credential commands only, under its own allowance. */
   function admitCommandPeer(socket: TLSSocket, frames: Frames, greeting: Record<string, unknown>) {
-    const provider = greeting.provider
-    if ((provider !== 'claude' && provider !== 'codex') || Object.keys(greeting).length !== 2) {
-      throw new Error('runner_protocol_mismatch')
-    }
+    const provider = serviceProvider(greeting)
     const admitted = commandPeers[provider].size + (commandBorrowed[provider] ? 1 : 0)
     if (admitted >= MAX_COMMAND_PEERS_PER_PROVIDER) {
       throw new Error('runner_capacity')
@@ -438,18 +456,22 @@ export async function startSessionBridge(
     commandSockets.add(socket)
     socket.setTimeout(0)
     commandPeers[provider].set(socket, frames)
+    outdated.command.delete(provider)
   }
 
   // Whether a credential command is running for each provider; a second is refused as busy.
   const commandBorrowed = { claude: false, codex: false }
 
-  // TODO(#476): an older guest with no turn yet reads `service_unavailable`, not `guest_outdated`.
+  // An outdated service's connection is refused as soon as it greets, so with nothing else
+  // connected the VM would look unreachable: the outdated mark is checked first. It stands until
+  // a current connection of that service and provider is admitted.
+  // TODO(#476): an image with no command service reads `service_unavailable`, not `guest_outdated`.
   function absentCommand(provider: StatusProvider): BridgeCommandAnswer {
+    if (outdated.command.has(provider)) {
+      return { provider, outcome: 'guest_outdated' }
+    }
     if (connected.size === 0) {
       return { provider, outcome: 'vm_unreachable' }
-    }
-    if (commandCapable.get(provider) === false) {
-      return { provider, outcome: 'guest_outdated' }
     }
     return { provider, outcome: 'service_unavailable' }
   }
@@ -535,12 +557,13 @@ export async function startSessionBridge(
   // Catalogue connections a request has taken and not yet returned or destroyed, per provider.
   const catalogBorrowed = { claude: 0, codex: 0 }
 
+  /** As `absentCommand`: a service known to be outdated reads so before an unreachable VM. */
   function absentCatalog(provider: StatusProvider): BridgeCatalogAnswer {
+    if (outdated.catalog.has(provider)) {
+      return { kind: 'failure', failure: 'guest_outdated' }
+    }
     if (connected.size === 0) {
       return { kind: 'failure', failure: 'vm_unreachable' }
-    }
-    if (catalogCapable.get(provider) === false) {
-      return { kind: 'failure', failure: 'guest_outdated' }
     }
     return { kind: 'failure', failure: 'unavailable' }
   }
@@ -564,16 +587,16 @@ export async function startSessionBridge(
   }
 
   /**
-   * Asks the guest for a provider's model list (`read`), or only its current sign-in generation,
-   * which starts no CLI. A read that runs out closes its connection, which stops the guest's
-   * reader; the guest answers `timeout` itself once it has reaped one.
+   * Asks the guest for a provider's subscription model list, read with one concrete version. A
+   * read that runs out closes its connection, which stops the guest's reader; the guest answers
+   * `timeout` itself once it has reaped one.
    */
   async function modelCatalog(
     provider: StatusProvider,
-    kind: 'read' | 'generation',
+    versionId: string,
     signal?: AbortSignal,
   ): Promise<BridgeCatalogAnswer> {
-    const budgetMs = kind === 'read' ? catalogTiming.readMs : catalogTiming.generationMs
+    const budgetMs = catalogTiming.readMs
     const deadline = AbortSignal.timeout(budgetMs)
     const stopped = AbortSignal.any([deadline, closing.signal, ...(signal ? [signal] : [])])
     const endsAt = Date.now() + budgetMs
@@ -597,8 +620,12 @@ export async function startSessionBridge(
     stopped.addEventListener('abort', abandon, { once: true })
     try {
       const withinMs = Math.max(0, endsAt - Date.now() - GUEST_ANSWER_MARGIN_MS)
-      const request =
-        kind === 'read' ? { catalog: 'read', within_ms: withinMs } : { catalog: 'generation' }
+      const request = {
+        catalog: 'read',
+        within_ms: withinMs,
+        method: 'subscription',
+        version_id: versionId,
+      }
       await frames.send(request, CATALOG_FRAME_BYTES)
       const frame = await frames.read(CATALOG_FRAME_BYTES).catch((error: unknown) => {
         // An oversized or unparsable frame; a lost connection is unavailable instead.
@@ -608,7 +635,7 @@ export async function startSessionBridge(
         throw error
       })
       stopped.throwIfAborted()
-      const answer = frame ? catalogAnswer(frame, kind) : undefined
+      const answer = frame ? catalogAnswer(frame, versionId) : undefined
       if (!answer) {
         socket.destroy()
         return { kind: 'failure', failure: 'malformed' }
@@ -624,12 +651,13 @@ export async function startSessionBridge(
     }
   }
 
+  /** As `absentCommand`: a service known to be outdated reads so before an unreachable VM. */
   function absentReason(provider: StatusProvider): BridgeStatusUnknownReason {
+    if (outdated.status.has(provider)) {
+      return 'guest_outdated'
+    }
     if (connected.size === 0) {
       return 'vm_unreachable'
-    }
-    if (statusCapable.get(provider) === false) {
-      return 'guest_outdated'
     }
     return 'service_unavailable'
   }
@@ -1375,15 +1403,18 @@ export async function startSessionBridge(
   }
 }
 
-/** The guest's answer to a catalogue request of `kind`, or undefined for any other shape. */
-function catalogAnswer(frame: Record<string, unknown>, kind: 'read' | 'generation') {
+/**
+ * The guest's answer to a read with `versionId`, or undefined for any other shape, or a list read
+ * with another version.
+ */
+function catalogAnswer(frame: Record<string, unknown>, versionId: string) {
   let answer: BridgeCatalogAnswer
   try {
     answer = guestCatalogAnswer(frame)
   } catch {
     return undefined
   }
-  if (answer.kind !== 'failure' && answer.kind !== kind) {
+  if (answer.kind === 'read' && answer.read.versionId !== versionId) {
     return undefined
   }
   return answer

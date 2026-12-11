@@ -20,14 +20,14 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
   startStatusService,
 } from '#/agents/shared-vm/credential-status.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import { claudeCommandRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
+import { claudeVersionRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { lastSignInFailures } from '#/agents/sign-in-failures.ts'
 
 const relay = resolve(import.meta.dirname, '../../../../../tooling/deployment/bridge/relay.mjs')
@@ -100,12 +100,18 @@ test(
     await chmod(join(bin, 'limactl'), 0o755)
 
     // The two credential services, as the provisioning scripts start them.
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store, () => new Date('2026-11-23T22:00:00.000Z'))
-    t.after(() => claude.close())
-    claude.change(claude.status().revision, 'sk-ant-oat01-topology-sentinel-token')
-    const account = new CodexAccount(join(root, 'codex-state'), () => ({
+    const tokens = new VersionStore(join(root, 'claude-versions', 'token'), {
+      now: () => new Date('2026-11-23T22:00:00.000Z'),
+    })
+    await tokens.setDefault(
+      await tokens.createSecret({
+        secret: 'sk-ant-oat01-topology-sentinel-token',
+        checked: 'provider',
+        modelCount: 3,
+      }),
+    )
+    const signins = new VersionStore(join(root, 'codex-versions', 'signin'))
+    const account = new CodexAccount(signins, () => ({
       initialize: async () => {},
       close: async () => {},
       connected: async () => false,
@@ -121,8 +127,8 @@ test(
     t.after(() => account.action('cancel', 'be8d5568-670e-4618-a98a-557c7c7862d0'))
     const guestPair = join(root, 'bench-guest')
     for (const [provider, read] of [
-      ['claude', claudeStatusReader(store)],
-      ['codex', codexStatusReader(account)],
+      ['claude', claudeStatusReader(tokens)],
+      ['codex', codexStatusReader(account, signins)],
     ] as const) {
       const server = await startStatusService(
         provider,
@@ -194,13 +200,14 @@ test(
     await mkdir(sockets)
     await writeFile(join(bin, 'limactl'), FAKE_LIMACTL)
     await chmod(join(bin, 'limactl'), 0o755)
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store)
-    t.after(() => claude.close())
+    const versions = new VersionStore(join(root, 'claude-versions', 'token'))
     const server = await startCommandService(
       'claude',
-      claudeCommandRunner(claude),
+      claudeVersionRunner({
+        store: versions,
+        check: async () => ({ outcome: 'accepted', modelCount: 1 }),
+        keeper: { retire: async () => 'retired', release: async () => {} },
+      }),
       join(root, 'bench-guest'),
       join(sockets, 'bench-claude-management.command.sock'),
     )
@@ -226,7 +233,10 @@ test(
       5000,
     )
     assert.ok(saved.outcome === 'saved', JSON.stringify(saved))
-    assert.equal(readClaudeToken(store), token)
+    // The token is the new default version, which turns mount.
+    const chosen = (await versions.list()).default
+    assert.ok(chosen)
+    assert.equal(await readFile(join(versions.path(chosen), 'secret'), 'utf8'), token)
   },
 )
 
@@ -323,13 +333,9 @@ test(
     await mkdir(sockets)
     await writeFile(join(bin, 'limactl'), FLAKY_LIMACTL)
     await chmod(join(bin, 'limactl'), 0o755)
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store)
-    t.after(() => claude.close())
     const server = await startStatusService(
       'claude',
-      claudeStatusReader(store),
+      claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
       join(root, 'bench-guest'),
       join(sockets, 'bench-claude-management.sock'),
     )
@@ -378,13 +384,9 @@ test(
     await writeFile(join(bin, 'docker'), STUCK_DOCKER)
     await chmod(join(bin, 'limactl'), 0o755)
     await chmod(join(bin, 'docker'), 0o755)
-    const store = join(root, 'claude-store')
-    await mkdir(store)
-    const claude = credentialStore(store)
-    t.after(() => claude.close())
     const server = await startStatusService(
       'claude',
-      claudeStatusReader(store),
+      claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
       join(root, 'bench-guest'),
       join(sockets, 'bench-claude-management.sock'),
     )

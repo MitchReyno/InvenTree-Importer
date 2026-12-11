@@ -367,7 +367,7 @@
     "area": "agents"
   },
   {
-    "from": "intake-server/tests/claude-store-reader.test.ts",
+    "from": "intake-server/tests/claude-token-reader.test.ts",
     "kind": "integration",
     "tier": "local",
     "area": "agents"
@@ -2122,5 +2122,71 @@
     "from": "media-decoder/tests/view.test.ts",
     "kind": "unit",
     "tier": "local"
+  },
+  {
+    "from": "intake-server/tests/fourth-effects-plan.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-claude-token-check.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/transport-fourth.test.ts",
+    "kind": "unit",
+    "tier": "local",
+    "area": "inventory"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-claude-catalog.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-claude-versions-command.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-codex-threads.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-credential-import.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-credential-intent.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/shared-vm-credential-versions.test.ts",
+    "kind": "integration",
+    "tier": "local",
+    "area": "agents"
+  },
+  {
+    "from": "intake-server/tests/pg/fourth-effects.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "execution"
+  },
+  {
+    "from": "intake-server/tests/pg/fourth-effects-sequence.test.ts",
+    "kind": "integration",
+    "tier": "pg",
+    "area": "execution"
   }
 ]

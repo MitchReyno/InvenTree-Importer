@@ -84,3 +84,187 @@ test('an effect needing manual inspection tells the operator to check the Part i
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
+
+const line = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
+  operation_key: id(4),
+  part_subject_id: id(5),
+  kind: 'link_stock_barcode',
+  label: 'Link the stock item to its intake barcode',
+  dependencies: [id(5)],
+  inputs: { barcode: 'bi1:source:lot' },
+  certainty: 'unknown',
+  remote_pks: ['7101'],
+  verification: 'missing_or_changed',
+  recovery_action: 'resend_link',
+  ...extra,
+})
+
+test('a link whose read-back found no owner offers its one resend', () => {
+  render(<EffectOutcome effect={line({})} busy={false} recover={() => {}} />)
+  expect(
+    screen.getByRole('button', {
+      name: 'Link the intake barcode again: Link the stock item to its intake barcode',
+    }),
+  ).toBeVisible()
+})
+
+const conflicted = (keyOwner: string) =>
+  line({
+    certainty: 'none',
+    remote_pks: [],
+    verification: null,
+    recovery_action: null,
+    conflict: 'attribution_conflict',
+    key_owner: keyOwner,
+    stock_item: '7101',
+  })
+
+test('a key owned by another item names it and offers nothing', () => {
+  render(<EffectOutcome effect={conflicted('7105')} busy={false} recover={() => {}} />)
+  expect(
+    screen.getByText(
+      'Not written: another stock item carries this line’s intake barcode (stock item #7105). Nothing was changed, and it isn’t sent again.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('the line’s own item carrying another barcode is told apart from a taken key', () => {
+  render(<EffectOutcome effect={conflicted('7101')} busy={false} recover={() => {}} />)
+  expect(
+    screen.getByText(
+      'Not written: the stock item this line created (#7101) already carries another barcode. Nothing was changed, and it isn’t sent again.',
+    ),
+  ).toBeVisible()
+})
+
+test('a link with no other progress offers to keep the stock without its barcode', () => {
+  render(
+    <EffectOutcome
+      effect={line({ recovery_action: 'settle_without_link', stock_item: '7101' })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByRole('button', {
+      name: 'Keep the stock without its intake barcode: Link the stock item to its intake barcode',
+    }),
+  ).toBeVisible()
+})
+
+test('a link settled without its barcode says what to check on the item', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        certainty: 'none',
+        recovery_action: null,
+        conflict: 'link_not_attributed',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not linked: stock item #7101 was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('the run’s own key on an item it never linked has its own sentence', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        certainty: 'none',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        conflict: 'attribution_key_unlinked',
+        key_owner: '7101',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not written: this line’s intake barcode was already on the stock item it created, though this run never linked it (stock item #7101). Nothing was changed, and it isn’t sent again.',
+    ),
+  ).toBeVisible()
+})
+
+test('a link whose item was deleted before it was sent says so', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        certainty: 'none',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        conflict: 'link_item_missing',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not linked: stock item #7101 was deleted in InvenTree before this line’s intake barcode could be linked. It isn’t sent again.',
+    ),
+  ).toBeVisible()
+})
+
+test('an upload whose record was deleted says the file wasn’t attached', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'stock_attachment',
+        label: 'Attach selected photo to the stock item',
+        inputs: { artifact: id(6), version: id(7) },
+        certainty: 'none',
+        remote_pks: ['13001'],
+        verification: 'missing_or_changed',
+        recovery_action: null,
+        conflict: 'attachment_parent_missing',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not attached: stock item #7101 was deleted in InvenTree, with any copy of this file. It isn’t sent again.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('a lost stock photo upload names the stock item to inspect', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'stock_attachment',
+        label: 'Attach selected photo to the stock item',
+        inputs: { artifact: id(6), version: id(7) },
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        manual_inspection: true,
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'It isn’t known whether this was written, and nothing here can check it. Look at stock item #7101 in InvenTree. It is never sent again.',
+    ),
+  ).toBeVisible()
+})

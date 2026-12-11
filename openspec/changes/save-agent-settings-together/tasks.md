@@ -74,10 +74,10 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: If the live answers differ from the design (for example a beta header is needed, or a revoked token answers 200), stop and tell Mitch before building on them.
 
-- [ ] 1.1 Read the pinned Claude Code CLI version and the `anthropic-version` the reader will send.
-- [ ] 1.2 Probe a valid, a revoked and a malformed setup token, and record each answer without the token.
-- [ ] 1.3 Pin the OAuth refusal's discriminator from a recorded live answer, or record that the fallback ships disabled.
-- [ ] 1.4 Update design decisions 5 and 6 if the answers differ, and note the evidence link in `notes.md`.
+- [x] 1.1 Read the pinned Claude Code CLI version and the `anthropic-version` the reader will send.
+- [x] 1.2 Probe a valid, a revoked and a malformed setup token, and record each answer without the token.
+- [x] 1.3 Pin the OAuth refusal's discriminator from a recorded live answer, or record that the fallback ships disabled.
+- [x] 1.4 Update design decisions 5 and 6 if the answers differ, and note the evidence link in `notes.md`.
 
 ## 2. Guest credential versions
 
@@ -86,7 +86,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - Outcome:
   - The guest credential processes check a Claude token or a ChatGPT sign-in and keep it as a version (design decision 3). They answer `list` and an idempotent `delete`, and never delete a version on their own clock.
   - On first start, the image imports Claude's stored token and Codex's `account` home as versions and makes them the defaults.
-  - Each turn mounts the guest default, resolved and held by the turn keeper (task 13) until Docker reports the turn's containers gone. The guest reports the version it mounted at turn start. Task 14 lets a lane name a version.
+  - Each turn mounts the guest default, resolved and held by the turn keeper (task 13) until Docker reports the turn's containers gone. The keeper journals the version it mounted; task 14's lane greeting reports it at turn start, and lets a lane name a version.
   - The command, catalogue and status protocols move to version 2, and a worker admits no version 1 connection for them (design decision 10). Status and catalogue requests name a version.
   - Today's `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion keep working, creating versions and moving the default, until task 9 removes them with their last caller. The new dialogs use the hold flow instead: `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
   - A Claude subscription token is checked against Anthropic's models endpoint through the Anthropic-only egress socket, falling back to a shape-only hold only on the OAuth refusal.
@@ -127,24 +127,24 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - Codex `app-server` behaviour in a version home beside the one in use is assumed from today's staging. The tests run it with the fake app-server, and task 11 checks it live.
   - Node's `fetch` needs a proxy route to reach the egress socket. Task 2.1 picks `NODE_USE_ENV_PROXY` or a CONNECT tunnel through `node:https`; neither adds a package.
 
-- [ ] 2.0 Resolve deferred limits PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) in design.md "Risks and open decisions": update the design and these tasks, or stop and ask Mitch. Split the turn keeper and version lanes into tasks 13 and 14, so each top-level task fits one PR.
-- [ ] 2.1 Confirm the current command frames, the Claude store schema, `CodexAccount.perform`, `recordSignInChange`, how turns set `CODEX_HOME` and read the token, every thread path the pinned Codex keeps under `CODEX_HOME`, the lane start line, the catalogue answer frame and how `fetch` will reach the egress proxy, against the design.
-- [ ] 2.2 RED: add failing guest tests:
-  - [ ] 2.2.1 A Claude token check calls only the models endpoint with a Bearer header through the egress proxy, stores a version, and answers its ID and model count with no token. A revoked token stores nothing, an unreachable provider reads as unavailable, and the OAuth refusal stores a version checked by shape only, marked as such. An unknown 401 body is a refusal, never the fallback.
-  - [ ] 2.2.2 A version isn't used by a turn, a catalogue read or status unless named. A turn container mounts only its named version, never a versions directory. The 33rd version of a kind is refused. The guest deletes nothing on its own clock.
-  - [ ] 2.2.3 `list` reports versions with their age and the default; `delete` is idempotent, answers an unknown ID as deleted, refuses a version the turn keeper's journal names, including after its launcher was killed, and refuses the default unless told an in-use row exists. A retired version is never started, and a version deleted before mount fails the turn as waiting for login.
-  - [ ] 2.2.4 A ChatGPT sign-in completed while another account is in use becomes a version, not promoted, and closing its dialog cancels a pending login through `cancel_sign_in_hold`. A turn mounts its sign-in version read-write and keeps it; deleting a sign-in version logs it out first. The rollback conversion leaves `codex-state/account`, or none after a sign-out, and the Claude store token that the old image's promotion, disconnect and turns work with.
-  - [ ] 2.2.5 Every start imports legacy material present in `claude-store` or `codex-state/account`: threads moved first, the version found by content hash or created, made the default, then the legacy secret removed; an import interrupted at each step finishes on the next start; upgrade, paired rollback, a token changed on the older release, then upgrade again imports the new token as the default. Today's commands create versions and move the default, and `go default` turns follow it.
-  - [ ] 2.2.6 For a catalogue request, Claude's guest list reads every page of the models endpoint with the named token version, trims each entry to the fields the normaliser reads, and answers `source: 'api'` and the version; the stored row keeps `api`, with exact IDs and efforts, not `not_listed`. The pinned OAuth refusal falls back to the CLI read, and a setup token's aliases are then `not_listed`. Any other 401 or 403 answers `signed_out`.
-  - [ ] 2.2.11 Codex threads live in `codex-threads/<route>`, bind-mounted over the thread paths in `CODEX_HOME`. A second turn resumes its thread after the sign-in is replaced and the old version deleted, and after an API-key rotation; the import moves existing threads out of `account` first.
-  - [ ] 2.2.14 A poll that completed a login answers the same version to a later poll under a new dispatch key, and the device code is never stored.
-  - [ ] 2.2.18 The versions store keeps `epoch` and `generation`; every default change bumps `generation`; `list`, status and legacy command answers carry both; catalogue `/2` requests always name a concrete version, found through `list` when no version is named.
-  - [ ] 2.2.15 Codex account checks run for one version: a status read naming another version, or a delete of the checked version, stops the running check without waiting, and its result is never reported for another version.
-  - [ ] 2.2.8 The Codex management container mounts `codex-versions` by name only, and the Claude management container `claude-versions` and the egress directory only; the Claude catalogue container mounts `claude-versions` read-only.
-  - [ ] 2.2.9 The guest opens command, catalogue and status connections as version 2. A version 2 worker admits no version 1 connection, and a check then answers `credential_guest_outdated` with nothing sent. Status facts name their version.
-- [ ] 2.3 GREEN: implement versions, the import, default mounts through the keeper, the commands, the Claude check through the egress proxy, and the Claude list from the models endpoint.
-- [ ] 2.4 Refactor shared framing between old and new commands without giving the status socket a mutating action, and share the models-endpoint request shape between the host key reader and the guest Bearer reads.
-- [ ] 2.5 Run the checks above, and record results and limits in the PR description. Update #405's body: the `not_listed` path is now the fallback, and its live check still stands. #405 stays open (see the proposal's known issues).
+- [x] 2.0 Resolve deferred limits PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) in design.md "Risks and open decisions": update the design and these tasks, or stop and ask Mitch. Split the turn keeper and version lanes into tasks 13 and 14, so each top-level task fits one PR.
+- [x] 2.1 Confirm the current command frames, the Claude store schema, `CodexAccount.perform`, `recordSignInChange`, how turns set `CODEX_HOME` and read the token, every thread path the pinned Codex keeps under `CODEX_HOME`, the lane start line, the catalogue answer frame and how `fetch` will reach the egress proxy, against the design.
+- [x] 2.2 RED: add failing guest tests:
+  - [x] 2.2.1 A Claude token check calls only the models endpoint with a Bearer header through the egress proxy, stores a version, and answers its ID and model count with no token. A revoked token stores nothing, an unreachable provider reads as unavailable, and, since task 1 recorded no OAuth refusal, every 401 or 403 is a refusal: the shape-only fallback ships disabled (decision 5), and an OAuth-shaped 401 is tested as a refusal.
+  - [x] 2.2.2 A version isn't used by a turn, a catalogue read or status unless named. A turn container mounts only its named version, never a versions directory. The 33rd version of a kind is refused. The guest deletes nothing on its own clock.
+  - [x] 2.2.3 `list` reports versions with their age and the default; `delete` is idempotent, answers an unknown ID as deleted, refuses a version the turn keeper's journal names, including after its launcher was killed, and refuses the default unless told an in-use row exists. A retired version is never started, and a version deleted before mount fails the turn as waiting for login.
+  - [x] 2.2.4 A ChatGPT sign-in completed while another account is in use becomes a version, not promoted, and closing its dialog cancels a pending login through `cancel_sign_in_hold`. A turn mounts its sign-in version read-write and keeps it; deleting a sign-in version logs it out first. The rollback conversion leaves `codex-state/account`, or none after a sign-out, and the Claude store token that the old image's promotion, disconnect and turns work with.
+  - [x] 2.2.5 Every start imports legacy material present in `claude-store` or `codex-state/account`: threads moved first, the version found by content hash or created, made the default, then the legacy secret removed; an import interrupted at each step finishes on the next start; upgrade, paired rollback, a token changed on the older release, then upgrade again imports the new token as the default. Today's commands create versions and move the default, and `go default` turns follow it.
+  - [x] 2.2.6 For a catalogue request, Claude's guest list reads every page of the models endpoint with the named token version, trims each entry to the fields the normaliser reads, and answers `source: 'api'` and the version; the stored row keeps `api`, with exact IDs and efforts, not `not_listed`. With the OAuth refusal unrecorded (task 1), the CLI fallback ships disabled and every 401 or 403 answers `signed_out`.
+  - [x] 2.2.11 Codex threads live in `codex-threads/<route>`, bind-mounted over the thread paths in `CODEX_HOME`. A second turn resumes its thread after the sign-in is replaced and the old version deleted (the API-key rotation half moved to task 3, which builds the API-key route); the import moves existing threads out of `account` first.
+  - [x] 2.2.14 A poll that completed a login answers the same version to a later poll under a new dispatch key, and the device code is never stored.
+  - [x] 2.2.18 The versions store keeps `epoch` and `generation`; every default change bumps `generation`; `list`, status and today's Claude command answers carry both (today's Codex answers don't; its default comes from `list` and status, see notes); catalogue `/2` requests always name a concrete version, found through `list` when no version is named.
+  - [x] 2.2.15 Codex account checks run for one version: a status read naming another version, or a delete of the checked version, stops the running check without waiting, and its result is never reported for another version.
+  - [x] 2.2.8 The Codex management container mounts `codex-versions` by name only, and the Claude management container `claude-versions` and the egress directory only; the Claude catalogue container mounts `claude-versions` read-only.
+  - [x] 2.2.9 The guest opens command, catalogue and status connections as version 2. A version 2 worker admits no version 1 connection, and a check then answers `credential_guest_outdated` with nothing sent. Status facts name their version.
+- [x] 2.3 GREEN: implement versions, the import, default mounts through the keeper, the commands, the Claude check through the egress proxy, and the Claude list from the models endpoint.
+- [x] 2.4 Refactor shared framing between old and new commands without giving the status socket a mutating action, and share the models-endpoint request shape between the host key reader and the guest Bearer reads.
+- [x] 2.5 Run the checks above, and record results and limits in the PR description. Update #405's body: the `not_listed` path is now the fallback, and its live check still stands. #405 stays open (see the proposal's known issues).
 
 ## 3. API keys in the guest
 
@@ -181,7 +181,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `pnpm test:deployment` for egress.
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 
-- Risks and decisions: If the policy file can't carry the route without a wider change, stop and ask Mitch. Widening egress for every Codex turn would break the spec's egress clause.
+- Risks and decisions: If the policy file can't carry the route without a wider change, stop and ask Mitch. Widening egress for every Codex turn would break the spec's egress clause. From task 2.1: the design names one durable `codex-api` home, but plain API-key turns use `sessions` and tool ones `tool-sessions` today; choose which is the API-key thread store (`codex-threads/api_key`), and keep `CODEX_HOME` at one fixed in-container path, since Codex's state database stores absolute rollout paths. Moved from task 2.2.11: test that a second API-key turn resumes its thread after a key rotation.
 
 - [ ] 3.0 Resolve deferred limit PM-6 in design.md "Risks and open decisions" before the isolation tests are written.
 - [ ] 3.1 Confirm the turn launcher, `catalogRoute`, the egress host sets and the tool worker mounts against the design.
@@ -552,6 +552,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [ ] 14.2.3 The turn command names the route, version and `run_id`, is recorded before it is sent, and is refused by a guest that mounted another version; a probe after a rotation resends it byte for byte. An interrupted attempt settles through the exact-journal probe: with a terminal record, as recorded; with none but the keeper's removal record for its `run_id`, as interrupted with its slot released, never as succeeded or replayed, for plain and tool launches, including a guest that never read the command.
   - [ ] 14.2.4 The fresh-boot sweep of exited turn containers (`reclaimSuperseded` with `leftoverTurns` in `tooling/dev/vm-setup.cjs`) removes them through the keeper, keeping its fresh-boot, exited-only and by-ID checks. Deferred from PR-A0 review round 3; known issue #568.
   - [ ] 14.2.5 Every managed start, including `pnpm dev`'s no-refresh path, coordinates with the guest install lock before it starts relays or opens admission, and an installer abandoned by a force-quit host can't change the keeper after another refresh takes over. Test with two checkouts, a paused guest installer and a force-quit host. Deferred from PR-A0 review round 7; known issue #569; see design "Refreshes across two checkouts".
+  - [ ] 14.2.6 The guest's greeting reports the version its turn mounted (moved from task 2 by PR-A review round 1; the keeper already journals it).
 - [ ] 14.3 GREEN: implement selectors, greetings, the command's credential field and probe lanes.
 
 ## 12. Sync specs and archive

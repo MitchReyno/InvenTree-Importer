@@ -22,6 +22,7 @@ const GUEST_ENTRIES = [
   'src/agents/shared-vm/tool-worker.ts',
   'src/agents/shared-vm/credential-main.ts',
   'src/agents/shared-vm/catalog-main.ts',
+  'src/agents/shared-vm/rollback-main.ts',
 ]
 const DEFAULT_OUTDIR = 'dist/guest'
 const TYPESCRIPT_PATH = /\.(c|m)?tsx?$/

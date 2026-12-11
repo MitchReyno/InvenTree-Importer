@@ -87,6 +87,9 @@ async function settle() {
   await delay(20)
 }
 
+/** The guest default a version 2 answer reports: none, in a fresh store. */
+const noDefault = { version_id: null, epoch: 'e'.repeat(32), generation: 0 }
+
 test('a sealed command carries no plaintext token, and opens only as itself', () => {
   const sealedHeader = header()
   const payload = sealMessage(binding, sealedHeader, { command: save })
@@ -232,7 +235,7 @@ test('a second command while one runs is answered busy, and is not run later', a
   const commands = credentialCommandServer(pool, binding, async (command) => {
     runs.push(command)
     await held
-    return { provider: 'claude', outcome: 'saved', revision }
+    return { provider: 'claude', outcome: 'saved', revision, default: noDefault }
   })
   commands.receive(sealMessage(binding, header(), { command: save }))
   await settle()
@@ -302,20 +305,25 @@ test('the API takes the reply to its own request, and drops one after its deadli
       binding,
       { ...request.header, kind: 'reply' },
       {
-        answer: { provider: 'claude', outcome: 'saved', revision, token },
+        answer: { provider: 'claude', outcome: 'saved', revision, token, default: noDefault },
       },
     )
     const reply = sealMessage(
       binding,
       { ...request.header, kind: 'reply' },
       {
-        answer: { provider: 'claude', outcome: 'saved', revision },
+        answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault },
       },
     )
     for (const payload of [other, leaking, reply]) {
       listen.listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload })
     }
-    assert.deepEqual(await answering, { provider: 'claude', outcome: 'saved', revision })
+    assert.deepEqual(await answering, {
+      provider: 'claude',
+      outcome: 'saved',
+      revision,
+      default: noDefault,
+    })
 
     // No reply in time is no answer: the guest may or may not have acted.
     const started = Date.now()
@@ -328,7 +336,7 @@ test('the API takes the reply to its own request, and drops one after its deadli
       binding,
       { ...lateRequest.header, kind: 'reply' },
       {
-        answer: { provider: 'claude', outcome: 'saved', revision },
+        answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault },
       },
     )
     listen.listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload: lateReply })
@@ -352,7 +360,7 @@ test('a reply arriving at or after the deadline is no answer, whatever settles f
           const reply = sealMessage(
             binding,
             { ...request.header, kind: 'reply' },
-            { answer: { provider: 'claude', outcome: 'saved', revision } },
+            { answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault } },
           )
           late = 1000
           listen.listeners[0].emit('notification', {
@@ -401,11 +409,16 @@ test('a caller waiting through a failed listen is answered once the listener rec
       binding,
       { ...request.header, kind: 'reply' },
       {
-        answer: { provider: 'claude', outcome: 'saved', revision },
+        answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault },
       },
     )
     listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload: reply })
-    assert.deepEqual(await answering, { provider: 'claude', outcome: 'saved', revision })
+    assert.deepEqual(await answering, {
+      provider: 'claude',
+      outcome: 'saved',
+      revision,
+      default: noDefault,
+    })
     assert.equal(attempts, 2)
   } finally {
     await client.close()

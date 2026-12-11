@@ -174,7 +174,12 @@ const withOverrides = (config) => {
   })
   return config
 }
-const sessionsDir = path.join(process.cwd(), 'fake-sessions')
+// Codex 0.166.0 keeps each thread's rollout under `CODEX_HOME/sessions` (confirmed by running it;
+// the change save-agent-settings-together's notes, task 2.1). Without a `CODEX_HOME`, the fake
+// keeps its threads beside the working directory, as before.
+const sessionsDir = process.env.CODEX_HOME
+  ? path.join(process.env.CODEX_HOME, 'sessions')
+  : path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
   'fetch_evidence',

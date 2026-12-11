@@ -1730,7 +1730,11 @@ test(
         () =>
           requireRunProfile(
             ipv6,
-            { targetId: earlier.target_id, contextId: earlier.context_id },
+            {
+              targetId: earlier.target_id,
+              contextId: earlier.context_id,
+              capability: fixture.runnerConfig.profile.effectsCapability!,
+            },
             earlier.origin,
           ),
         /apply_profile_mismatch/,

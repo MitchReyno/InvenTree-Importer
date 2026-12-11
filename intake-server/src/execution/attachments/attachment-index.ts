@@ -47,10 +47,11 @@ export async function requireAttachmentIndex(
       .from(executorAttachments)
       .where(eq(executorAttachments.runId, runId)),
   )
-  if (result.length !== plan.attachments.length) {
+  const attachments = attachmentOperations(plan)
+  if (result.length !== attachments.length) {
     throw new Error('attachment_authority_missing')
   }
-  for (const attachment of plan.attachments) {
+  for (const attachment of attachments) {
     const indexed = result.find((row) => row.artifact_key === attachment.artifactKey)
     if (!indexed || indexed.stock_operation_key !== attachment.stockOperationKey) {
       throw new Error('attachment_authority_mismatch')

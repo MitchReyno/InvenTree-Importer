@@ -10,6 +10,7 @@ const {
   refreshRunner,
   startManagedVm,
   startLocalBuild,
+  openTurnAdmission,
   hostToolEnv,
   staleImageWarning,
   failureLine,
@@ -30,10 +31,21 @@ const SERVICES = {
 const MANAGEMENT = new Set(['bench-claude-management', 'bench-codex-management'])
 const MOUNTS = {
   'bench-claude-egress': ['egress'],
-  'bench-claude-management': ['claude-store', 'guest'],
-  'bench-claude-catalog': ['claude-store', 'egress', 'guest'],
+  'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
+  'bench-claude-catalog': ['claude-versions', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress'],
-  'bench-codex-management': ['codex-egress', 'codex-state', 'guest'],
+  'bench-codex-management': [
+    'codex-egress',
+    'codex-state',
+    'codex-threads/subscription',
+    'codex-versions',
+    'guest',
+  ],
+}
+/** The keeper's retire socket's directory, which only the management containers mount. */
+const EXTERNAL_MOUNTS = {
+  'bench-claude-management': ['/run/bench-turn-keeper-retire'],
+  'bench-codex-management': ['/run/bench-turn-keeper-retire'],
 }
 
 const sha256 = (content) => createHash('sha256').update(content).digest('hex')
@@ -121,6 +133,11 @@ async function world(t, initial = {}) {
     // The keeper's admission, as the installer, the fence and `open` leave it.
     admission: 'none',
     containers: {},
+    // Readiness probes each management container answers "not ready" before its import finishes;
+    // `fail` with `never ready <name>` keeps it importing.
+    importingProbes: {},
+    // Readiness answers and keeper opens, in order.
+    admissionLog: [],
     reader: false,
     fail: new Set(),
     ...initial,
@@ -144,7 +161,10 @@ async function world(t, initial = {}) {
         image: state.guestImageId,
         running: !state.fail.has(`dies ${name}`),
         status: state.fail.has(`restarts ${name}`) ? 'restarting' : undefined,
-        mounts: MOUNTS[name].map((entry) => `${GUEST_DIR}/${entry}`),
+        mounts: [
+          ...MOUNTS[name].map((entry) => `${GUEST_DIR}/${entry}`),
+          ...(EXTERNAL_MOUNTS[name] ?? []),
+        ],
       }
     }
   }
@@ -184,6 +204,7 @@ async function world(t, initial = {}) {
       failIf('open turns')
       assert.equal(args[5], state.keeper.config && JSON.parse(state.keeper.config).digest)
       state.admission = 'open'
+      state.admissionLog.push('open')
       return '{"ok":true,"open":true}\n'
     }
     if (first === 'sh' && args.includes('printf %s "$HOME"')) {
@@ -310,6 +331,24 @@ async function world(t, initial = {}) {
       if (rest[0] === 'rm') {
         actions.push(`remove ${rest.at(-1)}`)
         delete state.containers[rest.at(-1)]
+        return ''
+      }
+      if (rest[0] === 'exec') {
+        // Only the management processes' readiness file, which their tmpfs holds once imported.
+        const name = rest[1]
+        assert.ok(MANAGEMENT.has(name), name)
+        assert.deepEqual(rest.slice(2), ['test', '-s', '/tmp/bench-status/ready'])
+        const importing = (state.importingProbes[name] ?? 0) > 0
+        if (
+          !state.containers[name]?.running ||
+          importing ||
+          state.fail.has(`never ready ${name}`)
+        ) {
+          state.importingProbes[name] = Math.max(0, (state.importingProbes[name] ?? 0) - 1)
+          state.admissionLog.push(`not ready ${name}`)
+          throw new Error('command_failed')
+        }
+        state.admissionLog.push(`ready ${name}`)
         return ''
       }
       if (rest[0] === 'start') {
@@ -528,6 +567,8 @@ async function world(t, initial = {}) {
       write,
       signal: overrides.signal,
       settleMs: 0,
+      readyTimeoutMs: overrides.readyTimeoutMs,
+      readyPollMs: 0,
       digestOf,
       serialise: overrides.serialise ?? (() => () => {}),
       checkRelays: overrides.checkRelays ?? (() => {}),
@@ -541,6 +582,8 @@ async function world(t, initial = {}) {
       env: overrides.env,
       write,
       settleMs: 0,
+      readyTimeoutMs: overrides.readyTimeoutMs,
+      readyPollMs: 0,
       freshBoot: overrides.freshBoot,
       signal: overrides.signal,
       localBuild: overrides.localBuild,
@@ -579,6 +622,34 @@ test('a fresh setup runs every step in order and stops the VM it started', async
   const text = fake.output.join('')
   assert.match(text, /INTAKE_USE_MOCK_AI_AGENTS=false/)
   assert.match(text, /INTAKE_RUN_AGENTS_IN_VM=true/)
+})
+
+test('setup reopens admission only once each management process has imported its credentials', async (t) => {
+  const fake = await world(t)
+  fake.state.importingProbes = { 'bench-claude-management': 2, 'bench-codex-management': 1 }
+  await fake.setup()
+  assert.deepEqual(fake.state.admissionLog, [
+    'not ready bench-claude-management',
+    'not ready bench-claude-management',
+    'ready bench-claude-management',
+    'not ready bench-codex-management',
+    'ready bench-codex-management',
+    'open',
+  ])
+  assert.equal(fake.state.admission, 'open')
+})
+
+test('a management process that never finishes importing stops setup with admission closed', async (t) => {
+  const fake = await world(t)
+  fake.state.fail.add('never ready bench-codex-management')
+  await assert.rejects(fake.setup({ readyTimeoutMs: 0 }), (error) => {
+    assert.equal(failureLine(error), 'vm_guest_service_not_ready: bench-codex-management')
+    return true
+  })
+  assert.equal(fake.state.admission, 'closed')
+  assert.ok(!fake.state.admissionLog.includes('open'))
+  // The VM this run started is still stopped.
+  assert.equal(fake.actions.at(-1), 'stop vm')
 })
 
 test('a rerun on a prepared VM reports every step done and changes nothing', async (t) => {
@@ -1097,6 +1168,60 @@ test('a current runner image, services and policy refresh nothing', async (t) =>
   const fake = await prepared(t)
   assert.equal(await fake.refresh(), false)
   assert.deepEqual(fake.actions, [])
+})
+
+test('a refresh that reuses running services still waits for their credential import', async (t) => {
+  const fake = await prepared(t)
+  fake.state.admissionLog.length = 0
+  fake.state.importingProbes = { 'bench-codex-management': 1 }
+  assert.equal(await fake.refresh(), false)
+  assert.deepEqual(fake.state.admissionLog, [
+    'ready bench-claude-management',
+    'not ready bench-codex-management',
+    'ready bench-codex-management',
+  ])
+
+  fake.state.fail.add('never ready bench-claude-management')
+  await assert.rejects(fake.refresh({ readyTimeoutMs: 0 }), (error) => {
+    assert.equal(failureLine(error), 'vm_guest_service_not_ready: bench-claude-management')
+    return true
+  })
+  assert.deepEqual(fake.actions, [])
+})
+
+test('a refresh that reprovisions the services waits for the new processes to import', async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.fail.add('never ready bench-claude-management')
+  await assert.rejects(fake.refresh({ readyTimeoutMs: 0 }), (error) => {
+    assert.equal(failureLine(error), 'vm_guest_service_not_ready: bench-claude-management')
+    return true
+  })
+  // Reprovisioned under a closed keeper, which stays closed.
+  assert.ok(fake.actions.includes('personal-claude.sh'))
+  assert.equal(fake.state.admission, 'closed')
+})
+
+test("pnpm dev's reopen checks the running management processes again, and stays closed if one isn't ready", async (t) => {
+  const fake = await prepared(t)
+  fake.state.admission = 'closed'
+  fake.state.admissionLog.length = 0
+  fake.state.fail.add('never ready bench-codex-management')
+  await assert.rejects(
+    openTurnAdmission(fake.plan, { exec: fake.exec, readyTimeoutMs: 0, readyPollMs: 0 }),
+    { code: 'vm_guest_service_not_ready', detail: 'bench-codex-management' },
+  )
+  assert.equal(fake.state.admission, 'closed')
+
+  fake.state.fail.delete('never ready bench-codex-management')
+  fake.state.admissionLog.length = 0
+  await openTurnAdmission(fake.plan, { exec: fake.exec, readyPollMs: 0 })
+  assert.deepEqual(fake.state.admissionLog, [
+    'ready bench-claude-management',
+    'ready bench-codex-management',
+    'open',
+  ])
+  assert.equal(fake.state.admission, 'open')
 })
 
 test('a stale guest image is rebuilt, loaded and its services restarted, and says so', async (t) => {

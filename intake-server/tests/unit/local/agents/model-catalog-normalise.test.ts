@@ -9,7 +9,9 @@ import {
   codexModels,
   openAiModelIds,
 } from '#/agents/model-catalog/normalise.ts'
-import { guestReader } from '#/agents/model-catalog/readers.ts'
+import { guestReader, type GuestCatalog } from '#/agents/model-catalog/readers.ts'
+import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import { guestCatalogAnswer } from '#/agents/shared-vm/model-catalog.ts'
 
 function fixture(name: string) {
@@ -66,13 +68,52 @@ test("the CLI's offline alias list is refused, so the last good list stays", () 
   refusedAs(() => claudeCliModels(claudeOffline.models), 'unavailable')
 })
 
+const VERSION_A = 'a1'.repeat(16)
+const EPOCH = '5e'.repeat(16)
+
+/**
+ * A guest whose `list` names `defaultVersion` (null: none) and whose catalogue answers `read`.
+ * `asked` records each catalogue request's version, and `commands` each command sent.
+ */
+function fakeGuest(
+  read: (versionId: string) => BridgeCatalogAnswer,
+  defaultVersion: string | null = VERSION_A,
+  listAnswer?: BridgeCommandAnswer,
+) {
+  const asked: string[] = []
+  const commands: CredentialCommand[] = []
+  const catalog: GuestCatalog = {
+    async modelCatalog(_provider, versionId) {
+      asked.push(versionId)
+      return read(versionId)
+    },
+    async credentialCommand(command) {
+      commands.push(command)
+      if (listAnswer) {
+        return listAnswer
+      }
+      const fact = { version_id: defaultVersion, epoch: EPOCH, generation: 3 }
+      if (command.provider === 'claude') {
+        return {
+          provider: 'claude',
+          outcome: 'versions',
+          kind: 'token',
+          default: fact,
+          versions: [],
+        }
+      }
+      return { provider: 'codex', outcome: 'versions', kind: 'signin', default: fact, versions: [] }
+    },
+  }
+  return { catalog, asked, commands }
+}
+
 function guestClaude(raw: unknown) {
-  return guestReader(async (_provider, kind) => {
-    if (kind === 'generation') {
-      return { kind: 'generation', generation: 'rev-a' }
-    }
-    return { kind: 'read', read: { generation: 'rev-a', cliVersion: '2.1.319', raw } }
-  }, 'claude')
+  const guest = fakeGuest((versionId) => ({
+    kind: 'read',
+    read: { versionId, source: 'cli', cliVersion: '2.1.319', raw },
+  }))
+  return guestReader(guest.catalog, 'claude')
 }
 
 test('an invalid alias folded behind a valid one still makes the reply malformed', async () => {
@@ -120,11 +161,35 @@ test('only the worker finds a list not listed: a guest failure saying so is refu
   assert.throws(() => guestCatalogAnswer({ model_catalog_failure: 'not_listed' }), {
     message: 'invalid_model_catalog',
   })
-  const reader = guestReader(async () => ({ kind: 'failure', failure: 'not_listed' }), 'codex')
+  const guest = fakeGuest(() => ({ kind: 'failure', failure: 'not_listed' }))
+  const reader = guestReader(guest.catalog, 'codex')
   const malformed = (error: unknown) =>
     error instanceof CatalogReadError && error.code === 'malformed'
   await assert.rejects(reader.read(AbortSignal.timeout(5_000)), malformed)
-  await assert.rejects(reader.generation(AbortSignal.timeout(5_000)), malformed)
+})
+
+test('a version 2 catalogue answer names its version and source, with exact keys', () => {
+  const read = { version_id: VERSION_A, source: 'api', cli_version: null, raw: [] }
+  assert.deepEqual(guestCatalogAnswer({ model_catalog: read }), {
+    kind: 'read',
+    read: { versionId: VERSION_A, source: 'api', cliVersion: null, raw: [] },
+  })
+  const refused = [
+    // A version 1 answer, which names a generation.
+    { generation: 'rev-a', cli_version: null, raw: [] },
+    { ...read, version_id: 'rev-a' },
+    { ...read, source: 'host' },
+    { ...read, extra: true },
+    { version_id: VERSION_A, cli_version: null, raw: [] },
+  ]
+  for (const answer of refused) {
+    assert.throws(() => guestCatalogAnswer({ model_catalog: answer }), {
+      message: 'invalid_model_catalog',
+    })
+  }
+  assert.throws(() => guestCatalogAnswer({ model_catalog_generation: VERSION_A }), {
+    message: 'invalid_model_catalog',
+  })
 })
 
 test('an invalid alias-only reply is malformed, not the setup-token state', async () => {
@@ -150,22 +215,92 @@ test('a guest Claude reply with no usable entry stays unavailable, not the setup
 
 test('a guest Claude read answering only aliases lists no models for its setup token', async () => {
   // The guest signs Claude in with a setup token, which 2.1.319 answers with its aliases only.
-  const reader = guestReader(async (_provider, kind) => {
-    if (kind === 'generation') {
-      return { kind: 'generation', generation: 'rev-a' }
-    }
-    return {
-      kind: 'read',
-      read: { generation: 'rev-a', cliVersion: '2.1.319', raw: claudeOffline.models },
-    }
-  }, 'claude')
-  const read = await reader.read(AbortSignal.timeout(5_000))
+  const read = await guestClaude(claudeOffline.models).read(AbortSignal.timeout(5_000))
   assert.deepEqual(read, {
-    generation: 'rev-a',
+    generation: VERSION_A,
     cliVersion: '2.1.319',
+    source: 'cli',
     models: [],
     notListed: true,
   })
+})
+
+test('a guest read is bound to the default version, and its generation is that version', async () => {
+  const page = {
+    data: [
+      { id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6' },
+    ],
+    has_more: false,
+    last_id: 'claude-sonnet-4-6',
+  }
+  const guest = fakeGuest((versionId) => ({
+    kind: 'read',
+    read: { versionId, source: 'api', cliVersion: null, raw: [page] },
+  }))
+  const reader = guestReader(guest.catalog, 'claude')
+  const read = await reader.read(AbortSignal.timeout(5_000))
+  assert.deepEqual(guest.commands, [{ provider: 'claude', action: 'list', kind: 'token' }])
+  assert.deepEqual(guest.asked, [VERSION_A])
+  // An `api` answer goes through the models-endpoint normaliser and keeps its own source.
+  assert.deepEqual(read, {
+    generation: VERSION_A,
+    cliVersion: null,
+    source: 'api',
+    models: claudeApiModels([page]),
+  })
+  assert.equal(await reader.generation(AbortSignal.timeout(5_000)), VERSION_A)
+
+  // Codex asks for its sign-in kind's default.
+  const codex = fakeGuest((versionId) => ({
+    kind: 'read',
+    read: { versionId, source: 'cli', cliVersion: '0.166.0', raw: [codexLive] },
+  }))
+  const codexRead = await guestReader(codex.catalog, 'codex').read(AbortSignal.timeout(5_000))
+  assert.deepEqual(codex.commands, [{ provider: 'codex', action: 'list', kind: 'signin' }])
+  assert.equal(codexRead.generation, VERSION_A)
+  assert.equal(codexRead.source, 'cli')
+  assert.deepEqual(codexRead.models, codexModels([codexLive]))
+  // Codex has no models-endpoint list: an `api` answer for it is refused.
+  const codexApi = fakeGuest((versionId) => ({
+    kind: 'read',
+    read: { versionId, source: 'api', cliVersion: null, raw: [page] },
+  }))
+  await assert.rejects(
+    guestReader(codexApi.catalog, 'codex').read(AbortSignal.timeout(5_000)),
+    (error) => error instanceof CatalogReadError && error.code === 'malformed',
+  )
+})
+
+test('with no default a guest read is signed out and asks the catalogue for nothing', async () => {
+  const guest = fakeGuest(() => assert.fail('no catalogue request'), null)
+  const reader = guestReader(guest.catalog, 'claude')
+  await assert.rejects(
+    reader.read(AbortSignal.timeout(5_000)),
+    (error) => error instanceof CatalogReadError && error.code === 'signed_out',
+  )
+  assert.deepEqual(guest.asked, [])
+  // A sign-out is a generation of its own, so the list read before it is marked stale.
+  assert.equal(await reader.generation(AbortSignal.timeout(5_000)), 'signed-out')
+})
+
+test("a guest list that can't name the default fails the read, as the reason it gives", async () => {
+  const cases: [BridgeCommandAnswer, string][] = [
+    [{ provider: 'claude', outcome: 'guest_outdated' }, 'guest_outdated'],
+    [{ provider: 'claude', outcome: 'vm_unreachable' }, 'vm_unreachable'],
+    [{ provider: 'claude', outcome: 'timeout' }, 'timeout'],
+    [{ provider: 'claude', outcome: 'busy' }, 'unavailable'],
+    [{ provider: 'claude', outcome: 'service_unavailable' }, 'unavailable'],
+    [{ provider: 'claude', outcome: 'lost' }, 'unavailable'],
+  ]
+  for (const [answer, code] of cases) {
+    const guest = fakeGuest(() => assert.fail('no catalogue request'), VERSION_A, answer)
+    const reader = guestReader(guest.catalog, 'claude')
+    const failed = (error: unknown) => error instanceof CatalogReadError && error.code === code
+    await assert.rejects(reader.read(AbortSignal.timeout(5_000)), failed, answer.outcome)
+    await assert.rejects(reader.generation(AbortSignal.timeout(5_000)), failed, answer.outcome)
+    assert.deepEqual(guest.asked, [])
+  }
 })
 
 test('IDs the model ID check refuses fold into their resolved model or are left out', () => {

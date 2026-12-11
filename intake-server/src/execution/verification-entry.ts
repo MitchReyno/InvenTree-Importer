@@ -24,19 +24,34 @@ async function readOnly(): Promise<never> {
   throw new Error('verification_is_read_only')
 }
 
-/** The transport's reads only; every send refuses before any request. */
+/**
+ * The transport methods verification may call. `scanOwnKey` posts to `/api/barcode/`, which
+ * stores nothing on InvenTree 1.5.0 (barcode history is off), and is a `/4` link's read-back.
+ */
+const VERIFICATION_READS: ReadonlySet<string> = new Set([
+  'currentUser',
+  'currentUserRoles',
+  'list',
+  'matchList',
+  'probe',
+  'read',
+  'readAttachment',
+  'readPartAttachmentFile',
+  'readPartAttachmentMetadata',
+  'readPartImageFile',
+  'readSupported',
+  'scanOwnKey',
+  'serverVersion',
+  'verifyCandidate',
+])
+
+/** The transport's reads only; every other method, including any added later, refuses. */
 export function readOnlyTransport(transport: Transport): Transport {
-  return Object.freeze({
-    ...transport,
-    sendStock: readOnly,
-    sendPartAttachment: readOnly,
-    sendCompanyWithImage: readOnly,
-    sendPartImage: readOnly,
-    sendDatasheet: readOnly,
-    sendParameterFill: readOnly,
-    sendSupported: readOnly,
-    sendAttachment: readOnly,
-  })
+  const methods = Object.entries(transport).map(([name, method]) => [
+    name,
+    VERIFICATION_READS.has(name) ? method : readOnly,
+  ])
+  return Object.freeze(Object.fromEntries(methods) as Transport)
 }
 
 /** Stands in for the writer's claim, connection and witness, none of which verification holds. */

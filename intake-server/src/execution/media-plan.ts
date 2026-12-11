@@ -237,6 +237,9 @@ export function encodeExecutablePlan(plan: ExecutablePlan) {
   return { bytes, digest }
 }
 
+/** The attachments the owned media journal sends; `/4` sends its own as `stock_attachment` effects. */
 export function attachmentOperations(plan: ExecutablePlan): readonly AttachmentOperation[] {
-  return plan.version === 'bench-stock-plan/1' ? [] : plan.attachments
+  return plan.version === 'bench-stock-plan/1' || plan.version === 'bench-effects-plan/4'
+    ? []
+    : plan.attachments
 }
