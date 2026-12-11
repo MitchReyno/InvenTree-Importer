@@ -509,6 +509,40 @@ test('without a database, a write is refused once bootstrap reports setup requir
   intake.check()
 })
 
+test('a bootstrap released after a restart cannot change the CSRF token of the server that replaced it', async () => {
+  const intake = fakeIntake({ phase: 'no_database', check: 'manual' })
+
+  let release: (value: never) => void = () => undefined
+
+  intake.on('GET /api/v1/bootstrap', () => new Promise((resolve) => (release = resolve)))
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+
+  const stale = intake.fetch(`${origin}/api/v1/bootstrap`)
+  await vi.waitFor(() => expect(intake.requests).toHaveLength(1))
+  intake.setPhase('no_database')
+  release(
+    bootstrapReply({ status: 'setup_required', csrf_token: null }, { database: false }) as never,
+  )
+  await stale
+
+  const write = await intake.fetch(EDIT, {
+    ...editBody,
+    headers: { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) },
+  })
+  expect(write.status).toBe(404)
+  intake.check()
+})
+
+test('an update-required mark with an empty value still fails the check', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () =>
+    fail(409, 'revision_conflict', 'refresh', 'Changed.', { [UPDATE_REQUIRED_HEADER]: '' }),
+  )
+
+  await intake.fetch(EDIT, editBody).catch(() => undefined)
+  expect(() => intake.check()).toThrow(/update_required needs updateRequired\(\) on a write/)
+})
+
 test('a header given twice in different case fails the check', async () => {
   const intake = fakeIntake({ check: 'manual' })
   intake.on('POST /api/v1/batches/{id}/edits', () => ({

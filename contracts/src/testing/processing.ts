@@ -200,6 +200,14 @@ export function nextProcessing(
   if (queued && step.events === 0) {
     throw new Error(`processing_step_events: job ${queued.id} was queued without an event`)
   }
+  // A new attempt on a job raises its revision and commits an event (`session-replacement.ts`).
+  const attempts = new Map(before.jobs.map((job) => [job.id, job.attempt_id]))
+  const replaced = after.jobs.find(
+    (job) => attempts.has(job.id) && attempts.get(job.id) !== job.attempt_id && !jobs[job.id],
+  )
+  if (replaced) {
+    throw new Error(`processing_step_attempt_unraised: job ${replaced.id} changed attempt`)
+  }
   const read = checked('ProcessingSnapshot', after)
   const shape = jobsProblem(read.jobs)
   if (shape) {

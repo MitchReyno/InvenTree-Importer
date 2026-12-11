@@ -6,6 +6,7 @@ import {
   projectRecords,
   validate,
   type CaptureSnapshotDto,
+  type ProcessingSnapshotDto,
   type ProcessingJobDto,
 } from '../../../src/index.ts'
 import {
@@ -358,6 +359,21 @@ test('a Capture step compares content, not key order, and a new observation need
     /capture_step_observation_unpublished/,
   )
   assert.doesNotThrow(() => nextCapture(lots, { events: 1 }, observe))
+  // Each inventory observation publishes its own event.
+  const second = { ...observation, id: testId('b', 2), pk: '8' }
+  const observeTwo = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
+    ...read,
+    observations: [...read.observations, observation, second] as CaptureSnapshotDto['observations'],
+  })
+  assert.throws(() => nextCapture(lots, { events: 1 }, observeTwo), /2 observations need 2 events/)
+  assert.doesNotThrow(() => nextCapture(lots, { events: 2 }, observeTwo))
+  // An evidence observation is a revisioned edit, so it needs a batch raise; the rename test is the
+  // raised control for the same content rule.
+  const evidence = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
+    ...read,
+    evidence_observations: [{ id: testId('e', 1) }] as CaptureSnapshotDto['evidence_observations'],
+  })
+  assert.throws(() => nextCapture(lots, { events: 1 }, evidence), /capture_step_edit_unraised/)
 })
 
 test('a Processing read refuses an unclaimed job with attempt fields, and a live attempt once archived', () => {
@@ -392,6 +408,33 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
     () => processingSnapshot(archived, { jobs: [processingJob({ can_cancel: false })] }),
     /is queued on an archived batch, not superseded/,
   )
+})
+
+test('a new attempt on a job raises the job under an event', () => {
+  const lots = twoLots()
+  const failed = processingSnapshot(lots, {
+    jobs: [processingJob({ state: 'failed', can_cancel: false })],
+  })
+  const retry = (read: ProcessingSnapshotDto): ProcessingSnapshotDto => ({
+    ...read,
+    jobs: read.jobs.map((job) => ({
+      ...job,
+      state: 'queued' as const,
+      attempt_id: testId('3', 9),
+      attempt_number: '2',
+      can_cancel: true,
+    })),
+  })
+  assert.throws(
+    () => nextProcessing(failed, { events: 0 }, retry),
+    /processing_step_attempt_unraised/,
+  )
+  assert.throws(
+    () => nextProcessing(failed, { events: 1 }, retry),
+    /processing_step_attempt_unraised/,
+  )
+  const replaced = nextProcessing(failed, { events: 1, jobs: { [TEST_IDS.job]: 1 } }, retry)
+  assert.equal(replaced.jobs[0].attempt_id, testId('3', 9))
 })
 
 test('a step owns revisions and the cursor: a change that sets one, or a step naming an unknown subject, throws', () => {

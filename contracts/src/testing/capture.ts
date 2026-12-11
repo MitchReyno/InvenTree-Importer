@@ -109,8 +109,8 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
   })
 }
 
-/** Fields an edit's content leaves out: the counters, and observations, which raise no revision. */
-const UNREVISIONED = new Set(['revision', 'cursor', 'observations', 'evidence_observations'])
+/** Fields an edit's content leaves out: the counters, and inventory observations, which raise no revision. */
+const UNREVISIONED = new Set(['revision', 'cursor', 'observations'])
 
 /** The read without its counters and observations: what only a revisioned edit changes. */
 function contentOf(read: CaptureSnapshotDto): string {
@@ -221,10 +221,14 @@ export function nextCapture(
   if (!step.batch && contentOf(after) !== contentOf(before)) {
     throw new Error('capture_step_edit_unraised: an edit to the batch needs a batch raise')
   }
-  // Recording an observation appends `capture_observation` in the same transaction (`observe`).
+  // Each inventory observation appends its own `capture_observation` (`observe`); an evidence
+  // observation is a revisioned edit (`evidence-observations.ts`, then `locked.finish`).
   const seen = new Set(before.observations.map((each) => each.id))
-  if (step.events === 0 && after.observations.some((each) => !seen.has(each.id))) {
-    throw new Error('capture_step_observation_unpublished: a new observation needs an event')
+  const added = after.observations.filter((each) => !seen.has(each.id)).length
+  if (step.events < added) {
+    throw new Error(
+      `capture_step_observation_unpublished: ${added} observations need ${added} events`,
+    )
   }
   // A note written by the step shares its transaction's `now()` with `updated_at` (`note` and the
   // revision update in `capture/repository.ts`).

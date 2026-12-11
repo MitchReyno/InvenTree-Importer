@@ -1892,3 +1892,30 @@ Removing each of the six new checks failed a test.
 - **The fake.** Its only consumer is `fake-intake.test.ts`, with 36 passing.
 - **`jobsProblem`.** It is new and exported. Readers: `processingProblem`, `nextProcessing` and the tests. The ProcessingSessionRows jobs are all claimed, with attempts, and pass.
 - **`contentOf` and the observation rule.** The `nextCapture` callers are the four frontend files, the builder tests and PG parity.
+
+### PR-E round 10 (2026-12-12, GPT-6.2 Sol, reviewed `b0928f69e`)
+
+Four blocking findings, each in a claimed rule. All are fixed here.
+
+- **#1, a stale bootstrap after a restart.** The CSRF token now belongs to the server generation that received the request. A bootstrap answered after `setPhase` changes only its own server's token. The regression test releases the old bootstrap last.
+- **#2, an empty update-required mark.** The fake checks whether the header is present, not whether its value is truthy. An empty value is refused.
+- **#3, a new attempt on an existing job.** A changed `attempt_id` needs that job's raise, and so an event (`session-replacement.ts`). A raised replacement is the control.
+- **#4, observations.**
+  - Each new inventory observation needs its own event (`observe` appends one per insert).
+  - Evidence observations are content again, so they need a batch raise (`locked.finish`).
+
+Removing each of the five rules failed a test.
+
+**Stopping rule (my decision).** Round 11 is the last round on this class. Anything it finds in the step counter rules, or in the fake's header and phase edge cases, ships as a Low known issue. The tooling has no consumers until task 7, and task 7 owns the limit list. A finding outside that class is still judged on its own.
+
+### PR-E adversarial pass before round 11
+
+- **Events covering several things at once.** A step with more events than observations (an observation plus an edit) is allowed. A replacement plus a queue in one step needs both rules; the counts are minimums.
+- **A job whose attempt goes from claimed to unclaimed.** `jobsProblem` refuses the attempt fields. With an attempt change and no raise, the new rule also refuses it.
+- **A generation captured at `fetch` while a later phase is current.** Its writes use their own server's token, as the real old server's would.
+- **Mark `1` on an `update_required` refusal.** Unchanged; it passes.
+
+### PR-E impact check before round 11
+
+- **The fake's `Generation` gains `csrf`.** It is set in `generationOf` and in the no-database bootstrap path for the request's own server, and read in `writeGuard`. There are no other readers.
+- **`nextProcessing` and `nextCapture`.** Callers found by searching for each name: the four frontend files, the builder tests and PG parity.

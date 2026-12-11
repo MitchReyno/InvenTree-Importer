@@ -105,14 +105,14 @@ function updateRequiredProblem(
   reply: Reply,
   extra: Record<string, string>,
 ) {
-  const mark = extra[UPDATE_REQUIRED_HEADER]
+  const marked = UPDATE_REQUIRED_HEADER in extra
   const body = reply.body as { code?: string; recovery?: string } | undefined
   const refused = body?.code === 'update_required'
-  if (!mark && !refused) {
+  if (!marked && !refused) {
     return undefined
   }
   const shaped =
-    mark === '1' &&
+    extra[UPDATE_REQUIRED_HEADER] === '1' &&
     refused &&
     reply.status === 409 &&
     body?.recovery === 'refresh' &&
@@ -273,21 +273,23 @@ export interface FakeIntake {
 export function fakeIntake(
   options: { phase?: FakePhase; history?: string; check?: 'on_finish' | 'manual' } = {},
 ): FakeIntake {
-  type Generation = { phase: FakePhase; history: string | null }
+  // One server's life: its history, and the CSRF token it issued at start (`api/server.ts`), which
+  // its no-database bootstrap may withdraw by reporting setup required.
+  type Generation = { phase: FakePhase; history: string | null; csrf: string | null }
 
   const generationOf = (phase: FakePhase, history: string = TEST_IDS.history): Generation => ({
     phase,
     history: phase === 'no_database' ? null : history,
+    csrf: defaultCsrf,
   })
 
+  const defaultCsrf = bootstrapReply({}, { database: false }).csrf_token
   let generation = generationOf(options.phase ?? 'online', options.history)
   const routes: Route[] = []
   const requests: FakeRequest[] = []
   const raws: string[] = []
   const problems: string[] = []
   // The CSRF token in the last bootstrap served without a database; a restart issues a new one.
-  const defaultCsrf = bootstrapReply({}, { database: false }).csrf_token
-  let issuedCsrf: string | null = defaultCsrf
   const inFlight = new Set<string>()
   const abandoned = new Set<string>()
   let sent = 0
@@ -309,12 +311,12 @@ export function fakeIntake(
    * replay (the `onRequest` hook in `intake-server/src/api/server.ts`). Origin and Host are not
    * modelled.
    */
-  const writeGuard = (request: FakeRequest): Reply | undefined => {
+  const writeGuard = (request: FakeRequest, server: Generation): Reply | undefined => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       return undefined
     }
     const token = request.headers.get('x-intake-csrf')
-    if (issuedCsrf === null || token !== issuedCsrf) {
+    if (server.csrf === null || token !== server.csrf) {
       return fail(403, 'access_denied', 'none', 'Development command authorization refused.')
     }
     const exempt =
@@ -326,7 +328,11 @@ export function fakeIntake(
     return undefined
   }
 
-  const answer = async (request: FakeRequest, route: Route | undefined): Promise<Reply> => {
+  const answer = async (
+    request: FakeRequest,
+    route: Route | undefined,
+    server: Generation,
+  ): Promise<Reply> => {
     const label = `${request.method} ${request.template ?? request.path}`
 
     const handle = async (handler: Handler): Promise<Answer> => {
@@ -360,7 +366,7 @@ export function fakeIntake(
       if (!setup && !route) {
         problems.push(`unrouted with no database: ${request.method} ${request.path}`)
       }
-      const guarded = writeGuard(request)
+      const guarded = writeGuard(request, server)
       if (guarded) {
         return guarded
       }
@@ -407,7 +413,8 @@ export function fakeIntake(
 
   const serve = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     // The server that receives the request answers it, whatever happens after this point.
-    const { history } = generation
+    const server = generation
+    const { history } = server
     const url = new URL(input instanceof Request ? input.url : String(input))
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const template = templateOf(method, url.pathname)
@@ -438,7 +445,7 @@ export function fakeIntake(
       }
     }
 
-    const reply = await answer(request, route)
+    const reply = await answer(request, route, server)
     const label = `${method} ${template ?? url.pathname} ${reply.status}`
 
     const refuse = (problem: string): never => {
@@ -496,7 +503,7 @@ export function fakeIntake(
           refuse(`Bootstrap ${impossible}`)
         }
         if (request.history === null) {
-          issuedCsrf = (reply.body as BootstrapDto).csrf_token
+          server.csrf = (reply.body as BootstrapDto).csrf_token
         }
       }
     }
@@ -550,7 +557,6 @@ export function fakeIntake(
     },
     setPhase(next, change = {}) {
       generation = generationOf(next, change.history)
-      issuedCsrf = defaultCsrf
     },
     requests,
     raws,
