@@ -414,6 +414,19 @@ test('a row an older writer stored, heavy in newlines and control characters, re
   assert.equal(read.stderr, stderr)
 })
 
+test("an older guest's full 64 KiB of NUL stderr reads whole", async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 1)
+  // The older stderr limit exactly, as UTF-8; escaped, it is the 384 KiB stored limit exactly.
+  const stderr = '\u0000'.repeat(64 * 1024)
+  await store(fixture, attempt, 1, { capture: JSON.stringify({ stdout: 'printed', stderr }) })
+
+  const read = await turn(fixture, attempt, '1')
+
+  assert.ok(read.available)
+  assert.equal(read.stderr, stderr)
+})
+
 test('the cutoff is 14 days of elapsed time', async (t) => {
   const fixture = await fixtureFor(t)
   const attempt = await attemptWithTurns(fixture, 2)

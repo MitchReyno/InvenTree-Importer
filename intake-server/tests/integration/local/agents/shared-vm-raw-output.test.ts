@@ -340,6 +340,38 @@ test('a frame read after the wait is late, though it beat an overdue timer', asy
   await closes(reader)
 })
 
+test('a record whose check ends after the wait is late', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: capture() }))
+  let time = 1_000
+  // `readTrailer` reads the route only after the record passes its check: a slow check.
+  const route = {
+    provider: 'claude',
+    get authentication() {
+      time = 1_600
+      return 'subscription' as const
+    },
+  } as const
+  const events = await dropEvents(async () => {
+    assert.equal(
+      await awaitTrailer({
+        frames,
+        socket: reader,
+        route,
+        hop: 'final',
+        cutoff: 60_000,
+        now: () => time,
+      }),
+      undefined,
+    )
+  })
+  assert.deepEqual(
+    events.map((event) => event.reason),
+    ['late'],
+  )
+  await closes(reader)
+})
+
 test("a received cutoff counts from the command's arrival", () => {
   assert.equal(
     receivedCutoff({ cutoff_ms: 5_000 }, () => 1_000),

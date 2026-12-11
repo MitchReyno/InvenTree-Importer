@@ -45,6 +45,23 @@ The first version of `checkedLines` took a line from the iterator before asking 
   - `shared-vm-raw-output.test.ts`: the 512 KiB plain record fails (`trailerBytes` drops it); the control-character record at every limit passes, under 4 MiB and read within the 500 ms wait (it is also an older build's worst case).
   - Commit `66611cb87` (the RED tests) was made without the impact hook, which is not installed in this worktree. The pass was made by hand afterwards: test placement check ok; eslint clean on the unit test file; `raw-output.test.ts` is already on the test budget allow list (#643); nothing outside tests reads the new helpers.
   - PG files, run alone with the handover's `run-pg-file.sh`: the control-character record at every limit is refused by today's 768 KiB `CAPTURE_MAX_BYTES` (it replaces the old 200 KiB "too large when escaped" case, which the new limits store); the older writer's newline and control-character row reads whole; 53 others pass.
+- Task 1.6 on `b1409722b` (the final measure and check order), same harness and machine as task 1.2, 6 runs each:
+
+  | Case | Finalize, median (max) ms |
+  | --- | --- |
+  | Claude, small | 227.6 (242.8) |
+  | Claude, mixed | 145.2 (151.4) |
+  | Codex, small | 263.7 (271.2) |
+  | Codex, mixed | 155.4 (157.4) |
+
+  No case came back `incomplete`. The three-hop Claude VM path: 239.8 (250.2) ms from the worker's terminal frame to the coordinator's acceptance, with the full record (512 KiB stored in the tail) accepted and complete, against 263 ms for today's build. The gate is met. The harness's own check moved from `bytes_kept` to the stored size, since escaped JSON now keeps fewer UTF-8 bytes than the stored budget.
+- Task 1.7: on `b1409722b`, `pnpm test:intake` passed (contracts 349, media-decoder 114, intake 1,627); `pnpm lint:readability` and `pnpm typecheck:intake` clean. Run alone: `raw-output-reads.test.ts` and `raw-output-storage.test.ts` (54 passed, then 17 with the case below), `tests/system/process/agents/shared-vm-raw-output.test.ts` (1 passed). `shared-vm-raw-output-vm.test.ts` needs real VM turns and was not run (capture-agent-raw-output task 7.7 waits for Mitch). `pnpm test:known-issues` passed.
+- Task 1.8, PR-A's matrix rows against the tests as written:
+  - "A long turn", "A first line larger than the head", "Escaped text is counted as stored" (asserts its own premise: printed fits, stored overflows), "Stdout that spends the work budget" and "A record at every limit": fixture and single expected result as the row says.
+  - "An oversized frame at the start": the fixture is 1.5 MiB of plain bytes rather than an image echo. What decides the row is only that the line is over the step limit, which the live head counts as its marker without parsing it, so the kind doesn't matter.
+  - "Guest and coordinator with different budgets": the test asserts the new coordinator keeps both records. That an older coordinator drops the 512 KiB one is the merged invalid-trailer behaviour, already tested, so it is not repeated.
+  - Round 7 item 2: the limits are on the escaped text without quotes (`storedTextBytes`); `jsonStringBytes` adds the 2 for storage's serialized size. An older guest's full 64 KiB of NUL stderr now reads whole through the real read path (new PG case); the control-character trailer case covers receipt.
+  - Round 7 item 3: `awaitTrailer` checked the deadline before validating the record but not after, so a check that ended past the wait kept the record. It now checks again after validation and drops the record as late; new controlled-clock case "a record whose check ends after the wait is late", which failed before the fix.
 
 ## Plan review
 
