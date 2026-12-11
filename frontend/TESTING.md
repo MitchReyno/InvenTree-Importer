@@ -38,6 +38,7 @@ CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `componen
 - `src/test/viewport.ts` stubs a phone viewport and `IntersectionObserver`.
 - `src/test/pan-zoom-library.tsx` stands in for `react-zoom-pan-pinch` (`vi.mock`), each behaviour citing the library's source; a test drives its frames and gestures. Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `components/ui/PanZoomStage.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
+- The seeded sequence tests (the write gate, sign-in, the personal Claude credential, media upload and retained commands) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
 
 ## Rules
 

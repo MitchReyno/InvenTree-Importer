@@ -9,6 +9,7 @@ import { Writable } from 'node:stream'
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output.ts'
 import { AgentChild as ParentAgentChild } from '../../../support/parent-agent-child.ts'
+import { executedTuples, runs } from '@invimport/test-kit'
 
 /**
  * The lifecycle machine against the parent's `AgentChild`, kept verbatim in
@@ -25,8 +26,10 @@ import { AgentChild as ParentAgentChild } from '../../../support/parent-agent-ch
 
 // The seed searches: how many scripts at the small limits and at the production limits, and from
 // which seed.
-const SEEDS = Number(process.env.CHILD_DIFFERENTIAL_SEEDS ?? 600)
-const PRODUCTION_SEEDS = Number(process.env.CHILD_DIFFERENTIAL_PRODUCTION_SEEDS ?? 30)
+const SEEDS = Number(process.env.CHILD_DIFFERENTIAL_SEEDS ?? runs('intake/child-differential'))
+const PRODUCTION_SEEDS = Number(
+  process.env.CHILD_DIFFERENTIAL_PRODUCTION_SEEDS ?? runs('intake/child-differential-production'),
+)
 const FIRST_SEED = Number(process.env.CHILD_DIFFERENTIAL_FIRST_SEED ?? 1)
 // Off to look past a difference that needs a tap acting from inside itself, for the next one.
 const TAP_ACTIONS = process.env.CHILD_DIFFERENTIAL_TAP_ACTIONS !== '0'
@@ -930,25 +933,36 @@ async function search(
   limits: ChildLimits,
   chunks: Chunks,
   length: number,
+  executed: ReturnType<typeof executedTuples>,
 ) {
   const mismatches: string[] = []
   const reached = new Map<string, number>()
-  for (let seed = FIRST_SEED; seed < FIRST_SEED + seeds; seed += 1) {
-    const plan = script(seed, chunks, length)
-    const parent = await traced(t, ParentAgentChild as unknown as Construct, plan, limits, chunks)
-    const machine = await traced(t, AgentChild, plan, limits, chunks)
-    for (const name of parent.reached) {
-      reached.set(name, (reached.get(name) ?? 0) + 1)
-    }
-    const difference = firstDifference(parent.trace, machine.trace)
-    if (difference) {
-      mismatches.push(`seed ${seed} (${plan.framing})\n${difference}`)
-      if (mismatches.length >= 3) {
-        break
+  try {
+    for (let seed = FIRST_SEED; seed < FIRST_SEED + seeds; seed += 1) {
+      executed.add(seed, length)
+      const plan = script(seed, chunks, length)
+      const parent = await traced(t, ParentAgentChild as unknown as Construct, plan, limits, chunks)
+      const machine = await traced(t, AgentChild, plan, limits, chunks)
+      for (const name of parent.reached) {
+        reached.set(name, (reached.get(name) ?? 0) + 1)
+      }
+      const difference = firstDifference(parent.trace, machine.trace)
+      if (difference) {
+        mismatches.push(`seed ${seed} (${plan.framing})\n${difference}`)
+        if (mismatches.length >= 3) {
+          break
+        }
       }
     }
+  } finally {
+    executed.report()
   }
   return { mismatches, reached }
+}
+
+/** The variant: the limits and whether taps act from inside themselves both change the scripts. */
+function variant(limits: string) {
+  return `${limits}${TAP_ACTIONS ? '' : '-no-tap-actions'}`
 }
 
 /** The orderings the small-limit search must reach, so a weaker generator fails this test. */
@@ -994,7 +1008,14 @@ const REQUIRED = [
 ]
 
 test('the lifecycle machine traces exactly as the parent child does, on seeded scripts', async (t) => {
-  const { mismatches, reached } = await search(t, SEEDS, SMALL_LIMITS, SMALL_CHUNKS, 30)
+  const { mismatches, reached } = await search(
+    t,
+    SEEDS,
+    SMALL_LIMITS,
+    SMALL_CHUNKS,
+    30,
+    executedTuples('intake/child-differential', variant('small-limits')),
+  )
   t.diagnostic(`scripts reaching each case: ${JSON.stringify(Object.fromEntries(reached))}`)
   assert.deepEqual(mismatches, [], mismatches.join('\n\n'))
   if (FIRST_SEED === 1 && SEEDS >= 600 && TAP_ACTIONS) {
@@ -1013,6 +1034,7 @@ test('the lifecycle machine traces exactly as the parent child does, at the prod
     DEFAULT_LIMITS,
     PRODUCTION_CHUNKS,
     20,
+    executedTuples('intake/child-differential-production', variant('production-limits')),
   )
   t.diagnostic(`scripts reaching each case: ${JSON.stringify(Object.fromEntries(reached))}`)
   assert.deepEqual(mismatches, [], mismatches.join('\n\n'))
@@ -1279,6 +1301,7 @@ test('the scripted process behaves as a real child does', async (t) => {
     const observed = await observeReal()
     t.diagnostic(`${name}: ${JSON.stringify(observed)}`)
     const modelled = await Promise.all(alternatives.map((run) => run()))
+    // TODO(#513): under heavy load a real trace can end in an outcome no alternative models, such as `group EPERM`.
     assert.ok(
       modelled.some((each) => JSON.stringify(each) === JSON.stringify(observed)),
       `${name}: real ${JSON.stringify(observed)}, scripted ${JSON.stringify(modelled)}`,

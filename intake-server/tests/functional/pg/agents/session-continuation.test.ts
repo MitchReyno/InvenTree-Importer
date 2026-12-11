@@ -37,6 +37,7 @@ import {
   assertAgrees,
   key,
 } from '../../../support/continuation.ts'
+import { executedTuples } from '@invimport/test-kit'
 
 /** One-lot sessions' continuations against their gates; see `../../../support/continuation.ts`. */
 type SingleCase = {
@@ -229,8 +230,10 @@ test(`the continuation of a one-lot session matches its gates (seed ${SEED}, ${C
   })
   const random = generator(SEED)
   const seen = new Map<string, number>()
+  let reached = 0
   try {
     for (let index = 0; index < CASES; index += 1) {
+      reached = index + 1
       const facts = singleCase(random)
       const label = `seed ${SEED} case ${index} ${JSON.stringify(facts)}`
       try {
@@ -243,6 +246,7 @@ test(`the continuation of a one-lot session matches its gates (seed ${SEED}, ${C
     }
     process.stdout.write(`continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
   } finally {
+    executedTuples('intake/continuation', 'one-lot').add(SEED, reached).report()
     await runner.dispose()
     await fixture.dispose()
   }

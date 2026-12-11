@@ -2,7 +2,7 @@ import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
 // Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.
 import { decoderResources } from './decoder-resources.ts'
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as httpServer } from 'node:http'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto, MediaReceiptDto } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
@@ -40,7 +41,6 @@ assert.match(image ?? '', /^sha256:[a-f0-9]{64}$/)
 const profile = process.argv[2]
 assert.ok(['original', 'shared', 'one', 'two', 'adverse'].includes(profile))
 const slots = profile === 'two' || profile === 'adverse' ? 2 : 1
-const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const p95 = (values: number[]) =>
   values.slice().sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]
 
@@ -398,7 +398,7 @@ async function run() {
     assert.equal(new Set(rows.rows.map((r) => r.version_id)).size, 12)
     const fingerprints = retained.map((receipt, i) => {
       const row = rows.rows.find((r) => r.version_id === receipt.version.id)
-      assert.equal(row?.original, hash(inputs[i % 6]))
+      assert.equal(row?.original, sha256Hex(inputs[i % 6]))
       assert.equal(row.width, i % 2 ? 1600 : 2400)
       assert.equal(row.height, i % 2 ? 2400 : 1600)
       return row.preview
@@ -411,7 +411,7 @@ async function run() {
     )
     assert.equal(published.rowCount, 36)
     for (const digest of new Set<string>(published.rows.flatMap((r) => [r.page, r.rendition])))
-      assert.equal(hash(await store.read(digest)), digest)
+      assert.equal(sha256Hex(await store.read(digest)), digest)
     const renditions = retained.map((r) =>
       published.rows.filter((x) => x.version_id === r.version.id).map((x) => x.rendition),
     )

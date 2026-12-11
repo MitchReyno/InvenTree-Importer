@@ -261,6 +261,16 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "frontend", "intake", "formatting")
         self.assert_checks(["tooling/test-placement/README.md"], "markdown")
 
+    def test_the_test_kit_selects_both_test_jobs(self):
+        for path in (
+            "test-kit/src/profile.ts",
+            "test-kit/package.json",
+            "test-kit/tests/unit/local/profile.test.ts",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        self.assert_checks(["test-kit/README.md"], "markdown")
+
     def test_placement_lint_runs_for_guard_budget_and_test_changes(self):
         for path in (
             "tooling/test-placement/check.cjs",
@@ -864,6 +874,7 @@ INTAKE_TYPECHECKS = [
     "pnpm --filter @invimport/contracts typecheck",
     "pnpm --filter @invimport/media-decoder typecheck",
     "pnpm --filter @invimport/intake-server typecheck",
+    "pnpm --filter @invimport/test-kit typecheck",
 ]
 SOURCE_AUDITS = "pnpm --filter @invimport/intake-server test:policy"
 # The source audits the static-only typecheck job must keep running.

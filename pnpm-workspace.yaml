@@ -3,6 +3,7 @@ packages:
   - contracts
   - intake-server
   - media-decoder
+  - test-kit
   - tooling/openapi-generator
 strictPeerDependencies: true
 allowBuilds:

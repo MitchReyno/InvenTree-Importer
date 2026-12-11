@@ -11,10 +11,11 @@ import {
   assertMediaViewOutputHeader,
 } from '@invimport/contracts/media'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import { decode } from '../../../src/decode.ts'
 import { MONTAGE_GEOMETRY } from '../../../src/preview.ts'
 import { renderView } from '../../../src/view.ts'
-import { fixtureBytes, NO_LIGHT, parityFixtures, recipeForCrop, sha } from '../../support/parity.ts'
+import { fixtureBytes, NO_LIGHT, parityFixtures, recipeForCrop } from '../../support/parity.ts'
 
 const DECODER_MAIN = fileURLToPath(new URL('../../../src/decoder-main.ts', import.meta.url))
 
@@ -53,7 +54,7 @@ async function runFrame(input: Buffer) {
 /** The single image after the header matches the size and digest the header gives it. */
 function assertOneImage(body: Buffer, image: { byte_size: number; digest: string }) {
   assert.equal(body.length, image.byte_size)
-  assert.equal(sha(body), image.digest)
+  assert.equal(sha256Hex(body), image.digest)
 }
 
 async function benchPage() {
@@ -61,11 +62,11 @@ async function benchPage() {
   const original = await fixtureBytes(fixtures.photo)
   const decoded = await decode({
     version: 'media-decode/1',
-    digest: sha(original),
+    digest: sha256Hex(original),
     bytes: original,
   })
   assert.equal(decoded.state, 'ready')
-  return { page: decoded.pages[0], originalDigest: sha(original) }
+  return { page: decoded.pages[0], originalDigest: sha256Hex(original) }
 }
 
 test('the entry point frames a preview of crops on two distinct pages', async () => {
@@ -99,7 +100,7 @@ test('the entry point frames a preview of crops on two distinct pages', async ()
     source_version_id: recipe.source_version_id,
     source_digest: recipe.source_digest,
     page: recipe.page,
-    digest: sha(bytes),
+    digest: sha256Hex(bytes),
     width: size.width,
     height: size.height,
     byte_size: bytes.length,
@@ -145,7 +146,7 @@ test('the entry point frames a grid and a logo match', async () => {
   const grid = await runDecoder(
     {
       version: 'media-grid/1',
-      digest: sha(page.bytes),
+      digest: sha256Hex(page.bytes),
       width: page.width,
       height: page.height,
       region: { x: 100, y: 100, width: 200, height: 100 },
@@ -162,12 +163,13 @@ test('the entry point frames a grid and a logo match', async () => {
 
   const fixtures = await parityFixtures()
   const query = await fixtureBytes(fixtures.logos[0].query)
-  const logoPage = (await decode({ version: 'media-decode/1', digest: sha(query), bytes: query }))
-    .pages[0]
+  const logoPage = (
+    await decode({ version: 'media-decode/1', digest: sha256Hex(query), bytes: query })
+  ).pages[0]
   const match = await runDecoder(
     {
       version: 'media-logo-match/1',
-      digest: sha(logoPage.bytes),
+      digest: sha256Hex(logoPage.bytes),
       width: logoPage.width,
       height: logoPage.height,
       view: {
@@ -190,7 +192,7 @@ test('a failed operation writes its header alone', async () => {
   const { header, body } = await runDecoder(
     {
       version: 'media-grid/1',
-      digest: sha(page.bytes),
+      digest: sha256Hex(page.bytes),
       width: page.width,
       height: page.height,
       region: { x: 5000, y: 0, width: 10, height: 10 },
@@ -210,7 +212,7 @@ test('a header that is not valid UTF-8 is refused, not repaired', async () => {
   const { page } = await benchPage()
   const gridHeader = (name: string) => ({
     version: 'media-grid/1',
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     region: null,
@@ -238,7 +240,7 @@ test('a header starting with a byte order mark is refused', async () => {
   const { page } = await benchPage()
   const header = {
     version: 'media-grid/1',
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     region: null,
@@ -263,7 +265,7 @@ async function litRecipe() {
   const original = await fixtureBytes(fixtures.photo)
   const decoded = await decode({
     version: 'media-decode/1',
-    digest: sha(original),
+    digest: sha256Hex(original),
     bytes: original,
   })
   assert.equal(decoded.state, 'ready')
@@ -271,7 +273,7 @@ async function litRecipe() {
   const recipe = {
     ...recipeForCrop(
       { region: [150, 160, 330, 240], quarter_turns: 1, straighten: -3.5, wb: false },
-      { width: page.width, height: page.height, digest: sha(original) },
+      { width: page.width, height: page.height, digest: sha256Hex(original) },
     ),
     light: {
       white_balance: true,
@@ -298,7 +300,7 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
   const recipe = {
     ...recipeForCrop(
       { region: [100, 100, 2500, 1700], quarter_turns: 0, straighten: 0, wb: false },
-      { width, height, digest: sha(original) },
+      { width, height, digest: sha256Hex(original) },
     ),
     light: {
       white_balance: true,
@@ -309,7 +311,7 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
   }
   const expected = await decode({
     version: 'media-decode/1',
-    digest: sha(original),
+    digest: sha256Hex(original),
     bytes: original,
     recipe,
   })
@@ -320,7 +322,7 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
     ['thumb', 'card', 'view'],
   )
   const { header, body } = await runDecoder(
-    { version: 'media-decode/1', digest: sha(original), recipe },
+    { version: 'media-decode/1', digest: sha256Hex(original), recipe },
     original,
   )
   assertMediaOutputHeader(header)
@@ -329,7 +331,7 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
   assert.equal(header.pages.length, 1)
   const [described] = header.pages
   assert.deepEqual([described.width, described.height], [2400, 1600])
-  assert.equal(described.digest, sha(expectedPage.bytes))
+  assert.equal(described.digest, sha256Hex(expectedPage.bytes))
   assert.ok(body.subarray(0, described.byte_size).equals(expectedPage.bytes))
   // The crop's renditions follow it in header order, and the last one ends the body.
   assert.deepEqual(
@@ -341,7 +343,7 @@ test('the entry point derives a recipe /2 crop through media-decode/1, with its 
     const wanted: { width: number; height: number; bytes: Buffer } = expectedPage.renditions[index]
     const end: number = offset + rendition.byte_size
     assert.deepEqual([rendition.width, rendition.height], [wanted.width, wanted.height])
-    assert.equal(rendition.digest, sha(wanted.bytes))
+    assert.equal(rendition.digest, sha256Hex(wanted.bytes))
     assert.ok(body.subarray(offset, end).equals(wanted.bytes))
     offset = end
   }
@@ -352,7 +354,7 @@ test('the entry point renders a recipe /2 view through media-view/1, with no pre
   const { page, recipe } = await litRecipe()
   const input = {
     version: 'media-view/1' as const,
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     recipe,
@@ -364,8 +366,8 @@ test('the entry point renders a recipe /2 view through media-view/1, with no pre
   assertMediaViewOutputHeader(header)
   assert.ok(header.state === 'ready')
   assert.equal(header.preview, null)
-  assert.equal(header.view.digest, sha(expected.view.bytes))
-  assert.equal(header.thumb.digest, sha(expected.thumb.bytes))
+  assert.equal(header.view.digest, sha256Hex(expected.view.bytes))
+  assert.equal(header.thumb.digest, sha256Hex(expected.thumb.bytes))
   assert.equal(body.length, header.view.byte_size + header.thumb.byte_size)
   assert.ok(body.subarray(0, header.view.byte_size).equals(expected.view.bytes))
   assert.ok(body.subarray(header.view.byte_size).equals(expected.thumb.bytes))
@@ -408,7 +410,7 @@ function previewFrame(pages: Buffer[], headerBytes: number | null) {
       source_version_id: recipes[index].source_version_id,
       source_digest: recipes[index].source_digest,
       page: recipes[index].page,
-      digest: sha(page),
+      digest: sha256Hex(page),
       width: 50,
       height: 40,
       byte_size: page.length,

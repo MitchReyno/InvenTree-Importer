@@ -787,6 +787,14 @@ test('a unit file importing process support fails before it runs', () => {
   ])
 })
 
+test('a unit file may import the test kit and its fake pool, but not its I/O export', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/pure.test.ts': `import { sha256Hex, runs } from '@invimport/test-kit'\nimport { fakePool } from '@invimport/test-kit/fake-pool'\nimport { ownedResources } from '@invimport/test-kit/owned'\nsha256Hex; runs; fakePool; ownedResources\n`,
+    'pkg/tests/unit/local/io.test.ts': `import { freePort } from '@invimport/test-kit/io'\nfreePort\n`,
+  })
+  assert.deepEqual(rules(result), ['unit-imports-effectful-support tests/unit/local/io.test.ts'])
+})
+
 test('a type-only re-export carries no capability; a value re-export does', () => {
   const result = checkFixture({
     'pkg/tests/support/fake-pool.ts': `export { type Pool } from 'pg'\nexport function fakePool() { return {} }\n`,

@@ -52,14 +52,14 @@ These counts were measured on `main` at `1f428c9f` (2026-12-11). They come from 
   | Suite | Tests | Wall-clock | Slowest |
   | --- | --- | --- | --- |
   | contracts | 292 | about 2 min | one equivalence test takes 102 s |
-  | frontend | 2,792 | about 1 m 50 s | `App.feature.test.tsx` 85 s, `AgentsSection.test.tsx` 40 s |
+  | frontend | 2,792 | about 1 m 50 s | `App.test.tsx` (now `App.feature.test.tsx`) 85 s, `AgentsSection.test.tsx` 40 s |
   | intake-server fast tier | 1,299 | – | single tests of 18–24 s |
 
   The intake-server's 18–24 s tests are seeded sequence and process tests.
 - **Size and churn.**
   - intake-server has 134k lines of test support against 98k of source. In the last 60 intake-server and frontend commits, test lines added were 2.1 times source lines added.
   - The test files edited most often since September are feature suites: `AgentSessions.test.tsx` (21 commits), `HeaderStatus.test.tsx` (20), `RecordsStage.test.tsx` (18) and `ProcessingOverview.test.tsx` (16).
-  - `synthetic-lead.test.ts` is 5,618 lines with 133 tests and about 220 local helpers. `App.feature.test.tsx` is 4,323 lines with 17 separate `fetch` stubs.
+  - `synthetic-lead.test.ts` is 5,618 lines with 133 tests and about 220 local helpers. `App.test.tsx` (now `App.feature.test.tsx`) was 4,323 lines with 17 separate `fetch` stubs.
 - **Duplicated infrastructure.**
   - The seeded generator (mulberry32) is copied 7 times, each copy with its own environment knobs and seed counts.
   - `synthetic-lead.test.ts:5118` lets `SEQUENCE_SEED` override the seed count, so `SEQUENCE_SEEDS` is ignored whenever it is set.

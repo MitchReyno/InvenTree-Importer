@@ -99,6 +99,9 @@ jobs:
       - name: Typecheck server
         if: ${{ inputs.intake-static && !inputs.intake }}
         run: pnpm --filter @invimport/intake-server typecheck
+      - name: Typecheck test kit
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/test-kit typecheck
       # Fast tests that read server source as text; the Test job runs them for code changes.
       - name: Source audits
         if: ${{ inputs.intake-static && !inputs.intake }}

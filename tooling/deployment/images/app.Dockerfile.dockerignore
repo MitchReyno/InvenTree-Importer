@@ -34,6 +34,10 @@
 !frontend/scripts/**
 !frontend/src/
 !frontend/src/**
+!test-kit/
+!test-kit/package.json
+!test-kit/src/
+!test-kit/src/**
 !tooling/
 !tooling/openapi-generator/
 !tooling/openapi-generator/package.json

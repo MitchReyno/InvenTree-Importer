@@ -39,6 +39,7 @@ function fixture(t, { impactGate = false } = {}) {
     'intake-server/tsconfig.json',
     'contracts/tsconfig.json',
     'media-decoder/tsconfig.json',
+    'test-kit/tsconfig.json',
   ]) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true })
     cpSync(join(root, file), join(cwd, file))
@@ -251,6 +252,7 @@ test('shared readability hook rejects missing separation without rewriting or st
   write('intake-server/src/probe.ts', 'export const value = 1\n')
   write('contracts/src/probe.ts', 'export const value = 1\n')
   write('media-decoder/src/probe.ts', 'export const value = 1\n')
+  write('test-kit/src/probe.ts', 'export const value = 1\n')
   const preserved = 'export const exactProtocol = {\n'
   write('intake-server/src/fixtures/protocol.ts', preserved)
   write('contracts/src/generated/protocol.ts', preserved)

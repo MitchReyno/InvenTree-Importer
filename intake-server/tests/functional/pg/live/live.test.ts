@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import WebSocket from 'ws'
 import type { PoolClient } from 'pg'
+import { until } from '@invimport/test-kit/io'
 import {
   LIVE_PROTOCOL,
   LIVE_REPLAY_WINDOW,
@@ -12,7 +13,6 @@ import {
   type LiveFrameDto,
 } from '@invimport/contracts'
 import { manualFixture } from '../../../support/manual.ts'
-import { until } from '../../../support/manual-process.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { liveProjection } from '#/live/projection.ts'
 import { isEventKind } from '#/live/topics.ts'
@@ -101,6 +101,7 @@ test('actual WebSocket publishes committed edits, reconnects from retained curso
     socket = first.socket
     first.subscribe()
     await until(
+      'first peer ready frame',
       async () => first.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
     )
@@ -112,6 +113,7 @@ test('actual WebSocket publishes committed edits, reconnects from retained curso
     })
     assert.equal(edited.status, 200)
     await until(
+      'first peer changed frame',
       async () => first.frames,
       (frames) => frames.some((frame) => frame.type === 'changed'),
     )
@@ -130,6 +132,7 @@ test('actual WebSocket publishes committed edits, reconnects from retained curso
     // A subscription names cursors without the batch binding `ready` adds.
     second.subscribe(ready.cursors.map(({ stream_id, sequence }) => ({ stream_id, sequence })))
     await until(
+      'second peer ready frame',
       async () => second.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
     )
@@ -291,6 +294,7 @@ test('a subscribed socket sends its heartbeat while the next projection is waiti
     socket = peer.socket
     peer.subscribe()
     await until(
+      'peer ready frame',
       async () => peer.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
     )
@@ -299,6 +303,7 @@ test('a subscribed socket sends its heartbeat while the next projection is waiti
     await lock.query('BEGIN')
     await lock.query('LOCK TABLE public.capture_batch IN ACCESS EXCLUSIVE MODE')
     const heartbeat = await until(
+      'heartbeat frame',
       async () => peer.frames,
       (frames) => frames.some((frame) => frame.type === 'heartbeat'),
     )
@@ -466,6 +471,7 @@ test('an edit committed before the initial ready is in its cursor; one after it 
     socket = live.socket
     live.subscribe([capture.batch.cursor])
     await until(
+      'ready frame',
       async () => live.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
     )
@@ -478,6 +484,7 @@ test('an edit committed before the initial ready is in its cursor; one after it 
     })
     assert.equal(after.status, 200)
     await until(
+      'changed frame',
       async () => live.frames,
       (frames) => frames.some((frame) => frame.type === 'changed'),
     )
@@ -519,6 +526,7 @@ test('a stream leaving a subscription that stays authorized gets one replacement
     socket = live.socket
     live.subscribe()
     await until(
+      'ready frame',
       async () => live.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
     )
@@ -557,6 +565,7 @@ test('a stream leaving a subscription that stays authorized gets one replacement
       return next
     })) as string
     await until(
+      'replacement ready frame',
       async () => readies(),
       (frames) => frames.length === 1,
     )
@@ -573,6 +582,7 @@ test('a stream leaving a subscription that stays authorized gets one replacement
     // A removal alone, with every surviving head unchanged, still sends one.
     await commit((client) => leaveScope(client, fixture.config.targetId, third.id))
     await until(
+      'second ready frame',
       async () => readies(),
       (frames) => frames.length === 2,
     )
@@ -587,6 +597,7 @@ test('a stream leaving a subscription that stays authorized gets one replacement
       appendEvent(client, stream, 'capture_changed', {}),
     )) as string
     await until(
+      'changed frame after the replacement',
       async () => live.frames.slice(seen),
       (frames) => frames.some((frame) => frame.type === 'changed'),
     )
@@ -614,6 +625,7 @@ test('ready names the history; a head below the last sent cursor is a replacemen
     socket = live.socket
     live.subscribe([capture.batch.cursor])
     await until(
+      'ready frame',
       async () => live.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
     )
@@ -642,6 +654,7 @@ test('ready names the history; a head below the last sent cursor is a replacemen
       client.release()
     }
     await until(
+      'replacement ready frame',
       async () => live.frames.slice(seen),
       (frames) => frames.some((frame) => frame.type === 'ready'),
     )

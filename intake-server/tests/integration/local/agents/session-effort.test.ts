@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
+import { deferred } from '@invimport/test-kit'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import {
   deliveryLoop,
@@ -19,17 +20,6 @@ import {
 import { TurnEnding, type TurnFailureSource } from '#/agents/session/turn-error.ts'
 import { AgentChild } from '#/agents/child.ts'
 import { holdItemWrite, loggedBlocking as blockUntilLogged } from '../../../support/held-write.ts'
-
-/** A promise and the functions that settle it. */
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (error: unknown) => void
-  const promise = new Promise<T>((settle, fail) => {
-    resolve = settle
-    reject = fail
-  })
-  return { promise, resolve, reject }
-}
 
 const TOOLS = ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status']
 

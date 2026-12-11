@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import {
   assertMediaLogoMatchOutputHeader,
   MEDIA_TOOLCHAIN,
@@ -9,7 +10,7 @@ import {
 } from '@invimport/contracts/media'
 import { LOGO_SET_DIRECTORY, matchLogo, SHEET_GEOMETRY } from '../../../src/logo-match.ts'
 import type { LogoMatchInput } from '../../../src/decoder-protocol.ts'
-import { fixtureBytes, parityFixtures, sha } from '../../support/parity.ts'
+import { fixtureBytes, parityFixtures } from '../../support/parity.ts'
 
 const SKILL_DATA = new URL(
   '../../../../.claude/skills/chip-logo-identification/data/',
@@ -24,7 +25,7 @@ async function logoInput(
   const metadata = await sharp(bytes).metadata()
   return {
     version: 'media-logo-match/1',
-    digest: sha(bytes),
+    digest: sha256Hex(bytes),
     width: metadata.width,
     height: metadata.height,
     bytes,
@@ -276,7 +277,7 @@ test('a reference matched against itself scores at most 1, within the output con
       width: sheet.width,
       height: sheet.height,
       byte_size: sheet.bytes.length,
-      digest: sha(sheet.bytes),
+      digest: sha256Hex(sheet.bytes),
     },
   })
 })

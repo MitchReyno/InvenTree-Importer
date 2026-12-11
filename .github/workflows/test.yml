@@ -54,6 +54,9 @@ jobs:
     name: Frontend
     if: ${{ inputs.frontend }}
     runs-on: ubuntu-latest
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -97,6 +100,9 @@ jobs:
     name: Intake contracts and HTTP
     if: ${{ inputs.intake }}
     runs-on: ubuntu-latest
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -113,6 +119,8 @@ jobs:
         run: pnpm --filter @invimport/media-decoder typecheck
       - name: Typecheck server
         run: pnpm --filter @invimport/intake-server typecheck
+      - name: Typecheck test kit
+        run: pnpm --filter @invimport/test-kit typecheck
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Test contracts
@@ -131,6 +139,10 @@ jobs:
         run: pnpm test:openspec
       - name: Test guest egress policy
         run: pnpm test:deployment
+      - name: Test the test kit
+        run: pnpm --filter @invimport/test-kit test
+        env:
+          TEST_JUNIT: ${{ runner.temp }}/test-reports/test-kit.xml
       - name: Test media decoder
         run: pnpm --filter @invimport/media-decoder test
         env:
@@ -145,6 +157,7 @@ jobs:
           node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
           "contracts test:unit=pnpm --filter @invimport/contracts test:unit"
           "media-decoder test:unit=pnpm --filter @invimport/media-decoder test:unit"
+          "test-kit test:unit=pnpm --filter @invimport/test-kit test:unit"
           "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
       - name: Test speed report
         if: ${{ !cancelled() }}
@@ -153,6 +166,7 @@ jobs:
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts.xml"
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts-deep.xml"
           --junit "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.xml"
+          --junit "test-kit=$RUNNER_TEMP/test-reports/test-kit.xml"
           --junit "intake-server=$RUNNER_TEMP/test-reports/intake-server.xml"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"

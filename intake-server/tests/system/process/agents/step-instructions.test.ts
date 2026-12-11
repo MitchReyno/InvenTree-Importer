@@ -8,6 +8,7 @@ import { lotSession } from '../../../support/sessions.ts'
 import { guestTurn } from '../../../support/guest-turn.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 
 const RESEARCH = 'Open the manufacturer’s own datasheet before any distributor page.'
 
@@ -19,16 +20,17 @@ async function hostOpening(
   provider: 'claude' | 'codex',
   stageInstructions?: string,
 ) {
+  const own = ownedResources(t)
   const fixture = await processingFixture()
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   const server = await startSessionToolServer({
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,
   })
-  t.after(() => server.close())
+  own(() => server.close())
   const root = await mkdtemp(join(tmpdir(), 'step-instructions-process-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'provider.cjs')
   const source = await readFile(
     new URL('../../../fixtures/session-agent.cjs', import.meta.url),
@@ -53,25 +55,27 @@ async function hostOpening(
     join(stateRoot, 'sessions', session.job, 'fake-session.json'),
     JSON.stringify({ mode: 'normal', log }),
   )
-  const outcome = await runSessionTurn(
-    {
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      host: {
-        codexExecutable: executable,
-        claudeExecutable: executable,
-        stateRoot,
-        env: {
-          PATH: process.env.PATH,
-          HOME: root,
-          OPENAI_API_KEY: 'synthetic-only',
-          ANTHROPIC_API_KEY: 'synthetic-only',
+  const outcome = await ownedTask(own, (signal) =>
+    runSessionTurn(
+      {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: {
+          codexExecutable: executable,
+          claudeExecutable: executable,
+          stateRoot,
+          env: {
+            PATH: process.env.PATH,
+            HOME: root,
+            OPENAI_API_KEY: 'synthetic-only',
+            ANTHROPIC_API_KEY: 'synthetic-only',
+          },
         },
+        toolUrl: server.url,
       },
-      toolUrl: server.url,
-    },
-    session.attempt,
-    AbortSignal.timeout(30_000),
+      session.attempt,
+      AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    ),
   )
   const events = (await readFile(log, 'utf8'))
     .split('\n')

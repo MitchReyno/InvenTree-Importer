@@ -12,6 +12,7 @@ import { createConnection, createServer as createNetServer, type Socket } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
+import { deferred } from '@invimport/test-kit'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
@@ -21,7 +22,6 @@ import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
   closes,
-  deferred,
   frameBytes,
   guestManifest,
   guestOptions,
