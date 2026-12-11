@@ -587,3 +587,15 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 - Size: Unknown
 - Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work.
 - OpenSpec: [remove-unused-legacy-code](../openspec/changes/remove-unused-legacy-code/)
+
+### Unassessed
+
+#### BI-053 — Module public surfaces
+
+On 2026-12-11, intake-server code imported 175 distinct files from other modules, counting static and dynamic imports. `agents` alone imported `processing` internals in 150 places, and no module declares which of its files others may use. After BI-052 puts each module's data behind its services, this extends the same rule to all code: a module's public surface is its `*.service.ts` files and named type and contract files, other modules import nothing else, and the plan decides where BI-052's channel adapters and shared SQL fragments fit. ESLint `no-restricted-imports`, with a legacy list that can only shrink, enforces it, reusing BI-052's per-module setup. BI-052's design lists it as a follow-up under [Risks and open decisions](../openspec/changes/intake-services-and-repositories/design.md#risks-and-open-decisions).
+
+- Change: `module-public-surfaces`
+- Status: Proposed
+- Size: Unknown — 175 cross-module import targets on 2026-12-11; many clear as BI-052's owner PRs move code behind services.
+- Prerequisites: [BI-052](../openspec/changes/intake-services-and-repositories/) PR-I, not yet satisfied. It finishes moving every module that reaches the database behind services and extends BI-052's per-module ESLint setup to every module, which this item builds on.
+- OpenSpec: [module-public-surfaces](../openspec/changes/module-public-surfaces/)
