@@ -20,7 +20,14 @@ const IMAGE =
 const ORIGIN = 'http://127.0.0.1:4320'
 const DB_VOLUME = 'bench-inventree-dev-db'
 const DATA_VOLUME = 'bench-inventree-dev-data'
-const INVENTREE_SERVICES = ['inventree-server', 'inventree-worker', 'inventree-init']
+// Caddy in front of gunicorn, as InvenTree's own deployment runs it, so `/media/` downloads work.
+const PROXY_IMAGE = 'caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d'
+const INVENTREE_SERVICES = [
+  'inventree-server',
+  'inventree-worker',
+  'inventree-init',
+  'inventree-proxy',
+]
 const FILES = {
   state: 'inventree-dev.json',
   env: 'inventree.env',
@@ -520,6 +527,7 @@ async function upUnlocked(ctx, options = {}) {
       '60',
       'inventree-server',
       'inventree-worker',
+      'inventree-proxy',
     ),
     { quiet: true },
   )
@@ -665,6 +673,8 @@ async function status(ctx) {
 
 module.exports = {
   IMAGE,
+  INVENTREE_SERVICES,
+  PROXY_IMAGE,
   ORIGIN,
   TOKEN,
   PROJECT,

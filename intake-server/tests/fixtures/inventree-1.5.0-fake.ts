@@ -90,6 +90,26 @@ const FOREIGN_ITEM_PART = '29'
 const ATTACHMENT_FILE =
   /^\/media\/attachments\/(part|stockitem)\/([1-9][0-9]*)\/(bench-[a-f0-9-]+\.(?:pdf|png|jpg))$/
 
+/** A Part image, under the name the effects fake gives it. */
+const PART_IMAGE_FILE = /^\/media\/part_images\/[a-z0-9-]+\.png$/
+
+/**
+ * The stack's media proxy (`tooling/inventree-dev/proxy/Caddyfile`), as task 7 recorded it: any
+ * valid token gets the file with `Content-Disposition: attachment`; no token or an unknown one
+ * gets InvenTree's `/auth/` 401; a missing file gets Caddy's empty 404.
+ */
+const MEDIA_DOWNLOAD = sequenceNamed('sequence_media_proxy_download').steps
+const MEDIA_SERVED = MEDIA_DOWNLOAD[1]!.response
+const MEDIA_REFUSED = MEDIA_DOWNLOAD[3]!.response
+const MEDIA_MISSING = sequenceNamed('sequence_deleted_attachment_file').steps[1]!.response
+
+/** The recorded reads of a deleted record: DRF's 404 naming the model. */
+const NOT_FOUND = {
+  StockItem: recorded('stock_read_deleted'),
+  Part: recorded('part_read_deleted'),
+  Attachment: recorded('attachment_read_deleted'),
+}
+
 interface Route {
   method: 'GET' | 'POST' | 'PATCH'
   path: RegExp
@@ -105,8 +125,10 @@ const RECORDED_ROUTES: Route[] = [
   { method: 'POST', path: /^\/api\/stock\/attachment\/$/ },
   { method: 'POST', path: /^\/api\/attachment\/$/ },
   { method: 'GET', path: /^\/api\/attachment\/[1-9][0-9]*\/$/ },
-  // Unrecorded: the local stack serves no `/media/` (see `attachmentFile`).
+  // Through the media proxy (`sequence_media_proxy_download.json`).
   { method: 'GET', path: ATTACHMENT_FILE },
+  // `sequence_part_image_proxy_download.json`.
+  { method: 'GET', path: PART_IMAGE_FILE },
 ]
 
 /**
@@ -124,8 +146,6 @@ const OWNED_FAKE_ROUTES: Route[] = [
     method: 'GET',
     path: /^\/api\/(part|part\/category|parameter\/template|part\/category\/parameters|company|stock\/location|parameter|company\/part\/manufacturer|company\/part)\/[1-9][0-9]*\/$/,
   },
-  // Part image downloads: unrecorded, like attachment downloads.
-  { method: 'GET', path: /^\/media\/part_images\/[a-z0-9-]+\.png$/ },
   // Part create stores tags as `sequence_part_tag_writes.json` records; the reply is a subset.
   { method: 'POST', path: /^\/api\/part\/$/ },
   // Parameter create: `parameter_create.json`'s dotted label; the reply is a subset of its fields.
@@ -169,13 +189,19 @@ export async function initializeInventreeFake(pool: Pool) {
   )
 }
 
-/**
- * A detail read of a record that doesn't exist. Unrecorded: DRF's `get_object` raises Django's
- * `Http404` ("No <model> matches the given query."), and InvenTree's `exception_handler`
- * (InvenTree/exceptions.py) hands it to DRF's, which answers 404 with that `detail`.
- */
-function notFound(response: ServerResponse, model: 'StockItem' | 'Part' | 'Attachment') {
-  reply(response, 404, { detail: `No ${model} matches the given query.` })
+/** A detail read of a record that doesn't exist (`stock_read_deleted.json` and its siblings). */
+function notFound(response: ServerResponse, model: keyof typeof NOT_FOUND) {
+  reply(response, 404, NOT_FOUND[model])
+}
+
+function mediaReply(response: ServerResponse, recording: typeof MEDIA_SERVED, bytes?: Buffer) {
+  const headers = { ...recording.headers }
+  delete headers['content-length']
+  delete headers.server
+  delete headers.via
+  response
+    .writeHead(recording.status, headers)
+    .end(bytes ?? Buffer.from(recording.bytes_base64 ?? '', 'base64'))
 }
 
 /**
@@ -192,10 +218,10 @@ export async function commitDeferredLinks(pool: Pool) {
     for (const link of pending.rows as { item: string; hash: string }[]) {
       if (!(await keyOwner(client, link.hash))) {
         // A link to an item deleted meanwhile changes nothing, as InvenTree refuses it.
-        const stored = await client.query(
-          'UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1',
-          [link.item, link.hash],
-        )
+        const stored = await client.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [
+          link.item,
+          link.hash,
+        ])
         committed += stored.rowCount ?? 0
       }
     }
@@ -213,10 +239,9 @@ export async function dropDeferredLinks(pool: Pool) {
 
 /** Someone takes stock from an item, so its quantity no longer matches the create. */
 export async function takeFromItem(pool: Pool, item: string) {
-  await pool.query(
-    'UPDATE fake_stock SET quantity = (quantity::numeric + 1)::text WHERE pk = $1',
-    [item],
-  )
+  await pool.query('UPDATE fake_stock SET quantity = (quantity::numeric + 1)::text WHERE pk = $1', [
+    item,
+  ])
 }
 
 /**
@@ -369,6 +394,7 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `attachment_drop`: the upload is stored and its reply lost;
  * - `attachment_wrong_bytes`: a download serves other bytes than were uploaded;
  * - `attachment_redirect`: a download answers a redirect to another host;
+ * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404.
  */
@@ -388,6 +414,10 @@ export async function inventreeFakeRequest(
     return true
   }
   const token = /^Token (\S+)$/.exec(String(request.headers.authorization ?? ''))?.[1]
+  if (path.startsWith('/media/') && (token === undefined || !USERS.has(token))) {
+    mediaReply(response, MEDIA_REFUSED)
+    return true
+  }
   if (token === undefined) {
     unmodelled(response, 'no_token_header')
     return true
@@ -485,6 +515,10 @@ export async function inventreeFakeRequest(
     await attachmentFile(pool, response, fault, file[1]!, file[2]!, file[3]!)
     return true
   }
+  if (request.method === 'GET' && PART_IMAGE_FILE.test(path)) {
+    await partImageFile(pool, response, fault, path)
+    return true
+  }
   if (request.method === 'POST' && path === '/api/parameter/') {
     // `parameter_create.json` sent `model_type` "part"; nothing else is recorded. The effects
     // fake stores the create and replies with the dotted label the server reads back.
@@ -509,7 +543,7 @@ function ownedRead(path: string) {
   return (
     ['/api/', '/api/user/me/', '/api/user/me/roles/'].includes(path) ||
     /^\/api\/(stock|attachment)\/[1-9][0-9]*\/$/.test(path) ||
-    path.startsWith('/media/attachments/')
+    path.startsWith('/media/')
   )
 }
 
@@ -870,9 +904,8 @@ async function attachmentRead(pool: Pool, response: ServerResponse, pk: string) 
 }
 
 /**
- * The file at an upload's recorded `attachment` path. Not recorded: the local stack serves no
- * `/media/` (design "Attachment downloads on the local stack"). The fake serves the uploaded
- * bytes as D6 expects of a deployment's media proxy; task 7 records a real token download.
+ * The file at an upload's recorded `attachment` path, as the media proxy serves it. The fake's
+ * stored media type stands for Caddy's type by extension; the app names files by their type.
  */
 async function attachmentFile(
   pool: Pool,
@@ -888,7 +921,7 @@ async function attachmentFile(
   )
   const row = result.rows[0] as AttachmentRow | undefined
   if (!row) {
-    unmodelled(response, 'attachment_file_missing')
+    mediaReply(response, MEDIA_MISSING)
     return
   }
   if (fault === 'attachment_redirect') {
@@ -897,5 +930,24 @@ async function attachmentFile(
   }
   const bytes =
     fault === 'attachment_wrong_bytes' ? Buffer.concat([row.bytes, Buffer.from('x')]) : row.bytes
-  response.writeHead(200, { 'content-type': row.media_type }).end(bytes)
+  mediaReply(
+    response,
+    { ...MEDIA_SERVED, headers: { ...MEDIA_SERVED.headers, 'content-type': row.media_type } },
+    bytes,
+  )
+}
+
+/** A Part image the effects fake stored, as the media proxy serves it. */
+async function partImageFile(pool: Pool, response: ServerResponse, fault: string, path: string) {
+  const row = (await pool.query('SELECT bytes FROM fake_part_image WHERE path = $1', [path]))
+    .rows[0] as { bytes: Buffer } | undefined
+  if (!row) {
+    mediaReply(response, MEDIA_MISSING)
+    return
+  }
+  mediaReply(
+    response,
+    MEDIA_SERVED,
+    fault === 'part_image_wrong_content' ? Buffer.from('another image') : row.bytes,
+  )
 }

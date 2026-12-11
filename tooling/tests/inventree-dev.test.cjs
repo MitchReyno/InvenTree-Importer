@@ -122,6 +122,7 @@ test('up starts the database first, then readies InvenTree with init run and rem
       '60',
       'inventree-server',
       'inventree-worker',
+      'inventree-proxy',
     ])
     assert(
       initRun > -1 && copy > initRun && removeAfter > copy && server > removeAfter,
@@ -392,6 +393,29 @@ test('the CLI pins the same image digest as the Compose file', async () => {
     compose,
     /rm -f \/home\/inventree\/data\/\.bench-intake-ready && invoke migrate && invoke static/,
   )
+})
+
+test('only the media proxy publishes the InvenTree port, serving media read-only behind /auth/', async () => {
+  const compose = await readFile(join(COMPOSE_DIR, 'compose.yaml'), 'utf8')
+  const service = (name) => {
+    const start = compose.indexOf(`\n  ${name}:\n`)
+    assert(start > -1, name)
+    const rest = compose.slice(start + 1)
+    const end = rest.slice(1).search(/\n  [a-z-]+:\n|\nvolumes:/)
+    return end === -1 ? rest : rest.slice(0, end + 1)
+  }
+  assert.doesNotMatch(service('inventree-server'), /ports:/)
+  const proxy = service('inventree-proxy')
+  assert.match(proxy, /- 127\.0\.0\.1:4320:80\n/)
+  assert(proxy.includes(lib.PROXY_IMAGE))
+  assert.match(lib.PROXY_IMAGE, /^caddy@sha256:[0-9a-f]{64}$/)
+  assert.match(proxy, /- bench-inventree-dev-data:\/var\/www:ro\n/)
+  assert.match(proxy, /- \.\/proxy\/Caddyfile:\/etc\/caddy\/Caddyfile:ro\n/)
+  assert(lib.INVENTREE_SERVICES.includes('inventree-proxy'))
+  const caddyfile = await readFile(join(COMPOSE_DIR, 'proxy', 'Caddyfile'), 'utf8')
+  const media = caddyfile.slice(caddyfile.indexOf('handle_path /media/*'))
+  assert.match(media, /forward_auth inventree-server:8000 \{\s+uri \/auth\/\s+\}/)
+  assert.match(caddyfile, /reverse_proxy inventree-server:8000/)
 })
 
 test('a state written by an older image upgrades with the first-run init timeout', async () => {
