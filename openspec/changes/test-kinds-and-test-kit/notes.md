@@ -785,3 +785,33 @@ No blocking finding in PR-A's own code under the round 31 bar. The one finding w
 Found by CI, not by review: the backend command-surface test (`backend/tests/test_project_workflow_sync.py`) failed on every head since round 22. Round 22 had root `lint:tests` call `pnpm --filter @invimport/frontend exec eslint`, and the test requires every `--filter @invimport/frontend <name>` to name a frontend script. Fixed: the frontend has its own `lint:tests` script, and the root calls it. The regression now checks both scripts. The local check script did not run backend tests; it does now. CI on `ac6c9a04` also failed `Intake PostgreSQL 1/4` on the known intermittent #426, its third failure on this PR.
 
 Tasks 1.1, 1.5.6, 1.7 and 1.8 are done from CI on `7068cff9` (all jobs green) and the tier-baseline run. All seven of its reports name the base, `447ec315`. The budgets are 2.6 s per unit file and 15.9 s per component file, twice the 95th percentiles of 1.29 s and 7.90 s. The full measurement is in the PR body.
+
+## PR-B implementation
+
+Departures from the plan, and decisions made while moving the intake-server, contracts and media-decoder tests.
+
+- **Generated classification, then corrected by the guard.** `move.cjs classify` gave each file a kind from its static capabilities and text, with three hand corrections in its `OVERRIDES` table. The moved fast tiers then ran with the guard active on every `unit` and `policy` file. It refused one file, `synthetic-lead.test.ts`, whose checkpoint is a real temporary file; it is `integration/local/agents/`.
+- **File names are kept.** The design names a unit test after the module it covers. The move keeps every file name, so the commit stays rename-only; renaming is left to the change that next edits each file.
+- **Areas** are the top-level `src` directories, from the file name's prefix and then its `src` imports. Two files have no `src` area: `startup.test.ts` (`app`, the top-level `main.ts`) and `owned-resources.test.ts` (`support`, a test helper).
+- **No tier looked wrong.** The fast tier's child-process and socket tests are `integration/local`, as the design allows; none was moved between tiers.
+- **`local-reaches-db` follows `TESTING.md`.** The check counted a local file's own `pg` import as reaching the database. Two fast tests import the driver only to stub or parse it. The rule now counts database support only, as the guide states it, with a regression for both cases.
+- **`freePort` has a support module of its own.** Six fast `shared-vm-*` tests reached database support only through `manual-process.ts` for a free port.
+- **Location-relative paths.** `move.cjs apply` rewrote every relative literal and template directory that named something. Eight files built paths from a bare `'..'`, `'.'` or `'fixtures'`; they now use `tests/support/paths.ts`. One literal named generated output that does not exist locally and was left at the old depth; it is fixed, and `relocate` now rewrites a missing target outside the package's tests.
+- **`test:unit` in every package**, as the design's script table and the package guides describe.
+- **Enforcement is per package.** `report.cjs` takes `file:<package>:<kind>` keys, so the unit budget is enforced for these three packages and not yet for the frontend.
+- **Seven unit files are allowed under #643**: five over the 2.6 s budget in PR-A's CI measurement and two within CI variance of it (2.0 s and 2.5 s).
+- **`scriptRunnerArguments` expands `${VAR:-default}`** to its default, so a tooling test can run the PG and process scripts' exact arguments.
+- **Planned test paths in other active changes** now name the new layout, so their authors do not add files the check refuses. One reference stays: `name-agent-failure-causes/notes.md` names `contracts/tests/session-continuation.test.ts`, a file that never existed, so there is nothing to move.
+
+### PR-B verification and adversarial pass
+
+- **Fast tiers, base `15a859ca` against head:** contracts 327, media-decoder 114 and intake-server 1,402 tests, all passing on both, with identical (file, name) multisets through the path map. The contracts base is compared with the head's `test` and `test:deep` together; the one case in the deep file has the same name. The intake transport cases name a random port, so ports are masked.
+- **Guard controls through the real `test:unit` commands:** in each package a temporary unit file whose test catches its own `writeFileSync` failed with the guard diagnostic, and a pure control passed.
+- **Adversarial pass:**
+  - Can `tests/*/local/**` pick up support, fixtures or qualification? None of them holds a file named like a test.
+  - Node's extglob `!(*.deep).test.ts` and the check's reading of it agree in the script-collection test.
+  - An intake `*.deep.test.ts` would be collected by `test`, which the check reports.
+  - Sharding takes the expanded file list, so only shard membership changes; tiers are compared summed across shards.
+  - The static-only policy step runs `test:policy`, whose glob holds all three audits; its tests assert that.
+  - Every path in the deployment smoke scripts exists.
+  - Relative paths in the moved files: 766 literals resolved, and each unresolved one checked.

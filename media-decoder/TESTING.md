@@ -4,9 +4,10 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 ## Layout and commands
 
-The tests are in `tests/*.test.ts`. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/unit/local/` and `tests/integration/local/`. Until then the placement guard loads with them but acts on nothing. A policy test goes in `tests/policy/local/`; the `test` script and `test:policy` both run it.
+The tests are in `tests/unit/local/` and `tests/integration/local/`, with no area folders. A policy test goes in `tests/policy/local/`; `test`, `test:unit` and `test:policy` all run it.
 
 - `pnpm --filter @invimport/media-decoder test` runs every test. `pnpm test:intake` runs it with the contracts and the intake server's fast tier.
+- `pnpm --filter @invimport/media-decoder test:unit` runs the unit and policy tests alone.
 - `pnpm typecheck:intake` type-checks it with the contracts and the intake server.
 
 The decoder's container, its resource limits and its dispatch are tested in the intake server's PostgreSQL and process tiers, as [its testing guide](../intake-server/TESTING.md#which-decoder-a-test-uses) describes.
