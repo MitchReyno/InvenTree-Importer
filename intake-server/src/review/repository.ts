@@ -1,3 +1,4 @@
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { manualRuns, manualApprovals, manualPreparations, manualPrepareCommands } from './schema.ts'
@@ -115,6 +116,7 @@ export function manualRepository(
   read?: CaptureRead,
   attachmentRead?: ManualAttachmentRead,
   match: MatchGateDeps = {},
+  log: EventLog = discardLog(),
 ) {
   return {
     async activity() {
@@ -200,7 +202,7 @@ export function manualRepository(
     review: (batchId: string, key: string, input: Parameters<typeof markReviewed>[4]) =>
       markReviewed(pool, config, batchId, key, input),
     prepare: (batchId: string, key: string, input: Parameters<typeof prepareSelection>[5]) =>
-      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match),
+      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match, log),
     approve: (key: string, input: Parameters<typeof approvePreparation>[3]) =>
       approvePreparation(pool, config, key, input, match),
     command: (

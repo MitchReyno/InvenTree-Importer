@@ -1,5 +1,6 @@
 import { inventoryBody, responseObject } from './response.ts'
 import type { TargetBinding, inventoryTransport } from '#/inventory/transport.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** The identity reads designation and the runner make; nothing here can write. */
 type IdentityReads = Pick<
@@ -20,7 +21,7 @@ export type RoleMap = ReadonlyMap<string, ReadonlySet<string>>
 const USERNAME = /^[A-Za-z0-9_.@+-]{1,150}$/
 const MAX_PK = 9223372036854775807n
 
-export class IdentityReadError extends Error {
+export class IdentityReadError extends IntakeError {
   readonly code = 'server_identity_unreadable'
 
   constructor() {

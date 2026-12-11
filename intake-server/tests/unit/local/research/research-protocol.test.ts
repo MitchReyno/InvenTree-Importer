@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import type { ProcessingEnvelopeDto, ProcessingProposalV3Dto } from '@invimport/contracts'
+import { deferred } from '@invimport/test-kit'
 import { researchTrustedInstructions } from '#/processing/policy.ts'
 import { researchInputManifest, sealed } from '#/processing/model.ts'
 import type { ResearchInput } from '#/processing/runner.ts'
@@ -511,16 +512,6 @@ test('actual broker rechecks authority on opaque-call replay without repeating r
     }
   }
 })
-
-function deferred() {
-  let resolve: () => void = () => assert.fail('not initialized')
-  let reject: (error: Error) => void = () => assert.fail('not initialized')
-  const promise = new Promise<void>((onResolve, onReject) => {
-    resolve = onResolve
-    reject = onReject
-  })
-  return { promise, resolve, reject }
-}
 
 test('publication deadlines reap before a stalled callback settles and never start a later callback', async (t) => {
   for (const kind of ['proposal', 'question', 'terminal']) {

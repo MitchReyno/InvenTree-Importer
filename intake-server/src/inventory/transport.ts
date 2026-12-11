@@ -10,8 +10,9 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
-export class InventoryTransportError extends Error {
+export class InventoryTransportError extends IntakeError {
   readonly code = 'target_redirect_refused'
 
   constructor() {
@@ -457,7 +458,7 @@ export interface TransportOptions {
   refuseEcho?: boolean
 }
 
-export class TokenEchoError extends Error {
+export class TokenEchoError extends IntakeError {
   readonly code = 'target_echoed_token'
 
   constructor() {
@@ -540,7 +541,7 @@ export function inventoryTransport(
       },
     })
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       throw new InventoryTransportError()
     }
     return options.refuseEcho ? withoutEcho(response, token) : response

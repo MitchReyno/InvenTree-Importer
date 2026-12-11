@@ -136,9 +136,11 @@ def path_checks(path: str) -> set[str]:
         or path in WORKSPACE_INPUTS
     ):
         selected["frontend"] = True
-    # Shared readability, unused-code and test placement tooling serve both apps' jobs.
+    # Shared readability, unused-code and test placement tooling, and the test kit both apps'
+    # tests import, serve both apps' jobs.
     if not markdown and (
         path in ("eslint.config.mjs", "knip.json")
+        or path.startswith("test-kit/")
         # The placement probes in `test:tooling` run Vitest through this runner and config.
         # It also loads the frontend ESLint config and the DOM setup.
         or path

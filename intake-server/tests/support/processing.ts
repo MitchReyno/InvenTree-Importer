@@ -1,3 +1,4 @@
+import type { EventLog } from '#/events/log.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
@@ -44,7 +45,7 @@ export interface ProcessingFixtureOptions {
 export interface ProcessingWebOptions {
   live?: boolean
   /** Runs Match's sweep as `main.ts` does, with this InvenTree reader (none: unavailable). */
-  matchSweep?: { reader: MatchReader | undefined; report: (event: string) => void }
+  matchSweep?: { reader: MatchReader | undefined; log: EventLog }
   port?: number
   assets?: string
   mediaStore?: BlobStore
@@ -195,7 +196,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
-        registerMatchSweep(app, api.pool, config, web.matchSweep.reader, web.matchSweep.report)
+        registerMatchSweep(app, api.pool, config, web.matchSweep.reader, web.matchSweep.log)
       }
       registerAgents(app, api.pool, config)
       if (web.live) {

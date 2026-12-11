@@ -204,7 +204,8 @@ export async function inventoryFake(
     origin: `http://127.0.0.1:${address.port}`,
     port: address.port,
     async close() {
-      for (const each of servers) {
+      // Safe to call again, such as after a test stopped the fake to fail a read.
+      for (const each of servers.filter((server) => server.listening)) {
         each.closeAllConnections()
         await new Promise<void>((resolve, reject) =>
           each.close((error) => (error ? reject(error) : resolve())),

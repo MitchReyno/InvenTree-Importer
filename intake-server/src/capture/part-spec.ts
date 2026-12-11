@@ -8,8 +8,9 @@ import {
   type CaptureObservationDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
-export class PartSpecError extends Error {
+export class PartSpecError extends IntakeError {
   constructor(public readonly code: string) {
     super(code)
   }
@@ -51,6 +52,7 @@ export function validatePartSpec(
     checkPartSpecDrafts(spec, drafts)
   } catch (error) {
     if (error instanceof CatalogueDraftError) {
+      // TODO(#739): the contract error is dropped; keep it as the cause.
       throw new PartSpecError(error.code)
     }
     throw error

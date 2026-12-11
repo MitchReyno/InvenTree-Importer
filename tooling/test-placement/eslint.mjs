@@ -14,7 +14,7 @@ export const unitTestImportRule = {
 
 /** The node:test packages' unit and policy files, relative to the repository root. */
 export const nodeUnitTestFiles = [
-  '{intake-server,contracts,media-decoder}/tests/{unit,policy}/**/*.ts',
+  '{intake-server,contracts,media-decoder,test-kit}/tests/{unit,policy}/**/*.ts',
 ]
 
 /** The frontend's unit, DOM-unit and policy files, relative to the frontend. */

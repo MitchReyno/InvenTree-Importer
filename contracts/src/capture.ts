@@ -1,6 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { CaptureCreationNotice } from './batch-defaults.ts'
-import { Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
+import { CursorSequence, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { unicodeText } from './unicode-text.ts'
 import {
   CaptureEvidenceObservation,
@@ -335,7 +335,7 @@ export const CaptureSnapshot = object({
     }),
   ),
   observations: Type.Array(CaptureObservation),
-  cursor: object({ stream_id: Id, sequence: Type.String({ pattern: '^(0|[1-9][0-9]{0,18})$' }) }),
+  cursor: object({ stream_id: Id, sequence: CursorSequence }),
 })
 export type CaptureListQueryDto = Static<typeof CaptureListQuery>
 export type CaptureListDto = Static<typeof CaptureList>

@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import { validate } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '../../../support/processing.ts'
 import { lotSession, leadSession, seedPhoto } from '../../../support/sessions.ts'
 import { BlobStore } from '#/media/blob-store.ts'
@@ -19,8 +20,6 @@ import {
 } from '#/agents/tools/handlers.ts'
 import { mediaEditor } from '../../../support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
-
-const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 // Larger than the 2,576 px bound on its long edge, in the 3:4 shape of the photos that failed.
 const PAGE = { width: 3000, height: 4000 }
@@ -138,7 +137,7 @@ test('a lot session gets a large photo bounded to 2,576 px, citing the original'
       version_id: run.photo.version,
     })
     // The image comes from the decoded preview; the original upload's blob is never read.
-    assert.ok(reads.length > 0 && !reads.includes(digest(run.original)), JSON.stringify(reads))
+    assert.ok(reads.length > 0 && !reads.includes(sha256Hex(run.original)), JSON.stringify(reads))
     const { image, bytes, width, height, described } = await delivery(output)
     assert.deepEqual([width, height], [1932, 2576])
     assert.equal(image.mediaType, 'image/jpeg')
@@ -148,7 +147,7 @@ test('a lot session gets a large photo bounded to 2,576 px, citing the original'
       height: 2576,
       scale: 0.644,
       media_type: 'image/jpeg',
-      sha256: digest(bytes),
+      sha256: sha256Hex(bytes),
     })
     assert.ok(output.result.ok)
     if (output.result.ok) {
@@ -156,7 +155,7 @@ test('a lot session gets a large photo bounded to 2,576 px, citing the original'
         kind: 'media_version',
         evidence_id: run.photo.evidence,
         version_id: run.photo.version,
-        sha256: digest(run.original),
+        sha256: sha256Hex(run.original),
       })
     }
     assert.equal(run.context.deliveredMedia.get(run.session.job)?.has(run.photo.version), true)

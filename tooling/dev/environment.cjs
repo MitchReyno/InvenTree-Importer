@@ -33,12 +33,15 @@ const SETTINGS = new Set([
   'INTAKE_VM_RUNNER_IMAGE',
   'INTAKE_VM_KEEP_RUNNING',
   'INTAKE_VM_MANAGED',
+  'INTAKE_VM_AGENT_DRAIN',
   'INTAKE_TEST_CATALOGUE_CREATION',
   // Readable only so `pnpm dev` can refuse them; `dev:intake` reads the first four as its server names.
   'INTAKE_PROCESSING_PROFILE',
   'INTAKE_TARGET_PROFILE',
   'INTAKE_READ_ORIGIN',
   'INTAKE_DEV_API_KEY',
+  // The services' minimum log level, forwarded to each one.
+  'INTAKE_LOG_LEVEL',
   'INTAKE_PERSONAL_MANAGEMENT',
   'INTAKE_CODEX_EXECUTABLE',
   'INTAKE_CLAUDE_EXECUTABLE',
@@ -77,10 +80,12 @@ const API_SETTINGS = new Set([
   'INTAKE_BLOB_ROOT',
   'INTAKE_DEPLOYMENT_ID',
   'INTAKE_PROCESSING_PROFILE',
+  'INTAKE_VM_AGENT_DRAIN',
   'INTAKE_PROCESSING_CHANNEL_SECRET',
   'INTAKE_RESEARCH_SOURCE_URLS',
   'INTAKE_RESEARCH_PROTECTED_ORIGINS',
   'INTAKE_SECRETS_DIR',
+  'INTAKE_LOG_LEVEL',
 ])
 
 /** Setup/provider secrets belong to their owners, never the standalone HTTP child. */

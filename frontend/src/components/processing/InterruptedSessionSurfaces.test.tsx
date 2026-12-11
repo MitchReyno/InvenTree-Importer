@@ -10,7 +10,7 @@ import {
 import { WORK_STATE } from '#/components/ui'
 import { lotStepWord, lotSteps, stepSummary } from '#/processing/lot-steps'
 import { lotStatus, retainedJobsSource } from '#/processing/source'
-import { serverContinuation } from '#/test/continuation'
+import { continuationFor } from '@invimport/contracts/testing'
 import { H, at, attemptHeader, history } from '#/test/session-history'
 import { LotStatusPill } from './LotStatusPill'
 import { ProcessingJobCard } from './ProcessingJobCard'
@@ -45,7 +45,11 @@ const batch = {
 
 /** How each lot's job continues the group's session; both lots are active and unheld. */
 function continuation(sessionState: SessionStateDto) {
-  return serverContinuation({ sessionState, attemptState: 'interrupted' })
+  return continuationFor({
+    session_state: sessionState,
+    attempt_state: 'interrupted',
+    current: true,
+  })
 }
 
 /** Two lots in one group session, as `selectedJobs` reads them: both on the group's attempt. */

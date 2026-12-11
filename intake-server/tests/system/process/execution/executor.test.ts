@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { strictJson } from '@invimport/contracts/json'
+import { until } from '@invimport/test-kit/io'
 import { executorFixture } from '../../../support/executor.ts'
 import { commitAckProxy } from '../../../fixtures/commit-ack-proxy.ts'
 import { database } from '#/db/database.ts'
@@ -19,15 +20,6 @@ import { startApply } from '#/execution/supervisor.ts'
 import { deliverStockCommand } from '#/execution/delivery.ts'
 import { verifyKnownStock } from '#/execution/verification.ts'
 
-async function until<T>(read: () => Promise<T>, predicate: (value: T) => boolean) {
-  const deadline = Date.now() + 10000
-  for (;;) {
-    const value = await read()
-    if (predicate(value)) return value
-    if (Date.now() > deadline) throw new Error('executor_checkpoint_timeout')
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-}
 async function reap(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return
   const exit = once(child, 'exit')
@@ -208,8 +200,10 @@ test(
           pauseKind: 'create_stock',
         })
         await until(
+          'writer paused',
           async () => messages,
           (value) => value.some((row) => row.kind === 'paused'),
+          { timeoutMs: 10_000 },
         )
         await reap(child)
         child = undefined
@@ -266,8 +260,10 @@ test(
         pauseKind: 'create_stock',
       })
       await until(
+        'writer paused',
         async () => messages,
         (value) => value.some((row) => row.kind === 'paused'),
+        { timeoutMs: 10_000 },
       )
       const pid = messages.find((row) => row.kind === 'writer')!.pid
       assert.equal(
@@ -407,8 +403,10 @@ test(
         profile: f.profile,
       })
       await until(
+        'one fake stock',
         () => f.fake.stocks(),
         (value) => value.length === 1,
+        { timeoutMs: 10_000 },
       )
       assert.ok(physicalPid)
       await reap(supervisor)
@@ -424,7 +422,12 @@ test(
         /EEXIST/,
       )
       await f.fake.fault('none')
-      await until(processState, (value) => value === '' || value.startsWith('Z'))
+      await until(
+        'physical writer exited',
+        processState,
+        (value) => value === '' || value.startsWith('Z'),
+        { timeoutMs: 10_000 },
+      )
       assert.equal((await f.fake.records()).filter((row) => row.method === 'POST').length, 1)
       assert.deepEqual(
         (await f.fake.stocks()).map((row) => row.pk),
@@ -443,7 +446,13 @@ test(
     } finally {
       if (supervisor) await reap(supervisor)
       await f.fake.fault('none')
-      if (physicalPid) await until(processState, (value) => value === '' || value.startsWith('Z'))
+      if (physicalPid)
+        await until(
+          'physical writer exited',
+          processState,
+          (value) => value === '' || value.startsWith('Z'),
+          { timeoutMs: 10_000 },
+        )
       await f.dispose()
     }
   },

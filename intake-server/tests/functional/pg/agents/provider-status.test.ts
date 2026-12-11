@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -8,6 +9,7 @@ import {
   type ProviderSignInFailuresDto,
   type ProviderStatusDto,
 } from '@invimport/contracts'
+import { type Own, ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { lotSession } from '../../../support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
@@ -66,16 +68,13 @@ test(
   'the API asks the session worker through the database and gives up at its deadline',
   { timeout: 90000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const requests = await eavesdrop(fixture, STATUS_REQUEST_CHANNEL)
+    own(() => requests.close())
     const replies = await eavesdrop(fixture, STATUS_REPLY_CHANNEL)
-    await using _listeners = {
-      [Symbol.asyncDispose]: async () => {
-        await requests.close()
-        await replies.close()
-      },
-    }
+    own(() => replies.close())
 
     // No worker: the request ends at its deadline and returns its connection.
     let started = Date.now()
@@ -95,14 +94,20 @@ test(
     assert.equal(await forged, undefined)
 
     // Taking a connection counts against the deadline too.
-    const held = await Promise.all(
-      Array.from({ length: fixture.api.pool.options.max }, () => fixture.api.pool.connect()),
-    )
-    started = Date.now()
-    assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
-    assert.ok(Date.now() - started < 1000)
-    for (const client of held) {
-      client.release()
+    const held: PoolClient[] = []
+    try {
+      // One at a time, so a failed checkout still leaves the others released below.
+      while (held.length < fixture.api.pool.options.max) {
+        held.push(await fixture.api.pool.connect())
+      }
+      started = Date.now()
+      assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
+      assert.ok(Date.now() - started < 1000)
+    } finally {
+      // Released either way, so a failure here never leaves the fixture's pool unable to end.
+      for (const client of held) {
+        client.release()
+      }
     }
 
     let reads = 0
@@ -114,8 +119,8 @@ test(
       }
       return statuses
     })
-    // Before the fixture's own cleanup, which waits for the worker's connection.
-    await using _worker = { [Symbol.asyncDispose]: () => worker.close() }
+    // Released before the fixture, whose cleanup waits for the worker's connection.
+    own(() => worker.close())
     let answer: unknown
     for (let i = 0; i < 50 && !answer; i++) {
       answer = await requestProviderStatus(fixture.api.pool, fixture.config, 300)
@@ -184,11 +189,13 @@ test(
   'the provider status route reads the worker, with no revision, token or account, and Check again asks afresh',
   { timeout: 90000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const refreshes: boolean[] = []
     // Holds the worker's answers when a test step needs a read to stay in flight.
     let held: Promise<void> = Promise.resolve()
+    let release = () => {}
     let codex: BridgeProviderStatuses['codex'] = { state: 'unknown', reason: 'checking' }
     const worker = serveProviderStatusRequests(
       fixture.runner.pool,
@@ -200,8 +207,12 @@ test(
         return answer
       },
     )
-    // Before the fixture's own cleanup, which waits for the worker's connection.
-    await using _worker = { [Symbol.asyncDispose]: () => worker.close() }
+    // Released before the fixture, whose cleanup waits for the worker's connection.
+    own(() => worker.close())
+    // Released first, so a test that times out with a read held still lets the worker close.
+    own(async () => {
+      release()
+    })
     let body: ProviderStatusDto | undefined
     for (let i = 0; i < 50; i++) {
       const response = await fixture.http('/agents/provider-status')
@@ -258,7 +269,6 @@ test(
     assert.deepEqual(refreshes.slice(asked), [false, false, true])
 
     // A Check again in flight, read before a sign-in change, is never joined by the one after it.
-    let release!: () => void
     held = new Promise<void>((resolve) => (release = resolve))
     codex = { state: 'signed_in', checked_at: checkedAt, refreshing: false }
     const before = fixture.http('/agents/provider-status?refresh=true')
@@ -343,6 +353,7 @@ async function freeSlots(fixture: Fixture, captures: number) {
 
 /** Queues a session in the next free slot and settles its turn through the real session runner. */
 async function settledSession(
+  own: Own,
   fixture: Fixture,
   slots: Iterator<Slot>,
   root: string,
@@ -359,16 +370,18 @@ async function settledSession(
       settingsRevision: '1',
     },
   })
-  await runSessionTurn(
-    {
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-      toolUrl: 'http://127.0.0.1:1',
-      drivers: { 'shared-vm-agent/1': outcome },
-    },
-    session.attempt,
-    AbortSignal.timeout(30000),
+  await ownedTask(own, (signal) =>
+    runSessionTurn(
+      {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+        toolUrl: 'http://127.0.0.1:1',
+        drivers: { 'shared-vm-agent/1': outcome },
+      },
+      session.attempt,
+      AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    ),
   )
   return session.attempt
 }
@@ -408,10 +421,11 @@ test(
   'the last-session line shows only a subscription sign-in the provider refused',
   { timeout: 90000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'sign-in-line-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    own(() => rm(root, { recursive: true, force: true }))
     const slots = await freeSlots(fixture, 3)
     const claudeSubscription = { provider: 'claude', authentication: 'subscription' } as const
     const codexSubscription = { provider: 'codex', authentication: 'subscription' } as const
@@ -424,13 +438,14 @@ test(
       refused('agent_process_unavailable'),
     ]
     for (const [i, outcome] of notRefusals.entries()) {
-      const attempt = await settledSession(fixture, slots, root, claudeSubscription, outcome)
+      const attempt = await settledSession(own, fixture, slots, root, claudeSubscription, outcome)
       await queuedAt(fixture, attempt, `2026-11-24T00:0${i}:00.000Z`)
       assert.equal((await lines(fixture)).claude, null)
     }
 
     // Claude's refusal of the subscription, on the latest session.
     const claudeRefusal = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -457,6 +472,7 @@ test(
     // An API-key session queued at the same time hides it, as does a newer one that didn't fail.
     // The tying API-key session was refused too, with a 401: only a subscription refusal counts.
     const tie = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -471,13 +487,14 @@ test(
     assert.equal((await lines(fixture)).claude, null)
     await queuedAt(fixture, tie, '2026-11-24T00:09:00.000Z')
     assert.equal((await lines(fixture)).claude?.attempt_id, claudeRefusal)
-    const newer = await settledSession(fixture, slots, root, claudeSubscription, finishes)
+    const newer = await settledSession(own, fixture, slots, root, claudeSubscription, finishes)
     await queuedAt(fixture, newer, '2026-11-24T00:11:00.000Z')
     assert.equal((await lines(fixture)).claude, null)
 
     // Codex: an HTTP 401 counts; a newer refusal of another kind hides it.
     assert.equal((await lines(fixture)).codex, null)
     const codexRefusal = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -490,6 +507,7 @@ test(
     assert.equal((await lines(fixture)).claude, null)
     // Codex's own refusal kind counts without an HTTP status, and shows through the route.
     const unauthorized = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -510,6 +528,7 @@ test(
       codex: route.codex.last_sign_in_failure,
     })
     const rateLimited = await settledSession(
+      own,
       fixture,
       slots,
       root,

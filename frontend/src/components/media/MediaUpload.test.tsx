@@ -2,6 +2,7 @@ import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { WriteGateContext } from '#/context'
@@ -907,8 +908,11 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
   let view = mountQueue()
   const unsaved = new Set(['waiting', 'uploading', 'preparing', 'paused', 'unconfirmed', 'unread'])
   const log: string[] = []
+  const steps = runs('frontend/media-upload')
+  let reached = 0
   try {
-    for (let step = 0; step < 160; step += 1) {
+    for (let step = 0; step < steps; step += 1) {
+      reached = step + 1
       if (pending.length > 0 && nextInt(100) < 55) {
         const nextPending = pending.shift()!
         const roll = nextInt(100)
@@ -1016,8 +1020,12 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
         items.some((item) => unsaved.has(item.status)),
       )
     }
-    expect(settledPhases).toEqual(new Set(['rev', 'upload', 'finish']))
+    // The quick profile runs too few steps to settle every phase.
+    if (fullCorpus()) {
+      expect(settledPhases).toEqual(new Set(['rev', 'upload', 'finish']))
+    }
   } finally {
+    executedTuples('frontend/media-upload', 'default').add(seed, reached).report()
     view.unmount()
   }
 })

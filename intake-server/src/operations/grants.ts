@@ -27,6 +27,8 @@ export async function grantFoundation(pool: Pool, role: string): Promise<void> {
   }
   await pool.query(`GRANT USAGE ON SCHEMA public TO ${role};
     GRANT SELECT ON schema_migration,history_identity,operator,target,target_context,command,outbox,idempotency_record,ui_stream,ui_event TO ${role};
+    -- Every API start reads the actor's drain fence, whatever else the role is granted.
+    GRANT SELECT ON agent_vm_drain_fence TO ${role};
     GRANT INSERT ON command,outbox,idempotency_record,ui_stream,ui_event TO ${role};
     GRANT UPDATE ON outbox TO ${role};
     GRANT UPDATE(head) ON ui_stream TO ${role};`)

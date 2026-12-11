@@ -14,6 +14,7 @@ import { notifyRevision } from '#/processing/currentness.ts'
 import { reserveProcessingMedia } from '#/processing/media.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.ts'
 import {
   coveredOf,
@@ -761,20 +762,42 @@ async function discardIfReplaced(pool: Pool, request: MatchRequest) {
 /** At most this many requests settle per sweep, so one sweep stays bounded. */
 export const MATCH_SWEEP_LIMIT = 10
 
+/** One search request, by its lot and generation. */
+export interface MatchRequestKey {
+  lotId: string
+  generation: string
+}
+
+/** What happened to one request in a sweep, reported as it happens. */
+export type MatchOutcome =
+  | (MatchRequestKey & { kind: 'settled' })
+  | (MatchRequestKey & { kind: 'superseded' })
+  | (MatchRequestKey & { kind: 'failed'; error: unknown })
+
+/** A request's search or settlement failed, and then its backoff could not be saved. */
+export class MatchDeferFailed extends IntakeError {
+  readonly code = 'match_defer_failed'
+}
+
 /**
  * Settles the committed, unsettled search requests: each request's reads run outside any
  * transaction, then it settles only if it is still its lot's latest. A request committed before
- * a restart is found here, so nothing is lost between the commit and the read.
+ * a restart is found here, so nothing is lost between the commit and the read. Each attempted
+ * request's outcome goes to `onOutcome` as it happens, so a pass that settles some and
+ * fails others still reports each; a failure is reported before its backoff is saved, and a failed
+ * backoff save ends the pass.
  */
 export async function settlePendingSearches(
   pool: Pool,
   config: ProcessingConfig,
   search: MatchSearch,
   limit = MATCH_SWEEP_LIMIT,
+  onOutcome: (outcome: MatchOutcome) => void = () => undefined,
 ) {
   const outcomes: string[] = []
   let failure: unknown
   for (const pending of await pendingRequests(pool, config, limit)) {
+    const key = { lotId: pending.lot_id, generation: pending.generation }
     // A request that fails to settle waits out a backoff, so it never holds up the rest.
     try {
       if (!sha256(pending.request_bytes).equals(pending.request_digest)) {
@@ -783,19 +806,61 @@ export async function settlePendingSearches(
       const request = decodeRequest(pending.request_bytes)
       if (await discardIfReplaced(pool, request)) {
         outcomes.push('discarded')
+        onOutcome({ ...key, kind: 'superseded' })
         continue
       }
       const result = await search(request)
-      outcomes.push(
-        await transaction(pool, (client) => settleInTransaction(client, config, request, result)),
+      const settled = await transaction(pool, (client) =>
+        settleInTransaction(client, config, request, result),
       )
+      outcomes.push(settled)
+      // A newer request can replace this one while it searched; the transaction says which.
+      // TODO(#702): a generation another sweep settled mid-pass also returns discarded here.
+      onOutcome({ ...key, kind: settled === 'discarded' ? 'superseded' : 'settled' })
     } catch (error) {
       failure ??= error
-      await deferRequest(pool, pending.lot_id, pending.generation)
+      onOutcome({ ...key, kind: 'failed', error })
+      await deferRequest(pool, pending.lot_id, pending.generation).catch((deferError: unknown) => {
+        throw new MatchDeferFailed('match_defer_failed', {
+          cause: new AggregateError([error, deferError], 'match_defer_failed'),
+          context: { lot_id: pending.lot_id, generation: pending.generation },
+        })
+      })
     }
   }
   if (failure !== undefined) {
     throw failure
   }
   return outcomes
+}
+
+/**
+ * The keys among `keys` whose request has left the pending set by any route, with how: a request
+ * settled `discarded` was superseded, any other settlement settled it, and a row no longer stored
+ * counts as settled with no recorded outcome. Read from storage, so a request another process
+ * settled counts.
+ */
+export async function departedRequests(pool: Pool, keys: readonly MatchRequestKey[]) {
+  if (keys.length === 0) {
+    return []
+  }
+  const rows = await pool.query<{ lot_id: string; generation: string; settlement: string | null }>(
+    `SELECT lot_id::text AS lot_id, generation::text AS generation, settlement
+     FROM public.processing_match_search
+     WHERE lot_id::text = ANY($1::text[])`,
+    [keys.map((key) => key.lotId)],
+  )
+  const stored = new Map(
+    rows.rows.map((row) => [`${row.lot_id}:${row.generation}`, row.settlement]),
+  )
+  const departed: Array<MatchRequestKey & { how: 'settled' | 'superseded' }> = []
+  for (const key of keys) {
+    const settlement = stored.get(`${key.lotId}:${key.generation}`)
+    if (settlement === null) {
+      continue
+    }
+    // A row no longer stored cannot be pending; it left without a recorded settlement.
+    departed.push({ ...key, how: settlement === 'discarded' ? 'superseded' : 'settled' })
+  }
+  return departed
 }

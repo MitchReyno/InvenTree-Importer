@@ -1,3 +1,4 @@
+import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -15,7 +16,7 @@ import { readBatchDefaults, resolveCreationDefaults, saveBatchDefaults } from '.
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { captureRepository, type CaptureHooks } from './repository.ts'
-import { CaptureError, fail } from './model.ts'
+import { CaptureError, CaptureFailed, fail } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
 import { requireCurrentTargetContext } from './target-context.ts'
 
@@ -76,7 +77,10 @@ export function registerCapture(
     scope.setErrorHandler((error, req, reply) => {
       const conflict = error instanceof Error && error.message === 'payload_conflict'
       if (!(error instanceof CaptureError) && !conflict) {
-        throw error
+        throw wrapForeign(
+          error,
+          (cause) => new CaptureFailed('capture_failed', { cause, context: routeIdContext(req) }),
+        )
       }
       const code = conflict ? 'payload_conflict' : (error as CaptureError).code
       reply.code(conflict ? 409 : (error as CaptureError).statusCode).send({

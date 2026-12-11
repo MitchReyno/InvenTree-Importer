@@ -1,3 +1,4 @@
+import { failOnWarnings } from '../../../support/logs.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../../../support/processing.ts'
 import { seedPhoto } from '../../../support/sessions.ts'
-import { ownedResources, stoppable } from '../../../support/owned-resources.ts'
+import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -174,7 +175,7 @@ test(
     fixture.config.stageInputs = 'local'
     await fixture.stop()
     await fixture.start({
-      matchSweep: { reader: undefined, report: (event) => assert.fail(event) },
+      matchSweep: { reader: undefined, log: failOnWarnings() },
     })
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id

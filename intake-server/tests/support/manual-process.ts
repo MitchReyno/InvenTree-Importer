@@ -1,29 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
+import { freePort, until } from '@invimport/test-kit/io'
 import { grantProcessing } from '#/processing/grants.ts'
 import { manualFixture } from './manual.ts'
 
-export async function until<T>(
-  read: () => Promise<T>,
-  predicate: (value: T) => boolean,
-  timeout = 20000,
-) {
-  const deadline = Date.now() + timeout
-  for (;;) {
-    const value = await read()
-    if (predicate(value)) {
-      return value
-    }
-    if (Date.now() > deadline) {
-      throw new Error('manual_checkpoint_timeout')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 30))
-  }
-}
-import { freePort } from './free-port.ts'
-
-export { freePort }
 export async function manualProcess(
   port?: number,
   options: { media?: boolean; effects?: boolean; records?: boolean; retainedIpv6?: boolean } = {},
@@ -37,6 +18,7 @@ export async function manualProcess(
   let web: ChildProcess | undefined
   let runner: ChildProcess | undefined
   let webDiagnostic = ''
+  let webStderr = ''
   const baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }
   async function reap(child: ChildProcess | undefined, signal: NodeJS.Signals = 'SIGTERM') {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
@@ -46,8 +28,9 @@ export async function manualProcess(
     child.kill(signal)
     await exited
   }
-  async function startWeb() {
+  async function startWeb(extraEnv: Record<string, string> = {}) {
     webDiagnostic = ''
+    webStderr = ''
     web = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
@@ -64,13 +47,16 @@ export async function manualProcess(
         ...(fixture.runnerConfig.mediaBlobRoot
           ? { INTAKE_BLOB_ROOT: fixture.runnerConfig.mediaBlobRoot }
           : {}),
+        ...extraEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     web.stderr!.on('data', (bytes) => {
       if (webDiagnostic.length < 8192) webDiagnostic += bytes.toString()
+      webStderr += bytes.toString()
     })
     await until(
+      'web health',
       async () => {
         if (web!.exitCode !== null) {
           throw new Error('manual_web_failed')
@@ -102,6 +88,7 @@ export async function manualProcess(
       diagnostic += bytes.toString()
     })
     await until(
+      'runner ready',
       async () => {
         if (runner!.exitCode !== null) {
           // Retain synthetic-only diagnostics locally for a failing qualification, never config content.
@@ -123,6 +110,10 @@ export async function manualProcess(
     stopRunner: () => reap(runner),
     get webDiagnostic() {
       return webDiagnostic
+    },
+    /** Everything the web process has written to stderr since it last started. */
+    get webStderr() {
+      return webStderr
     },
     get webChild() {
       return web

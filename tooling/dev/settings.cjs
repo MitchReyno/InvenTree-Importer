@@ -208,6 +208,23 @@ function resolveProcessing(settings) {
   }
 }
 
+/**
+ * The `shared-vm-agent/3` drain before the switch to `/4`: only the real VM agents with tools run
+ * `/3`, so the setting is refused for any other processing.
+ */
+function resolveDrain(settings, profile) {
+  const drain = switchValue(settings, 'INTAKE_VM_AGENT_DRAIN') ?? false
+  if (drain && profile !== 'shared-vm-agent/3') {
+    throw new DevelopmentSettingsError('vm_agent_drain_requires_vm_agents', [
+      { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'drains real VM agents with tools only' },
+      { name: 'INTAKE_RUN_AGENTS_IN_VM', hint: 'true' },
+      { name: 'INTAKE_USE_MOCK_AI_AGENTS', hint: 'false' },
+      { name: 'INTAKE_VM_AGENT_TOOLS', hint: 'true' },
+    ])
+  }
+  return drain
+}
+
 /** The forms `tooling/deployment/bridge/relay.mjs` accepts, so the launcher never starts a relay it refuses. */
 const VM_LAUNCH_FORMS = {
   INTAKE_VM_NAME: /^[a-z0-9][a-z0-9-]*$/,
@@ -362,6 +379,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
+  const drain = resolveDrain(settings, profile)
   // Checked whether or not the VM is managed, like the other switches.
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const secretsDir = resolveSecretsDir(settings)
@@ -377,6 +395,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     targetSettings,
     readOnly,
     profile,
+    drain,
     mockAgents,
     agentsInVm,
     ignored,
@@ -492,6 +511,9 @@ function startupSummary(targetKind, resolved) {
     `Inventory: ${INVENTORY_NAMES[targetKind]} (${access}).`,
     `Processing: ${resolved.profile}${where}.`,
   ]
+  if (resolved.drain) {
+    lines.push(`Cutover: draining ${resolved.profile}; no new agent work starts until the switch.`)
+  }
   if (resolved.ignored.length > 0) {
     lines.push(`Ignored because the mock inventory is selected: ${resolved.ignored.join(', ')}.`)
   }

@@ -8,9 +8,12 @@ import { dirname, join, resolve } from 'node:path'
 import type { PoolClient } from 'pg'
 import { sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Bytes on disk that no longer match their digest: a positive, permanent mismatch. */
-export class BlobCorruptError extends Error {}
+export class BlobCorruptError extends IntakeError {
+  readonly code = 'blob_corrupt'
+}
 
 export const MAX_UPLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
 /** Uploads are bounded at the route; decoded previews may be larger than any upload. */

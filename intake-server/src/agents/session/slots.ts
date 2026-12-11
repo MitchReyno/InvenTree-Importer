@@ -1,16 +1,6 @@
-import {
-  and,
-  asc,
-  eq,
-  isNotNull,
-  isNull,
-  lt,
-  ne,
-  notExists,
-  notInArray,
-  or,
-  sql,
-} from 'drizzle-orm'
+import { drainFenced, notParked } from '#/agents/vm-drain.ts'
+import { workerRunsColumn } from './worker-profiles.ts'
+import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
@@ -21,6 +11,7 @@ import { processingAttempts, processingJobs, processingLanes } from '#/processin
 import { agentBatchPauses, agentSessions, agentSettings, agentSlots } from '#/agents/schema.ts'
 import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export const MAX_SESSION_SLOTS = 8
 
@@ -98,66 +89,7 @@ export async function claimSessionSlot(
   if (free <= 0) {
     return false
   }
-  const mine = await executeDatabaseQuery(
-    db
-      .select({
-        queuedAt: agentSessions.queuedSince,
-        subjectId: processingJobs.subjectId,
-        stage: processingJobs.stage,
-      })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(eq(agentSessions.attemptId, attemptId)),
-  )
-  const queuedAt = mine[0]?.queuedAt ?? sql`now()`
-  // Examine lead sessions (no subject) go before per-lot sessions, whose lots they form.
-  const lead = mine[0] !== undefined && mine[0].subjectId === null
-  const older = or(
-    lt(agentSessions.queuedSince, queuedAt),
-    and(eq(agentSessions.queuedSince, queuedAt), lt(agentSessions.attemptId, attemptId)),
-  )
-  // Older queued sessions without a slot go first, so sessions start in queue order.
-  const ahead = await executeDatabaseQuery(
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .leftJoin(agentSlots, eq(agentSlots.attemptId, agentSessions.attemptId))
-      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(
-        and(
-          // Archived or paused work does not run, so it holds no place in the queue.
-          eq(captureBatches.archived, false),
-          notExists(
-            db
-              .select({ batchId: agentBatchPauses.batchId })
-              .from(agentBatchPauses)
-              .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
-          ),
-          // The same queue this worker schedules; occupancy above still counts every slot.
-          eq(commands.actorId, config.actorId),
-          eq(commands.targetId, config.targetId),
-          eq(commands.targetContextId, config.targetContextId),
-          eq(agentSessions.sessionState, 'queued'),
-          // A cancelled attempt never runs, so it holds no place in the queue.
-          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          isNull(agentSlots.slotIndex),
-          lead
-            ? and(isNull(processingJobs.subjectId), older)
-            : or(isNull(processingJobs.subjectId), older),
-          // A queued Inventory may be waiting at its gate without a slot, so no session queues
-          // behind one: Research and Images it waits for, nor another lot's ready Inventory.
-          ne(processingJobs.stage, 'inventory'),
-          // Nor behind a lot stage Match holds, or a lot group all of whose lots it holds: it
-          // waits at its gate without a slot too.
-          attemptNotHeld(db, { slotOrder: true }),
-        ),
-      ),
-  )
-  if (ahead[0].count >= free) {
+  if ((await queuedAhead(client, config, attemptId)).length >= free) {
     return false
   }
   const slots = await executeDatabaseQuery(
@@ -181,6 +113,84 @@ export async function claimSessionSlot(
       ),
   )
   return true
+}
+
+/**
+ * The order queued sessions take slots in: Examine leads (no subject) first, as they form the lots
+ * the rest work on, then oldest first. The query joins `processing_job` for the session's job.
+ */
+export function claimOrder() {
+  return [
+    sql`${processingJobs.subjectId} IS NOT NULL`,
+    sql`${agentSessions.queuedSince}`,
+    sql`${agentSessions.attemptId}`,
+  ]
+}
+
+/**
+ * The queued sessions without a slot that a claim of `attemptId` lets go first: those before it
+ * in `claimOrder` that could take a slot now.
+ */
+// TODO(#753): without the fence other profiles' queued work still holds a place ahead.
+export async function queuedAhead(client: PoolClient, config: ProcessingConfig, attemptId: string) {
+  const db = queryDatabase(client)
+  const mine = await executeDatabaseQuery(
+    db
+      .select({
+        queuedAt: agentSessions.queuedSince,
+        subjectId: processingJobs.subjectId,
+      })
+      .from(agentSessions)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
+      .where(eq(agentSessions.attemptId, attemptId)),
+  )
+  // During the drain, work this worker can't claim holds no place ahead of work it can.
+  const drainOnly = (await drainFenced(client, config.actorId, config.profileId ?? ''))
+    ? workerRunsColumn(config.profileId, processingAttempts.profileId)
+    : undefined
+  const lot = mine[0] === undefined || mine[0].subjectId !== null
+  const queuedAt = mine[0] ? sql`${mine[0].queuedAt.toISOString()}::timestamptz` : sql`now()`
+  const ahead = await executeDatabaseQuery(
+    db
+      .select({ attemptId: agentSessions.attemptId })
+      .from(agentSessions)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
+      .leftJoin(agentSlots, eq(agentSlots.attemptId, agentSessions.attemptId))
+      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
+      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
+      .where(
+        and(
+          // Archived or paused work does not run, so it holds no place in the queue.
+          eq(captureBatches.archived, false),
+          notExists(
+            db
+              .select({ batchId: agentBatchPauses.batchId })
+              .from(agentBatchPauses)
+              .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
+          ),
+          // The same queue this worker schedules; occupancy above still counts every slot.
+          eq(commands.actorId, config.actorId),
+          eq(commands.targetId, config.targetId),
+          eq(commands.targetContextId, config.targetContextId),
+          eq(agentSessions.sessionState, 'queued'),
+          // A cancelled attempt never runs, so it holds no place in the queue.
+          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
+          notParked(agentSessions.attemptId),
+          drainOnly,
+          isNull(agentSlots.slotIndex),
+          sql`(${sql.join(claimOrder(), sql`, `)}) < (${lot}::boolean, ${queuedAt}, ${attemptId}::uuid)`,
+          // A queued Inventory may be waiting at its gate without a slot, so no session queues
+          // behind one: Research and Images it waits for, nor another lot's ready Inventory.
+          ne(processingJobs.stage, 'inventory'),
+          // Nor behind a lot stage Match holds, or a lot group all of whose lots it holds: it
+          // waits at its gate without a slot too.
+          attemptNotHeld(db, { slotOrder: true }),
+        ),
+      ),
+  )
+  return ahead.map((row) => row.attemptId)
 }
 
 /** Only settlement or a confirmed reap frees a slot, and its turn's record goes with it. */
@@ -210,7 +220,9 @@ export async function recordSlotTurn(client: PoolClient, attemptId: string, turn
 export type TurnChild = { kind: 'host' } | { kind: 'vm'; command: string }
 
 /** The turn's attempt was cancelled, superseded or replaced before it started anything. */
-export class TurnAttemptNotRunning extends Error {
+export class TurnAttemptNotRunning extends IntakeError {
+  readonly code = 'turn_attempt_not_running'
+
   constructor() {
     super('turn_attempt_not_running')
   }

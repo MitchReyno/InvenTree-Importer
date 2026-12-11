@@ -2,9 +2,12 @@ import { Agent, request, type IncomingMessage } from 'node:http'
 import { MEDIA_DECODER_HEADER_MAX_BYTES } from '@invimport/contracts/media'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
 import { settled } from '#/events/settled.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** The dispatcher's decoder capacity is occupied; the request was not run and may be sent again. */
-export class DecoderDispatcherBusyError extends Error {
+export class DecoderDispatcherBusyError extends IntakeError {
+  readonly code = 'decoder_dispatch_busy'
+
   constructor() {
     super('decoder_dispatch_busy')
   }

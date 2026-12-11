@@ -1,3 +1,4 @@
+import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_QUERY_MAX_CHARACTERS,
@@ -13,6 +14,7 @@ import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
 import { readBoundedBody } from './bounded-body.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { fail } from './model.ts'
+import { IntakeError, type ErrorContext } from '#/errors/intake-error.ts'
 
 export type { ListOperation }
 
@@ -35,6 +37,7 @@ interface CatalogueTarget {
   targetContextId: string
   /** Injectable monotonic clock in milliseconds; defaults to performance.now. */
   now?: () => number
+  log?: EventLog
 }
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024
@@ -48,15 +51,20 @@ const MAX_PK = 9223372036854775807n
 const NUMERIC_ID = /^[1-9][0-9]{0,18}$/
 const TEXT_MAX_CHARACTERS = 2048
 
-/** Raised for any target response that is not exactly the admitted shape. */
-class InvalidCatalogueResponse extends Error {
-  constructor() {
-    super('catalogue_response_invalid')
+/**
+ * Raised for any target response that is not exactly the admitted shape. Its stack names the
+ * check that refused it; its context carries the answer's status when that was the reason.
+ */
+class InvalidCatalogueResponse extends IntakeError {
+  readonly code = 'catalogue_response_invalid'
+
+  constructor(context?: ErrorContext) {
+    super('catalogue_response_invalid', { context })
   }
 }
 
-function invalid(): never {
-  throw new InvalidCatalogueResponse()
+function invalid(context?: ErrorContext): never {
+  throw new InvalidCatalogueResponse(context)
 }
 
 function exactPk(value: unknown): string {
@@ -117,13 +125,14 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
 }
 
 async function responseBytes(response: Response, maxBytes: number, deadlineMs = BODY_DEADLINE_MS) {
+  // The answer is already unusable in both cases; a failed cancel cannot change that.
   if (!response.ok || !response.body) {
-    await response.body?.cancel()
-    invalid()
+    await response.body?.cancel().catch(() => undefined)
+    invalid({ status: response.status, body: response.body !== null })
   }
   if (deadlineMs <= 0) {
-    await response.body.cancel()
-    invalid()
+    await response.body.cancel().catch(() => undefined)
+    invalid({ reason: 'deadline_spent' })
   }
   return readBoundedBody(response.body, maxBytes, deadlineMs)
 }
@@ -201,6 +210,7 @@ function numericId(query: string) {
 export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   let inFlight = 0
   const now = target.now ?? (() => performance.now())
+  const log = target.log ?? discardLog()
 
   async function bounded<T>(work: () => Promise<T>): Promise<T> {
     if (inFlight >= MAX_CONCURRENT_READS) {
@@ -209,9 +219,10 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
     inFlight += 1
     try {
       return await work()
-    } catch {
+    } catch (error) {
       // Invalid shapes and transport, body or decoder failures are all unavailability,
-      // never an empty catalogue.
+      // never an empty catalogue. The refusal carries none of this, so the cause is logged.
+      log.write('catalogue_read_failed', { refusal_code: 'catalogue_unavailable', error })
       return fail('catalogue_unavailable', 503)
     } finally {
       inFlight -= 1
@@ -229,7 +240,7 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   async function exactId(model: CatalogueModelDto, pk: string) {
     const response = await target.read({ kind: detailKind(model), pk })
     if (response.status === 404) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return { status: 'not_found' as const }
     }
     const bytes = await responseBytes(response, DETAIL_BODY_MAX_BYTES)

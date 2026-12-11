@@ -1,4 +1,3 @@
-import { until } from '../../../support/manual-process.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
@@ -9,21 +8,13 @@ import { mkdtemp, realpath, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createServer as portServer } from 'node:net'
 import { HISTORY_HEADER } from '@invimport/contracts'
+import { freePort, until } from '@invimport/test-kit/io'
 import { database } from '#/db/database.ts'
 import { processingCheckpoint } from '../../../support/processing-process.ts'
 import { clientLevel } from '../../../support/client-level.ts'
 
 const repository = fileURLToPath(new URL('../../../../../', import.meta.url))
-
-async function freePort() {
-  const server = portServer()
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  const port = (server.address() as { port: number }).port
-  await new Promise<void>((done) => server.close(() => done()))
-  return port
-}
 
 async function controlledInventory() {
   const requests: { method: string; path: string; authorization: string | undefined }[] = []
@@ -167,6 +158,7 @@ test(
       await writeSettings(externalTarget(target.origin))
       await start()
       const connection = await until(
+        'fresh inventory connection',
         () => request('/connection-status'),
         (result) => result.value.target?.freshness === 'fresh',
       )

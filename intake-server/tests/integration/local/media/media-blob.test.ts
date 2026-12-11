@@ -4,17 +4,21 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, chmod, readFile, writeFile, symlink, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { PoolClient } from 'pg'
+import { fakePool } from '@invimport/test-kit/fake-pool'
 import { BlobStore, MAX_BLOB_BYTES } from '#/media/blob-store.ts'
 
 // This records the transaction-lock request only; PostgreSQL exclusion has a separate PG test.
 const locks: string[] = []
-const client = {
-  query: async (_sql: string, values: string[]) => {
-    locks.push(values[0])
-    return { rows: [] }
+const { pool } = fakePool([
+  {
+    match: 'pg_advisory_xact_lock',
+    reply: ([key]) => {
+      locks.push(key as string)
+      return []
+    },
   },
-} as unknown as PoolClient
+])
+const client = await pool.connect()
 
 async function fixture(work: (root: string, store: BlobStore) => Promise<void>) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-file-')))

@@ -51,6 +51,13 @@ import type { EventKind } from '#/live/topics.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { commands } from '#/db/schema.ts'
 import {
+  drainFenced,
+  parkSession,
+  sessionParked,
+  withholdTurnInbox,
+  type ParkReason,
+} from '#/agents/vm-drain.ts'
+import {
   processingAttempts,
   processingInputs,
   processingProfileRecords,
@@ -101,6 +108,7 @@ import {
   type SessionTurn,
 } from './session-adapters.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+import { workerRuns } from './worker-profiles.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**
@@ -157,14 +165,6 @@ export function sessionToolNames(manifest: SessionInputDto) {
 }
 
 /** Profiles that run on a paired VM deployment, whose turns only that deployment drains. */
-function vmProfile(profileId: string | undefined) {
-  return (
-    profileId === 'shared-vm-agent/1' ||
-    profileId === 'shared-vm-agent/3' ||
-    profileId === 'shared-vm-agent/4'
-  )
-}
-
 const LEAD_INSTRUCTIONS = [
   'You are this batch’s Examine lead session: find the items in the evidence, group them into lots and identify each lot, looping until the lots are stable.',
   'Fetch each photo with fetch_evidence. Whole photos can arrive at original size; give regions in the page sizes it returns. A photo can hold several items, and one item can appear in several photos.',
@@ -613,9 +613,12 @@ export async function queueSessionResume(client: PoolClient, given: string) {
         attemptId: agentSessions.attemptId,
         state: agentSessions.sessionState,
         batchId: processingAttempts.batchId,
+        profileId: processingAttempts.profileId,
+        actorId: commands.actorId,
       })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
       .where(eq(agentSessions.sessionLineageId, lineageId))
       .orderBy(sql`${processingAttempts.number} DESC`)
       .limit(1),
@@ -627,6 +630,10 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   // The batch row orders this against an ungroup that withdraws the only pending item: with the
   // share lock held, a session with nothing left to deliver isn't woken.
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
+  // A drained profile's session is not resumed; its items stay pending.
+  if (await drainFenced(client, session.actorId, session.profileId)) {
+    return undefined
+  }
   if (!(await resumeOwed(client, session.attemptId, lineageId, group))) {
     return undefined
   }
@@ -934,6 +941,19 @@ async function openingBriefForInput(client: PoolClient, manifest: ProcessingInpu
   return { ...manifest.brief, pages }
 }
 
+/** The new inbox items a turn's first prompt counts: none when its inbox is withheld. */
+async function turnPending(
+  client: PoolClient,
+  turn: { group: LotGroup | undefined; jobId: string; inboxWithheld: boolean },
+) {
+  if (turn.inboxWithheld) {
+    return 0
+  }
+  return turn.group
+    ? groupPendingInbox(client, turn.group, true)
+    : pendingSessionInbox(client, turn.jobId)
+}
+
 /** A claim that put its session back without a turn, with the state it settled in. */
 function isIdleClaim(claimed: unknown): claimed is readonly ['idle', SessionStateDto] {
   return Array.isArray(claimed)
@@ -970,6 +990,7 @@ export async function runSessionTurn(
             targetId: commands.targetId,
             targetContextId: commands.targetContextId,
             archived: captureBatches.archived,
+            profileId: processingAttempts.profileId,
           })
           .from(agentSessions)
           .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
@@ -982,16 +1003,16 @@ export async function runSessionTurn(
           )
           .where(eq(agentSessions.attemptId, attemptId)),
       )
-      const row = rows[0]
-      const group = row ? await lotGroupOf(client, attemptId) : undefined
-      if (!row || row.lineageId !== (group ? group.lineageId : row.jobId)) {
+      const found = rows[0]
+      const group = found ? await lotGroupOf(client, attemptId) : undefined
+      if (!found || found.lineageId !== (group ? group.lineageId : found.jobId)) {
         throw new Error('session_not_queued')
       }
       // The retained command, not the workflow that delivered the attempt, binds the account.
       if (
-        row.actorId !== config.actorId ||
-        row.targetId !== config.targetId ||
-        row.targetContextId !== config.targetContextId
+        found.actorId !== config.actorId ||
+        found.targetId !== config.targetId ||
+        found.targetContextId !== config.targetContextId
       ) {
         throw new Error('session_command_binding_invalid')
       }
@@ -1000,32 +1021,87 @@ export async function runSessionTurn(
         queryDatabase(client)
           .select({ archived: captureBatches.archived })
           .from(captureBatches)
-          .where(eq(captureBatches.id, row.batchId))
+          .where(eq(captureBatches.id, found.batchId))
           .for('share'),
       )
-      if (batch[0].archived) {
-        // Archived work does not run; it stays queued and is not woken while archived.
-        return 'archived' as const
-      }
-      // A paused batch's sessions stay queued, their inbox kept, until Resume.
+      // A paused batch's sessions stay queued, their inbox kept, until Resume. Read under the
+      // batch's share lock, so a Pause or Resume committing now is ordered with this claim.
       const paused = await executeDatabaseQuery(
         queryDatabase(client)
           .select({ batchId: agentBatchPauses.batchId })
           .from(agentBatchPauses)
-          .where(eq(agentBatchPauses.batchId, row.batchId)),
+          .where(eq(agentBatchPauses.batchId, found.batchId)),
       )
-      if (paused.length) {
-        return 'paused' as const
+      // Archived work does not run; it stays queued and is not woken while archived.
+      const held = batch[0].archived
+        ? ('archived' as const)
+        : paused.length
+          ? ('paused' as const)
+          : undefined
+      const live = found.attemptState !== 'superseded' && found.attemptState !== 'cancelled'
+      // A session already running is never waited on: its tool calls hold its row.
+      const running = live && (found.state === 'running' || found.state === 'cancelling')
+      // Under the drain, work that can't run now is parked instead of waiting for a later wake.
+      const drain = live && (await drainFenced(client, config.actorId, found.profileId))
+      let row = found
+      if (drain && !running) {
+        // Then the order every session transition takes (`setSessionState`): a lot group's jobs,
+        // the job and attempt, and the session row, each read afresh. A duplicate claim that
+        // parked it, or a settlement or cancellation, has committed and is seen, or waits.
+        await lockGroupJobs(client, attemptId)
+        const { attempt: lockedAttempt } = await lockProcessingAttempt(
+          client,
+          found.jobId,
+          attemptId,
+        )
+        const locked = await client.query<{
+          session_state: SessionStateDto
+          turn_count: string
+          startup_timeouts: number
+          native_session_id: string | null
+        }>(
+          `SELECT session_state, turn_count::text, startup_timeouts, native_session_id
+           FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE`,
+          [attemptId],
+        )
+        row = {
+          ...found,
+          attemptState: lockedAttempt.state,
+          state: locked.rows[0].session_state,
+          turnCount: BigInt(locked.rows[0].turn_count),
+          startupTimeouts: locked.rows[0].startup_timeouts,
+          providerSessionId: locked.rows[0].native_session_id,
+        }
+      }
+      // Parked for the upgrade: never claimed again, whatever changes.
+      if (drain && (await sessionParked(client, attemptId))) {
+        return 'parked' as const
+      }
+      const fenced = drain && row.attemptState !== 'superseded' && row.attemptState !== 'cancelled'
+
+      const park = async (reason: ParkReason) => {
+        await parkSession(client, attemptId, reason)
+        await publish(client, row.batchId, 'session_changed')
+        return 'parked' as const
+      }
+
+      // Only a queued attempt is parked: a stale claim may find it already running or settled.
+      const parkable = fenced && !running && row.state === 'queued'
+      if (held) {
+        return parkable ? park(held) : held
       }
       const manifest = decodeSessionInput(row.inputBytes, row.inputDigest)
       // No worker runs `shared-vm-agent/2` any more, so whichever worker finds one of its
       // attempts settles it: queued or requeued by a resume, it fails without starting, its
       // history kept, instead of waiting for a worker that will never come.
       if (manifest.profile_id === 'shared-vm-agent/2') {
-        // Counted as a turn, so the session's views find this turn's diagnostic.
-        const retired = await setSessionState(client, attemptId, row.jobId, 'failed', ['queued'], {
-          countTurn: true,
-        })
+        // Counted as a turn, so the session's views find this turn's diagnostic. A running
+        // session is left as it is, without waiting on its row.
+        const retired = running
+          ? false
+          : await setSessionState(client, attemptId, row.jobId, 'failed', ['queued'], {
+              countTurn: true,
+            })
         if (retired === 'failed') {
           await retainSessionFailure(
             client,
@@ -1044,10 +1120,7 @@ export async function runSessionTurn(
       }
       // Drain a sealed VM turn on its paired deployment. A VM worker must also leave
       // pre-existing host turns for their original worker.
-      if (
-        (vmProfile(manifest.profile_id) || vmProfile(config.profileId)) &&
-        manifest.profile_id !== config.profileId
-      ) {
+      if (!workerRuns(config.profileId, manifest.profile_id)) {
         return 'waiting' as const
       }
       if (
@@ -1109,7 +1182,7 @@ export async function runSessionTurn(
         if (gate.repaired) {
           await publish(client, row.batchId, 'processing_changed')
         }
-        return 'waiting' as const
+        return fenced && gate.block === 'inventory' ? park('inventory_gate') : ('waiting' as const)
       }
       // A resume with nothing left to do goes back to the state its last turn left it in.
       if (await resumeWithdrawn(client, { ...row, attemptId }, group)) {
@@ -1159,6 +1232,12 @@ export async function runSessionTurn(
       )
       const claimedTurn = claimedRows[0].turnCount
       await recordSlotTurn(client, attemptId, claimedTurn)
+      // Decided once, under the drain key: a turn claimed under the fence is given no inbox item,
+      // and the tool server reads the same record.
+      const inboxWithheld = fenced
+      if (inboxWithheld) {
+        await withholdTurnInbox(client, attemptId, claimedTurn)
+      }
       const capability = await issueSessionCapability(client, attemptId)
       const runnableLineages = new Set(
         group ? await deliveryLineages(client, group, row.turnCount > 0n) : [],
@@ -1196,9 +1275,8 @@ export async function runSessionTurn(
           : await owedModes(client, attemptId),
         lots,
         openingLots,
-        pending: group
-          ? await groupPendingInbox(client, group, true)
-          : await pendingSessionInbox(client, row.jobId),
+        inboxWithheld,
+        pending: await turnPending(client, { group, jobId: row.jobId, inboxWithheld }),
       }
     })
 
@@ -1221,7 +1299,12 @@ export async function runSessionTurn(
   if (isIdleClaim(claimed)) {
     return claimed[1]
   }
-  if (claimed === 'archived' || claimed === 'paused' || claimed === 'waiting') {
+  if (
+    claimed === 'archived' ||
+    claimed === 'paused' ||
+    claimed === 'waiting' ||
+    claimed === 'parked'
+  ) {
     return 'queued' as const
   }
   const current = claimed
@@ -1279,6 +1362,9 @@ export async function runSessionTurn(
     tools: sessionToolNames(current.manifest),
     // At least once: items stay pending until the session acknowledges them with read_inbox.
     nextDelivery: async () => {
+      if (current.inboxWithheld) {
+        return undefined
+      }
       if (current.group) {
         return nextGroupDelivery(pool, current.group, groupDelivery)
       }
@@ -1409,9 +1495,7 @@ export async function runSessionTurn(
     // claim builds it from what is current.
     const openingChanged = async (client: PoolClient) => {
       // The count of new inbox items the first prompt gives, fresh or resumed.
-      const pending = current.group
-        ? await groupPendingInbox(client, current.group, true)
-        : await pendingSessionInbox(client, current.jobId)
+      const pending = await turnPending(client, current)
       if (pending !== current.pending) {
         return true
       }
@@ -1619,13 +1703,22 @@ export async function runSessionTurn(
         (current.group
           ? await groupLive(client, attemptId)
           : locked.job.current_attempt_id === locked.attempt.id)
+      // Under the drain, a turn put back is parked: it never runs on this profile again.
+      const fenced = await drainFenced(client, config.actorId, current.manifest.profile_id)
       // An attempt cancelled since the driver gave up settles as a cancellation instead.
       if (unstarted && live) {
-        return { state: await requeueUnstartedTurn(client, current, attemptId), stores: false }
+        const state = await requeueUnstartedTurn(client, current, attemptId)
+        if (fenced && state === 'queued') {
+          await parkSession(client, attemptId, 'unstarted')
+        }
+        return { state, stores: false }
       }
       const startupTimeouts = sessionNow[0].startupTimeouts
       if (startupTimeout && live && startupTimeouts < MAX_STARTUP_RETRIES) {
         const state = await requeueStartupTimeout(client, current, attemptId, startupTimeouts + 1)
+        if (fenced && state === 'queued') {
+          await parkSession(client, attemptId, 'startup_timeout')
+        }
         return { state, stores: true }
       }
       // Cancelled since the CLI timed out: the cancellation is the outcome, not the timeout.
@@ -1661,11 +1754,12 @@ export async function runSessionTurn(
         const pending = current.group
           ? await groupPendingInbox(client, current.group)
           : await pendingSessionInbox(client, current.jobId)
-        if (pending > 0) {
+        // Under the drain unread items stay pending and an owed continuation unspent.
+        if (pending > 0 && !fenced) {
           next = 'queued'
         } else if (await openQuestionsOf(client, attemptId, current.jobId)) {
           next = 'waiting_input'
-        } else if (live && (await turnOwed(client, attemptId, current.group))) {
+        } else if (!fenced && live && (await turnOwed(client, attemptId, current.group))) {
           // A mode this turn acknowledged unlocks work the session hasn't done: it continues
           // once, in the new mode, with no further message.
           next = 'queued'

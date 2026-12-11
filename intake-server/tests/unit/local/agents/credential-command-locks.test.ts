@@ -1,33 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import type { Pool } from 'pg'
+import { fakePool } from '@invimport/test-kit/fake-pool'
 import { commandLocks } from '#/agents/credential-commands.ts'
 import type { CommandScope } from '#/db/authority.ts'
 
-/** A lock pool whose sessions record releases and can fail their unlock. */
+/** A lock pool whose unlock can fail; each client is one lock session. */
 function lockPool(failUnlock = false) {
-  const sessions: { client: EventEmitter; releases: number }[] = []
-  const pool = {
-    connect: async () => {
-      const session = { client: new EventEmitter(), releases: 0 }
-      Object.assign(session.client, {
-        query: async (sql: string) => {
-          if (failUnlock && sql.includes('pg_advisory_unlock')) {
-            throw new Error('statement failed')
-          }
-          return { rows: [{ locked: true }] }
-        },
-        release: () => {
-          session.releases += 1
-        },
-      })
-      sessions.push(session)
-      return session.client
+  const fake = fakePool([
+    { match: 'pg_try_advisory_lock', reply: () => [{ locked: true }] },
+    {
+      match: 'pg_advisory_unlock',
+      reply: () => {
+        if (failUnlock) {
+          throw new Error('statement failed')
+        }
+        return [{ pg_advisory_unlock: true }]
+      },
     },
-  } as unknown as Pool
-  return { pool, sessions }
+  ])
+  const releasesOf = (client: number) =>
+    fake.releases.filter((release) => release.client === client).length
+  return { pool: fake.pool, sessions: fake.clients, releasesOf }
 }
 
 const scope = (): CommandScope => ({
@@ -38,33 +32,30 @@ const scope = (): CommandScope => ({
 })
 
 test('a lock session lost during the work is reported to it, and replaced for the next', async () => {
-  const { pool, sessions } = lockPool()
+  const { pool, sessions, releasesOf } = lockPool()
   const locks = commandLocks(pool)
   const seen = await locks.hold(scope(), async (held) => {
     const before = held()
-    sessions[0].client.emit('error', new Error('terminated'))
+    sessions[0].emit('error', new Error('terminated'))
     return [before, held()]
   })
   assert.deepEqual(seen, [true, false])
-  assert.equal(sessions[0].releases, 1)
+  assert.equal(releasesOf(0), 1)
   await locks.hold(scope(), async (held) => assert.ok(held()))
   assert.equal(sessions.length, 2)
   await locks.close()
-  assert.deepEqual(
-    sessions.map((session) => session.releases),
-    [1, 1],
-  )
+  assert.deepEqual([releasesOf(0), releasesOf(1)], [1, 1])
 })
 
 test('a failed unlock drops its session once, and the next command opens another', async () => {
-  const { pool, sessions } = lockPool(true)
+  const { pool, sessions, releasesOf } = lockPool(true)
   const locks = commandLocks(pool)
   assert.equal(await locks.hold(scope(), async () => 'done'), 'done')
   // The connection also reports its failure after the unlock was refused.
-  sessions[0].client.emit('error', new Error('terminated'))
-  assert.equal(sessions[0].releases, 1)
+  sessions[0].emit('error', new Error('terminated'))
+  assert.equal(releasesOf(0), 1)
   await locks.hold(scope(), async () => {})
   assert.equal(sessions.length, 2)
   await locks.close()
-  assert.equal(sessions[0].releases, 1)
+  assert.equal(releasesOf(0), 1)
 })

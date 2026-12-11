@@ -8,6 +8,7 @@ import type { Pool, PoolClient } from 'pg'
 import sharp from 'sharp'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { validate, type SessionHistoryDto } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '../../../support/processing.ts'
 import { lotSession, seedPhoto } from '../../../support/sessions.ts'
 import { mediaEditor } from '../../../support/media-removal.ts'
@@ -27,8 +28,7 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
-const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-const capabilityRun = (token: string) => digest(Buffer.from(token))
+const capabilityRun = (token: string) => sha256Hex(Buffer.from(token))
 
 /** A lot session with one small photo pinned in its manifest, and its tools. */
 async function photoSession(fixture: Fixture, root: string) {
@@ -74,7 +74,7 @@ async function photoSession(fixture: Fixture, root: string) {
     kind: 'media_version',
     evidence_id: photo.evidence,
     version_id: photo.version,
-    sha256: digest(original),
+    sha256: sha256Hex(original),
   }
   return { capture, store, photo, session, token, context, args, mediaSource }
 }
@@ -190,12 +190,12 @@ test('a delivered fetch records one photo view, with session_changed in the same
         width: 16,
         height: 12,
         media_type: `image/${decoded.format}`,
-        sha256: digest(bytes),
+        sha256: sha256Hex(bytes),
       },
     })
     assert.deepEqual(
       [sent.width, sent.height, sent.media_type, sent.sha256],
-      [16, 12, `image/${decoded.format}`, digest(bytes)],
+      [16, 12, `image/${decoded.format}`, sha256Hex(bytes)],
     )
     const events = await sessionChangedEvents(fixture, capture.batch.id)
     assert.equal(events.length, before.length + 1)

@@ -1,5 +1,5 @@
 import { registerHeader } from './header/routes.ts'
-import { scopedConnectionStatus } from './header/binding.ts'
+import { scopedConnectionStatus, targetHealthReport } from './header/binding.ts'
 import { headerWork } from './header/work.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
@@ -8,14 +8,16 @@ import {
 } from './agents/credential-command-channel.ts'
 import { commandLocks, type CommandLocks } from './agents/credential-commands.ts'
 import { devListenPort } from './dev/listen.ts'
-import { createServer } from './api/server.ts'
+import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
 import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
 import { compatibleSchema } from './operations/compatibility.ts'
 import { readHistoryId } from './operations/history-identity.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.ts'
-import { catalogueCreationSwitch, devConfig, processingConfig } from './config.ts'
+import { catalogueCreationSwitch, cutoverPhase, devConfig, processingConfig } from './config.ts'
+import { VM_AGENT_DRAIN_ENABLED } from './agents/drain-build.ts'
+import { enterDrain, refuseFenceWithoutDrain, requireDrainComplete } from './agents/vm-drain.ts'
 import { webAccess } from './processing/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -54,6 +56,14 @@ import {
 import { registerFrontendAssets } from './api/frontend-assets.ts'
 import { configureReadTarget, readTargetBinding } from './inventory/read-target.ts'
 import { registerInventoryCredential } from './inventory/credential-routes.ts'
+import { IntakeError } from './errors/intake-error.ts'
+import { writeMarker } from './events/interface-lines.ts'
+import {
+  InvalidLogLevel,
+  processLog,
+  processLogFromEnvironment,
+  type EventLog,
+} from './events/log.ts'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -78,7 +88,20 @@ async function configuredMediaStore(env: NodeJS.ProcessEnv, pool?: Pool) {
   return BlobStore.initialize(root, storeId)
 }
 
+/** Startup refused with a fixed code; the error that refused it is its cause. */
+class WebStartupRefused extends IntakeError {
+  readonly code: string
+
+  constructor(code: string, cause: unknown) {
+    super(code, { cause })
+    this.code = code
+  }
+}
+
 function startupFailureCode(error: unknown) {
+  if (error instanceof WebStartupRefused || error instanceof InvalidLogLevel) {
+    return error.code
+  }
   const safe = [
     'media_database_required',
     'media_root_required',
@@ -88,6 +111,12 @@ function startupFailureCode(error: unknown) {
     'secret_file_invalid',
     'invalid_secrets_directory',
     'secret_store_in_use',
+    'vm_agent_drain_disabled',
+    'invalid_vm_agent_drain',
+    'unsupported_vm_agent_drain',
+    'vm_agent_drain_database_required',
+    'vm_agent_drain_incomplete',
+    'vm_agent_drain_fence_unsupported',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message
@@ -115,7 +144,7 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main() {
+async function main(log: EventLog) {
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
@@ -154,6 +183,19 @@ async function main() {
 
   let server: ReturnType<typeof createServer> | undefined
   try {
+    // Before anything is opened: the drain setting on a build without the drain refuses.
+    const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
+    if (phase && !db) {
+      throw new Error('vm_agent_drain_database_required')
+    }
+    // Read-only refusals before either store is opened or claimed: a build without the drain
+    // must leave an actor whose fence is set exactly as it found it.
+    if (db && !(await compatibleSchema(db.pool))) {
+      throw new Error('database_version_quarantined')
+    }
+    if (db) {
+      await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
+    }
     // A saved replacement other users could reach refuses startup, with or without a database.
     const readOrigin = process.env.INTAKE_READ_ORIGIN
     // Opened component by component, nothing followed unchecked; every later step uses its path.
@@ -163,16 +205,23 @@ async function main() {
     releaseStore = await claimStore(secretsDir)
     const saved = await loadSavedCredential(secretsDir, readTargetBinding(config, readOrigin))
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
-    if (db && !(await compatibleSchema(db.pool))) {
-      throw new Error('database_version_quarantined')
+    // Before any route: a drain start fences the actor, a switched start admits only after it.
+    if (db && phase === 'drain') {
+      await enterDrain(db.pool, config.actorId, 'api')
+    } else if (db && phase === 'switched') {
+      await requireDrainComplete(db.pool, config.actorId)
     }
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined
-    server = createServer(config, {
-      mediaEnabled: mediaStore !== undefined,
-      noDatabase: db === undefined,
-      historyId,
-    })
+    server = createServer(
+      config,
+      {
+        mediaEnabled: mediaStore !== undefined,
+        noDatabase: db === undefined,
+        historyId,
+      },
+      log,
+    )
     server.addHook('onClose', releaseStore)
     registerReadiness(
       server,
@@ -183,7 +232,7 @@ async function main() {
       process.env.INTAKE_DEPLOYMENT_ID,
     )
     if (db) {
-      registerLive(server, projectionDb!.pool, config, historyId)
+      registerLive(server, projectionDb!.pool, config, historyId, log)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -194,12 +243,13 @@ async function main() {
             contextId: config.targetContextId,
           })
         : undefined
-      const read = targetReads ? captureRead(targetReads.read) : undefined
+      const read = targetReads ? captureRead(targetReads.read, log) : undefined
       const catalogue = targetReads
         ? catalogueReader({
             list: targetReads.list,
             read: targetReads.read,
             targetContextId: config.targetContextId,
+            log,
           })
         : undefined
       const processing = processingConfig(config, process.env)
@@ -220,9 +270,7 @@ async function main() {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, db.pool, processing, reader, (event) => {
-        process.stdout.write(JSON.stringify({ event }) + '\n')
-      })
+      registerMatchSweep(server, db.pool, processing, reader, log)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
@@ -240,11 +288,7 @@ async function main() {
         targetReads?.probe,
         targetReads?.serverVersion,
         readTarget?.holder,
-        (outcome, elapsedMs) => {
-          process.stdout.write(
-            JSON.stringify({ event: 'target_health', outcome, elapsedMs }) + '\n',
-          )
-        },
+        targetHealthReport(log),
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
@@ -256,6 +300,7 @@ async function main() {
         target: readTarget,
         fence: () => requireCurrentTargetContext(db.pool, config),
         changed: () => connection.reset(),
+        log,
       })
       if (mediaStore) {
         // Region crops are cached privately beside, never inside, the blob store.
@@ -288,38 +333,68 @@ async function main() {
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
       )
-      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing, {
-        reader,
-      })
+      registerManual(
+        server,
+        db.pool,
+        manualConfig,
+        read,
+        targetReads?.attachments,
+        processing,
+        { reader },
+        log,
+      )
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)
     }
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
-        process.stdout.write(JSON.stringify({ event: 'web_draining' }) + '\n')
+        log.write('web_draining')
         void server!.close()
       })
     }
-    await server.listen({ host: '127.0.0.1', port: devListenPort(config.origin, process.env) })
-    process.stdout.write(
+    await server.listen({
+      host: '127.0.0.1',
+      port: devListenPort(config.origin, process.env),
+      ...LISTEN_TEXT,
+    })
+    // The launcher waits for this exact line on stdout. Every value is fixed text, so it is a
+    // marker, never redacted.
+    writeMarker(
+      'stdout',
       JSON.stringify({
         event: 'web_ready',
         mode: 'restricted_local',
         web: webAccess(process.env.INTAKE_PROCESSING_PROFILE),
-      }) + '\n',
+      }),
     )
   } catch (error) {
+    // Best-effort teardown of a start that already failed; that failure is the one reported.
     await server?.close().catch(() => undefined)
     await releaseStore().catch(() => undefined)
     await closeDatabase()
-    const code = startupFailureCode(error)
-    throw new Error(code)
+    throw new WebStartupRefused(startupFailureCode(error), error)
   }
 }
 
-main().catch((error: unknown) => {
-  const code = startupFailureCode(error)
-  process.stderr.write(JSON.stringify({ event: 'web_startup_refused', code }) + '\n')
-  process.exitCode = 1
-})
+/** The root logger, or a refusal already written when `INTAKE_LOG_LEVEL` names no level. */
+function rootLog(): EventLog | undefined {
+  try {
+    return processLogFromEnvironment('web', process.env)
+  } catch (error) {
+    // No minimum level exists yet; lifecycle records are written at any level.
+    processLog({ role: 'web', level: 'error' }).write('web_startup_refused', {
+      code: startupFailureCode(error),
+    })
+    process.exitCode = 1
+    return undefined
+  }
+}
+
+const log = rootLog()
+if (log) {
+  main(log).catch((error: unknown) => {
+    log.write('web_startup_refused', { code: startupFailureCode(error), error })
+    process.exitCode = 1
+  })
+}

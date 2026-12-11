@@ -253,20 +253,20 @@ Rejected:
 | Profile | When | Counts |
 | --- | --- | --- |
 | `quick` | Local default | About a tenth of `ci`, at least a handful of seeds |
-| `ci` | Every CI job that runs tests | Exactly today's counts, per test and per loop: seeds, steps, cases and modes |
+| `ci` | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml` | Exactly today's counts, per test and per loop: seeds, steps, cases and modes |
 | `deep` | `deep.yml`, nightly and on demand | Ten times `ci`, with an explicit time budget per job |
 
 - **Selection.**
   - `TEST_PROFILE` selects the profile.
   - When it is unset, the profile is `ci` if `CI` is set and `quick` otherwise.
   - An unknown value fails the run.
-  - Every CI job that runs tests also sets `TEST_PROFILE=ci` explicitly: `test.yml` intake and frontend, and all `intake-database.yml` shards.
+  - `TEST_PROFILE=ci` is also set explicitly in `test.yml`'s Frontend and Intake contracts and HTTP jobs and in every `intake-database.yml` shard. `deep.yml` sets `TEST_PROFILE=deep`.
 - **Pinned counts.** The `ci` counts are written as a table in the kit, one row per harness, copied from task 1's baseline. They are not derived from a formula.
 - **Logged counts.** Each harness logs the tuples it actually executed: a stable variant ID, seed and step count. The variant ID names every input that changes the generated scenario, so the synthetic lead's `[6, false]` and `[6, true]` (`labelOnly`, `synthetic-lead.test.ts:5121–5126`) are different variants. Task 4 compares the executed tuples from a CI run with the baseline's tuples for every harness, not only totals or test names.
 - **Explicit seed overrides still win.** `SEQUENCE_SEED` replays one seed and no longer overrides the count (the quirk at `synthetic-lead.test.ts:5118`).
 - **The legacy corpus stays in required CI.**
   - A seed only means something with the generator that consumed it. So porting a harness to fast-check reuses no seed numbers.
-  - The old generator and its seed loops keep running in the `ci` profile; for `raw-output-property.test.ts` that is both 400-seed loops.
+  - The old generator and its seed loops keep running in the `ci` profile; for `raw-output-property.test.ts` that is all five loops (four of 400 seeds, one of 8,000).
   - fast-check runs alongside, additively.
   - The legacy corpus is removed only by a later, separately reviewed change, which shows that the replacement finds the same recorded defects and mutations. A nightly pass alone is never enough.
 - **#484.** The synthetic lead's sequence test today runs every mode and seed inside one test with the fast tier's 60 s timeout.
@@ -278,7 +278,7 @@ Rejected:
   - The local delta must be exactly the named equivalence case.
   - Required CI must run that case once, with `--max-opt=1` kept on both commands.
 
-**Deep workflow.** A new `.github/workflows/deep.yml` runs nightly and on `workflow_dispatch`, and on pull requests that change `deep.yml` or `test-kit/` (a path-filtered `pull_request` trigger). The PR trigger is how PR-D proves the workflow before merge, since a dispatch-only workflow cannot run until it is on `main`. Each job has a `timeout-minutes` budget, and the jobs report to the workflow summary. A nightly failure opens no issue by itself; the owner reads the summary. It covers:
+**Deep workflow.** A new `.github/workflows/deep.yml` runs nightly and on `workflow_dispatch`, and on pull requests that change `deep.yml` or `test-kit/` (a path-filtered `pull_request` trigger). The PR trigger is how PR-D proves the workflow before merge, since a dispatch-only workflow cannot run until it is on `main`. Each job has a `timeout-minutes` budget: 30 minutes for the intake local tiers and for the frontend, and 60 minutes for each seeded PostgreSQL file, which runs as its own matrix job. Each job writes its executed lines to the workflow summary and keeps them whole as an artifact. A nightly failure opens no issue by itself; the owner reads the summary. It covers:
 
 - the `deep` profile across packages;
 - the contracts deep test;
@@ -286,7 +286,7 @@ Rejected:
 
 ### The shared test kit
 
-New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev dependency of intake-server, contracts, media-decoder and frontend; its exports are plain ESM usable by both runners. Pure helpers and I/O helpers are separate exports, so importing a hash never gives a unit test the capabilities of a socket or a polling loop. The capability map follows each export separately.
+New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev dependency of intake-server, media-decoder and frontend. contracts uses none of its helpers, so it has no dependency on it; its exports are plain ESM usable by both runners. Pure helpers and I/O helpers are separate exports, so importing a hash never gives a unit test the capabilities of a socket or a polling loop. The capability map follows each export separately.
 
 **Image builds.** The deployment images install filtered workspaces from copied manifests, and the UI stage typechecks all of `frontend/src`, tests included (`tooling/deployment/images/app.Dockerfile:4–16`, its `.dockerignore`, `frontend/tsconfig.json`).
 - The PR that adds a workspace package a built package depends on also adds that package's manifest and sources to every affected Dockerfile stage and `.dockerignore`. That is `test-kit` in task 4, and `e2e` in task 8 if anything built depends on it.
@@ -295,10 +295,10 @@ New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev d
 | Module | Contents | Replaces |
 | --- | --- | --- |
 | `profile` | `TEST_PROFILE` resolution and per-profile counts | Per-file seed knobs |
-| `sequence` | fast-check configured per profile. Helpers wrap `fc.commands` and `fc.scheduler` so tests can inject events between a turn's calls, and print `{ seed, path }` plus a readable step list on failure | 7 mulberry32 copies and their loops |
+| `sequence` | `check`: a fast-check property run at the profile's count, which prints the executed line and, on failure, the shrunk counterexample and a `SEQUENCE_REPLAY` that reruns that one case. It re-exports `fc`, so a test builds events between a turn's calls with `fc.commands` and `fc.scheduler` directly. Wrappers over those two are deferred to task 6, the first harness to port a turn onto fast-check, which writes them if that port needs them | 7 mulberry32 copies and their loops |
 | `helpers` (main export, pure) | `sha256Hex`, `deferred` | 8 `sha` copies |
 | `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline) | 4 `freePort`, 5 `until` copies |
-| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/integration/local/support/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
+| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged, plus `ownedTask`, which owns a task such as a session turn from its start: its release aborts the task and joins it within a deadline. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/integration/local/support/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
 | `fake-pool` | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL | 8 hand-rolled `as unknown as Pool` fakes |
 
 Contract-shaped data lives with the contracts, not in the kit:
@@ -491,7 +491,7 @@ None of this applies: the change adds no persisted state, checkpoint, `memory` f
 | The classification is right | The check passes on the moved tree; a reviewer reads `classification.json` | Grep-based and reviewed, so not proof that every file's kind is ideal |
 | Budgets and profiles | Unit tests of `report.cjs` and `profile` over recorded reports. Every harness's logged counts from a CI run equal task 1's baseline table. | CI measurement on one runner image |
 | Kit helpers | Their own unit tests. `owned` is tested with disposers that fail and that wait. The fake pool is tested with unknown SQL. | In-memory behaviour |
-| Builders produce real states | Each builder's output validates. A PG functional parity test checks the builders' event and revision model against the server: an ordinary Capture edit, a transaction raising several revisions with one event, and an event with no Capture revision change. | Server behaviour cited and checked once at the real seam |
+| Builders produce real states | Each builder's output validates. A PostgreSQL integration parity test checks the builders against the server: the default Capture read against a new batch's, an ordinary Capture edit, a transaction raising several revisions with one event, a Part edit, and an event with no Capture revision change. | Server behaviour cited and checked once at the real seam |
 | Parity vectors | The server unit test over the vectors fails when one expected value is changed (mutation) | Server rule against the shared table |
 | fast-check fit | The ported harness finds the reintroduced historical defect in the `ci` profile and replays it from the printed `{ seed, path }` | One harness; others are proven as each is ported |
 | Splits keep coverage | Name multisets as for moves, plus the added unit cases; spot mutations of one rule per split file still fail a test | Per split file |
@@ -522,6 +522,15 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
 
 ## Risks and open decisions
 
+- **Builders model only the server rules they cite (deferred limit, owned by task 7).** The builders and the fake model the server rules they cite, and no others. Server derivations they do not model are left to the test that builds the read. These include:
+  - per-attempt currency other than archiving (stale inputs, media availability, dependency readiness);
+  - question and proposal projection;
+  - the eligibility rules for Start fresh;
+  - the receipt-replay exemption on the operator inbox, beyond letting it past the no-database level guard;
+  - the online write guards (CSRF, client level and history) and Origin and Host checks;
+  - the creation note the repository writes for every batch, even with empty text (`capture/repository.ts`), which `captureSnapshot({ notes: [] })` can still omit.
+
+Task 7 owns this limit. Its migrations meet these reads first. Where a migrated fixture needs one of these rules, task 7 either adds it to the builders, with a citation and a parity or unit test, or sets the field by hand with a citation.
 - **Classification errors.** Some files will land in the wrong kind. The runtime guard catches every process, socket or file write in a unit or policy file, the budgets catch real waits, and the static check catches a database in a local file. Cheaper mistakes are fixed when found. A tier that looks wrong is recorded, not changed, during the move.
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.

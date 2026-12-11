@@ -1,3 +1,5 @@
+import { IntakeError } from '#/errors/intake-error.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   PositivePk,
   validate,
@@ -8,14 +10,22 @@ import type { ReadOperation } from '#/inventory/transport.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
 import type { CaptureRead, CaptureReadOperation } from './routes.ts'
-import { fail } from './model.ts'
+import { CaptureError, fail } from './model.ts'
 import { readBoundedBody } from './bounded-body.ts'
 
 const READ_BODY_MAX_BYTES = 64 * 1024
 const READ_BODY_DEADLINE_MS = 5000
 
+/** InvenTree answered a read with a failure status or no body. */
+class InventoryAnswerUnusable extends IntakeError {
+  readonly code = 'inventory_answer_unusable'
+}
+
 /** Receives only a semantically constrained read closure, never a stock-send capability. */
-export function captureRead(read: (operation: ReadOperation) => Promise<Response>): CaptureRead {
+export function captureRead(
+  read: (operation: ReadOperation) => Promise<Response>,
+  log: EventLog = discardLog(),
+): CaptureRead {
   return async (operation) => {
     try {
       const response = await read({
@@ -26,13 +36,19 @@ export function captureRead(read: (operation: ReadOperation) => Promise<Response
         pk: operation.pk,
       })
       if (!response.ok || !response.body) {
-        await response.body?.cancel()
-        return fail('inventory_read_unavailable', 503)
+        // The answer is already unusable; a failed cancel cannot change that.
+        await response.body?.cancel().catch(() => undefined)
+        throw new InventoryAnswerUnusable('inventory_answer_unusable', {
+          context: { status: response.status },
+        })
       }
       const bytes = await readBoundedBody(response.body, READ_BODY_MAX_BYTES, READ_BODY_DEADLINE_MS)
       return decodeInventoryObservation(operation, bytes)
-    } catch {
-      return fail('inventory_read_unavailable', 503)
+    } catch (error) {
+      // The refusal carries none of this, so the cause is logged here.
+      log.write('inventory_read_failed', { refusal_code: 'inventory_read_unavailable', error })
+      // Kept for callers that log the refusal; the public answer is the refusal envelope, without it.
+      throw new CaptureError(503, 'inventory_read_unavailable', undefined, { cause: error })
     }
   }
 }

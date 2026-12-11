@@ -1,22 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:net'
 import { once } from 'node:events'
 import WebSocket from 'ws'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
+import { freePort } from '@invimport/test-kit/io'
 import { captureProcess } from '../../../support/capture-process.ts'
 import { LIVE_PROJECTION_APPLICATION, PROJECTION_DEADLINE_MS } from '#/live/projection-gate.ts'
-
-async function freePort() {
-  const reservation = createServer()
-  reservation.listen(0, '127.0.0.1')
-  await once(reservation, 'listening')
-  const address = reservation.address()
-  assert.ok(address && typeof address !== 'string')
-  reservation.close()
-  await once(reservation, 'close')
-  return address.port
-}
 
 /** Opens a socket and subscribes to every batch; resolves once the subscription is sent. */
 async function subscribe(origin: string, csrfToken: string) {

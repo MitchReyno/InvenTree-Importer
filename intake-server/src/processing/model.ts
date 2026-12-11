@@ -33,6 +33,7 @@ import { decodeMediaInputs } from '#/media/inputs.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { canonicalSourceUrl } from '#/research/source-policy.ts'
 import { MAX_RESEARCH_SOURCE_URLS } from '#/research/limits.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export const handlerVersion = 'processing/1'
 
@@ -77,7 +78,7 @@ export function stageOrderFor(profileId: string | undefined) {
     : stageOrder
 }
 
-export class ProcessingError extends Error {
+export class ProcessingError extends IntakeError {
   constructor(
     public readonly code: string,
     public readonly statusCode = 409,
