@@ -290,8 +290,10 @@ test('an envelope record past 8 KB, split across chunks, renders whole with its 
     },
   })
   assert.ok(record.length > 9000)
-  writer.push(record.slice(0, 5000))
-  writer.push(record.slice(5000) + '\n')
+  // More than 8,192 characters arrive before the newline does.
+  writer.push(record.slice(0, 8500))
+  assert.equal(lines.length, 0)
+  writer.push(record.slice(8500) + '\n')
   assert.equal(lines.length, 1)
   assert.match(plain(lines[0], 'api'), /DatabaseError 23505: duplicate key/)
 })

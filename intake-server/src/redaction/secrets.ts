@@ -48,6 +48,7 @@ export function urlPasswords(url: string): string[] {
     return []
   }
   const passwords = [parsed.password, parsed.searchParams.get('password') ?? '']
+  // TODO(#703): URLSearchParams already decoded the query password; this decodes it again.
   return passwords.filter((password) => password.length > 0).map(decodedComponent)
 }
 

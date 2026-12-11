@@ -87,12 +87,12 @@ async function request(server: Server, text: string): Promise<Socket> {
 function upgradeText(
   server: Server,
   path: string,
-  options: { host?: string; origin?: string; key?: string; pause?: string } = {},
+  options: { host?: string; origin?: string | null; key?: string; pause?: string } = {},
 ) {
   return [
     `GET ${path} HTTP/1.1`,
     `Host: ${options.host ?? server.host}`,
-    `Origin: ${options.origin ?? server.origin}`,
+    ...(options.origin === null ? [] : [`Origin: ${options.origin ?? server.origin}`]),
     'Upgrade: websocket',
     'Connection: Upgrade',
     'Sec-WebSocket-Version: 13',
@@ -188,9 +188,15 @@ const SCENARIOS: Record<string, (context: Context) => Promise<Expected[]>> = {
     return [['request_completed', LIVE, 403]]
   },
   async liveRouteRefusesUpgrade({ server }) {
-    await closed(
-      await request(server, upgradeText(server, LIVE, { origin: 'http://evil.example' })),
-    )
+    // No Origin: the root guard lets a GET through, and the live route refuses it after marking.
+    const socket = await request(server, upgradeText(server, LIVE, { origin: null }))
+    let answer = ''
+    socket.on('data', (chunk: Buffer) => {
+      answer += chunk.toString()
+    })
+    await closed(socket)
+    assert.match(answer, /^HTTP\/1\.1 403/)
+    assert.match(answer, /live_unavailable/)
     return [['request_completed', LIVE, 403]]
   },
   async handshakeRefusesMalformedKey({ server }) {

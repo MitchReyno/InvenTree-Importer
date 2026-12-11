@@ -814,6 +814,7 @@ export async function settlePendingSearches(
       )
       outcomes.push(settled)
       // A newer request can replace this one while it searched; the transaction says which.
+      // TODO(#702): a generation another sweep settled mid-pass also returns discarded here.
       onOutcome({ ...key, kind: settled === 'discarded' ? 'superseded' : 'settled' })
     } catch (error) {
       failure ??= error

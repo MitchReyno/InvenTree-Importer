@@ -481,3 +481,24 @@ The task 3 audit's open items are now filed too: [#694](https://github.com/Mitch
 - The fixed small record now loses its bindings, but only an oversized-binding record reaches it; steps 1–4 keep them.
 - Test cleanup kills only a child still running, so it cannot race the test's own SIGTERM.
 - `departedRequests` now returns every stored generation for the failed lots, a few rows each; a key whose row has gone counts as settled.
+
+## 2026-12-11 — PR-A review round 3 (GPT-6.2 Sol, at 0c6e1f3a2): 5 blocking, all in tests and docs
+
+Round 3 found no product defect: no secret leak, response change or missing terminal record.
+
+1. **Important: the 8 KB split test passed with the old limit.** The old writer checks its limit only on what remains after a newline, so sending the rest with the newline proved nothing. The test now sends 8,500 characters before any newline, asserts nothing is emitted, then sends the rest. It fails with `maxPending` 8192.
+2. **Important: the live-route refusal never reached the live route.** A foreign `Origin` is refused by the root guard first. The scenario now sends no `Origin`, which the root guard lets through for a GET, and asserts the wire answer is 403 `live_unavailable`. Control: when the response decides only for plain HTTP, so a refusal after marking is misread, seeds 1–3 pass and seed 4 fails. Seed 4 is the first sequence that includes this scenario.
+3. **Important: the cap test never reached identity reduction.** Removing stacks already made it fit. The causes' messages are now 4,096 characters JSON writes as six bytes, and the test asserts the leading message survives whole (step 3 would clip it) and each cause keeps only its code. It fails with step 2 skipped.
+   **Correction to round 2's note:** steps 1–4 do not always fit without oversized bindings. An error tree whose identities are JSON-expensive (names of escaped characters, at most 20 nodes) can reach the fixed small record on its own; dropping the bindings there is still right, since the record must fit.
+4. **Minor: logger tests left temporary files.** `fileLog` and the closed-stream test register a cleanup that closes the descriptor and removes the directory. A run now leaves no `event-log-*` directory (30 before and after), and the 30 left by earlier runs were removed.
+5. **Minor: README promised refusal records without errors.** It now says a startup refusal carries the refusing error's full record, with tokens, keys and connection-string passwords redacted. `rg` finds no other doc with the old claim.
+
+Non-blocking, filed: [#702](https://github.com/MitchReyno/InvenTree-Importer/issues/702) (Low, a generation another sweep settles mid-pass counts as superseded) and [#703](https://github.com/MitchReyno/InvenTree-Importer/issues/703) (Low, a redaction edge case: a query-string password is decoded twice). Both have their `TODO(#n)`.
+
+### The class, and the rule
+
+Rounds 2 and 3 both found regressions that could not fail against the bug they name. The rule they share: a regression test is not done until it has been run against the bug and failed. Rounds 1 and 2 had controls for most fixes; the ones without (the split, the live refusal, the forced fallback before round 2) were exactly the ones found. Every fix from round 3 on records its control here before review.
+
+### Adversarial pass on the round 3 fixes (by hand)
+
+The fixes change tests, a README paragraph and two TODO comments; no product code. Each changed test was run against the bug it names and failed, as listed above. The sequence test passed all 25 seeds after the change to the live scenario, and the new no-`Origin` request is a GET, which the root guard has always let through without a CSRF token.

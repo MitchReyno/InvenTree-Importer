@@ -1,6 +1,6 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import Fastify from 'fastify'
@@ -52,10 +52,24 @@ function single(log: { records: LogRecord[] }) {
   return log.records[0]!
 }
 
-function fileLog(level: Parameters<typeof processLog>[0]['level'] = 'info') {
+/** A temporary directory removed when the test ends. */
+function temporaryDirectory(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), 'event-log-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  return directory
+}
+
+function fileLog(t: TestContext, level: Parameters<typeof processLog>[0]['level'] = 'info') {
   const directory = mkdtempSync(join(tmpdir(), 'event-log-'))
   const path = join(directory, 'log')
   const fd = openSync(path, 'w')
+  let open = true
+  t.after(() => {
+    if (open) {
+      closeSync(fd)
+    }
+    rmSync(directory, { recursive: true, force: true })
+  })
   const log = processLog({ role: 'web', level, fd, redactor: new LogRedactor() })
   return {
     log,
@@ -69,13 +83,16 @@ function fileLog(level: Parameters<typeof processLog>[0]['level'] = 'info') {
         .map((line) => JSON.parse(line) as LogRecord)
     },
     close() {
-      closeSync(fd)
+      if (open) {
+        open = false
+        closeSync(fd)
+      }
     },
   }
 }
 
-test('a record is one JSON line holding the envelope and its declared fields', () => {
-  const file = fileLog()
+test('a record is one JSON line holding the envelope and its declared fields', (t) => {
+  const file = fileLog(t)
   file.log.write('target_health', { outcome: 'reachable', elapsedMs: 12 })
   file.close()
   assert.equal(file.lines().split('\n').length, 2)
@@ -91,8 +108,8 @@ test('a record is one JSON line holding the envelope and its declared fields', (
   })
 })
 
-test('records below the minimum level are not written; lifecycle records always are', () => {
-  const file = fileLog('error')
+test('records below the minimum level are not written; lifecycle records always are', (t) => {
+  const file = fileLog(t, 'error')
   file.log.write('target_health', { outcome: 'reachable', elapsedMs: 1 })
   file.log.write('match_scan_failed', { error: new TestFailure('x') })
   file.log.write('web_draining')
@@ -135,9 +152,8 @@ test('a child binds its fields to every record, and only declared bindings', () 
   assert.equal('secret_header' in record, false)
 })
 
-test('a closed stream stops writing without reaching the caller', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'event-log-'))
-  const fd = openSync(join(directory, 'log'), 'w')
+test('a closed stream stops writing without reaching the caller', (t) => {
+  const fd = openSync(join(temporaryDirectory(t), 'log'), 'w')
   closeSync(fd)
   const log = processLog({ role: 'web', level: 'debug', fd, redactor: new LogRedactor() })
   log.write('web_draining')
@@ -285,21 +301,26 @@ test('a thrown string and an error whose getters throw are recorded without thro
 
 test('a record that fits once causes are reduced keeps every cause identity', () => {
   const log = recordingLog()
+  // Each message is 4096 characters JSON writes as six bytes, so removing stacks is not enough.
   const causes = Array.from({ length: 5 }, (_, index) =>
-    Object.assign(new Error('x'.repeat(4000)), { code: `c${index}` }),
+    Object.assign(new Error('\u0001'.repeat(4096)), { code: `c${index}` }),
   )
-  for (const cause of causes) {
-    cause.stack = 'y'.repeat(16000)
-  }
   const aggregate = new AggregateError(causes, 'many')
-  log.write('match_scan_failed', { error: new TestFailure('top', { cause: aggregate }) })
-  const line = log.lines[0]!
-  assert.ok(Buffer.byteLength(line) <= MAX_RECORD_BYTES)
+  const leading = 'm'.repeat(2000)
+  log.write('match_scan_failed', { error: new TestFailure(leading, { cause: aggregate }) })
+  assert.ok(Buffer.byteLength(log.lines[0]!) <= MAX_RECORD_BYTES)
   const recorded = single(log).error as ErrorRecord
-  assert.equal(recorded.type, 'TestFailure')
+  // Step 2 kept the leading error whole; step 3 would have clipped its message.
+  assert.equal(recorded.message, leading)
   assert.deepEqual(
-    recorded.cause!.errors!.map((error) => error.code),
-    ['c0', 'c1', 'c2', 'c3', 'c4'],
+    recorded.cause!.errors!.map((error) => [error.code, error.message]),
+    [
+      ['c0', undefined],
+      ['c1', undefined],
+      ['c2', undefined],
+      ['c3', undefined],
+      ['c4', undefined],
+    ],
   )
 })
 
