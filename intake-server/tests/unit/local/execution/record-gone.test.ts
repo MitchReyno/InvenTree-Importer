@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { recordGone } from '#/execution/response.ts'
-import { caseNamed } from './support/inventree-recordings.ts'
+import { caseNamed } from '../../../support/inventree-recordings.ts'
 
 function bytes(body: unknown) {
   return Buffer.from(JSON.stringify(body))

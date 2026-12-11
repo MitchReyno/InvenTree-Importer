@@ -445,3 +445,7 @@ Every round-1 fix held. Findings, all fixed:
 
 Clean. One optional minor, fixed in its own commit: if `pg_advisory_unlock` failed, `startLocalWriter` returned the connection to the pool still holding the namespace's lock. It now releases it with the error, so the pool closes it and the session's lock goes with it, and the start does not fail for it. RED on `a1c44128`'s writer: the new test ("a lock that could not be released leaves with its connection, not in the pool") hung until the run's time limit; it passes in under a second with the fix. Impact check: the unlock is the only query whose failure now changes what is released; `RESET lock_timeout` is skipped for a connection being closed.
 
+### Rebase onto the moved test layout, 2026-12-11T15:28+11:00
+
+Main moved the intake tests by kind (#652). Rebasing kept this branch's edits on their moved files, and its two new tests now sit where #652's rules put them: `tests/pg/dev-local-writer.test.ts` is `tests/integration/pg/dev/dev-local-writer.test.ts` (it calls the writer setup directly and starts no entry point, beside `dev-retained-grants`), and `tests/record-gone.test.ts` is `tests/unit/local/execution/record-gone.test.ts` (it tests `src/execution/response.ts`). Paths in the entries above are as they were when written.
+
