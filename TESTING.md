@@ -2,7 +2,7 @@
 
 This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md), [media decoder](media-decoder/TESTING.md) and [test kit](test-kit/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
 
-Status: the taxonomy, the placement checks, the speed report, the shared test kit and the run profiles are in place, and every TypeScript package's tests are in the layout below. Contract-validated builders, the frontend's contract-checked fake server and the end-to-end layer arrive in later pull requests of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
+Status: the taxonomy, the placement checks, the speed report, the shared test kit, the run profiles, the contract-checked builders and the frontend's fake transport are in place, and every TypeScript package's tests are in the layout below. The end-to-end layer arrives in a later pull request of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
 
 ## Kinds of test
 
@@ -80,6 +80,12 @@ The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read 
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started. CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
 - A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops starting new attempts after 20 s, waits for the one in flight, and reports the smallest case found.
+
+## Contract-shaped fixtures
+
+Build fixture data for a contract through [`@invimport/contracts/testing`](contracts/TESTING.md#builders-and-vectors) rather than by hand. Each builder checks its result against the contract and throws, naming each refused field. A step builder (`nextCapture`, `nextProcessing`) takes the events a step commits and the revisions it raises separately, as the server moves them, so a "later" fixture has a later cursor as well as a later revision. Records fixtures come from `projectRecords`.
+
+A rule the frontend copies from the server, such as how a session continues, is a table of vectors in `@invimport/contracts/testing`. The server's own unit test runs every row through the real function, so a fixture that reads a row cannot drift from the server.
 
 ## Good tests anywhere
 

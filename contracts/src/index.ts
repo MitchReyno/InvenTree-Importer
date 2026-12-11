@@ -237,8 +237,9 @@ export const schemas = {
 export type BootstrapDto = Static<typeof Bootstrap>
 export type ApprovalDto = Static<typeof Approval>
 
-// Public failures deliberately expose no diagnostic list; stop on the first error.
-function contractAjv() {
+// Public failures deliberately expose no diagnostic list; stop on the first error. Exported so the
+// test builders check parts of a contract with the same rules.
+export function contractAjv() {
   const instance = new Ajv2020({
     strict: true,
     allErrors: false,

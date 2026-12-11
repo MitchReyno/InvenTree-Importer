@@ -5,11 +5,17 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import {
   validate,
   type BatchAttentionDto,
-  type BatchRecordsDto,
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import {
+  batchRecords,
+  captureLot,
+  captureNote,
+  captureSnapshot,
+  nextCapture,
+} from '@invimport/contracts/testing'
 import type { Client } from '#/capture/client'
 import type { ManualClient } from '#/manual/types'
 import type { MediaClient } from '#/media/types'
@@ -29,38 +35,47 @@ const jobId = '30000000-0000-4000-8000-000000000003'
 const attemptId = '40000000-0000-4000-8000-000000000004'
 const questionId = '50000000-0000-4000-8000-000000000005'
 const cursor = { stream_id: 'b0000000-0000-4000-8000-000000000002', sequence: '8' }
-const saved: CaptureSnapshotDto = {
+const saved = captureSnapshot({
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Packet questions',
   revision: '8',
-  archived: false,
-  updated_at: '2026-11-02T00:00:00Z',
   actor_id: fixtureScope.actorId,
   target_context_id: fixtureScope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
-  parts: [],
-  notes: [],
-  observations: [],
+  // The batch's creation note and the lot's `add_lot` note (`note` in `capture/repository.ts`).
+  notes: [
+    captureNote({ actor_id: fixtureScope.actorId }),
+    captureNote({
+      id: '60000000-0000-4000-8000-000000000006',
+      subject_id: lotId,
+      actor_id: fixtureScope.actorId,
+    }),
+  ],
   lots: [
-    {
+    captureLot({
       id: lotId,
-      label: 'Packet A',
       revision: '3',
       contribution_key: 'a0000000-0000-4000-8000-000000000001',
-      part_subject_id: null,
-      quantity: { mode: 'inherit' },
-      location: { mode: 'inherit' },
-    },
+    }),
   ],
   cursor,
-}
-const answered: CaptureSnapshotDto = {
-  ...saved,
-  title: 'Packet questions, answered',
-  revision: '9',
-  lots: [{ ...saved.lots[0], revision: '4', quantity: { mode: 'set', value: '37' } }],
-}
+})
+// The quantity answer publishes its Capture edit, which raises the batch and its lot (`lot` in
+// `capture/repository.ts`), and a `processing_changed` event (`processing/answers.ts`); a title
+// edit (`settings`) then commits one more.
+const answered = nextCapture(
+  nextCapture(saved, { events: 2, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
+    ...read,
+    updated_at: '2026-11-02T00:01:00.000Z',
+    lots: read.lots.map((lot) => ({ ...lot, quantity: { mode: 'set', value: '37' } })),
+  })),
+  { events: 1, batch: 1 },
+  (read) => ({
+    ...read,
+    updated_at: '2026-11-02T00:02:00.000Z',
+    title: 'Packet questions, answered',
+  }),
+)
 
 function question(id: string, prompt: string) {
   return {
@@ -103,6 +118,7 @@ const processing: ProcessingSnapshotDto = {
 
 let cache: QueryClient
 
+// TODO(#742): the receipt keeps the old attempt and the read never advances after an answer.
 function processingClient() {
   return {
     read: vi.fn(async () => processing),
@@ -469,6 +485,13 @@ test('an untracked older batch on a truncated live channel polls Capture every 1
     })
     expect(client.read).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('heading', { name: 'Packet questions, answered' })).toBeInTheDocument()
+    const adopted = cache.getQueryData<CaptureSnapshotDto>(
+      serverQueryKey(fixtureScope, 'capture', batchId),
+    )
+    expect(adopted).toEqual(answered)
+    // The poll adopts the server's later read: its revision and its stream head both moved.
+    expect(BigInt(adopted!.revision)).toBe(BigInt(saved.revision) + 2n)
+    expect(BigInt(adopted!.cursor.sequence)).toBe(BigInt(saved.cursor.sequence) + 3n)
   } finally {
     vi.useRealTimers()
   }
@@ -515,13 +538,7 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
       evidence: [{ ...baseMedia.evidence[0], linked_subject_ids: [lotId] }],
     }
     validate('MediaSnapshot', linkedMedia)
-    const recordsSnapshot: BatchRecordsDto = {
-      batch_id: batchId,
-      revision: saved.revision,
-      counts: [],
-      records: [],
-    }
-    validate('BatchRecords', recordsSnapshot)
+    const recordsSnapshot = batchRecords(saved)
     const emptyStep = {
       questions: 0,
       failed: 0,

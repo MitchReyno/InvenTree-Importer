@@ -1,5 +1,9 @@
 [
   {
+    "file": "contracts/tests/unit/local/testing-builders.test.ts",
+    "issue": 643
+  },
+  {
     "file": "intake-server/tests/unit/local/agents/child-lifecycle.test.ts",
     "issue": 643
   },

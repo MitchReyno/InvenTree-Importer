@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
+PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
 
 ## Changes to the plan
 
@@ -50,6 +50,8 @@ PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
 - **2026-12-11, PR-A guard bar narrowed by Mitch after round 3.** A runtime guard escape blocks only when an ordinary unit test could reach it by accident: through a public module export, a documented Vitest hook or a common library. Deliberate evasions and rarer routes, such as internal bindings, catching the guard's error at import and then skipping every test, or exotic handle tricks, are recorded as Low known issues after merge. `TESTING.md` says the guard is not a sandbox.
 
 ## Open items
+
+A deferred limit of PR-E, owned by task 7: the builders model only the server rules they cite. See design.md, "Risks and open decisions".
 
 Known issues left in merged PR-A code, all Low:
 
@@ -1499,3 +1501,1123 @@ No blocking findings, so the loop has converged. It made two Low findings:
 - **4.5.3:** CI's `ci`-profile executed lines match all 20 baseline variants from `74ca5c06` exactly. The intake job prints some lines twice, because its timing step reruns the suite; the repeats are identical. The kit's own tests print probe lines (`quick`, or one seed each), which are not harnesses.
 - **4.8:** `deep` fails only on #722 (frontend), #721 and #664 (local tiers) and #735 (groups cases 12 and 28). Every job reached its executed-tuples summary.
 - **4.10:** round 13 on `eed06b50` had no blocking findings. This commit, which only ticks tasks and adds this record, landed after it.
+
+## PR-E implementation
+
+### Decisions and departures
+
+- **No mirrored helpers in `ProcessingWorkspace.test.tsx`.** The plan's second continuation copy is gone from `main`. The copy that remained was `serverContinuation` in `frontend/src/test/continuation.ts`, used by `session-history.ts`, `InterruptedSessionSurfaces.test.tsx` and the `ProcessingProof` fixture. All three now call `continuationFor`, and `continuation.ts` keeps only `ALL_HELD`. `ALL_HELD` is the one hand-set group case, used by `SessionPanel.test.tsx` and `SessionPage.test.tsx`.
+- **Continuations given as props stay literal.** `SessionChatPanel`, `SessionPageHeader`, `ProcessingJobCard`, `answered-line` and `AnsweredQuestions` tests pass a continuation to the component under test, to test its wording. They take a continuation as input and do not compute one, so they are not copies of the rule. The search was `decideContinuation|action: 'replaced'|action: 'fresh'` over `frontend/src`.
+- **The vector rows are the views the fixtures use.** I logged every `serverContinuation` call in one run of the component, feature and unit-dom projects. That gave 17 distinct views, none paused or archived. The table has those rows, plus four with steps (`resume_agents`, `unarchive`) and the no-session row, so each step rule is checked against the server.
+- **The vector test runs at the DTO level with open gates.** It maps each row to `ContinuationFacts`: `job` is `current` or `moved_on`, `group` and `freshRefusal` are null, and the viewing job's lot reads with no waits.
+- **Records can change at one Capture revision only through Processing or Match.** #523's hook test therefore serves a later read, with a lot added at revision 8, while the hook still holds revision 7. This is the truncated-channel case: `read(batchId)` returns the current state, whatever revision the client keys it by.
+- **Step builders own revisions and the cursor.** A `change` callback that sets either one throws. So does a step that raises a revision with no event, or names a lot or job the read lacks. A lot or job the callback adds must start at revision 1.
+- **Unnamed parts of a contract are checked against their schema.** `SessionHistoryAttempt` is not a named contract, so `sessionAttempt` checks it with TypeBox `Value` (`checkedPart`), as `media.ts` does.
+- **The fake transport routes by the generated client table.** `on()` accepts only a template in `clientOperations` (78 routes), and takes the request and reply contracts from it. A raw-`fetch` caller on a route outside the table cannot be routed yet. Task 7, which moves the 17 stubs onto the fake, will meet any such caller and can extend the fake.
+- **The end-of-test check is `onTestFinished`.** A `test.fails` case proves it fails a test whose app swallowed the error. In a control run with the request routed, Vitest reported "Expect test to fail".
+
+### RED evidence (5.1)
+
+On today's fixtures, the tightened assertions failed five tests, each for its issue's reason:
+
+- `BatchReload` (Capture poll): `expected 8 to be greater than 8`, an unmoved cursor;
+- `ProcessingSessionRows`, both fold tests: `expected 4 to be greater than 4`, an unmoved job revision;
+- `useBatchRecords`: the same payload twice;
+- `BatchReload` (Map -> Records): `counts: []`, which differs from `projectRecords`'s output.
+
+All five pass on the builders. In the Map -> Records test the payload is now `batchRecords(saved)`, so its projection check holds by construction and was removed.
+
+### Mutation checks
+
+- **Vectors.** I dropped `stopped` for a committed cancel in `decideContinuation`. The vector test failed on the `cancelled`/`cancelled`/current row. The file was restored from a copy and its diff is empty.
+- **Builder parity (PG).** I made `nextCapture` raise the cursor by the batch raise instead of the events. `builder-parity.test.ts` failed. The file was restored from a copy, and `diff` with the copy is empty.
+
+### Checks run (uncommitted tree)
+
+- `pnpm --filter @invimport/contracts test`: 355 passed.
+- `intake-server` `pnpm test:unit`: 628 passed.
+- The full frontend Vitest run: 287 files, 3,193 passed, 1 expected failure.
+- `tests/integration/pg/capture/builder-parity.test.ts` alone against the test PostgreSQL: passed.
+- `tsc --noEmit` in contracts, frontend and intake-server: clean.
+- `lint:readability`, `lint:tests` (placement ok), `lint:unused`, `lint:frontend` and `lint:markdown`: clean.
+
+### PR-E adversarial pass before round 1 (on `6c7b53d56`)
+
+What the change does: contract-checked builders and step builders in `@invimport/contracts/testing`; continuation vectors checked against `decideContinuation`; a contract-checked fake transport; the frontend's `serverContinuation` copy replaced by the vectors; the #522/#523 fixtures rebuilt on the step builders; a PostgreSQL parity test for the Capture step model.
+
+What I tried, and what I found:
+
+- **Step builders.** I tried a raise of 0, a removed lot that the step raised, a lot the change re-adds under an existing ID, and several edits under one event. They behave as intended: 0 is refused, a removed lot is not checked, a re-added lot must keep its stepped revision, and `batch: 3, events: 1` is allowed. That last one matches `applyInOrder`, which raises the revision once per edit and publishes once.
+- **Lot raises in the rebuilt fixtures.** `BatchReload`'s `answered` step raises the lot by 1. The repository's `lot` edit case raises `captureSubjects.revision` by 1 and the batch revision by 1 under one event, so the fixture is a state the server produces.
+- **Route matching.** I compared every pair of the 78 client templates: no literal path matches another route's parameter template, so `templateOf`'s first match is never the wrong route. All 78 operations have a response schema, and `intake-server/src` sends no 204, so checking every 2xx reply cannot refuse an empty body the server sends.
+- **URL form.** The app's clients are built with `location.origin`, so `fetch` gets absolute URLs, which `new URL` accepts. A raw relative-path caller would throw in the fake; task 7 owns any such caller.
+- **Request bodies.** A missing body on a route whose request schema needs one is not recorded. The generated client types make that a compile error, so it is not an ordinary path. Not a finding.
+- **Thrown handler.** A handler that throws rejects the request and is not recorded. It is the test's own code, so the test sees its own error.
+- **Vector lookup.** `paused` and `archived` default to false. The views `ProcessingProof` passes when it pauses are listed, because its DOM test passed. Its only consumer is that test.
+- **Production reach.** `@invimport/contracts/testing` is absent from the frontend bundle; grep of `dist` for its error strings finds nothing.
+
+Nothing found needed a change.
+
+### PR-E round 1 (2026-12-11, GPT-6.2 Sol, reviewed `f1c0a9c37`)
+
+Eight blocking findings and one non-blocking. All are fixed in this PR:
+
+1. **An invalid `fail(...)` threw inside the handler, so nothing recorded it.** `fail` now only builds the reply. The fake checks every error reply's status and `ErrorDto` when it sends it, and records a refusal as a problem. A test returns an invalid `fail` and catches the rejection, and the check still fails.
+2. **One fixed history for every reply.** Each phase now has its own history (`fakeIntake({ history })`, `setPhase(phase, { history })`). A request takes it when it arrives and keeps it for the bootstrap default and the header, as a server keeps its history for its lifetime (`main.ts`, `api/server.ts`). Handlers read it as `request.history`. A test covers a deferred reply across a history change.
+3. **`raw(...)` re-serialized a prepared `Response`.** It now returns a `Response` untouched, and still logs it as raw.
+4. **The no-database phase hid unexpected requests.** A routed setup route now answers, so bootstrap can be deferred. Another routed request gets the server's 404. An unrouted request gets the 404 and is recorded.
+5. **The #522 Start fresh read skipped the worker's claim.** It is now two events and two job raises: the queued replacement, then the claim. The running session reads `start_fresh: { allowed: false, reason: 'session_not_replaceable' }`, as `start-fresh-eligibility.ts` gives it.
+6. **The #523 read changed the title and a lot's quantity under one batch revision.** It is now two committed edits: the quantity answer, which raises the lot, then the title edit.
+7. **`liveChanged` defaulted to `status_covered: true`.** The default is now `false`, as `live/routes.ts` sends it, and a test asserts the whole frame.
+8. **`captureLot` and `processingJob` were unchecked.** Both now check against their item schemas. A lot's default contribution key now comes from its ID, and a snapshot that repeats a key throws, as the database's `UNIQUE(source_id, contribution_key)` refuses it.
+9. **Non-blocking: the parity test was not functional.** It calls the repository directly, so it moved to `tests/integration/pg/capture/`.
+
+Mutation checks on the fake: dropping the no-database record, taking the header from the current phase, and skipping the `ErrorDto` check each failed their new test. Each time the file was restored from a copy, and `diff` with the copy is empty.
+
+### PR-E impact check before round 2
+
+- **`fail` no longer throws when built.** The only callers are `fake-intake.test.ts`; `rg "fail\(" frontend/src/test` lists no others. The fake's send path now checks every error reply.
+- **`setPhase` takes options, and `FakeRequest` has `history`.** The only consumer is `fake-intake.test.ts`.
+- **`captureLot` now checks its result and derives contribution keys.** `rg "captureLot\(" frontend contracts intake-server` lists `BatchReload.test.tsx`, which passes an explicit key, `useBatchRecords.test.tsx` (defaults) and the builder test. All pass.
+- **`processingJob` now checks its result.** `rg "processingJob\("` finds only the builder test.
+- **`liveChanged`'s default changed.** `rg "liveChanged\("` finds only the builder test.
+- **The parity test moved.** `rg builder-parity` lists `contracts/TESTING.md` and these notes, both updated; placement is ok.
+
+### PR-E adversarial pass before round 2
+
+- **Throwing handler.** It is not recorded, so it simulates a network failure; documented.
+- **Routed setup route with no database.** Its handler answers, and its reply is checked against the route's contract, so a deferred no-database bootstrap must be built with `database: false`. A test covers it.
+- **A routed non-setup request with no database.** It gets the 404, the handler is not called, and nothing is recorded, because the test said it expects that read.
+- **`raw(Response)` and the history header.** The response keeps the headers the test built, including any history header; that is deliberate for raw replies.
+- **`fail(200, ...)`.** A status under 400 goes down the success path and is checked against the route's response schema, so an `ErrorDto` body is refused there. The test covers it.
+- **The derived key.** It replaces the first ID segment with `c0000000`. Two lot IDs that differ only in their first segment would collide, and the snapshot then throws, naming the key. That is visible, not silent.
+
+### PR-E round 2 (2026-12-11, GPT-6.2 Sol, reviewed `56ccd46f6`)
+
+Six blocking findings and one non-blocking. All are fixed in this PR. Two rounds in a row found the same two classes, so each class now has a rule and a design change rather than another patch:
+
+- **The fake answers only as the server can (#2, #3, #4; round 1 #1–#4).** Rule: what the fake sends for a request is decided by the server it reached, and only `raw(...)` or `networkFailure()` steps outside the contract. Changes:
+  - The phase and history are pinned when `fetch` is called, before any `await` (#3).
+  - With no database, a routed setup handler only defers the phase's own reply; its return is ignored unless it is `raw(...)` (#4).
+  - A handler's throw is recorded as a problem, and a transport failure is the explicit `networkFailure()` (#2).
+  - Mutations of the three fixes, each restored from a copy:
+    - dropping the throw record failed its test;
+    - pinning the history after the gap failed its test;
+    - sending the handler's reply with no database failed its test. A first mutation here, which kept only `Reply` values, survived: the test's handlers return plain objects, so it did not model the defect.
+- **A fixture is a state the server reaches (#1, #5, #6; round 1 #5, #6).** Rule: a step counts every event the modelled path commits, and starts from a read the server can publish. Changes:
+  - The vectors now hold the paused variant of every unpaused view. The rows were generated by running `decideContinuation`, and the server's vector test checks them (#1). The proof's DOM test now drives Pause all, then Resume, through every read. With the paused rows removed, it failed on `running/running/current/paused`.
+  - The `BatchReload` answer step is two events (the Capture publish and `processing_changed`, `processing/answers.ts`), followed by the title edit. The test asserts the exact deltas: revision +2 and cursor +3 (#5).
+  - The Records poll starts at cursor 7 for revision 7. The added lot moves `updated_at`, and the test asserts Records' revision 8 and the new lot's stock item (#6).
+- **Non-blocking: default contribution keys collided across ID families.** A key now complements every hex digit of the lot ID except the version and variant digits, which is one-to-one. `TEST_IDS.contribution` is the default lot's key, and a test covers two families.
+
+### PR-E impact check before round 3
+
+- **`networkFailure` is new, a handler throw is now recorded, and `setPhase` pins at `fetch`.** The only consumer is `fake-intake.test.ts`; a search for `fake-intake'` imports finds only that file.
+- **`proofPause` is a new export.** It is read only by `ProcessingProof.dom.test.ts`.
+- **`CONTINUATION_VECTORS` gained rows.** Its readers are `continuationFor` (its callers: `session-history.ts`, `InterruptedSessionSurfaces.test.tsx`, `ProcessingProof.tsx`) and the server's vector test, which passes all rows.
+- **The contribution key derivation changed, and `TEST_IDS.contribution` changed value.** A search for `TEST_IDS.contribution` finds no reader outside the builder. `captureLot` callers pass explicit keys (`BatchReload`) or take the default (`useBatchRecords`). The full frontend run passes.
+
+### PR-E adversarial pass before round 3
+
+- **A no-database setup handler returning `networkFailure()`.** It rejects as a transport failure; that is intended, so a test can model a refused connection.
+- **A no-database setup handler that throws.** It is recorded and rejects.
+- **A `fetch` called and then `setPhase` before any microtask.** The request keeps the old history; a test covers it.
+- **The answer step in `BatchReload`.** It also raises the job's revision under `processing_changed`. That is Processing state, which this Capture fixture does not hold; the test's Processing read is a separate constant.
+- **The paused rows.** The proof pauses its one batch, and every view it serves under pause is now listed. Archived and paused together remain listed only for `queued`; the proof never archives.
+
+### PR-E round 3 (2026-12-11, GPT-6.2 Sol, reviewed `14a610e83`)
+
+Five blocking findings and one non-blocking. Four were fixed and #2 was filed; the non-blocking one was fixed too.
+
+- **Rule (a), the fake's parity with the server (#3, #4, Low #6).** Fixed here.
+  - **#3:** a bootstrap must name the history its server sends in the header, in every phase (`api/server.ts`). One with another history is refused, online or not.
+  - **#4:** with no database, a bootstrap handler may send its own body, such as `setup_required` with no token, because configuration is separate from the database (`config.ts`, `main.ts`). Health and readiness still send the phase's reply unless the handler returns `raw(...)`.
+  - **Low #6:** a request keeps the route it reached when `fetch` was called, so re-registering the route in flight cannot change it.
+  - **Mutations:** removing the bootstrap check failed its test, and choosing the route after the gap failed its test; both were restored from a copy.
+- **Rule (b), reachable fixtures (#1, #5).** Fixed here.
+  - **#5:** `checkedCapture` refuses lots or Parts at revision 1, because the server creates a batch empty and each add raises the revision. The builder test's two-lot fixture is now revision 2 with cursor 2.
+  - **#1:** the #522 fixture's failed third attempt is now job revision 9. Each attempt's running and failed states (`processing/state.ts`) and each replacement (`session-replacement.ts:281`) raise it once. The shared stream's head is therefore 17, and the poll asserts the exact job revision 11 and cursor 19 after Start fresh.
+- **#2 is filed as #742 (Low).** `BatchReload`'s answer receipt keeps the old attempt, and one attempt holds two questions. These facts come from before this PR, and the tests' reload and cancel behaviour doesn't read them. `TODO(#742)` marks the fixture.
+
+**The loop on class (b) is not converging.** Each round reaches further into fixtures written by hand before this PR. This PR owns:
+- the steps it wrote;
+- the baselines of the #522 and #523 fixtures;
+- the builders' own refusals.
+
+Other hand-written fixture facts are known issues. Task 7 moves `App.feature`, `ProcessingWorkspace` and `RecordsStage` onto the fake. Files outside that list are moved when a change touches them, with the builders' refusals as the check.
+
+### PR-E impact check before round 4
+
+- **The fake now pins its route at `fetch`, checks bootstrap history, and sends a no-database bootstrap handler's body.**
+  - Its only consumer is `fake-intake.test.ts`; a search for `test/fake-intake` imports finds no other file.
+- **`checkedCapture` refuses subjects at revision 1.** A search for `captureSnapshot(` and `nextCapture(` callers finds:
+  - `fake-intake.test.ts` (no lots);
+  - `BatchReload` (revision 8);
+  - `useBatchRecords` (`batchBase` revision 7);
+  - the builder tests, now revision 2.
+- **The `ProcessingSessionRows` cursor changed from 8 to 17.** Its readers are `snapshotWith` and `expectAdopted`; the file passes 22/22.
+
+### PR-E adversarial pass before round 4
+
+- **A `raw` or error bootstrap.** The history check runs only on a checked success reply, so `fail(503)` and `raw(...)` pass untouched.
+- **A no-database bootstrap handler.**
+  - Returning `fail(...)`: it is sent and checked as an `ErrorDto`.
+  - Returning an online body: refused, because it names a history the server has none of.
+- **A route re-registered in flight.** The request keeps its route; a test covers it.
+- **Builder refusal at creation.** `nextCapture` from a revision-1 batch that adds a lot without raising the batch is refused; a test covers it. Every repository caller starts past revision 1 or adds no subjects.
+- **The `ProcessingSessionRows` cursor rise to 17.** No assertion reads the old 8; the poll now asserts exact values.
+
+### PR-E round 4 (2026-12-11, GPT-6.2 Sol, reviewed `68e4f920c`)
+
+Six blocking findings and one non-blocking; all are fixed here.
+
+**Design change for the builders.** Rule (b) findings kept landing on the builders' own defaults. Instead of patching each default, the PostgreSQL parity test now checks the builder against the server's real reads:
+- the default read against a new batch's read;
+- a Part edit, alongside the existing steps.
+
+Its first run found a gap the review had missed: `create` always writes a note, even an empty one.
+
+- **#1, the fake's bootstrap.** `bootstrapProblem` refuses two bootstraps no server sends:
+  - a token whose presence disagrees with the status (`createServer` in `api/server.ts`);
+  - media enabled with no database (`configuredMediaStore` in `main.ts`).
+  `bootstrapReply` and the fake both apply it.
+- **#2, the #523 poll.**
+  - Its baseline is now built in steps from a new batch bound to `fixtureScope`.
+  - It asserts revision 7 and that the lot is absent before the timer, then revision 8 and the lot after it.
+  - The lot's `add_lot` note is included.
+  - Control: returning the later payload from both reads now fails the test.
+- **#3, the #522 history.** Earlier attempts that failed stay `failed`, because Start fresh supersedes only live attempts (`processing/supersede.ts`). This applies to the history rows and to the session list's earlier attempts.
+- **#4, the builder defaults.**
+  - `captureSnapshot()` is now a new batch's read: unset defaults and the creation note (`captureNote`).
+  - The builder test's two lots come from two `add_lot` steps, each with its note.
+  - Control: putting back the old defaults failed the parity test.
+- **#5, Part revisions.** A step names Part raises, and `nextCapture` owns Part revisions as it owns lot revisions. A unit test and a parity case cover a Part edit.
+- **#6, the plan text.** Task 5's TDD text now describes the old fixtures as the defects, and its verification names the integration parity test, as does the design row.
+- **Low, BatchReload timestamps.** Each modelled edit has its own `updated_at`.
+
+### PR-E adversarial pass before round 5
+
+- **Note authorship.** The server writes every note as the batch's actor. The default note and the Records test's lot note kept the default actor while the batch's was overridden, so `checkedCapture` now refuses a note with another actor, and the default follows `actor_id`. A test covers it.
+- **The default `updated_at`.** It is now in milliseconds, as the server sends it. No test compares the old string; the full frontend run passes.
+- **A Part added in `change`.** It must start at revision 1, and raising an unknown Part is refused. Both are tested.
+- **A no-database default bootstrap** (configured, with a token, and no history or media): `bootstrapProblem` accepts it, which a real configured server with no database matches.
+
+### PR-E impact check before round 5
+
+- **`captureSnapshot` default notes and defaults.** Its callers are `fake-intake.test.ts`, `BatchReload` and `useBatchRecords`; each passes, and BatchReload's note follows its overridden actor.
+- **`bootstrapProblem`.** It is new; its callers are `bootstrapReply` and `fake-intake.ts`.
+- **`CaptureStep.parts`.** It is optional, so existing steps are unchanged.
+
+### PR-E round 5 (2026-12-11, GPT-6.2 Sol, reviewed `766889793`)
+
+Five blocking findings and one non-blocking; all are fixed here.
+
+- **#2, a command missing its body.** The fake records a missing body when the route declares a request schema. Removing the check failed its test.
+- **#3, success statuses.** The fake sends each route's declared success status (`successStatus`, such as 201 for creating a batch) and refuses a checked success under any other status. A unit test checks the table against `generated/openapi.json`. Sending 200 by default failed the 201 test.
+- **#4, the parity test's own inputs.** The parity test now compares `captureSnapshot()` with no overrides against a new batch's read, swapping only the server's random identities and times. The reviewer's mutation (a default cursor of 0) now fails it.
+- **#5, note times.** `nextCapture` refuses a note the step adds unless it carries the step's `updated_at`, because one transaction writes both. The Records lot note now has its step's time.
+- **#1, the native session events in the #522 fixture.**
+  - The three failures are admission failures, which happen before the provider starts. Their history rows now have no model, so no `onStarted` event is owed.
+  - Attempt 4 is just claimed, with no model yet.
+  - The open-fold history serves the same `start_fresh` refusal as Processing.
+- **Low, BatchReload's lot note.** Its baseline now holds its lot's `add_lot` note.
+
+**The loop is capped here.** Rounds 2 to 5 each found more fixture-fidelity cases. Each round, the rule behind them has moved into the builders or the fake as a refusal or a parity check, so later fixtures inherit it:
+- the event count per step;
+- the creation read;
+- note authorship and time;
+- bootstrap invariants;
+- success statuses.
+
+From round 6 the bar is:
+- **Blocking:** defects in the builders, the fake or the parity test.
+- **Not blocking:** further unreachable details of hand-written fixtures. They are filed as known issues.
+
+### PR-E adversarial pass before round 6
+
+- **A raw reply under any status.** `raw(...)` skips the success-status check, as intended.
+- **`fail(...)` under a status of 400 or more.** It stays an `ErrorDto` check.
+- **A route with no request schema** (the octet-stream upload) skips the missing-body check.
+- **A step that adds no note.** It is unaffected by the dating rule. A step that edits an existing note's text keeps that note's original time, as the server does.
+- **The parity normalisation.** It swaps only fields the server randomises (identities and times). Revision, cursor sequence, note count and text, defaults and subjects are compared as built.
+
+### PR-E impact check before round 6
+
+- **`successStatus`.** It is new; its callers are `fake-intake.ts` and the builder test.
+- **The fake's status and body checks.** The only consumer is `fake-intake.test.ts`.
+- **The `nextCapture` note rule.** A search for `nextCapture(` finds these callers, all passing:
+  - BatchReload (no notes added);
+  - useBatchRecords (a dated note);
+  - ProcessingSessionRows (none);
+  - the builder tests (`twoLots` keeps the default time on both sides);
+  - the PG parity test (the server's own times).
+
+### PR-E round 6 (2026-12-12, GPT-6.2 Sol, reviewed `3af7bb5ae`)
+
+Five blocking findings and one Low, under the capped bar. All six are in the PR's own tooling and are fixed here.
+
+- **#1, a handler that returns nothing.** An exhausted one-shot mock returned `undefined`. The fetch rejected, but nothing was recorded. The fake now records `handler returned ...`. Removing the guard failed the new test.
+- **#2, headers.**
+  - A handler reads the client's request headers (`request.headers`).
+  - `fail(...)` takes the response headers the server adds, such as `x-intake-update-required`.
+  - A header the fake owns (the history, the content type) is refused. Removing that refusal failed its test.
+  - Task 7 needs both: the restore and connection-status stubs in `App.feature.test.tsx`.
+- **#3, an answer that edits Capture.** A `ProcessingStep` can carry the Capture read after the same events. Its batch and cursor must match the step, and the Processing read takes its revision. Setting the revision in `change` is still refused.
+- **#4, a queued job no server sends.**
+  - `processingJob()` now has `can_cancel: true`, as `canCancelProcessingAttempt` gives a queued current attempt.
+  - `processingSnapshot` refuses a job on a subject the batch does not hold.
+  - The happy-path test queues the job as a one-event step and asserts the post-queue cursor.
+- **#5, the creation time.** The creation note takes the batch's `updated_at`, including an overridden one. The parity test asserts the two are equal on both sides before it normalises. A unit test covers the override.
+- **Low, the parity test's cleanup.** It now registers before seeding.
+
+### PR-E adversarial pass before round 7
+
+- **A job with no subject** (`subject_id: null`) passes the subject check, as batch-level jobs do.
+- **The ProcessingSessionRows step** uses no `capture` and keeps its fixture lot. It still passes.
+- **A handler returning `0`, `''` or `false`.** All are refused as not-a-reply. No route's success body is a bare primitive, so no handler can legitimately return one.
+- **Header names in another case.** `X-Intake-History` is refused, because the name is lower-cased before the check.
+- **`raw(...)`.** Its replies skip the header check, as intended; a raw `Response` carries its own headers.
+- **The parity test's equality.** The server's creation transaction writes both columns with `now()` (`repository.ts`, `0002_capture.sql`), so the equality holds there.
+
+### PR-E impact check before round 7
+
+- **`FakeRequest.headers`.** It is new, and its only readers are new tests. No handler destructures the whole request in a way that would break.
+- **The `fail(...)` signature.** The extra parameter is optional, and every existing call keeps working.
+- **The `processingJob` default `can_cancel`.** Callers, found by searching for `processingJob(`: the contracts tests, and `ProcessingSessionRows`, which builds its jobs by hand. All pass.
+- **The `processingSnapshot` subject check.** Every caller passes a read that holds the job's lot, or passes no jobs.
+- **`captureSnapshot`'s note time.** Its readers are the useBatchRecords and BatchReload fixtures, which use the default time, and the parity test. All pass.
+
+### PR-E round 7 (2026-12-12, GPT-6.2 Sol, reviewed `3282d4aeb`)
+
+Four blocking findings and one Low; all are fixed here. Two of the four repeat round 6's classes, so I changed the design instead of patching single cases:
+
+- **Processing step consistency (#3, #4).** Rounds 6 and 7 each found a field the step's post-`change` check left out. The rule they share: a Processing read is what the server builds from the Capture read in the same transaction. One function, `processingProblem(read, capture)`, now works the read out again, and both `processingSnapshot` and every step that takes a Capture read run it. It checks:
+  - the batch, revision and cursor;
+  - each job's subject;
+  - that nothing can be cancelled on an archived batch.
+
+  The step adds checks that need the previous read:
+  - a newly queued job needs an event;
+  - the Capture revision cannot fall, or rise without an event.
+
+  Removing each check failed its test.
+- **The fake's end-of-test guarantee (#1).** Rounds 6 and 7 each found a refused reply that escaped the check. The rule: every request is accounted for when the test finishes. The fake now tracks every request from `fetch` until its reply is checked. One still in flight fails the check unless the test calls `abandon()`. A request the app aborts rejects with the signal's reason, as a browser does, and leaves the set. Removing the in-flight count, or the abort race, failed their tests.
+- **#2, update-required.** `updateRequired()` builds the server's own refusal (`refuseOutdatedClient`, `markUpdateRequired`): 409, `update_required`, `refresh`, the mark `1`, on a write. The fake refuses a checked reply that pairs the mark and the code any other way. Four cases cover it, and removing the check failed all four.
+- **Low, the #522 fixture.** It now sets `can_cancel`: false on the failed attempt, true on the running one.
+
+### PR-E adversarial pass before round 8
+
+- **A test that leaves a live poll running at the end.** No current caller of `fakeIntake` exists outside its own tests. Task 7's migrations must resolve or `abandon()` such requests, and the failure names the request.
+- **A request aborted before `fetch` is called.** `throwIfAborted` rejects at once, and nothing is added to the in-flight set.
+- **Abort after the reply.** The race has already settled, so the listener is harmless.
+- **`processingProblem` on a read with `paused` or `pipeline`.** Neither is checked; both come from other tables.
+- **A Processing step with no `capture`.** It still gets the new-job event rule. A test that never serves Capture keeps working.
+- **`updateRequired()` on a Processing POST.** It passes, as `processing/routes.ts` marks those too.
+
+### PR-E impact check before round 8
+
+- **`processingProblem` is new and exported.** Its readers are `processingSnapshot`, `nextProcessing` and the builder test.
+- **`nextProcessing` callers** (from a search for `nextProcessing(`): the contracts tests and `ProcessingSessionRows`'s `startedFresh`. The latter adds no job and takes no Capture read. Both pass.
+- **The fake's `fetch` wrapper and `check`.** The only consumer is `fake-intake.test.ts`, with 32 passing.
+- **`fail(...)` callers.** Unchanged.
+
+### PR-E round 8 (2026-12-12, GPT-6.2 Sol, reviewed `eb8d8a950`)
+
+Three blocking findings and one Low; all are fixed here, each as a whole rule:
+
+- **#1, abort.** The server keeps handling a request the client aborted. The fake now keeps it in flight until its reply is checked, and the abort only rejects the client's fetch. A regression test aborts, checks (still in flight), then releases an invalid reply and sees it recorded.
+- **#2, the Processing projection.** `processingProblem` adds two rules:
+  - an unclaimed job has no attempt fields and no proposals (`read.ts`, the `waiting` rows);
+  - on an archived batch, every claimed job is `superseded` (`inputCurrency`, `job-state.ts`).
+
+  The impossible positive control now uses `superseded`.
+- **#3, Capture edits.** Any change to a read's content outside its counters and observations needs a batch raise (`capture_step_edit_unraised`). An observation-only step is the control. Two older tests used an unraised step to reach a later refusal; they now raise the batch, or expect the new refusal.
+- **Low, the read-only POST.** `updateRequired()` on the records lookup is refused, as `READ_ONLY_POST` exempts it.
+
+Removing each of the five new checks failed a test.
+
+**The loop is not converging on one class.** Rounds 5 to 8 each found a server derivation the builders did not model. Making the builders a full model of the server is out of proportion to this PR. I decided (the user asked me to decide such points myself in this session):
+- **Blocking from round 9:** only a defect in a rule the builders or the fake claim to enforce, where it is wrong or can be got round on an ordinary path.
+- **Not blocking:** derivations they don't claim to model. These are a deferred limit, owned by task 7 (design.md, "Risks and open decisions"; the open items; the PR body).
+
+### PR-E adversarial pass before round 9
+
+- **The content rule.**
+  - Changing `updated_at` alone counts as content and needs a raise. The server bumps `updated_at` only with a revision.
+  - A Part revision raise without a batch raise is now refused when the Part's content changes. The server raises the batch with a Part edit, so this matches.
+  - A lot-only step (`lots` without `batch`) that changes lot content is refused. Every lot edit raises the batch too, per the repository.
+- **Callers.** The `nextCapture` callers (BatchReload, useBatchRecords, ProcessingSessionRows, the builder tests, PG parity) pass.
+- **`processingProblem` with an unclaimed job that has questions.** It is allowed, as the server projects questions for unclaimed jobs.
+- **Abort before the handler starts.** The body read is still pending, the request stays in flight, and `serve` settles normally.
+
+### PR-E impact check before round 9
+
+- **The `nextCapture` content rule.** Readers are found by a search for `nextCapture(`: the four frontend test files, the builder tests and PG parity. All pass.
+- **The `processingProblem` additions.** Readers: `processingSnapshot`, `nextProcessing` and the tests.
+- **The fake.** Its only consumer is its own test file.
+- **The docs** match the code.
+
+### PR-E round 9 (2026-12-12, GPT-6.2 Sol, reviewed `4a88d46be`, under the narrowed bar)
+
+Three blocking findings and one Low, each a rule the tooling claimed and did not fully enforce. All are fixed here.
+
+- **#1, writes with no database.** A write without a database now meets the server's `onRequest` guards before the 404:
+  - without the CSRF token from the phase's last bootstrap, 403 `access_denied` (every write, once bootstrap reports setup required);
+  - then, without this client's level, `updateRequired()`, except on the read-only lookup and receipt replay.
+
+  Three outcomes and the setup-required case are covered. Origin and Host, and the online guards, are added to task 7's limit.
+- **#2, the job shape.** `jobsProblem` holds the shape rules:
+  - an unclaimed job carries only the fields the server's `waiting` rows have, with questions allowed and proposals empty;
+  - a claimed job names its attempt.
+
+  `processingProblem` and every `nextProcessing` step run it, whether or not a Capture read is given.
+- **#3, Capture content.**
+  - Content is compared with sorted keys, so a callback that rebuilds the read in another key order is not an edit.
+  - A step that adds an observation needs an event. Its positive control adds a real observation.
+- **Low, duplicate headers.** Response header names are lower-cased once, and a name given twice is refused. The check reads the value actually sent.
+
+Removing each of the six new checks failed a test.
+
+### PR-E adversarial pass before round 10
+
+- **The no-database guard on a setup route.** Setup routes are all GETs, so they are unaffected.
+- **A routed no-database write with valid headers.** It still gets 404, plus the `unrouted with no database` problem when no route is registered.
+- **`issuedCsrf` after `setPhase`.** It resets to the default bootstrap token, as a restarted server issues a new token. The fake's default no-database bootstrap uses that token.
+- **Sorted keys and arrays.** Arrays keep their order, so reordering lots is still an edit.
+- **An observation step with events but no batch raise.** It is allowed, since observations are excluded from content.
+- **Removing an observation.** It is not modelled; the server never removes one in a step.
+
+### PR-E impact check before round 10
+
+- **The fake.** Its only consumer is `fake-intake.test.ts`, with 36 passing.
+- **`jobsProblem`.** It is new and exported. Readers: `processingProblem`, `nextProcessing` and the tests. The ProcessingSessionRows jobs are all claimed, with attempts, and pass.
+- **`contentOf` and the observation rule.** The `nextCapture` callers are the four frontend files, the builder tests and PG parity.
+
+### PR-E round 10 (2026-12-12, GPT-6.2 Sol, reviewed `b0928f69e`)
+
+Four blocking findings, each in a claimed rule. All are fixed here.
+
+- **#1, a stale bootstrap after a restart.** The CSRF token now belongs to the server generation that received the request. A bootstrap answered after `setPhase` changes only its own server's token. The regression test releases the old bootstrap last.
+- **#2, an empty update-required mark.** The fake checks whether the header is present, not whether its value is truthy. An empty value is refused.
+- **#3, a new attempt on an existing job.** A changed `attempt_id` needs that job's raise, and so an event (`session-replacement.ts`). A raised replacement is the control.
+- **#4, observations.**
+  - Each new inventory observation needs its own event (`observe` appends one per insert).
+  - Evidence observations are content again, so they need a batch raise (`locked.finish`).
+
+Removing each of the five rules failed a test.
+
+**Stopping rule (my decision).** Round 11 is the last round on this class. Anything it finds in the step counter rules, or in the fake's header and phase edge cases, ships as a Low known issue. The tooling has no consumers until task 7, and task 7 owns the limit list. A finding outside that class is still judged on its own.
+
+### PR-E adversarial pass before round 11
+
+- **Events covering several things at once.** A step with more events than observations (an observation plus an edit) is allowed. A replacement plus a queue in one step needs both rules; the counts are minimums.
+- **A job whose attempt goes from claimed to unclaimed.** `jobsProblem` refuses the attempt fields. With an attempt change and no raise, the new rule also refuses it.
+- **A generation captured at `fetch` while a later phase is current.** Its writes use their own server's token, as the real old server's would.
+- **Mark `1` on an `update_required` refusal.** Unchanged; it passes.
+
+### PR-E impact check before round 11
+
+- **The fake's `Generation` gains `csrf`.** It is set in `generationOf` and in the no-database bootstrap path for the request's own server, and read in `writeGuard`. There are no other readers.
+- **`nextProcessing` and `nextCapture`.** Callers found by searching for each name: the four frontend files, the builder tests and PG parity.
+
+### PR-E round 11 (2026-12-12, GPT-6.2 Sol, reviewed `9a795b445`)
+
+Two blocking findings outside the classes being closed, and three Low findings inside them. A further review round had to run for the two blockers anyway, and the three Low fixes were each a few lines, so all five are fixed here instead of filed.
+
+- **#1 (blocking), `continued()` was unchecked.** It now checks its result as a `SessionHistoryAttempt`, as every other builder does.
+- **#2 (blocking), cancellable unclaimed rows.**
+  - An unclaimed job must carry `can_cancel`.
+  - Against a Capture read, its value must equal `!archived`, as `processing/read.ts` sends it.
+- **#3 (Low, counters), an edit and an observation sharing one event.** A step needs one event per new inventory observation, plus one for an edit.
+- **#4 (Low, fake edge), restart tokens.**
+  - After `setPhase`, the client holds no token until the new server's bootstrap is served, so the old token gets 403.
+  - The restart regression now checks the 403, then the new bootstrap, then the late release.
+- **#5 (Low, fake edge), headers `Response` rejects.** A checked reply whose headers `Response` rejects is now recorded as a problem.
+
+Removing each of the six checks failed a test.
+
+**Round 12 bar.** It is the same bar as round 11:
+- findings in the two closed classes are filed as Low known issues;
+- anything else is judged under the narrowed bar.
+
+### PR-E adversarial pass before round 12
+
+- **Fixtures for `can_cancel`.** Fixtures that build unclaimed rows without `can_cancel`: the builders' only unclaimed fixtures are in the builder tests. The `ProcessingWorkspace.test.tsx:1822` hand-built row is not on the builders yet; task 7 migrates it, and it will then need `can_cancel: true`.
+- **An edit with only `step.batch` and no observation.** It needs one event, which `checkEvents` already required.
+- **An evidence observation plus an inventory observation in one step.** It needs two events and a batch raise.
+- **The fake's first generation.** It keeps the default token, so tests that write without bootstrapping still pass. Online phases ignore the token.
+- **A `Response` construction failure on a raw reply.** It is not reached: raw replies skip the header map, and `raw(Response)` returns before construction.
+
+### PR-E impact check before round 12
+
+- **`continued`.** Its callers are found by searching for `continued(`: the builder tests only.
+- **`jobsProblem` and `processingProblem`.** Readers are `processingSnapshot`, `nextProcessing` and the tests. The frontend builder users (`ProcessingSessionRows`, `BatchReload`, `useBatchRecords`) are rerun in the full suite.
+- **`generationOf`.** Its callers are the first-generation setup and `setPhase`.
+
+### PR-E round 12 (2026-12-12, GPT-6.2 Sol, reviewed `51cc6adb0`)
+
+Two blocking findings, both fixed here, and two Low findings in the closed classes, filed under the stopping rule.
+
+- **#1 (blocking), claimed jobs without `can_cancel`.** Every job must carry `can_cancel`, not only unclaimed ones. `processingJob` now runs `jobsProblem` too.
+- **#2 (blocking), note times across several commits.** A new note must carry `updated_at` exactly only in a one-event step. Over several events, each note falls between the two reads' `updated_at`. A two-commit step is the control.
+- **#3 (Low, counters).** A bulk Match answer keeps observations without an event each. Filed as #749, with a TODO at the counting line.
+- **#4 (Low, fake edge).** A restarted fake server accepts the old token once its bootstrap is served. Filed as #750, with a TODO at the default token.
+
+**Convergence.** Each round since round 8 has found new cases in the same two classes. The stopping rule now files them, and blocking findings have moved to field-presence and multi-commit modelling. Round 13 is held to the same bar.
+
+### PR-E adversarial pass before round 13
+
+- **A `processingJob` override that drops `can_cancel`.** It is refused at build. Callers that spread a job and delete the field are caught by the snapshot and step checks.
+- **Note times.**
+  - In a multi-event step, a note dated exactly at either read's `updated_at` passes. The bounds are inclusive, since the first commit can share the earlier read's time to the millisecond.
+  - An invalid date cannot reach the check, because the contract's `date-time` format refuses it first.
+  - A zero-event step cannot add a note, since content changed and needs a batch raise and an event.
+- **A one-event step with two notes.** Both must carry `updated_at`, as `create` and `add_lot` each write one note per transaction.
+
+### PR-E impact check before round 13
+
+- **`processingJob`.** Searching for `processingJob(` finds only the builder tests. Frontend tests build jobs inside `processingSnapshot` and `nextProcessing`, which run `jobsProblem`; the full suite passes.
+- **`nextCapture` note rule.** Callers are the four frontend files, the builder tests and PG parity. All existing multi-note steps use one event.
+
+### PR-E round 13 (2026-12-12, GPT-6.2 Sol, reviewed `415de09d3`)
+
+Four blocking findings, fixed here, and one Low finding, filed.
+
+- **#1, malformed timestamps.** The multi-commit note window let a malformed time through, because comparisons with `NaN` are false. Every time the step compares must now be an ISO string, as the repository writes them.
+- **#2, partial attempt metadata.** A claimed job must carry `attempt_id`, `input_sha256`, `attempt_number` and `qualification`, as the claimed projection in `processing/read.ts` always does.
+- **#3, a step changing its batch.** A Processing step keeps `batch_id`, whether or not it is given a Capture read.
+- **#4, a history added through overrides.** `bootstrapReply(overrides, { database: false })` refuses a `history_id` from its overrides. The stacked doc comment on `bootstrapProblem` and `bootstrapReply` is split between them.
+- **#5 (Low, counters).** A lot rename can keep its lot revision. Filed as #751, with a TODO at the step's revision check.
+
+Removing each of the four fixes failed a test.
+
+The full frontend run had one `App.media.feature.test.tsx` timeout (#715). That run overlapped the contracts mutation runs; the file passed alone twice.
+
+**Convergence decision (my call, per the session instruction to decide and proceed).** Rounds 12 and 13 found new cases of one class: a builder accepts a state the server cannot produce. The shared rule is that a builder should check every server invariant. That set is open-ended, so patching one case per round does not converge.
+
+The design change is to scope the claim instead. `contracts/TESTING.md` now says:
+- the builders check only the rules it lists;
+- a fixture gets any other server fact right itself;
+- task 7 adds the rules its migrated tests need.
+
+Round 14 is the last round:
+- **Blocks:** a listed rule that is wrong or can be got round, a fake defect on an ordinary path, or anything outside fixture fidelity.
+- **Filed as Low known issues** (with TODOs) for task 7: an unlisted server fact a builder does not check, or another case in the counters or fake-edge classes.
+
+Nothing consumes the builders until task 7, so nothing blocking is merged.
+
+### PR-E adversarial pass before round 14
+
+- **ISO check against existing fixtures.** Every `updated_at` and note time in the builders and tests is a full `.000Z` ISO string. `captureSnapshot({ updated_at })` callers in the frontend use the same form; the full suite passes.
+- **`CLAIMED_FIELDS` against existing claimed jobs.** All are built from `processingJob`, which sets all four fields. A superseded job keeps its attempt fields.
+- **`batch_id` in steps.** No caller changes it. Multi-batch fixtures build each batch's snapshot separately.
+- **The bootstrap history guard.**
+  - `database: false` with `history_id: undefined` in the overrides passes.
+  - The fake's default no-database bootstrap passes no history.
+
+### PR-E impact check before round 14
+
+- **`bootstrapReply`.** Callers: the fake, the fake tests, the builder tests and frontend bootstrap tests. None passes a history with `database: false`.
+- **`jobsProblem` and `nextProcessing`.** Readers are unchanged from round 12.
+- **The `nextCapture` time check.** Callers are the four frontend files, the builder tests and PG parity.
+
+### PR-E round 14 (2026-12-12, GPT-6.2 Sol, reviewed `4881f5dd0`, final bar)
+
+Four blocking findings under the final bar, each a guarantee the docs listed that could be got round. Each fix closes the guarantee outright instead of modelling more of the server.
+
+- **#1, `fetch(request, init)`.** The fake builds the effective request from both arguments, so `init`'s body is the one checked. It has a conflicting-body regression.
+- **#2, binary uploads.** Registering a binary upload route (`requestMediaType`) now throws, because the fake does not model byte bodies. `frontend/TESTING.md` says so. No test registers one.
+- **#3, times in direct builds.**
+  - `captureNote` refuses a `created_at` the repository would not write.
+  - `captureSnapshot` builds its creation note from `updated_at`, so the same check covers it.
+  - A separate snapshot-level check was tried. It was unreachable behind the note check, so it was removed.
+- **#4, Processing parity.** `contracts/TESTING.md` now says that parity holds for `processingSnapshot` and for steps given `capture`. A step without a Capture read checks only the job shape and the counters.
+- **#5 (Low, fidelity).** A replacement can keep the prior attempt number. Filed as #752, with a TODO at the replacement check.
+
+Removing each of the four fixes failed a test.
+
+### PR-E adversarial pass before round 15
+
+- **`new Request(input.clone(), init)`.**
+  - With no `init`, it is the same request.
+  - With an `init` signal, the effective signal is `init`'s. The fake already reads the signal from `init` first.
+  - A GET `Request` with a body in `init` throws, as `fetch` itself does.
+- **The binary refusal.** It applies to `on()` only. An unrouted upload request still fails as unrouted.
+- **`captureNote` ISO check.** All existing callers pass `.000Z` times or the default.
+
+### PR-E impact check before round 15
+
+- **`bodyOf`.** Its only reader is `serve`.
+- **`on()`.** Callers are the fake tests and the four frontend files. None registers an upload route; the full suite passes.
+- **`captureNote`.** Callers are the builders, the builder tests and the frontend files using notes.
+
+### PR-E round 15 (2026-12-12, GPT-6.2 Sol, reviewed `43ec26f0e`)
+
+Two blocking findings, both in listed rules. Both are fixed here.
+
+- **#1, note times in a `notes` override.** Notes supplied as an override never pass through `captureNote`, so round 14's removal of the snapshot-level time check was wrong. That check was unreachable only through `updated_at`, not through `notes`. `checkedCapture` checks every time again, with a `notes`-override regression.
+- **#2, an observation with a same-value save.** A batch raise now counts as the edit's event, even when the content is unchanged. An observation plus a raise needs two events.
+
+Removing either fix failed a test.
+
+### PR-E adversarial pass before round 16
+
+- **Where `checkedCapture` runs.** It runs for `captureSnapshot` and at the end of every `nextCapture`. Every existing snapshot and step uses `.000Z` times, and the full suite passes.
+- **Steps that raise the batch with an observation and only one event.** Every existing builder and frontend caller was found by searching for `nextCapture(`, and none does this. The contracts suite and the full frontend suite pass.
+
+### PR-E impact check before round 16
+
+- **`capture.ts`.** Its readers are unchanged from round 14.
+
+### PR-E round 16 (2026-12-12, GPT-6.2 Sol, reviewed `868b35889`)
+
+Two blocking findings, fixed here, and two Low findings in the closed classes, filed.
+
+- **#1, observation times.** Observation `observed_at` values are now in the shared ISO time check, with a step regression. The hand-built frontend fixtures with non-ISO observation times do not use the builders yet; task 7 migrates them.
+- **#2, string length in part builders.** `checkedPart` used TypeBox's `Value.Check`, which counts UTF-16 units, so a 129-emoji label was refused under a 256-character limit. It now compiles with `contractAjv()`, the same AJV configuration the named contracts use, which counts code points. `contractAjv` is exported from `contracts/src/index.ts` for this. Errors now report the first refused path, as the named contracts do.
+- **#3 (Low, counters).** A lot or Part raise shares an observation's event without a batch raise. Filed as #756, with a TODO.
+- **#4 (Low, fake edge).** The reply is checked before `toJSON` serialisation. Filed as #757, with a TODO.
+
+Removing each of the two fixes failed a test.
+
+### PR-E adversarial pass before round 17
+
+- **`contractAjv` strict mode against part schemas.** Every `checkedPart` caller (lot, Part, note, session attempt, Processing job) compiles under it: the whole contracts suite and the frontend suite run them.
+- **Validator cache.** It is a `WeakMap` keyed by schema object, and the schemas are module constants.
+- **`observed_at`.** It is a non-null string in the inventory observation contract.
+
+### PR-E impact check before round 17
+
+- **`contracts/src/index.ts`.** It only adds an export. The server and client callers of `validate` and `validationIssues` are unchanged.
+- **`checked.ts`.** Its readers are every builder. Both suites pass.
+
+### PR-E round 17 (2026-12-12, GPT-6.2 Sol, reviewed `995479ea5`)
+
+Two blocking findings in guarantees round 16 touched. Both are fixed here for their whole class, not per field.
+
+- **#1, nested times.** Times nested in settings and drafts were unchecked. One recursive check, `unparsedTime`, now covers every `*_at` string at any depth of a Capture read. The repository writes every one with `toISOString()`. Both `checkedCapture` and the step use it. The regression is a lot's `formed_at`, with a valid control.
+- **#2, missing-field paths.** Part errors are reported through `copyValidationIssues`, the same path logic the named contracts use, so a missing field names `/label`.
+
+Removing each fix failed a test.
+
+### PR-E adversarial pass before round 18
+
+- **`_at` fields that are not repository times.** In `capture.ts` and `capture-primitives.ts` there are only `created_at`, `updated_at`, `observed_at` and `formed_at`, and all are `toISOString()`. Optional fields that are absent are skipped, and a null value is not a string.
+- **Recursion cost.** A snapshot is at most a few hundred nodes.
+- **`copyValidationIssues` limits.** It caps issues at its bound. Builders throw on the first problem anyway.
+
+### PR-E impact check before round 18
+
+- **`checked.ts` and `capture.ts`.** Their readers are unchanged from round 16. Both suites pass.
+
+### PR-E round 18 (2026-12-12, GPT-6.2 Sol, reviewed `fab92aeb8`)
+
+One blocking finding, and one Low finding that was a one-line change, folded in. Both are fixed here.
+
+- **#1, check order.** `captureSnapshot` read arrays before checking the contract, so an explicit `undefined` override threw a `TypeError`. `checkedCapture` now runs the contract check first. `nextCapture` checks the callback's result against the contract before any step rule reads it. Regressions cover `notes`, `lots` and `parts`.
+
+  Two earlier tests are now refused earlier, by the contract. The partial evidence observation became a contract-valid one, with a raised control, and the `formed_at` case now reports the contract's pattern path.
+- **#2 (Low, fidelity), the exclusion time.** `lots[].excluded.at` is now checked: the time check matches `at` as well as `*_at`.
+
+Removing each fix failed a test.
+
+### PR-E adversarial pass before round 19
+
+- **Contract check before the step rules.** A callback that sets a revision to a non-string is now refused by the contract rather than by `capture_step_owns_revisions`. Either way it is refused. The tests that assert `capture_step_owns_revisions` set valid revision strings and still pass.
+- **`at` keys elsewhere in a Capture read.** Only `LotExclusion.at` exists.
+
+### PR-E impact check before round 19
+
+- **`capture.ts`.** Its readers are unchanged from round 17.
+
+### PR-E round 19 (2026-12-12, GPT-6.2 Sol, reviewed `641522d9c`)
+
+Round 18 fixed field ordering in `captureSnapshot` only. Round 19 found the same class in the other builders: they read a value before reporting which field is malformed.
+
+The shared rule is that every builder checks the contract before any rule of its own reads the value. Searching `contracts/src/testing` for `checked(` and for reads that come before it gave the matches below.
+
+**Fixed:**
+- `nextProcessing` checks the callback's result first.
+- `bootstrapReply` checks the contract before its database rules.
+- `captureSnapshot` names a bad `updated_at` itself, rather than through the creation note built from it.
+- `nextCapture` and `checkedCapture` were already fixed in round 18.
+
+**Not changed:**
+- The part builders already check first, through `checkedPart`.
+- `processingSnapshot` runs `checkedCapture` first.
+
+**Low (counters) finding, folded in.** A raise past the int64 maximum is refused in the shared `raised` helper. That one place covers every revision and cursor in both steps.
+
+Removing each fix failed a test.
+
+### PR-E adversarial pass before round 20
+
+- **Processing callbacks that set a revision to a non-string.** These are now refused by the contract before `processing_step_owns_revisions` runs. Either way the callback is refused, and the existing owns-revisions tests use valid strings.
+- **`bootstrapReply` with a valid shape but a wrong database pairing.** This still reaches the database rule, and the existing tests pass.
+- **A `raised` input already at the maximum with `by` 0.** That input cannot occur: `checkRaise` refuses 0, and `events` 0 leaves the cursor unchanged. 0 + 0 does not overflow anyway.
+
+### PR-E impact check before round 20
+
+- **Readers.** `steps.ts`'s `raised` is read by `capture.ts` and `processing.ts`. Both suites pass.
+- **Changed files.** `server.ts` and `processing.ts` have the same readers as in round 18.
+
+### PR-E round 20 (2026-12-12, GPT-6.2 Sol, reviewed `852f477be`)
+
+Two blocking findings and two Low findings, all fixed here.
+
+**Class decision.** Finding #2 repeated the class found in rounds 18 and 19: a builder derives from a value the caller supplied before that value is checked. Per the convergence rule, I changed the design instead of patching another case. The rule is stated in `contracts/TESTING.md`: every value a caller supplies is checked before anything is derived from it.
+
+- `nextCapture` checks `before`. `nextProcessing` checks `before` and `step.capture`.
+- `captureSnapshot` builds its creation note unchecked, so the snapshot's own check names the field.
+- `captureLot` leaves a malformed ID for the contract to name.
+
+The search I used was `overrides.`, `step.capture`, `options.`, `BigInt(` and `parseInt` in `contracts/src/testing`. Each match is now covered or reads only defaults. `live.ts` only defaults its options, and the result is checked.
+
+**The fake.** Findings #1 and #4 are one class: a failure inside the fake was not recorded. Every request now goes through one wrapper. Any failure the fake has not already recorded becomes a problem, except a deliberate `networkFailure`, which is now its own `TypeError` subclass.
+
+**#3 (Low, fidelity), folded in.** A Capture step keeps every earlier note and observation unchanged. These are the immutable rows behind the `*_immutable` triggers in `0002_capture.sql`, and `batchObservations` reads every one of them.
+
+Every fix has a mutation that fails a test. One test first let a mutation survive: a bad `capture_revision` was also caught by the later check of the result. It now uses a cursor that `BigInt` reads.
+
+### PR-E adversarial pass before round 21
+
+**Fake wrapper.**
+- An app abort still rejects with the abort reason. The race is outside the wrapper, and the served promise is still awaited inside it, so an abort records nothing.
+- `networkFailure` still has `name` `TypeError`.
+- A handler throw is already recorded, so the problem count changes and nothing is recorded twice.
+- An unrouted request is the same: its problem is already recorded.
+
+**Immutable rows.**
+- A note added in a step is new, so the rule does not apply to it.
+- Key order is ignored (`sortedJson`).
+- A reordered array of the same rows passes, because rows are matched by ID. The server orders both lists, but no listed rule covers order.
+
+**Input checks.** `before` is a prior builder output in every existing test, so the added check never refuses a fixture the suite builds.
+
+### PR-E impact check before round 21
+
+- **`capture.ts` and `processing.ts`.** Their readers are unchanged. `contentOf` now goes through `sortedJson` with the same behaviour.
+- **`fake-intake.ts`.** It is read by frontend tests through `fakeIntake`. The full frontend suite was run.
+
+### PR-E round 21 (2026-12-12, GPT-6.2 Sol, reviewed `7a716a3aa`)
+
+Two blocking findings, both fixed.
+
+- **#1: duplicate IDs got past the unchanged-row rule.**
+  - The fix: `checkedCapture` refuses a note or observation ID listed twice, because the IDs are primary keys. Every built read and every step result goes through it, including duplicates carried in `before`.
+  - Mutations showed that extra checks inside the step add nothing, so I left them out.
+- **#2: the input-check class again.**
+  - Round 20's search looked at names (`overrides.`, `step.capture`) and missed `processingSnapshot` and `batchRecords`.
+  - This round I searched by parameter type: every exported builder in `contracts/src/testing` that takes a DTO the caller supplies.
+  - Results:
+    - **Now checked before they are read:** the Capture read in `processingSnapshot`, and the Capture read, Processing read and Match read in `batchRecords`.
+    - **Already checked:** the steps.
+    - **Not a builder:** `jobsProblem` and `bootstrapProblem` are the check helpers themselves.
+    - **Not a contract:** `lotGroups` is a Map.
+
+Removing each remaining fix made a test fail.
+
+### PR-E adversarial pass before round 22
+
+- **A valid but impossible Capture read passed to `processingSnapshot`.** `refuseImpossible` still runs, and a read with lots at revision 1 is not refused by the contract check. The domain rules are not applied to caller-supplied reads, and no listed rule promises they are.
+- **`batchRecords` given a Match read the schema refuses.** This is now named through `checkedPart`.
+
+### PR-E impact check before round 22
+
+- **Readers.** `records.ts` is used by the builder tests and the frontend Records tests. The full frontend suite was run.
+- **`capture.ts` and `processing.ts`.** Their readers are as in round 20.
+
+### PR-E round 22 (2026-12-12, GPT-6.2 Sol, reviewed `7ed372bf3`)
+
+Three blocking findings and one Low finding, all fixed.
+
+- **#1, a repeat in `before`.** In round 21 I dropped the duplicate check on `before` because its mutation survived. That test did not cover a callback that drops the repeat. The check is restored and runs before the callback. Its regression is a callback that hides the repeat.
+- **#2, the input-check class, case 5.** Optional inputs given as a falsy value were read as absent.
+  - `batchRecords` now treats only `undefined` as absent, so `null` is refused for both `processing` and `match`.
+  - `continued` checks the attempt it is given before looking up its vector.
+  - `liveReady` keeps an empty `history_id` so the contract refuses it.
+  - I searched `contracts/src/testing` for `options.`, `input.` and `overrides.` used in a truthiness test or behind `??` and `?:`. Every remaining match defaults a missing value; none drops a present one.
+- **#3, the Capture cursor limit.** The Capture schema's cursor was the only one not using the shared `CursorSequence`; it checked digit count but not the int64 limit. The contract now uses it. The server never sends a cursor past int64, so this refuses no real reply. Regenerating gave a one-line format annotation in `openapi.json` and `api.d.ts`.
+- **#4 (Low, fidelity).** `liveChanged` no longer takes progress options; the server always sends 0 and false. No caller passed them.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 23
+
+- **The tighter contract on the server's own read path.** `snapshot` reads the stream head from a `bigint` column, so the value is within int64. The intake unit suite and PG parity were run.
+- **Frontend fixtures with large cursors.** The frontend suite was run.
+- **`liveChanged` callers.** Only the builder tests call it, and none passes options.
+
+### PR-E impact check before round 23
+
+- **`contracts/src/capture.ts`.** It is read by server validation, the client and the frontend, through the `CaptureSnapshot` schema. The full frontend suite, the intake unit suite and tsc were run.
+- **Generated files.** These were regenerated, and `contracts:check` is clean.
+
+### PR-E round 23 (2026-12-12, GPT-6.2 Sol, reviewed `2a0a08761`)
+
+Three blocking findings and two Low findings, all fixed.
+
+**The class is closed by design.**
+- **The pattern.** Findings #2 and #3 were the sixth round in a row on one class: a builder reads an input before checking it. This time the inputs were option objects and step descriptions, where `null` or an empty key was read as absent.
+- **The fix.** Each round's search found a few more sites, so every builder input is now checked whole against a TypeBox schema at entry:
+  - `CaptureStepInput` and `ProcessingStepInput` in `steps.ts`. Raise maps are keyed by the ID pattern; TypeBox's `Record` drops a key pattern, so the schema is written out.
+  - `StreamRead` and `LiveReadyOptions` in `live.ts`.
+  - `BootstrapOptions` in `server.ts`, which also fixes `database: null` being read as `false`.
+  - `ContinuationView` in `session.ts`.
+- **What it replaces.** The schemas replace `checkRaise` and the integer check in `checkEvents`. They also replace the separate `step.capture` check, because the step schema includes `CaptureSnapshot` and reports `/capture/...`.
+- **Coverage.** Every exported builder's parameters are now covered by a contract, part or input schema. `errorReply` and `healthReply` build fixed shapes; `errorReply`'s arguments go into the checked `ErrorDto`.
+
+**The fake.**
+- **#1.** The history is checked against the UUID pattern when the fake is set up or `setPhase` changes it.
+- **#4 (Low).** A URL the fake cannot parse fails inside the recorded path; the in-flight label falls back to the raw URL. A relative URL resolves against the page.
+
+**#5 (Low): one head per stream.** `liveReady` refuses two reads of one stream (`live/projection.ts` sends one head per batch, and each batch has one stream).
+
+Removing each fix made a test fail. The earlier mistyped-history case moved from request time to setup time.
+
+### PR-E adversarial pass before round 24
+
+- **`additionalProperties: false` on steps.** It could refuse a key an existing caller passes. The full frontend suite, contracts and intake unit tests show none does.
+- **The `ProcessingStep` schema includes `CaptureSnapshot`.** A `capture` read that the schema accepts but that is impossible still goes to `refuseImpossible`.
+- **`liveReady` callers that list a Capture read and a Processing read of one batch.** Only the builder tests call it, and that was the corrected control.
+- **Relative URL resolution.** Every existing test uses an absolute origin, so none changes.
+
+### PR-E impact check before round 24
+
+- **Readers of `steps.ts`.** `capture.ts` and `processing.ts`.
+- **Readers of `live.ts`, `server.ts` and `session.ts`.** The builder tests and the frontend. `bootstrapReply` is also used by the fake.
+- **`fake-intake.ts`.** Read by the frontend tests through `fakeIntake`.
+- **Checks run.** Full frontend, contracts, intake unit and PG parity.
+
+### PR-E round 24 (2026-12-12, GPT-6.2 Sol, reviewed `33bd06f77`)
+
+Two blocking findings and one Low finding, all fixed.
+
+- **#1, relative URLs.** The fake resolved a relative URL for routing but read the body from the unresolved input. It now reads a string or URL input at its resolved URL. A `Request` input keeps its clone-and-override path. The regression stubs `location`, because the unit project runs in Node, and sends a relative read and a relative command.
+- **#2, `batchRecords` options.** Round 23's whole-input rule missed this options object. It now has a closed `RecordsOptions` schema covering every `RecordsInput` field. `lotGroups` must be a `Map` or `null`, since a JSON schema cannot describe a Map.
+  - I checked the exported builders with options again: `nextCapture`, `nextProcessing`, `liveReady`, `bootstrapReply`, `continued` and `batchRecords` all have closed schemas now.
+- **#3 (Low, fidelity).** `liveReady` refuses two reads of one batch as well as two reads of one stream.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 25
+
+- **A caller passing `fillConfirmations` pks in another format.** No caller passes them yet. The schema uses `PositivePk`, as the contract's fill fields do.
+- **The frontend Records tests that use `batchRecords` options.** The full frontend suite was run.
+- **Stubbing `location`.** It is reverted in `onTestFinished`, so no other test sees it.
+
+### PR-E impact check before round 25
+
+- **`records.ts`.** Read by the builder tests and the frontend Records tests.
+- **`live.ts`.** Read by the builder tests.
+- **`fake-intake.ts`.** Read by frontend tests through `fakeIntake`.
+- **Checks run.** Full frontend and contracts.
+
+### PR-E round 25 (2026-12-12, GPT-6.2 Sol, reviewed `3eaaace3f`)
+
+Four blocking findings, all fixed.
+
+- **#1, content type.** A command body sent without the JSON content type passed the fake, but the server refuses it with 400. The server parses only `application/json` (`installContracts`).
+  - The fake now builds the request once, takes the headers and body from that request, and fails a command whose media type is not `application/json`.
+  - Old fake tests that sent commands without the header were fixed. Binary routes cannot be registered on the fake, so every schema-bearing operation is JSON.
+- **#2, `lotGroups` entries.** Each `lotGroups` key is now checked as an ID, and each value as an array of IDs.
+- **#3, no-database bootstrap.** With no database, a bootstrap handler's non-200 reply now fails the check. The server always answers bootstrap with a 200 body (`api/server.ts`). `raw(...)` stays the way past this check.
+- **#4, override containers.** A shared helper, `checkedArgument`, refuses a `null`, array or primitive overrides argument in every override builder. `liveReady` checks its reads array whole, and `liveChanged` checks its topics.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 26
+
+- **Content type with parameters.** A content type with a charset parameter, or in another case, is accepted, as the server's Fastify media-type parsing accepts it.
+- **Fixtures without a content type.** The full frontend suite was run to find app fixtures that post without one; the real client always sets it.
+- **Online bootstrap failures.** Online, a bootstrap `fail(...)` stays allowed, as for any route's error reply. This is unchanged.
+- **Valid override objects.** These still pass the new argument check, and the existing builder tests cover them.
+
+### PR-E impact check before round 26
+
+- **`checked.ts`.** The new export is used by `capture.ts`, `server.ts`, `processing.ts` and `session.ts`.
+- **`live.ts`.** Now imports `LiveTopic`.
+- **`records.ts`.** Adds `LotGroup`.
+- **`fake-intake.ts`.** `bodyOf` was replaced by `sentOf`. Its only reader is `serve`.
+- **Checks run.** The full frontend suite and contracts.
+
+### PR-E round 26 (2026-12-12, GPT-6.2 Sol, reviewed `185df041e`)
+
+Two blocking findings and two Low ones, all fixed.
+
+- **#1, server's JSON parser.** The fake parsed request bodies with `JSON.parse`, so it accepted a repeated key that the server refuses.
+  - It now uses the server's parser: fatal UTF-8 decoding, then `strictJson` with its 256 KiB default limit, as `installContracts` does.
+  - A refused body fails the check as `invalid_json` on any route with a request schema.
+- **#2, step baseline.** `nextCapture` now runs all of `checkedCapture` on its starting snapshot. Before, a revision-1 baseline holding a lot could step to a valid-looking result.
+- **#3 (Low, fake-edge).** A consumed `Request` with a replacement body in `init` is no longer cloned.
+- **#4 (Low, fidelity).** `checkedArgument` now requires a plain object, so a `Date` is refused. `continuationFor` refuses a non-boolean `paused` or `archived`.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 27
+
+- **Strict parsing on every route.** Valid bodies parse the same as before, and a body on a route with no request schema stays unchecked.
+- **Baselines in existing tests.** Every existing `nextCapture` baseline passes `checkedCapture`, and the contracts suite passes.
+- **App fixtures.** The full frontend suite was run to find any app fixture whose JSON the strict parser refuses.
+
+### PR-E impact check before round 27
+
+- **`checked.ts`.** `checkedArgument` is read by the override builders, which the builder tests cover.
+- **`continuation.ts`.** `continuationFor` is read by the builder tests and the session tests.
+- **`fake-intake.ts`.** `sentOf` is read only by `serve`.
+
+### PR-E round 27 (2026-12-12, GPT-6.2 Sol, reviewed `e43672f78`)
+
+Two blocking findings and two Low ones, all fixed.
+
+- **#1, continuation flags.** `continuationFor` refuses a key that is not a view field, so a misspelt flag no longer reads as absent and selects another row.
+- **#2, options arguments.** This closes the class rather than one more case: `checkedPart` now refuses a non-plain value for any object schema. That covers every options container (`BootstrapOptions`, `RecordsOptions`, `LiveReadyOptions`) and any future one.
+- **#3 (Low, fake-edge).** The fake measures the JSON limit on the wire bytes before decoding, as Fastify's `bodyLimit` does.
+- **#4 (Low, fake-edge).** The fake builds the effective request from the original, as fetch does. A `Request` sent once is consumed, and sending it again unchanged rejects with a `TypeError`.
+  - That rejection is exempt from the check, as `networkFailure` is.
+  - A replacement body in `init` still works.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 28
+
+- **The `checkedPart` object check on every object schema.** The schemas involved are capture lots and notes, jobs, attempts, steps, options, the raise maps and `LotGroup`. Every builder test passes, since all of them are given plain objects. A `Map` is never passed to `checkedPart`; `lotGroups` is checked separately.
+- **The consumed body.** Building the request from the original now consumes the caller's `Request`. No app test reuses one; the full frontend suite was run to confirm.
+
+### PR-E impact check before round 28
+
+- **`checked.ts`.** `checkedPart` is read by every builder. The contracts and builder-parity tests were run.
+- **`continuation.ts`.** `continuationFor` is read by the builder and session tests.
+- **`fake-intake.ts`.** The `sentOf` and `served` exemptions are read only inside the fake.
+
+### PR-E round 28 (2026-12-12, GPT-6.2 Sol, reviewed `93d3f99b6`)
+
+Two blocking findings and two Low ones, all fixed.
+
+- **#1, routes with no body schema.** The server parses every JSON body before routing, so the fake now records a refused JSON body on any route, not only on routes with a request schema.
+- **#2, nested values.** This closes the class at any depth: `checked` and `checkedPart` now refuse any non-JSON value (a `Map`, a `Date` or another class instance) anywhere in the input, naming its path.
+  - `lotGroups` is the one input that is a `Map` by contract. It is taken out of `RecordsOptions` and checked on its own.
+- **#3 (Low, fake-edge).** Each error whose problem the fake has recorded is now marked, replacing the shared problem count. Two concurrent failures each record their own problem.
+- **#4 (Low, fake-edge).** An explicit `signal: null` in `init` replaces a `Request`'s own signal, as fetch does.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 29
+
+- **Callers of `checked` and `checkedPart` with non-JSON values.** Every builder passes plain data. Only `lotGroups` holds a `Map`, and it is excluded and checked on its own.
+- **Bodyless commands.** One with no content type is still accepted, as the server accepts it.
+- **The marking `WeakSet`.** It wraps a thrown primitive in an `Error`, so a handler that throws a string is still recorded once.
+
+### PR-E impact check before round 29
+
+- **`checked.ts`.** Every builder reads it. The contracts and parity tests were run.
+- **`records.ts`.** Read by the builder tests and the frontend Records tests.
+- **`fake-intake.ts`.** All of its users were covered by the full frontend suite.
+
+### PR-E round 29 (2026-12-12, GPT-6.2 Sol, reviewed `ee7125732`)
+
+One blocking finding and two Low ones, all fixed.
+
+- **#1, refused requests.** The server answers 400 before any handler runs for an empty JSON body, a refused JSON body, a wrong media type or a body that fails the route's schema. The fake now refuses an empty body under the JSON media type, and every refused request records its problem and rejects before the handler.
+  - Fake tests that sent a refused request now catch the rejection. The records-lookup test now sends a valid lookup body.
+- **#2 (Low).** `signal: undefined` keeps a `Request`'s own signal, and `null` replaces it.
+- **#3 (Low).** The nested check refuses an array subclass and a cycle at its path. A value shared by two fields still passes.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 30
+
+- **Commands the app sends.** The full frontend suite was run to confirm the app's tests never send a refused request. The real client sets the JSON type only with a body.
+- **Bodyless commands with no media type.** They still reach the handler, as on the server.
+- **Shared references in fixtures.** These are common, for example one lot object used twice. The check tracks only the ancestor chain, so they pass.
+
+### PR-E impact check before round 30
+
+- **`fake-intake.ts`.** All of its users were covered by the full frontend suite.
+- **`checked.ts`.** Every builder reads it. The contracts and parity tests were run.
+
+### PR-E round 30 (2026-12-12, GPT-6.2 Sol, reviewed `90b6e361e`)
+
+Two blocking findings and one Low one, all fixed.
+
+- **#1, no-database order.** With no database, the fake checked the request body before the server's guards. The server answers 403 or 409 from its `onRequest` guards first, and 404 for a route absent in that phase, without parsing a body.
+  - Request parsing and schema checks now run only online.
+- **#2, online bootstrap.** Online, bootstrap accepted a checked non-200 reply. One server handles both phases, and its bootstrap is always 200 (`api/server.ts`), so the 200 rule moved into the shared reply checks and covers both phases. `raw(...)` remains the adverse control.
+- **#3 (Low).** Parsing is limited to the methods Fastify reads bodies for (its `bodywith` set: DELETE, OPTIONS, PATCH, PUT, POST, QUERY). A `GET` with a JSON header is not parsed.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 31
+
+- **App tests that answer bootstrap with a checked error.** The full frontend suite was run; the existing restore test uses its own mock, not the fake.
+- **No-database 404 on a route absent in that phase.** It still adds no request problem.
+- **Bodyless online POSTs.** They are still parsed when they carry the JSON header.
+
+### PR-E impact check before round 31
+
+- **`fake-intake.ts`.** All of its users were covered by the full frontend suite.
+
+### PR-E round 31 (2026-12-12, GPT-6.2 Sol, reviewed `0792f12d7`)
+
+Two blocking findings and one Low one, all fixed.
+
+- **#1, no-database parse order.** With no database, the server parses a JSON body after its guards and answers 400 before its 404.
+  - The fake now runs that parser check after the guards, through an `afterGuards` callback in `answer`.
+  - The route's request schema still applies only online.
+  - The regression covers 403, 409, a 404 on valid JSON and a refusal on duplicate keys.
+- **#2, evidence observation revisions.** `contentOf` dropped every key named `revision`, including an evidence observation's.
+  - It now drops only the counters a step raises: the batch revision, the cursor, and the lot and Part revisions. It also drops inventory observations.
+  - Raising only an evidence observation's revision now needs a batch raise, as `capture/evidence-observations.ts` stamps it with the batch's next revision.
+- **#3 (Low, folded in).** `jobsProblem` requires no subject exactly on the Examine job (`processing_job_lead_subject_check`).
+
+Removing each fix made a test fail. My first mutation for #2 was ineffective because `...rest` overwrote it; I redid it so that it strips the evidence revisions after the spread.
+
+### PR-E adversarial pass before round 32
+
+- **Existing fixtures under `jobsProblem`.** Its new rule meets every existing fixture, and the full frontend suite was run. `processingJob` defaults to Research with a subject.
+- **A dropped key elsewhere.** `contentOf` no longer drops `observations` at depth, but nothing else in the snapshot is called `observations`.
+
+### PR-E impact check before round 32
+
+- **`capture.ts`.** `contentOf` and `sortedJson`, whose `drop` parameter was removed, are local.
+- **`processing.ts`.** `jobsProblem` is read by `processingJob`, the steps, `processingProblem` and the frontend fixtures.
+- **`fake-intake.ts`.** `answer` is local.
+
+### PR-E round 32 (2026-12-12, GPT-6.2 Sol, reviewed `610686744`)
+
+Two blocking findings, both fixed, and one Low one, filed.
+
+- **#1, builder-owned fields in Processing overrides.** `processingSnapshot(capture, previousRead)` type-checked and accepted the batch, revision and cursor it sets from Capture. It now refuses an override that sets any of them. `batchRecords`, the only other builder with omitted override keys, already checks against a closed schema.
+- **#2, explicit `undefined`.** `nonJsonPath` passed an explicit `undefined`, so `captureLot({ excluded: undefined })` kept a property that JSON drops. It now refuses any property whose value is not an object, string, number, boolean or null. That covers `undefined`, functions, symbols and bigints, and omitting the field remains the valid control.
+- **#3 (Low, filed as #759).** With no database, the fake reads a pending body before its guards. `TODO(#759)` marks the place. No current client streams a body.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 33
+
+- **Builders and fixtures that spread an optional value as `undefined`.** The contracts suite and the full frontend suite pass, so none do.
+- **A `null` value.** `typeof null` is `'object'`, so it is still allowed where its schema allows it.
+
+### PR-E impact check before round 33
+
+- **`nonJsonPath`.** It is read by `checked` and `checkedPart`, so by every builder and by the fake's checked replies through `checked`.
+- **`processingSnapshot`.** It is read by the Processing steps, which pass no owned fields, and by the frontend fixtures.
+
+### PR-E round 33 (2026-12-12, GPT-6.2 Sol, reviewed `d2d5e0da3`)
+
+Two blocking findings, both fixed. Both came from round 32's rule refusing an explicit `undefined`.
+
+- **#1, inputs that skip `checkedPart`.** `batchRecords` filters `lotGroups` out before its check, and `continuationFor` checks its flags by hand, so `{ lotGroups: undefined }` and `{ paused: undefined }` read as absent.
+  - The rule now sits in one place: `checkedArgument` refuses an explicit `undefined` in any overrides or options argument.
+  - Every builder calls `checkedArgument` on its arguments, directly or through `checkedPart` on an object schema, so the rule covers them all. Nested values are still covered by `nonJsonPath`.
+  - The sibling search was `grep -rLn checkedArgument contracts/src/testing`. Only `ids.ts`, `index.ts`, `operations.ts`, `live.ts` and `steps.ts` don't call it directly. The first three take no input; `live.ts` and `steps.ts` use `checkedPart` on object schemas.
+- **#2, unclaimed jobs.** `processingJob` added attempt defaults even for `state: 'unclaimed'`, and a caller could clear them only with `undefined`, which round 32 refused.
+  - The defaults now apply only to claimed states.
+  - A caller-supplied attempt on an unclaimed row is still refused by `jobsProblem`.
+
+Removing each fix made a test fail.
+
+Two rounds in a row found gaps of the same class: an input path not covered by the shared input check. The shared rule is that every caller-supplied object passes through `checkedArgument` at the top level and `nonJsonPath` below it. With the refusal of `undefined` moved into `checkedArgument`, no builder now has its own top-level check.
+
+### PR-E adversarial pass before round 34
+
+- **Existing fixtures passing `undefined` in overrides.** The full frontend suite was run, and none do.
+- **`processingJob({ state: 'unclaimed', can_cancel: false })`.** It is accepted by the job shape check; whether it fits the batch is still decided by `processingProblem` against the batch.
+- **Moving a job from queued to unclaimed through a step's `change`.** The step builds from a whole job, not from `processingJob`, so it is unaffected.
+
+### PR-E impact check before round 34
+
+- **`checkedArgument`.** It is read by every builder and by `checkedPart` for object schemas.
+- **`processingJob`.** It is read by the tests and the frontend fixtures. Its claimed-state output is unchanged.
+
+### PR-E round 34 (2026-12-12, GPT-6.2 Sol, reviewed `83830d01c`)
+
+Two blocking findings, both fixed. Round 33's fixes were confirmed.
+
+- **#1, unsupported media types.** The fake handled a form-encoded POST to a route with no body schema, where the server answers 415. Fastify (`handle-request.js`) refuses a media type with no parser on body methods, and also a body with no media type. The server's parsers are its JSON parser and Fastify's default `text/plain`; `application/octet-stream` exists only in the media upload scope, whose routes the fake refuses to serve.
+  - The fake now refuses those requests before the handler.
+  - With no database, this check still runs after the guards, in the same place as the JSON refusal.
+- **#2, partly checked Capture reads.** `nextProcessing` accepted a Capture read with a malformed `updated_at`.
+  - The cause was shared: `processingSnapshot`, `batchRecords` and `nextProcessing`'s `step.capture` checked their Capture read against the contract only, while the Capture steps ran `checkedCapture`.
+  - The rule now lives in one helper: every Capture read a builder takes goes through `checkedCapture`, now exported internally from `capture.ts`, not from the package index.
+  - The sibling search was `grep -rn "checked('CaptureSnapshot'" contracts/src/testing`. It found three input sites, all changed, and one result check inside `nextCapture`, which ends in `checkedCapture` anyway.
+  - One existing test's rewinding read was itself impossible, at revision 1 with subjects. It now rewinds to a valid earlier revision.
+
+Removing each fix, one at a time across the three Capture input sites and the 415 rule, made a test fail.
+
+This is the third round in a row with an input path missing a shared rule. The new test calls every builder that takes a Capture read with one malformed read, so a builder that skips `checkedCapture` fails it.
+
+### PR-E adversarial pass before round 35
+
+- **Frontend fixtures passing hand-built Capture reads to `processingSnapshot` or `batchRecords`.** The full frontend suite was run.
+- **A POST with `text/plain` and no schema.** It is accepted, as on the server.
+- **A bodiless POST with no media type.** It is accepted.
+- **A JSON POST.** It is unchanged.
+
+### PR-E impact check before round 35
+
+- **`checkedCapture`.** It is read by the Capture steps, `processingSnapshot`, `batchRecords` and `nextProcessing`.
+- **The fake's request refusal.** Its readers are all the users of the fake, covered by the full frontend suite.
+
+### PR-E round 35 (2026-12-12, GPT-6.2 Sol, reviewed `a50c28f68`)
+
+Two blocking findings and one Low one, all fixed. Round 34's shared Capture check was confirmed.
+
+- **#1, Processing reads given to a builder.** `nextProcessing` checked its starting read against the contract only, so a `change` callback could hide a job with no `can_cancel`. `batchRecords`' `processing` had the same gap.
+  - The rule now lives in one place: `checkedProcessing(read, capture?)` runs the contract, then `processingProblem` against Capture when given, else `jobsProblem`.
+  - Both input sites use it. `batchRecords` checks against its Capture read, as the server reads both in one transaction (`records/reader.ts`).
+  - The sibling search was `grep -n "checked('ProcessingSnapshot'"`. It found the step's starting read (changed), the snapshot builder's result (already `refuseImpossible`) and the step's result (already `jobsProblem` or `refuseImpossible`).
+- **#2, online health.** Online, a routed health handler's checked 503 was sent. The server's health is a fixed 200 body in both phases (`api/server.ts`), so the fake now sends it unless the handler returns `raw(...)`. A deferred handler still times the reply.
+- **#3 (Low, folded in).** The fake now picks the parser before decoding. A `text/plain` body reaches the handler as the string sent, including an empty string, under the same 262144-byte limit (`text_too_large`).
+
+Removing each fix made a test fail: the starting read, `batchRecords`' Capture argument, the health rule, the text string and the text limit.
+
+This is the fourth round in a row with an input that skipped its read's rules. Every snapshot a builder takes now passes through one helper per read: `checkedCapture` or `checkedProcessing`. Each has a test that gives every taker a bad read.
+
+### PR-E adversarial pass before round 36
+
+- **Frontend fixtures passing a Processing read to `batchRecords` with another batch or cursor.** The full frontend suite was run.
+- **A health handler returning a checked `Health` body.** It is still a 200 with the same body.
+- **A `networkFailure()` health handler.** `transport` throws first, so it is unchanged.
+
+### PR-E impact check before round 36
+
+- **`checkedProcessing`.** It is read by `nextProcessing` and `batchRecords`.
+- **The fake's health branch and `sentOf`.** Their readers are all the users of the fake, covered by the full frontend suite.
+- **The import from `records.ts` to `processing.ts`.** It adds no cycle, as `processing.ts` does not import `records.ts`.
+
+### PR-E round 36 (2026-12-12, GPT-6.2 Sol, reviewed `29ca6f809`)
+
+One blocking finding and one Low one, both fixed. Round 35's fixes were confirmed.
+
+- **#1, no-database media types.** With no database, a form-encoded POST that passes the guards gets the server's 404, because Fastify lets the not-found handler run when no parser matches. The fake refused it as a 415.
+  - The 415 now applies only online.
+  - After the guards, the no-database phase applies only the refusals of the JSON and text parsers that run (`parserRefused`).
+- **#2 (Low, folded in).** The text parser keeps a leading BOM (`ignoreBOM`). A `text/plain` header on a GET leaves the body `undefined`, as Fastify parses no body there.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 37
+
+- **No-database JSON with duplicate keys after the guards.** It is still refused, under round 31's regression.
+- **No-database POST with no media type and a body.** It now meets the 404, consistent with the not-found path.
+- **Online 415.** It is unchanged.
+
+### PR-E impact check before round 37
+
+- **`serve`'s parse refusals and `sentOf`.** Their readers are all the users of the fake, covered by the full frontend suite.
+
+### PR-E round 37 (2026-12-12, GPT-6.2 Sol, reviewed `dcad665af`)
+
+No blocking findings, so the loop stops here. Two Low findings remain.
+
+- **#1 (Low, filed as #760).** With no database, a malformed `Content-Type` that passes the guards gets the fake's 404 where Fastify answers 415. `TODO(#760)` marks the place.
+- **#2 (Low, a deferred limit owned by task 7).** `captureSnapshot({ notes: [] })` can omit the creation note the repository always writes. It is added to the task 7 limit in `design.md`'s "Risks and open decisions".
+
+Task 5.7 is done. Review was clean at `dcad665af`; the commit after it adds only this record, the `TODO` comment and the plan's limit entry.
+
+### PR-E CI on #761
+
+The first CI run, on `747914463`, failed only the intake job's speed report. All 637 intake unit tests passed. `contracts/tests/unit/local/testing-builders.test.ts` took 3.9 s, over the enforced 2.6 s unit file budget. Almost all of it is the first builder calls compiling the contract schemas: 2.9 s and 0.8 s in the first two cases, against 1.5 s and 0.45 s locally.
+
+Moving that compile into module setup would only hide it from the report, so the file is listed in `tooling/test-budgets/allow.json` under #643, the open issue for unit files over the budget, and #643 now names it. Replayed against the run's JUnit files, the report passes with the entry, and `tooling/tests/test-budgets.test.mjs` passes.
