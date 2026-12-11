@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { focusManager, type QueryClient } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { HISTORY_HEADER } from '@invimport/contracts'
+import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
 import { createServerQueryClient } from '#/queries/client'
 import { render } from '#/test/render'
 import { deferred } from '#/test/deferred'
@@ -1012,10 +1013,14 @@ type InFlight = {
 }
 
 it('preserves the unconfirmed lock across seeded sequences of reopening, boundaries and late answers', async () => {
-  const seeds = [
-    0x13579bdf, 0x31415926, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface, 0x12345678, 0x87654321,
-    0xdeadbeef, 0xcafebabe,
-  ]
+  const seeds = seedsFrom(
+    'frontend/chatgpt-sign-in',
+    [
+      0x13579bdf, 0x31415926, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface, 0x12345678,
+      0x87654321, 0xdeadbeef, 0xcafebabe,
+    ],
+  )
+  const executed = executedTuples('frontend/chatgpt-sign-in', 'default')
   let sawPending = false
   let sawCancel = false
   let sawConnected = false
@@ -1024,6 +1029,7 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
   let sawReopen = false
 
   for (const seed of seeds) {
+    executed.add(seed, 32)
     let rng = seed
 
     const nextInt = (max: number) => {
@@ -1288,6 +1294,11 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
     }
   }
 
+  executed.report()
+  // The quick profile runs too few seeds to reach every case.
+  if (!fullCorpus()) {
+    return
+  }
   expect({
     sawPending,
     sawCancel,

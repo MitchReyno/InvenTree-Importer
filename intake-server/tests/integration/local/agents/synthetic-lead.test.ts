@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
+import { executedTuples, runs } from '@invimport/test-kit'
 import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 
@@ -5112,10 +5113,14 @@ function reviewWorld(rng: ReturnType<typeof seeded>, log: string[], mode: 6 | 7)
   }
 }
 
-// More seeds or steps can be explored with SEQUENCE_SEEDS and SEQUENCE_STEPS; SEQUENCE_SEED
-// replays one.
-const SEQUENCE_FIRST = Number(process.env.SEQUENCE_SEED ?? 1)
-const SEQUENCE_SEEDS = Number(process.env.SEQUENCE_SEED ?? process.env.SEQUENCE_SEEDS ?? 150)
+// The profile sets the seed count; SEQUENCE_SEEDS and SEQUENCE_STEPS widen a search, and
+// SEQUENCE_SEED replays one seed in every variant.
+const REPLAY_SEED = process.env.SEQUENCE_SEED
+const SEQUENCE_FIRST = REPLAY_SEED === undefined ? 1 : Number(REPLAY_SEED)
+const SEQUENCE_COUNT =
+  REPLAY_SEED === undefined
+    ? Number(process.env.SEQUENCE_SEEDS ?? runs('intake/synthetic-lead'))
+    : 1
 const SEQUENCE_STEPS = Number(process.env.SEQUENCE_STEPS ?? 8)
 
 /**
@@ -5274,17 +5279,33 @@ function runSequence(seed: number, steps: number, mode: 6 | 7 = 6, labelOnly = f
   })
 }
 
-test('random sequences of Review events keep the lead within its invariants', async () => {
-  for (const [mode, labelOnly] of [
-    [6, false],
-    [6, true],
-    [7, true],
-  ] as const) {
-    for (let seed = SEQUENCE_FIRST; seed <= SEQUENCE_SEEDS; seed += 1) {
-      await runSequence(seed, SEQUENCE_STEPS, mode, labelOnly)
-    }
+/** Each variant names the inputs that change the generated scenario. */
+const SEQUENCE_VARIANTS = [
+  { id: 'mode6', mode: 6, labelOnly: false },
+  { id: 'mode6-label-only', mode: 6, labelOnly: true },
+  { id: 'mode7-label-only', mode: 7, labelOnly: true },
+] as const
+
+// Seeds per top-level test: each chunk gets its own deadline, so a loaded machine cannot time out
+// the whole search at once. Chunks run in file order, variant by variant, seed by seed.
+const SEQUENCE_CHUNK = 25
+
+for (const variant of SEQUENCE_VARIANTS) {
+  const executed = executedTuples('intake/synthetic-lead', variant.id)
+  const last = SEQUENCE_FIRST + SEQUENCE_COUNT - 1
+  for (let first = SEQUENCE_FIRST; first <= last; first += SEQUENCE_CHUNK) {
+    const end = Math.min(first + SEQUENCE_CHUNK - 1, last)
+    test(`random sequences of Review events keep the lead within its invariants (${variant.id}, seeds ${first}-${end})`, async () => {
+      for (let seed = first; seed <= end; seed += 1) {
+        executed.add(seed, SEQUENCE_STEPS)
+        await runSequence(seed, SEQUENCE_STEPS, variant.mode, variant.labelOnly)
+      }
+      if (end === last) {
+        executed.report()
+      }
+    })
   }
-})
+}
 
 // Sequences longer runs found failing, kept as regressions.
 test('recorded sequences stay within the invariants', async () => {

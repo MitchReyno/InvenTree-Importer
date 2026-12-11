@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest'
+import { executedTuples, runs } from '@invimport/test-kit'
 import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 import { processingClient } from '@invimport/contracts/client'
 import { classifyFailure } from '#/operator/command-failure'
@@ -345,7 +346,9 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
   let staleBound = gate.bound(0)
 
   try {
-    for (let step = 0; step < 120; step += 1) {
+    const steps = runs('frontend/write-gate')
+    executedTuples('frontend/write-gate', 'default').add(seed, steps).report()
+    for (let step = 0; step < steps; step += 1) {
       const action = nextInt(7)
       if (action === 0) {
         const id = histories[nextInt(histories.length)]!

@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
@@ -79,10 +80,14 @@ describe('useRetainedCommand', () => {
   })
 
   it('preserves pending intents, key reuse, and non-retryable boundary lock across seeded event sequences', async () => {
-    const seeds = [
-      0x13579bdf, 0x2468ace0, 0x31415926, 0x27182818, 0x9e3779b9, 0xfeedface, 0xdeadbeef,
-      0xcafebabe,
-    ]
+    const seeds = seedsFrom(
+      'frontend/retained-command',
+      [
+        0x13579bdf, 0x2468ace0, 0x31415926, 0x27182818, 0x9e3779b9, 0xfeedface, 0xdeadbeef,
+        0xcafebabe,
+      ],
+    )
+    const executed = executedTuples('frontend/retained-command', 'default')
     let sawDispatchedBoundary = false
     let sawBlockedRetry = false
     let sawPreDispatchFirstReject = false
@@ -90,6 +95,7 @@ describe('useRetainedCommand', () => {
     let sawDiscard = false
 
     for (const seed of seeds) {
+      executed.add(seed, 48)
       let rng = seed
 
       const nextInt = (max: number) => {
@@ -259,6 +265,11 @@ describe('useRetainedCommand', () => {
       }
     }
 
+    executed.report()
+    // The quick profile runs too few seeds to reach every case.
+    if (!fullCorpus()) {
+      return
+    }
     expect({
       sawDispatchedBoundary,
       sawBlockedRetry,

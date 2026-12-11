@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { compactTuples, executedTuples } from '../../../src/executed.ts'
+import { deferred, sha256Hex } from '../../../src/helpers.ts'
+
+test('sha256Hex hashes bytes and UTF-8 text to the published digests', () => {
+  // FIPS 180-2 vector, and the empty input.
+  assert.equal(sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  assert.equal(
+    sha256Hex(new Uint8Array()),
+    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+  )
+  assert.equal(sha256Hex(Buffer.from('abc')), sha256Hex('abc'))
+  // é as UTF-8 (c3 a9), not Latin-1.
+  assert.equal(sha256Hex('é'), sha256Hex(Uint8Array.of(0xc3, 0xa9)))
+  assert.notEqual(sha256Hex('é'), sha256Hex(Uint8Array.of(0xe9)))
+})
+
+test('deferred settles only when told, either way', async () => {
+  const value = deferred<number>()
+  let settled = false
+  void value.promise.then(() => {
+    settled = true
+  })
+  await Promise.resolve()
+  assert.equal(settled, false)
+  value.resolve(7)
+  assert.equal(await value.promise, 7)
+
+  const failure = deferred()
+  failure.reject(new Error('refused'))
+  await assert.rejects(failure.promise, { message: 'refused' })
+})
+
+test('executed tuples compact to runs of seeds with their step count, in order', () => {
+  assert.equal(
+    compactTuples([
+      { seed: 1, steps: 8 },
+      { seed: 2, steps: 8 },
+      { seed: 3, steps: 8 },
+      { seed: 4732, steps: 16 },
+      { seed: 5, steps: 8 },
+      { seed: 6, steps: 16 },
+    ]),
+    '1-3@8,4732@16,5@8,6@16',
+  )
+  assert.equal(compactTuples([]), '')
+})
+
+test('a harness reports its variant, profile, count and tuples on one line', () => {
+  const previous = process.env.TEST_PROFILE
+  process.env.TEST_PROFILE = 'ci'
+  try {
+    const executed = executedTuples('intake/synthetic-lead', 'mode6')
+    executed.add(1, 8)
+    executed.add(2, 8)
+    assert.equal(
+      executed.line(),
+      'test-kit executed {"harness":"intake/synthetic-lead","variant":"mode6","profile":"ci","count":2,"tuples":"1-2@8"}',
+    )
+  } finally {
+    if (previous === undefined) {
+      delete process.env.TEST_PROFILE
+    } else {
+      process.env.TEST_PROFILE = previous
+    }
+  }
+})

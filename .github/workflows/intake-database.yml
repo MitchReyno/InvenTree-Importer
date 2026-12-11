@@ -44,6 +44,7 @@ jobs:
     env: &intake-shard-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+      TEST_PROFILE: ci
     steps: &intake-shard-steps
       - uses: actions/checkout@v5
         with:

@@ -14,6 +14,7 @@ import {
   type ChildLimits,
 } from '#/agents/child-lifecycle.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
+import { executedTuples, runs } from '@invimport/test-kit'
 
 /**
  * The `AgentChild` lifecycle without a process or timers: each event in each reachable state, the
@@ -888,8 +889,10 @@ function brokenInvariants(
 }
 
 test('reachable event sequences keep every invariant, step by step', () => {
-  const sequences = 2000
+  const sequences = runs('intake/child-lifecycle')
+  const executed = executedTuples('intake/child-lifecycle', 'default')
   for (let seed = 1; seed <= sequences; seed += 1) {
+    executed.add(seed, 40)
     const random = seeded(seed)
     const framing = random.pick(['lines', 'json'] as const)
     let state = fresh(framing, random.pick([true, false]))
@@ -969,6 +972,7 @@ test('reachable event sequences keep every invariant, step by step', () => {
       }
     }
   }
+  executed.report()
 })
 
 test('the failure a read reports for a closed input is the one the close replaced', () => {

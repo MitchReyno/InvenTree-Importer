@@ -123,6 +123,7 @@ test('the unit budget is enforced in every package, and the component budget in 
     'file:intake-server:unit',
     'file:contracts:unit',
     'file:media-decoder:unit',
+    'file:test-kit:unit',
     'file:frontend:unit',
     'file:frontend:component',
   ])
@@ -134,6 +135,7 @@ test('every fast run has an enforced elapsed gate, and every gate a value', () =
   assert.deepEqual(gates, [
     'elapsed:contracts test:unit',
     'elapsed:media-decoder test:unit',
+    'elapsed:test-kit test:unit',
     'elapsed:intake-server test:unit',
     'elapsed:frontend unit',
     'elapsed:frontend unit-dom',

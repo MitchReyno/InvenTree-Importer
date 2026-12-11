@@ -33,6 +33,7 @@ import {
   assertAgrees,
   key,
 } from '../../../support/continuation.ts'
+import { executedTuples } from '@invimport/test-kit'
 
 /** Lot groups' continuations against their gates; see `../../../support/continuation.ts`. */
 type GroupBatch = Awaited<ReturnType<typeof formedBatch>>
@@ -321,6 +322,9 @@ test(`the continuation of each lot of a group session matches its gates (seed ${
     })
   }
   process.stdout.write(`group continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
+  executedTuples('intake/continuation-groups', 'group')
+    .add(SEED + 1, GROUP_CASES)
+    .report()
 })
 
 const LIVE = { paused: false, archived: false, edited: [], left: null } as const

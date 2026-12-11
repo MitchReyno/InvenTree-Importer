@@ -1,0 +1,87 @@
+/** The run profiles: how many seeds, steps or cases a sequence or property test runs. */
+export const PROFILES = ['quick', 'ci', 'deep'] as const
+
+export type Profile = (typeof PROFILES)[number]
+
+/**
+ * Each harness's count in the `ci` profile: exactly what it ran before profiles existed. Pinned,
+ * not derived, so CI keeps today's corpus. The name is `<package>/<harness>`; the unit is the
+ * count the harness scales (seeds, steps or cases), and everything else about a run is fixed.
+ */
+export const CI_COUNTS = {
+  'intake/raw-output-property': 400,
+  'intake/raw-output-property-fc': 400,
+  'intake/turn-error': 3000,
+  'intake/child-lifecycle': 2000,
+  'intake/child-differential': 600,
+  'intake/child-differential-production': 30,
+  'intake/synthetic-lead': 150,
+  'intake/continuation': 30,
+  'intake/continuation-groups': 4,
+  'intake/raw-output-storage': 1,
+  'frontend/write-gate': 120,
+  'frontend/personal-claude-credential': 6,
+  'frontend/chatgpt-sign-in': 10,
+  'frontend/media-upload': 160,
+  'frontend/retained-command': 8,
+} as const satisfies Record<string, number>
+
+export type Harness = keyof typeof CI_COUNTS
+
+type Env = Record<string, string | undefined>
+
+/** `TEST_PROFILE`, or `ci` under `CI` and `quick` otherwise. An unknown value fails the run. */
+export function selectedProfile(env: Env = process.env): Profile {
+  const named = env.TEST_PROFILE
+  if (named === undefined || named === '') {
+    return env.CI ? 'ci' : 'quick'
+  }
+  const profile = PROFILES.find((candidate) => candidate === named)
+  if (!profile) {
+    throw new Error(`test_profile_unknown: TEST_PROFILE is "${named}", not quick, ci or deep`)
+  }
+  return profile
+}
+
+/** The fewest a quick run takes, so it still explores more than one or two cases. */
+const QUICK_FLOOR = 5
+
+/** A `ci` count in another profile: about a tenth (never above `ci`), or ten times. */
+export function scaled(ci: number, profile: Profile): number {
+  if (profile === 'ci') {
+    return ci
+  }
+  if (profile === 'deep') {
+    return ci * 10
+  }
+  return Math.min(ci, Math.max(QUICK_FLOOR, Math.ceil(ci / 10)))
+}
+
+/** The count a harness runs under the selected profile. */
+export function runs(harness: Harness, env: Env = process.env): number {
+  return scaled(CI_COUNTS[harness], selectedProfile(env))
+}
+
+/**
+ * A harness's seeds when its `ci` corpus is a fixed list: a prefix of it in `quick`, all of it in
+ * `ci`, and in `deep` the list followed by seeds derived from it.
+ */
+export function seedsFrom(harness: Harness, pinned: readonly number[], env: Env = process.env) {
+  if (pinned.length !== CI_COUNTS[harness]) {
+    throw new Error(
+      `test_profile_pinned: ${harness} lists ${pinned.length} seeds, not ${CI_COUNTS[harness]}`,
+    )
+  }
+  const count = runs(harness, env)
+  const seeds = pinned.slice(0, count)
+  for (let index = seeds.length; index < count; index += 1) {
+    const round = Math.floor(index / pinned.length)
+    seeds.push((pinned[index % pinned.length]! ^ Math.imul(round, 0x9e3779b9)) >>> 0)
+  }
+  return seeds
+}
+
+/** Whether the run covers at least the `ci` corpus, so checks of what it reached apply. */
+export function fullCorpus(env: Env = process.env): boolean {
+  return selectedProfile(env) !== 'quick'
+}

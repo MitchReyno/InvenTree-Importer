@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { HISTORY_HEADER } from '@invimport/contracts'
+import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
 import { deferred } from '#/test/deferred'
 import {
   apiError,
@@ -804,10 +805,15 @@ it('retains the unconfirmed lock across update_required after late settlement an
 })
 
 it('preserves the unconfirmed lock across seeded sequences of close/reopen, check again, boundary latch and late settlement', async () => {
-  const seeds = [0x1a2b3c4d, 0x2468ace1, 0x51a7c93d, 0x0badf00d, 0x7e57c0de, 0x13579bdf]
+  const seeds = seedsFrom(
+    'frontend/personal-claude-credential',
+    [0x1a2b3c4d, 0x2468ace1, 0x51a7c93d, 0x0badf00d, 0x7e57c0de, 0x13579bdf],
+  )
+  const executed = executedTuples('frontend/personal-claude-credential', 'default')
   // Steps where the lock invariant applied, so the seeds can't pass without testing it.
   let lockChecks = 0
   for (const seed of seeds) {
+    executed.add(seed, 24)
     let rng = seed
 
     const nextInt = (max: number) => {
@@ -934,7 +940,10 @@ it('preserves the unconfirmed lock across seeded sequences of close/reopen, chec
       clearUnsavedDrafts()
     }
   }
-  expect(lockChecks).toBeGreaterThan(0)
+  executed.report()
+  if (fullCorpus()) {
+    expect(lockChecks).toBeGreaterThan(0)
+  }
 })
 
 for (const boundaryKind of ['history_changed', 'update_required'] as const) {

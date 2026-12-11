@@ -37,6 +37,7 @@ import {
   assertAgrees,
   key,
 } from '../../../support/continuation.ts'
+import { executedTuples } from '@invimport/test-kit'
 
 /** One-lot sessions' continuations against their gates; see `../../../support/continuation.ts`. */
 type SingleCase = {
@@ -242,6 +243,7 @@ test(`the continuation of a one-lot session matches its gates (seed ${SEED}, ${C
       }
     }
     process.stdout.write(`continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
+    executedTuples('intake/continuation', 'one-lot').add(SEED, CASES).report()
   } finally {
     await runner.dispose()
     await fixture.dispose()

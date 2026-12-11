@@ -11,6 +11,7 @@ import {
   type TurnEndFacts,
   type TurnFailureSource,
 } from '#/agents/session/turn-error.ts'
+import { executedTuples, runs } from '@invimport/test-kit'
 
 /** A promise and the functions that settle it. */
 function deferred<T>() {
@@ -421,8 +422,10 @@ function play(events: readonly TurnEvent[], facts: TurnEndFacts) {
 }
 
 test('seeded event sequences keep the precedence rules', () => {
-  const sequences = 3000
+  const sequences = runs('intake/turn-error')
+  const executed = executedTuples('intake/turn-error', 'default')
   for (let seed = 1; seed <= sequences; seed += 1) {
+    executed.add(seed, 8)
     const random = seeded(seed)
     const events = Array.from({ length: 1 + random.below(8) }, () => randomEvent(random))
     const facts = {
@@ -470,6 +473,7 @@ test('seeded event sequences keep the precedence rules', () => {
       assert.equal(codeOf(result), expected, context)
     }
   }
+  executed.report()
 })
 
 /** The first event that records, by the rules written out, not by calling the handler. */

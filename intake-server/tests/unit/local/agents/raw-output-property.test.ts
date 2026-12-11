@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
+import { executedTuples, runs } from '@invimport/test-kit'
+import { check, fc } from '@invimport/test-kit/sequence'
 import { RawOutputRecorder, type RawOutputProvider } from '#/agents/raw-output.ts'
 import {
   decodedFully,
@@ -17,19 +19,32 @@ import {
  * builds a turn from the shapes the cases came from, mixed at random.
  */
 
-const SEEDS = 400
+const SEEDS = runs('intake/raw-output-property')
 const REASONING = 'REASONINGMARK'
 
 /** A small seeded generator (mulberry32), so a failing seed can be replayed. */
 function generator(seed: number) {
   let state = seed >>> 0
-  const next = () => {
+  return drawing(() => {
     state = (state + 0x6d2b79f5) >>> 0
     let t = state
     t = Math.imul(t ^ (t >>> 15), t | 1)
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
+  })
+}
+
+/**
+ * Draws from a fast-check tape of 32-bit values, then zeros once it runs out. Shrinking moves
+ * draws towards zero, which picks the first option and the shortest length at every choice.
+ */
+function taped(tape: readonly number[]) {
+  let at = 0
+  return drawing(() => (tape[at++] ?? 0) / 4294967296)
+}
+
+/** The choices a turn is built from, given a source of draws in [0, 1). */
+function drawing(next: () => number) {
   const int = (max: number) => Math.floor(next() * max)
   const pick = <T>(items: readonly T[]) => items[int(items.length)]!
   const word = (length: number) =>
@@ -37,7 +52,7 @@ function generator(seed: number) {
   return { next, int, pick, word }
 }
 
-type Random = ReturnType<typeof generator>
+type Random = ReturnType<typeof drawing>
 
 function secrets(random: Random) {
   return [
@@ -196,7 +211,10 @@ function pieces(value: string) {
 }
 
 async function turn(seed: number, previews: boolean) {
-  const random = generator(seed)
+  return turnFrom(generator(seed), `seed ${seed}`, previews)
+}
+
+async function turnFrom(random: Random, name: string, previews: boolean) {
   const known = secrets(random)
   const provider = random.pick(['claude', 'codex'] as const)
   const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: known })
@@ -229,39 +247,76 @@ async function turn(seed: number, previews: boolean) {
     rec.stderrChunk(Buffer.from(unfinished.slice(half)), false)
   }
   const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
-  assert.ok(record, `seed ${seed}: no record`)
+  assert.ok(record, `${name}: no record`)
   return { record, known }
 }
 
-test('no piece of a known secret and no reasoning text reaches the record', async () => {
-  for (let seed = 1; seed <= SEEDS; seed += 1) {
-    const { record, known } = await turn(seed, true)
-    const texts = views(record)
-    for (const { value, label } of known) {
-      for (const piece of pieces(value)) {
-        assert.ok(
-          !texts.some((text) => text.includes(piece)),
-          `seed ${seed}: a piece of ${label} reached the record`,
-        )
-      }
+/** No piece of a known secret and no reasoning text in any view of the record. */
+function assertNothingLeaked(
+  name: string,
+  { record, known }: Awaited<ReturnType<typeof turnFrom>>,
+) {
+  const texts = views(record)
+  for (const { value, label } of known) {
+    for (const piece of pieces(value)) {
+      assert.ok(
+        !texts.some((text) => text.includes(piece)),
+        `${name}: a piece of ${label} reached the record`,
+      )
     }
-    assert.ok(
-      !texts.some((text) => text.includes(REASONING)),
-      `seed ${seed}: reasoning text reached the record`,
-    )
   }
+  assert.ok(
+    !texts.some((text) => text.includes(REASONING)),
+    `${name}: reasoning text reached the record`,
+  )
+}
+
+/** The redaction steps alone kept the rule: the final check withheld no line. */
+function assertNoneWithheld(name: string, { record }: Awaited<ReturnType<typeof turnFrom>>) {
+  const text = `${record.stdout.text}\n${record.stderr.text}`
+  assert.ok(!text.includes('line withheld'), `${name}: the final check had to withhold a line`)
+}
+
+test('no piece of a known secret and no reasoning text reaches the record', async () => {
+  const executed = executedTuples('intake/raw-output-property', 'leaks')
+  for (let seed = 1; seed <= SEEDS; seed += 1) {
+    executed.add(seed, 6)
+    assertNothingLeaked(`seed ${seed}`, await turn(seed, true))
+  }
+  executed.report()
 })
 
 test('the redaction steps hold the rule without the final check withholding a line', async () => {
+  const executed = executedTuples('intake/raw-output-property', 'withheld')
   for (let seed = 1; seed <= SEEDS; seed += 1) {
+    executed.add(seed, 6)
     // Previews are left out: no value matcher can find part of a value, so only the last check can.
-    const { record } = await turn(seed, false)
-    const text = `${record.stdout.text}\n${record.stderr.text}`
-    assert.ok(
-      !text.includes('line withheld'),
-      `seed ${seed}: the final check had to withhold a line`,
-    )
+    assertNoneWithheld(`seed ${seed}`, await turn(seed, false))
   }
+  executed.report()
+})
+
+// The same two rules, with fast-check choosing every draw, so a failure shrinks to a small turn.
+const TAPE = fc.array(fc.integer({ min: 0, max: 0xffffffff }), { maxLength: 2000, size: 'max' })
+
+test('fast-check: no piece of a known secret and no reasoning text reaches the record', async () => {
+  await check(
+    'intake/raw-output-property-fc',
+    'leaks',
+    fc.asyncProperty(TAPE, async (tape) => {
+      assertNothingLeaked('tape', await turnFrom(taped(tape), 'tape', true))
+    }),
+  )
+})
+
+test('fast-check: the redaction steps hold the rule without the final check withholding a line', async () => {
+  await check(
+    'intake/raw-output-property-fc',
+    'withheld',
+    fc.asyncProperty(TAPE, async (tape) => {
+      assertNoneWithheld('tape', await turnFrom(taped(tape), 'tape', false))
+    }),
+  )
 })
 
 /** A JSON string body as a serializer that writes control characters as `\u00XX` writes it. */
