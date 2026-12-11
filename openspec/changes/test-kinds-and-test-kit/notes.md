@@ -2456,3 +2456,29 @@ Removing each fix made a test fail.
 ### PR-E impact check before round 31
 
 - **`fake-intake.ts`.** All of its users were covered by the full frontend suite.
+
+### PR-E round 31 (2026-12-12, GPT-6.2 Sol, reviewed `0792f12d7`)
+
+Two blocking findings and one Low one, all fixed.
+
+- **#1, no-database parse order.** With no database, the server parses a JSON body after its guards and answers 400 before its 404.
+  - The fake now runs that parser check after the guards, through an `afterGuards` callback in `answer`.
+  - The route's request schema still applies only online.
+  - The regression covers 403, 409, a 404 on valid JSON and a refusal on duplicate keys.
+- **#2, evidence observation revisions.** `contentOf` dropped every key named `revision`, including an evidence observation's.
+  - It now drops only the counters a step raises: the batch revision, the cursor, and the lot and Part revisions. It also drops inventory observations.
+  - Raising only an evidence observation's revision now needs a batch raise, as `capture/evidence-observations.ts` stamps it with the batch's next revision.
+- **#3 (Low, folded in).** `jobsProblem` requires no subject exactly on the Examine job (`processing_job_lead_subject_check`).
+
+Removing each fix made a test fail. My first mutation for #2 was ineffective because `...rest` overwrote it; I redid it so that it strips the evidence revisions after the spread.
+
+### PR-E adversarial pass before round 32
+
+- **Existing fixtures under `jobsProblem`.** Its new rule meets every existing fixture, and the full frontend suite was run. `processingJob` defaults to Research with a subject.
+- **A dropped key elsewhere.** `contentOf` no longer drops `observations` at depth, but nothing else in the snapshot is called `observations`.
+
+### PR-E impact check before round 32
+
+- **`capture.ts`.** `contentOf` and `sortedJson`, whose `drop` parameter was removed, are local.
+- **`processing.ts`.** `jobsProblem` is read by `processingJob`, the steps, `processingProblem` and the frontend fixtures.
+- **`fake-intake.ts`.** `answer` is local.

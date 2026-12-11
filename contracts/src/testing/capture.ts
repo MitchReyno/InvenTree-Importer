@@ -177,15 +177,9 @@ function refuseRepeatedRows(read: CaptureSnapshotDto): void {
   }
 }
 
-/** Fields an edit's content leaves out: the counters, and inventory observations, which raise no revision. */
-const UNREVISIONED = new Set(['revision', 'cursor', 'observations'])
-
 /** `value` as JSON with sorted keys, so a value rebuilt in another order is equal; arrays keep order. */
-function sortedJson(value: unknown, drop: ReadonlySet<string> = new Set()): string {
-  return JSON.stringify(value, (key: string, item: unknown) => {
-    if (drop.has(key)) {
-      return undefined
-    }
+function sortedJson(value: unknown): string {
+  return JSON.stringify(value, (_key: string, item: unknown) => {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) {
       return item
     }
@@ -193,9 +187,23 @@ function sortedJson(value: unknown, drop: ReadonlySet<string> = new Set()): stri
   })
 }
 
-/** The read without its counters and observations: what only a revisioned edit changes. */
+/**
+ * The read without the counters a step raises (the batch's, each lot's and Part's revision and
+ * the cursor) or inventory observations, which raise no revision: what only a revisioned edit
+ * changes. An evidence observation's revision stays, as its edit raises the batch
+ * (`capture/evidence-observations.ts`).
+ */
 function contentOf(read: CaptureSnapshotDto): string {
-  return sortedJson(read, UNREVISIONED)
+  const { revision: _batch, cursor: _cursor, observations: _observations, ...rest } = read
+
+  const unrevisioned = <T extends { revision: string }>({ revision: _own, ...subject }: T) =>
+    subject
+
+  return sortedJson({
+    ...rest,
+    lots: read.lots.map(unrevisioned),
+    parts: read.parts.map(unrevisioned),
+  })
 }
 
 /**

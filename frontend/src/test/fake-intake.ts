@@ -384,6 +384,7 @@ export function fakeIntake(
     request: FakeRequest,
     route: Route | undefined,
     server: Generation,
+    afterGuards: () => void,
   ): Promise<Reply> => {
     const label = `${request.method} ${request.template ?? request.path}`
 
@@ -422,6 +423,7 @@ export function fakeIntake(
       if (guarded) {
         return guarded
       }
+      afterGuards()
       // A routed setup route defers the phase's reply. Only bootstrap's own body may differ, as
       // configuration does (`config.ts`), and it is checked against the phase's history when sent;
       // `raw(...)` is the one way past health and readiness.
@@ -491,30 +493,34 @@ export function fakeIntake(
 
     const operation = template ? clientOperation(method, template) : undefined
     const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    // Online, the server parses a JSON body on any method Fastify reads bodies for, then checks
-    // the route's request schema, refusing with 400 before any handler (`installContracts`).
-    // With no database its guards run first and only bodiless setup routes exist, so nothing is
-    // parsed.
-    const parsed = server.phase === 'online' && BODY_METHODS.has(method)
-    const refused = !parsed
+    // The server parses a JSON body on any method Fastify reads bodies for, refusing with 400
+    // before any handler (`installContracts`); online it then checks the route's request schema.
+    // With no database its guards run first and only bodiless setup routes exist, so a parsed
+    // body that passes meets the 404.
+    const parseRefused =
+      BODY_METHODS.has(method) && media === 'application/json' ? sent.refused : undefined
+    const schemaRefused = !operation?.requestSchema
       ? undefined
-      : media === 'application/json' && sent.refused
-        ? sent.refused
-        : operation?.requestSchema && request.body === undefined && media === undefined
-          ? 'body missing'
-          : operation?.requestSchema && media !== 'application/json'
-            ? `content-type ${media ?? 'absent'}, not application/json`
-            : operation?.requestSchema
-              ? contractProblem(operation.requestSchema, request.body)
-              : undefined
-    if (refused) {
-      const named = [method, template ?? url.pathname, operation?.requestSchema, refused]
-      const problem = `invalid request: ${named.filter(Boolean).join(' ')}`
-      problems.push(problem)
-      throw recorded(new Error(`fake_intake_invalid_request: ${problem}`))
+      : request.body === undefined && media === undefined
+        ? 'body missing'
+        : media !== 'application/json'
+          ? `content-type ${media ?? 'absent'}, not application/json`
+          : contractProblem(operation.requestSchema, request.body)
+
+    const refuseRequest = (refused: string | undefined, schema?: string) => {
+      if (refused) {
+        const named = [method, template ?? url.pathname, schema, refused]
+        const problem = `invalid request: ${named.filter(Boolean).join(' ')}`
+        problems.push(problem)
+        throw recorded(new Error(`fake_intake_invalid_request: ${problem}`))
+      }
     }
 
-    const reply = await answer(request, route, server)
+    if (server.phase === 'online') {
+      refuseRequest(parseRefused ?? schemaRefused, operation?.requestSchema)
+    }
+
+    const reply = await answer(request, route, server, () => refuseRequest(parseRefused))
     const label = `${method} ${template ?? url.pathname} ${reply.status}`
 
     const refuse = (problem: string): never => {

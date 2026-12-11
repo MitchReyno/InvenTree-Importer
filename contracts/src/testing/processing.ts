@@ -125,6 +125,10 @@ const CLAIMED_FIELDS = ['attempt_id', 'input_sha256', 'attempt_number', 'qualifi
 /** Why a job is neither an unclaimed row nor a claimed attempt, or undefined. */
 export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
   for (const job of jobs) {
+    // Exactly the batch-level Examine job has no subject (`processing_job_lead_subject_check`).
+    if ((job.subject_id === null) !== (job.stage === 'examine')) {
+      return `job ${job.id} is ${job.stage} with subject ${job.subject_id}`
+    }
     // Every row says whether it can be cancelled (`processing/read.ts`).
     if (typeof job.can_cancel !== 'boolean') {
       return `job ${job.id} has no can_cancel`

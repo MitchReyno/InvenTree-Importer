@@ -704,8 +704,11 @@ test('without a database, a write meets the guards before its body is read, then
 
   expect((await send({})).status).toBe(403)
   const guarded = { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL) }
+  expect((await send({ 'x-intake-csrf': csrf })).status).toBe(409)
   expect((await send(guarded, '{}')).status).toBe(404)
   expect(problemsOf(intake)).not.toMatch(/invalid request/)
+  await send(guarded, '{"title":"a","title":"b"}').catch(() => undefined)
+  expect(problemsOf(intake)).toMatch(/invalid request: POST \/api\/v1\/batches invalid_json/)
 })
 
 test('a read with a JSON content type and no body is not parsed, as the server reads none', async () => {

@@ -382,6 +382,17 @@ test('an array subclass or a cycle in a checked input is refused at its path', (
   assert.doesNotThrow(() => checkedPart('Shared', Type.Object({}), { a: shared, b: shared }))
 })
 
+test('exactly the Examine job has no subject, as the database requires', () => {
+  const capture = captureSnapshot()
+  assert.throws(
+    () => processingSnapshot(capture, { jobs: [processingJob({ subject_id: null })] }),
+    /job .* is research with subject null/,
+  )
+  assert.doesNotThrow(() =>
+    processingSnapshot(capture, { jobs: [processingJob({ stage: 'examine', subject_id: null })] }),
+  )
+})
+
 test('continuationFor refuses a flag that is present but not a boolean', () => {
   const view = { session_state: 'failed', attempt_state: 'failed', current: false } as const
   assert.throws(
@@ -824,6 +835,17 @@ test('a Capture step compares content, not key order, and a new observation need
   })
   assert.throws(() => nextCapture(lots, { events: 1 }, evidence), /capture_step_edit_unraised/)
   assert.doesNotThrow(() => nextCapture(lots, { events: 1, batch: 1 }, evidence))
+  // Raising only an existing evidence observation's revision is an edit too.
+  const withEvidence = nextCapture(lots, { events: 1, batch: 1 }, evidence)
+  const rerevised = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
+    ...read,
+    evidence_observations: read.evidence_observations!.map((row) => ({ ...row, revision: '3' })),
+  })
+  assert.throws(
+    () => nextCapture(withEvidence, { events: 1 }, rerevised),
+    /capture_step_edit_unraised/,
+  )
+  assert.doesNotThrow(() => nextCapture(withEvidence, { events: 1, batch: 1 }, rerevised))
   // An edit and an observation in one step publish an event each.
   const both = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
     ...observe(read),
