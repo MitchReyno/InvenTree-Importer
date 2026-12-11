@@ -1,0 +1,317 @@
+# Implementation notes
+
+Not started: the plan is under review.
+
+## Changes to the plan
+
+None yet.
+
+## Unexpected challenges
+
+None yet.
+
+## Decisions made during implementation
+
+- **2026-12-11T12:45+11:00, review scope and bar:** agreed before the first plan review round.
+  - **Scope.** The plan must cover:
+    - the service, repository and plain-module rules and file naming;
+    - an owner for every live table, and a rule for deciding disputed owners;
+    - cross-module access, joined statements and the `db` exception;
+    - the ownership check, its legacy list and ESLint feedback;
+    - proving each move leaves SQL, locks, transactions and tests unchanged;
+    - the PR order and its coordination with `test-kinds-and-test-kit` and `provision-grants-once`.
+  - **Non-goals:** changing any SQL, splitting joins, database views, grant narrowing, new product tests, other packages.
+  - **Blocking bar.** A finding blocks if it would:
+    - let a PR change behaviour while passing its gates;
+    - leave a table, module or cross-module access the plan does not cover;
+    - rest on a repository fact that is wrong;
+    - leave a task undeliverable as written, or put one task in two PRs;
+    - conflict with the merged or planned `test-kinds-and-test-kit` work.
+
+    Wording and minor consistency findings are fixed when cheap and do not block. The plan touches no deployed path until its PRs land, so the bar is set for a plan.
+
+- **2026-12-11T14:05+11:00, behaviour neutrality (decision by Mitch):** option B. Behaviour neutrality rests on test preservation on the exact base and head, a moved-diff reading and a recorded adversarial pass, not a machine proof. The ownership check is a best-effort guard with documented gaps. A PostgreSQL-tier SQL trace is optional evidence, not a gate. Rejected: option A, a hardened runtime trace built as its own first PR, because it is a tooling project larger than the refactor's first PR, and rounds 2–3 showed it would need several more rounds to be trustworthy.
+
+- **2026-12-11, strict services rule (Mitch delegated the decision):** kept. Other modules call only the owner's services, with the design's listed exceptions. It is enforceable by import path, which the read-only-repository alternative is not, and the design and tasks were already written for it. The cost is some thin pass-through service functions.
+
+## Open items
+
+- None.
+
+## Review rounds
+
+### Adversarial pass before round 1 (2026-12-11T12:55+11:00)
+
+- **What was tried:**
+  - Followed a joined read from a module that moves late through each earlier owner PR's acceptance line.
+  - Checked `processing/match` against a "module finished" claim in PR-F.
+  - Checked each consumer list against the inventory.
+  - Checked whether PR-B and PR-C touch code that BI-041's PR-F splits tests for.
+- **What was found and fixed:**
+  - "No legacy entries remain for the owner" could not hold while later modules' joined statements name its tables. The design now states two exact legacy conditions per owner, checked for each module in `migratedModules`.
+  - `processing/match` is now its own owner, so PR-F can finish `processing` before PR-G.
+  - Two consumer lists in tasks 4 and 5 were corrected against the inventory.
+  - The scan's boundary (`src` only, not tests or `scripts/`) is stated.
+- **Nothing else found:** PR-B and PR-C touch one `processing` file and one `media` file for imports only, and no `agents` file.
+
+### Round 1 (2026-12-11, GPT-6.2 Sol, reviewed `09d51635`)
+
+Eight blocking findings, all accepted:
+
+1. Use cases that write tables whose owner moves later (Review's `command` and `outbox` inserts, designation's `target` update). Added carry-overs for reads and writes.
+2. Joined Drizzle statements need foreign table constants. `joined` entries are now per statement, name the constants and the row locks, and authorise only those imports.
+3. Legacy entries keyed by file, table and access could hide a new statement. Entries are now keyed by fingerprint with a count, and `entries-shrink.cjs` stops the lists from growing.
+4. The SQL comparison erased interpolations and counted Drizzle calls. It now matches every occurrence by full text, with the connection expression, and stays until PR-Z.
+5. Operational SQL: `schema_migration` is now mapped to `operations`. Archive's `media_blob` reads and `history_identity` update move with their owners. The dynamic relation lock is a listed exemption.
+6. SQL fragments spliced into another module's statement now have their own listed exception.
+7. `processing_match_own_part` is migration-only and written by Match. The ownership rule now covers raw-only tables, with this one as a candidate for `processing/match`.
+8. Test preservation now compares names with outcomes, collected files through the rename map, and sequence tuples under `TEST_PROFILE=ci`, against all seven base reports.
+
+Impact check before round 2:
+- Readers of the fingerprint: the legacy, joined, fragment and exempt entries, and `entries-shrink.cjs`. Including interpolation source would have broken moves that rename variables. Fingerprints are now shape-based, and the comparison script keeps full text.
+- Siblings: `entries-shrink.cjs` compared entries by file, which would have refused carry-overs that move file. It now compares by fingerprint. Listed grant exemptions would have blocked BI-033's new grant code under the shrink rule; privilege statements are now exempt by keyword.
+- Ordering: carry-overs let any owner move first, so the PR order is unchanged.
+- Search used: `grep -n "joinedReads\|shrinking-legacy\|ESLint's module list\|sql-inventory\|test-name"` across the change. Every match was updated.
+
+### Round 2 (2026-12-11, GPT-6.2 Sol, reviewed `83533f4a`)
+
+Eight blocking findings and one minor one, all accepted. Rounds 1 and 2 both found gaps of one class: a static comparison could not prove behaviour unchanged. The cases were bindings outside the literal, nested and assembled fragments, table-free transaction control, and multi-command literals. Following the review-loop rule, the cases were not patched one by one; the design changed instead.
+
+- **Design change.** Behaviour neutrality is now proved from the SQL the tests actually run. A test-only preload traces every query per test file and connection, with bindings tokenised, on the exact base twice and the exact head. Files whose two base runs differ are reported as unstable. The static comparison script is gone. This answers findings 3, 4 and 8, and the trace runs serve as the exact-head test-preservation evidence.
+- Finding 1: a legacy entry records the foreign constants its statement uses, so unchanged joins and carried inserts pass; the `db` repository exception is in both the test and ESLint.
+- Finding 2: a joined write moves in its written table's owner's PR and stays where it is until then. Joined writes are counted by actual write target.
+- Finding 5: views (`processing_lot_work`) are owned relations, with raw and `pgView` use covered.
+- Finding 6: `entries-shrink.cjs` fetches the exact base and fails closed; `joined` and `fragments` additions must transfer one for one from legacy.
+- Finding 7: literals are classified per command; privilege and ownership commands are exempt by keyword, including BI-033's restore step's ownership and comment commands.
+- Finding 9: Task 9's search is narrowed, and Task 10 removes the transitional tools.
+
+Impact check before round 3:
+- Readers of the legacy conditions: the per-owner gates and Task 1's fixtures. The joined-write rule contradicted both conditions, so they now name joined writes waiting for their owner.
+- The trace's readers: the owner gates, test preservation and Task 1. Child processes started with an explicit environment drop `NODE_OPTIONS`; this is now a stated, measured limit.
+- Siblings: `sql-inventory.cjs` was referenced in the design, tasks and evidence list. A search for `sql-inventory` now matches only this history.
+
+### Round 3 (2026-12-11, GPT-6.2 Sol, reviewed `72a9320e`)
+
+Eight blocking findings and one minor one. Three are fixed:
+
+- Finding 6: each joined occurrence now has exactly one delivery PR: its written table's owner for a write, its consumer for a read. The standard move uses that assignment.
+- Finding 8: BI-033's code is no longer exempted by location; its commands are classified one at a time.
+- Finding 9: Task 1's acceptance points at the trace section and verification row 4.
+
+Five are open, pending Mitch's decision on how much the plan should prove:
+
+- **The trace's deliverability** (findings 1–4). The base checkout has no preload. Fixture SQL embeds random database and role names. Workers launched with an allowlisted environment drop the trace. First-appearance tokens hide some swaps and constant changes. Connection roles are not compared.
+- **The static check's completeness** (findings 5 and 7). Fragment edges need stable identities to move, and commands whose relations come only from a fragment, or that are table-free advisory locks, are not classified.
+
+The loop is not converging. Rounds 1–3 found 24 blockers, and two classes recur: the static check's completeness, in all three rounds, and the precision of the proof of behaviour neutrality, in rounds 2 and 3.
+
+After Mitch chose option B (2026-12-11T14:05+11:00):
+- Findings 1–4 (trace deliverability) no longer apply: the trace is optional evidence, its limits are listed, and PR-A does not build it.
+- Finding 5: fragment edges now have stable identities (producer and consumer module and function), may relocate files, and cannot gain consumers.
+- Finding 7: commands whose relations come only from a fragment, and table-free effects such as advisory locks and savepoints, are listed as known gaps that review covers.
+
+Impact check before round 4:
+- Readers of the removed trace: the owner gates, the standard move, Task 1, the verification table, the evidence list, Task 10, the proposal and the index entry. A search for `trace` now matches only the optional-evidence paragraph and this history.
+- `entries-shrink.cjs`'s `fragments` rule changed from fingerprint transfer to edge identity; Task 1.7's tooling tests now cover relocation (allowed) and a new consumer (fails).
+- Task 1's checklist was renumbered after removing 1.7; no other section cites those numbers.
+
+### Round 4 (2026-12-11, GPT-6.2 Sol, reviewed `18a7eb97`, option B bar)
+
+Six blocking findings and one minor one, all consistency or deliverability problems left by the option B rewrite, plus one count. All fixed:
+
+1. A joined write moving to its written table's owner changes its fragment consumer's module. Edges may now transfer one for one with their consuming statement.
+2. ESLint could not honour legacy allowances for foreign table imports. That rule is left to the policy test until PR-I, and the `db` exception is explicit in ESLint.
+3. Transaction control is now service work (archive's snapshot, Operator Review's savepoint); table-free locks stay repository work.
+4. Catalogue-only references (`to_regclass('public.…')`) are exempt by rule, so BI-033 needs no new exempt entries.
+5. The proposal now says three of the 81 joined templates write; the others were locking reads.
+6. Task 1's outcome no longer promises a proof tool.
+7. The owner gates now name the base and head dispatches, the binding and connection checks, and PR-I's expected policy-case difference.
+
+Impact check before round 5:
+- The service rule "no SQL text" had two readers: the layer table and the check's gaps. Both now carve out transaction control.
+- The fragment transfer touches `entries-shrink.cjs` and Task 1.7's tests; both are updated.
+- The ESLint change touches the design's ESLint list and PR-I; Task 9 says ESLint is turned on for every module, and the design names the rule PR-I adds.
+- The catalogue rule sits beside the privilege rule; both classify per command.
+
+### Round 5 (2026-12-11, GPT-6.2 Sol, reviewed `dedd1655`, option B bar)
+
+Five blocking findings, all narrow edge cases. All fixed:
+
+1. Fragment edges are now identified by the consuming statement's fingerprint, not its function, so extraction within a module and module-scope consumers keep their edges; a copy left behind fails by count.
+2. `db/database.ts` registers every schema with Drizzle; it has a narrow ESLint exception for namespace imports.
+3. The BI-033 rollout line now points to the command-level rules.
+4. Command-line arguments such as `pg_dump`'s `--exclude-table-data=public.…` are not classified as SQL.
+5. PR-I's policy-test additions and retirements are listed, product tests stay exactly equal, and the shrink tool's tests stay until PR-Z.
+
+The rounds went from 8, 8 and 8 blockers to 6 and then 5 narrower ones. After round 5, Mitch asked for review rounds to continue until one finds no blocking issue.
+
+### Round 6 (2026-12-11, GPT-6.2 Sol, reviewed `83587f44`, option B bar)
+
+Four blocking findings, all fixed:
+
+1. Fragment producers include private functions and module-scope constants (`VIEW_REFERENCED`), identified by fragment fingerprint, not name or file. A private producer that gains a consumer in another module becomes an export of its owner's repository. A fixture covers the media sweep and requeue split.
+2. ESLint cannot allow a namespace import while refusing named ones (checked by the reviewer with the installed plugin). ESLint leaves `db/database.ts` out of that rule, and the policy test checks its single namespace import.
+3. BI-033's migration-ledger read goes through an `operations` ledger function, with the path for each landing order spelled out; no exemption.
+4. PR-I's policy-case additions and retirements are in the design's canonical test-preservation rule, and its acceptance says every retained negative fixture still fails.
+
+Impact check before round 7:
+- Readers of the edge identity: the fragments section, `entries-shrink.cjs` and Task 1.2.3 and 1.7. Task 1.2.3 now inventories private and constant producers; 1.7's fixtures already cover moved consumers and left-behind copies.
+- The ESLint exception's readers: the ESLint list and the policy test's fixtures; both name the namespace case.
+- Test preservation: the design's rule, the owner gates and Task 9 now say the same thing.
+
+### Round 7 (2026-12-11, GPT-6.2 Sol, reviewed `f287c6fc`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. A legacy consumer (the agent wake scan, which moves in PR-H) may import its listed producer from Match's repository after PR-G, tied to its legacy fingerprint, with a fixture rejecting an unlisted caller.
+2. Capture's and media's caller-facing lock functions stay services, because they validate, refuse and publish; only their SQL and lock primitives move into repositories.
+3. BI-033's second data read, the media store identity, goes through `readMediaStoreIdentity()` before PR-E and the media service after.
+4. PR-I's outcome names the permanent exceptions separately from the legacy allowances.
+
+Impact check before round 8:
+- The fragment import rule's readers: the design's services and ESLint sections, and Task 1.7. ESLint already leaves foreign imports allowed by legacy statements to the policy test, so the legacy consumer case needs no ESLint change.
+- Siblings of the lock-function fix: a search for "lock" in the task scopes found the capture and media cases fixed here. The other owner tasks keep the standard move's rule that use cases go into services.
+
+### Round 8 (2026-12-11, GPT-6.2 Sol, reviewed `b73e60bf`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. Fragment edges themselves let a consumer's file import its producer until the consumer's PR, which covers `replacedNoteSql()`'s caller, a consumer with no legacy entry of its own.
+2. Task 2 applies the standard move to `operations` as well as `execution`, including its joined read `priorDesignation()`; both modules join `migratedModules` in PR-B.
+3. Repositories take the caller's existing query port, pool or client, as the statement did before; a move never adds a checkout or a transaction.
+4. `lockCaptureSubjectHeads` is a repository primitive; the proposal describes `media/commands.ts` as mixed; Review's media revision lock keeps a thin service.
+
+Impact check before round 9:
+- The "caller's client" wording had readers in the layer table, the invariant table and the guidelines task. The invariant row now says callers pass their connection.
+- Other modules with no later PR: `operations` was the only owner without one. `db` and `research` are in PR-I, and the table-less consumers are listed there too. Checked against the PR map.
+
+### Round 9 (2026-12-11, GPT-6.2 Sol, reviewed `c362b171`, option B bar)
+
+Four blocking findings and one minor one, all fixed:
+
+1. `fragments` entries record the foreign Drizzle values a producer uses (`attemptNotHeld()` uses `processingAttempts` and `processingJobs`); both the policy test and PR-I's ESLint rule allow them in the producer's file only.
+2. PR-C now waits for BI-041's PR-F, because the stage-outputs split imports `operator-review/repository.ts`; PR-C updates the split files.
+3. The `capture-boundaries` audit is retargeted in PR-D, which deletes the file it reads, keeping its case names and nonempty-scan assertion.
+4. Inbox's transaction-owning projections had no task. A search for database use and transaction control found three more uncovered modules, `attention`, `dev` and the root `main.ts`. PR-I now owns all of them, and reruns the search.
+5. PR-B's summary matches Task 2's full `operations` scope.
+
+Impact check before round 10:
+- The search used: `grep -rlE "queryDatabase|executeDatabaseQuery|\.query\(|PoolClient|from 'pg'"` and `grep -rlE "SET TRANSACTION|BEGIN|SAVEPOINT|transaction\("` over `intake-server/src`. Matches by module: agents, attention, capture, db, dev, execution, header, inbox, live, media, operations, operator-review, processing, records, research, review, workers and the root `main.ts`. Each is now owned by a task: Task 2, 3, 4, 5, 6, 7 or 8 for owners, and Task 9 for the rest.
+- The PR-F prerequisite moved from PR-D to PR-C. Its readers are the task map, PR map, plan context, the design's order and BI-041 coordination, the proposal and the index entry, all updated.
+
+### Round 10 (2026-12-11, GPT-6.2 Sol, reviewed `adb3affd`, option B bar)
+
+Two blocking findings and two minor ones, all fixed:
+
+1. The check's failure rule and PR-I's ESLint rule now include the `fragments` producer allowance added in round 9.
+2. The layer rules and PR-I's search are scoped to the intake PostgreSQL data layer. The guest credential store and the media dispatcher's lock use SQLite; they are named out of scope, and PR-E and PR-H confirm they are unchanged.
+3. The capture audit's retarget names the files it scans and asserts both a nonempty file set and nonempty parsed imports.
+4. The BI-033 paragraph no longer implies `compatibleSchema()` takes the migration lock.
+
+Impact check before round 11:
+- The `fragments` allowance now has three readers (the fragments section, the check's failure rule and PR-I's ESLint rule), and all three name it. A search for "joined` entr" across the design and tasks found no other rule that lists import allowances.
+- Scoping to PostgreSQL affects the layer table, PR-I and Tasks 5 and 8; all four are updated.
+
+### Round 11 (2026-12-11, GPT-6.2 Sol, reviewed `69939d8b`, option B bar)
+
+One blocking finding and two minor ones, all fixed:
+
+1. Operator Review's statements read only review's tables, so they move into review repositories and go through review services. It gets no repository of its own unless PR-C finds a statement spanning several owners.
+2. The capture audit scans `*.service.ts` and `*.repository.ts` recursively and asserts that the record-edit entry point's file is scanned.
+3. The archive paragraph points to the command-level exemptions and the rollout paragraph for BI-033's post-restore step, instead of saying it adds grants only.
+
+Impact check before round 12:
+- "Modules with no tables may have a joined-only repository": the design's joined section lists `operator-review` as allowed to, which remains true; Task 3 now says it needs none today.
+- No other section describes BI-033's post-restore step.
+
+### Round 12 (2026-12-11, GPT-6.2 Sol, reviewed `e8a554ca`, option B bar)
+
+Two blocking findings and one minor one, all fixed:
+
+1. PostgreSQL notification commands had no allowed home. The layer rules add channel adapters, which keep `LISTEN`, `UNLISTEN` and `pg_notify` on their own connection; PR-E and PR-H confirm the two existing ones keep their order and cleanup.
+2. The `schema.ts` allowance is limited to declarations, with a fixture that rejects a runtime query in a schema file.
+3. The capture audit covers both the record-edit dispatch and its handler.
+
+Impact check before round 13:
+- Readers of the layer table: the guideline section Task 1 writes (it copies the table) and the services rule. The services rule did not mention channels; it is unchanged.
+- A search for `LISTEN|pg_notify|NOTIFY` in `intake-server/src` found three channel adapters (`media/figure-render-consumer.ts`, `agents/provider-status-channel.ts`, `agents/credential-command-channel.ts`), one notification sent inside a transaction (`media/figure-renders.ts`, now a repository primitive), and two non-matches (a comment in `agents/session/session-worker-main.ts` and an HTTP port in `dev/listen.ts`). All are now covered.
+
+### Round 13 (2026-12-11, GPT-6.2 Sol, reviewed `10db8937`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. Stored SQL functions hide their own reads (`processing_match_binding()` reads capture tables). The map gains `functions` entries generated from the migrations; a call counts as access to the function's relations, and calls stay inline.
+2. ESLint loading the map would break BI-041's formatting fixture; PR-A adds the map to it and runs `pnpm test:formatting`.
+3. Channel adapter checks are now specific to each file's real behaviour, including `notifyBefore()`'s separate checkout and the figure consumer's discard path.
+4. The plain-module examples are pure files; `capture/stock-details.ts` is named as mixed.
+
+Impact check before round 14:
+- Readers of statement classification: the fingerprint, the legacy and joined rules and Task 1's fixtures. A function call adds relations to a statement, which can turn a single-owner statement into a joined one; the joined rules already handle that. Task 1.3 should include a function-call case, added below.
+- The migrations define 119 functions, most of them triggers. Only those the application calls get entries.
+
+### Round 14 (2026-12-11, GPT-6.2 Sol, reviewed `9eb761d8`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. Function calls are resolved before table-free commands are dropped, and a function's write set decides access and the owning PR (`request_model_catalog_refresh` is a write). Fixtures cover both shapes; Task 1.2 lists the map's keys.
+2. Trigger-mediated access is a documented gap, checked in each owner PR's adversarial pass, with the inbox trigger as the example.
+3. `agents/model-catalog/store.ts` is split, not renamed, because it owns a transaction and a publish-or-discard decision.
+4. The provider-status worker's relisten loop is named in the channel checklist.
+
+Impact check before round 15:
+- Siblings of finding 3 (a whole file renamed into one layer): searched tasks.md for "becomes". `processing/commands.ts` "becomes `jobs.service.ts`" had the same problem the other way round (its SQL would stay in a service); it now splits too. `processing/currentness.ts` already becomes a service "over repositories". The design's test example is about tests, not a rename rule.
+- Readers of statement classification: the access rule, the PR assignment rule for joined writes and Task 1.3.6, all now consistent with function write sets.
+
+### Round 15 (2026-12-11, GPT-6.2 Sol, reviewed `39bfc661`, option B bar)
+
+Two blocking findings and one minor one, all fixed:
+
+1. The check classifies in one order: resolve function calls, merge their sets, then decide access and PR; a nonempty write set overrides the outer verb.
+2. PR-B updates the test-template digest inputs in `tests/support/database.ts`, which hash the migration runner's files by path, and runs `test-databases.test.ts`.
+3. Task 1's scope lists `functions` among the map's keys.
+
+Impact check before round 16:
+- Other tests that name source files by path: searched `intake-server/tests` for literal `src/…/*.ts` paths outside imports. Files read from disk: `capture-boundaries.test.ts` (retargeted in PR-D) and `support/database.ts` (PR-B, this round). The rest start `*-main.ts` entry points, which keep their names, name `db/storable-text.ts` (not moved), or load files from a baseline checkout at an older commit (`qualification/media-load.ts`), which this change does not affect. Imports are updated by the standard move.
+
+### Round 16 (2026-12-11, GPT-6.2 Sol, reviewed `aaa2ad6f`, option B bar)
+
+Three blocking findings, all fixed:
+
+1. Exempt entries are matched before commands that name no mapped relation are dropped, so archive's dynamic `LOCK TABLE` exemption can be found; a fixture covers a single match and stale or duplicate entries.
+2. `TABLE IF NOT EXISTS` is a recognised keyword, so the runner's unqualified `CREATE TABLE IF NOT EXISTS schema_migration` is owner-scoped DDL, with a fixture.
+3. Whichever change adds BI-033's shared migration-lock helper updates the test-template digest inputs; the BI-033 plan's task 2.2 now says so too.
+
+Impact check before round 17:
+- Other filters that drop commands before matching: function resolution (round 14) and exemptions (this round) both now run before the drop. The CLI-argument and catalogue rules exempt by rule, not by entry, so they need no match.
+- Other unqualified DDL in `src`: `CREATE TABLE IF NOT EXISTS` appears only in the runner and the SQLite stores, which are out of scope.
+
+### Round 17 (2026-12-11, GPT-6.2 Sol, reviewed `21beca5b`, option B bar)
+
+No blocking findings. The review loop stops here, under Mitch's instruction to keep reviewing until a round finds no blocking issue. Two minor findings, both fixed after the round:
+
+1. Whichever PR changes the test-template digest inputs also updates the file list in `intake-server/TESTING.md`; both plans say so.
+2. Task 1.2.2 says the runner's owner-scoped `CREATE TABLE IF NOT EXISTS schema_migration` needs no exempt entry, matching the design.
+
+These two fixes change wording only and were not reviewed by a further round.
+
+### Strict services decision record (2026-12-11, GPT-6.2 Sol, reviewed `11670550`)
+
+Three blocking findings, all fixed: the design still called the rule Mitch's to confirm and kept the read-only alternative open (design and Task 1); the fragment rule said its imports were the only cross-module repository imports, leaving out the shared `db` repositories; and the owner PR gate allowed only carry-overs in a migrated owner's files, though the design also keeps joined writes there under legacy entries until the written table's owner moves. The last was already in the merged plan.
+
+A second round on `ce30cc62` found one blocking finding: the gate's first clause still tied joined writes to the consumer's PR. It now uses the design's wording, joined reads by the consumer's PR and joined writes by the written table owner's PR.
+
+A third round on `8123983f` found the rollout summary still said each owner PR moves every statement on its tables, including joined ones. The same paraphrase was in the proposal. A search for restatements of the rule ("every statement on", "joined statements it runs", "each joined") found those two and Task standard move step 5, which already states the rule correctly; both summaries now say single-owner statements, and point at the legacy conditions for joined ones.
+
+A fourth round on `2f7701b8` found three more passages that restated the rule loosely (the standard move's step 2, the carry-over instructions, and the PR-D and PR-H scopes). Two rounds in a row had found the same class, so instead of patching cases the design now defines **joined** and **single-owner** statements once, in the joined section, and says it is the one rule for which PR moves a joined statement. Every scope summary now names single-owner statements. Search used, across proposal, design and tasks: `every statement|each statement|capture SQL|reads and writes of|carry-over|foreign statement|statement on`. Each match was checked; the ones changed are the standard move steps 2 and 5, the carry-over steps and summary, the PR-D and PR-H map rows and outcomes, and (in round 3) the rollout and proposal summaries.
+
+A fifth round on `51bd2b2f` found the same class again in the caller steps (standard move step 4 and each task's "switch … to services" step), the joined section's heading and the rollout summary. A search for `switch|callers` across the three files found the standard move step and the seven task steps 2.3–8.3; all now say single-owner statements, and step 4 says joined ones follow step 5. The heading now names both halves of the rule. No link pointed at the old heading anchor.
+
+A sixth round on `ab1705f6` found the class again: the caller-switch summaries, the carry-over steps' "it" and their claim that no use case is split, and Task 2's "reached only through". Rather than run a seventh round to find the next one, a search across the three files for every exclusive-access or whole-move claim was run and each match fixed: `reached|only through|every caller|callers in other|no use case|split across|gathered|switches`. Matches: design 20, 138, 259; proposal 15, 63; tasks 117, 137, 155, 175, 193, 221, 238, 261. Tasks 155, 238 and 261 already qualified; the rest now do. The carry-over section now says joined statements are not carry-overs and gives the media sweep as a use case that is split across PRs.
+
+A seventh round on `19cd800a` found one blocker, introduced by the sixth round's fix: the proposal's exception list left out the shared `db` repositories. It now names the design's full list.
+
+An eighth round on `98a1326b` found two blockers: the verification table's failing fixture rejected shared `db` repository imports, and PR-F's outcome did not limit agents' service switch to single-owner writes. Both fixed. A further search for `go through|goes through|foreign repository|another module's repository` found only these and passages already consistent (design 91, 124; tasks 238).
+
+A ninth round on `aa67a720` found one blocker: the ownership recommendation for `processing_*` tables did not say how the joined `processing_proposal_match` insert moves. It now does. A search for `through … services` claims found one more unqualified one, the PR-B map row, now limited to single-owner writes.
+
+A tenth round on `207916b2` found no blocking issue.

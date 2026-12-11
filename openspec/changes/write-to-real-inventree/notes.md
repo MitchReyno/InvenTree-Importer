@@ -31,7 +31,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 
 - **2026-12-11T08:01+11:00, task 5:** Seed 14 of an 80-seed search failed: a foreign barcode applied after the item read and before the link was overwritten. It can't be prevented without a conditional link (see design "Risks and open decisions"); the invariant now checks that no link follows a read that showed another barcode.
 - **2026-12-11T08:01+11:00, task 5:** The effects plan module and the stage scope import each other, so a derived bound computed at load time hit an uninitialised constant; it is now a function.
-- **2026-12-11T08:01+11:00, task 5:** `requireRunProfile` now takes the plan's capability, so `pg/effects-cutover.test.ts`'s direct call passes it.
+- **2026-12-11T08:01+11:00, task 5:** `requireRunProfile` now takes the plan's capability, so `intake-server/tests/functional/pg/execution/effects-cutover.test.ts`'s direct call passes it.
 
 ## Decisions made during implementation
 
@@ -52,7 +52,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T08:01+11:00, task 5:** The run's own key already on the item with no link of this run is treated as another writer's (`attribution_conflict`): only this run's link can put it there.
 - **2026-12-11T08:01+11:00, task 5:** Reservation refuses an earlier plan version on a designated deployment with `unsupported_capability` before the deployment binding check, which would otherwise report `deployment_binding_mismatch`.
 - **2026-12-11T08:01+11:00, task 5:** Apply's profile check (`requireRunProfile`) and the effects source binding now accept a designated profile for a designated capability; both had required an owned profile.
-- **2026-12-11T08:01+11:00, task 5:** RED was confirmed per file before the code: the plan, transport and runner-config unit tests failed on the missing module and refusals, and `pg/fourth-effects.test.ts` on the missing module. The two preparation tests were written after the preparation change; the over-limit test was confirmed failing with the check disabled.
+- **2026-12-11T08:01+11:00, task 5:** RED was confirmed per file before the code: the plan, transport and runner-config unit tests failed on the missing module and refusals, and `intake-server/tests/integration/pg/execution/fourth-effects.test.ts` on the missing module. The two preparation tests were written after the preparation change; the over-limit test was confirmed failing with the check disabled.
 
 ## Open items
 
@@ -143,7 +143,7 @@ Pre-review impact check:
 - **Moved steps.** The route check now runs before token checks, so an unlisted route with an unknown token gets 501, not 401.
 - **Set and cleared state.** No new stored state; `fake_stock` rows from `stock_two_rows` are ordinary items.
 
-Checks after the fixes: the replay test failed 4 of 16 on the pre-fix fake (route 501, 401 header, two stored rows, Part tags) and passes 16 of 16 after. The replay test with the 10 PG files run before passed 184/184, `tests/process/manual.test.ts` passed 4/4, and the fast suite passed 1353/1353. Typecheck, `lint:readability`, `format:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
+Checks after the fixes: the replay test failed 4 of 16 on the pre-fix fake (route 501, 401 header, two stored rows, Part tags) and passes 16 of 16 after. The replay test with the 10 PG files run before passed 184/184, `tests/system/process/review/manual.test.ts` passed 4/4, and the fast suite passed 1353/1353. Typecheck, `lint:readability`, `format:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
 
 ### Round 2 (PR-C, reviewed head `4977e09d`), 2026-12-11T06:49+11:00
 

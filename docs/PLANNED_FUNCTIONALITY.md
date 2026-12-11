@@ -369,6 +369,16 @@ Checkouts on one machine that target the same VM and runner tag, as they all do 
 - Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), which introduces the matched-version requirement; satisfied.
 - OpenSpec: [vm-checkout-ownership](../openspec/changes/vm-checkout-ownership/)
 
+#### BI-056 — Structured intake-server logging
+
+When an intake-server process fails, its logs often can't say why: unexpected request errors answer `internal_error` with a correlation ID that matches no log line, retry loops log a bare event without the error, and about 69 hand-written writes mix JSON, bare words and prose with no time, level or process. Every process instead writes one JSON record shape (time, level, role, event) through a small typed facade, with each error's full detail (message, Postgres detail, stack and causes) and auth tokens and keys redacted. Every request gets a random ID and a completion record, every unexpected failure is logged under the ID the client receives, and absorbed failures keep their cause. `pnpm dev` keeps the last ten runs' logs per service; ready markers, the VM guest's protocol line and command results keep their exact text.
+
+- Change: `structured-intake-logging`
+- Status: Planned — plan in review; planned fix for #507, related to #441, #443 and #631.
+- Size: L — a logging layer, the web API's request records, and a migration across every intake-server process and the dev launcher, in four PRs after the plan.
+- Prerequisites: None. Coordinates with `name-agent-failure-causes` (BI-032) on the agent and VM events it adds.
+- OpenSpec: [structured-intake-logging](../openspec/changes/structured-intake-logging/)
+
 ### Unassessed
 
 #### BI-019 — Agent interaction improvements
@@ -568,6 +578,16 @@ The TypeScript tests are grouped by the environment they need, not by kind. The 
 - Follow-up: moving the local screenshot and masthead proofs into Playwright, and committing their baselines, waits until the new `e2e` check is required; the plan defers it.
 - OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
 
+#### BI-052 — Intake services and repositories
+
+The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged; each PR shows every test still runs with the same outcome, and review reads the diff as a move.
+
+- Change: `intake-services-and-repositories`
+- Status: Planned
+- Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout. Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
+- OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
+
 #### BI-011 — Remove unused legacy code
 
 Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
@@ -577,3 +597,35 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 - Size: Unknown
 - Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work.
 - OpenSpec: [remove-unused-legacy-code](../openspec/changes/remove-unused-legacy-code/)
+
+### Unassessed
+
+#### BI-053 — Module public surfaces
+
+On 2026-12-11, intake-server code imported 175 distinct files from other modules, counting static and dynamic imports. `agents` alone imported `processing` internals in 150 places, and no module declares which of its files others may use. After BI-052 puts each module's data behind its services, this extends the same rule to all code: a module's public surface is its `*.service.ts` files and named type and contract files, other modules import nothing else, and the plan decides where BI-052's channel adapters and shared SQL fragments fit. ESLint `no-restricted-imports`, with a legacy list that can only shrink, enforces it, reusing BI-052's per-module setup. BI-052's design lists it as a follow-up under [Risks and open decisions](../openspec/changes/intake-services-and-repositories/design.md#risks-and-open-decisions).
+
+- Change: `module-public-surfaces`
+- Status: Proposed
+- Size: Unknown — 175 cross-module import targets on 2026-12-11; many clear as BI-052's owner PRs move code behind services.
+- Prerequisites: [BI-052](../openspec/changes/intake-services-and-repositories/) PR-I, not yet satisfied. It finishes moving every module that reaches the database behind services and extends BI-052's per-module ESLint setup to every module, which this item builds on.
+- OpenSpec: [module-public-surfaces](../openspec/changes/module-public-surfaces/)
+
+#### BI-054 — Read configuration only at the edges
+
+Fifteen intake-server files read `process.env` although they are neither `config.ts` nor a `main.ts` or `*-main.ts` entry point, for example `agents/shared-vm/tool-client.ts`, `media/decoder-runner.ts` and `execution/supervisor.ts`. This hides settings from tests and from the configuration that `config.ts` validates. The shared guidelines already require dependencies and configuration to be passed explicitly. The goal is to read `process.env` only in `config.ts` and process entry points, pass settings to other code as arguments, and keep it that way with an ESLint `no-restricted-properties` rule. The count goes by file name, so it includes a few entry points with other names, such as `dev/setup.ts`; the plan settles the list.
+
+- Change: `read-config-at-the-edges`
+- Status: Proposed
+- Size: Unknown — 15 files on 2026-12-11, four of them development tooling under `src/dev/`.
+- Prerequisites: None. Coordinates with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files: whichever touches a file second adapts.
+- OpenSpec: [read-config-at-the-edges](../openspec/changes/read-config-at-the-edges/)
+
+#### BI-055 — Inject the clock
+
+Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception.
+
+- Change: `inject-the-clock`
+- Status: Proposed
+- Size: Unknown — 37 files and 92 calls on 2026-12-11.
+- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
+- OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)

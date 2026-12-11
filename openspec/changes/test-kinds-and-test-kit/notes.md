@@ -785,3 +785,214 @@ No blocking finding in PR-A's own code under the round 31 bar. The one finding w
 Found by CI, not by review: the backend command-surface test (`backend/tests/test_project_workflow_sync.py`) failed on every head since round 22. Round 22 had root `lint:tests` call `pnpm --filter @invimport/frontend exec eslint`, and the test requires every `--filter @invimport/frontend <name>` to name a frontend script. Fixed: the frontend has its own `lint:tests` script, and the root calls it. The regression now checks both scripts. The local check script did not run backend tests; it does now. CI on `ac6c9a04` also failed `Intake PostgreSQL 1/4` on the known intermittent #426, its third failure on this PR.
 
 Tasks 1.1, 1.5.6, 1.7 and 1.8 are done from CI on `7068cff9` (all jobs green) and the tier-baseline run. All seven of its reports name the base, `447ec315`. The budgets are 2.6 s per unit file and 15.9 s per component file, twice the 95th percentiles of 1.29 s and 7.90 s. The full measurement is in the PR body.
+
+## PR-B implementation
+
+Departures from the plan, and decisions made while moving the intake-server, contracts and media-decoder tests.
+
+- **Generated classification, then corrected by the guard.** `move.cjs classify` gave each file a kind from its static capabilities and text, with three hand corrections in its `OVERRIDES` table. The moved fast tiers then ran with the guard active on every `unit` and `policy` file. It refused one file, `synthetic-lead.test.ts`, whose checkpoint is a real temporary file; it is `integration/local/agents/`.
+- **File names are kept.** The design names a unit test after the module it covers. The move keeps every file name, so the commit stays rename-only; renaming is left to the change that next edits each file.
+- **Areas** are the top-level `src` directories, from the file name's prefix and then its `src` imports. Two files have no `src` area: `startup.test.ts` (`app`, the top-level `main.ts`) and `owned-resources.test.ts` (`support`, a test helper).
+- **No tier looked wrong.** The fast tier's child-process and socket tests are `integration/local`, as the design allows; none was moved between tiers.
+- **`local-reaches-db` follows `TESTING.md`.** The check counted a local file's own `pg` import as reaching the database. Two fast tests import the driver only to stub or parse it. The rule now counts database support only, as the guide states it, with a regression for both cases.
+- **`freePort` has a support module of its own.** Six fast `shared-vm-*` tests reached database support only through `manual-process.ts` for a free port.
+- **Location-relative paths.** `move.cjs apply` rewrote every relative literal and template directory that named something. Eight files built paths from a bare `'..'`, `'.'` or `'fixtures'`; they now use `tests/support/paths.ts`. One literal named generated output that does not exist locally and was left at the old depth; it is fixed, and `relocate` now rewrites a missing target outside the package's tests.
+- **`test:unit` in every package**, as the design's script table and the package guides describe.
+- **Enforcement is per package.** `report.cjs` takes `file:<package>:<kind>` keys, so the unit budget is enforced for these three packages and not yet for the frontend.
+- **Seven unit files are allowed under #643**: five over the 2.6 s budget in PR-A's CI measurement and two within CI variance of it (2.0 s and 2.5 s).
+- **`scriptRunnerArguments` expands `${VAR:-default}`** to its default, so a tooling test can run the PG and process scripts' exact arguments.
+- **Planned test paths in other active changes** now name the new layout, so their authors do not add files the check refuses. One reference stays: `name-agent-failure-causes/notes.md` names `contracts/tests/session-continuation.test.ts`, a file that never existed, so there is nothing to move.
+
+### PR-B verification and adversarial pass
+
+- **Fast tiers, base `15a859ca` against head:** contracts 327, media-decoder 114 and intake-server 1,402 tests, all passing on both, with identical (file, name) multisets through the path map. The contracts base is compared with the head's `test` and `test:deep` together; the one case in the deep file has the same name. The intake transport cases name a random port, so ports are masked.
+- **Guard controls through the real `test:unit` commands:** in each package a temporary unit file whose test catches its own `writeFileSync` failed with the guard diagnostic, and a pure control passed.
+- **Adversarial pass:**
+  - Can `tests/*/local/**` pick up support, fixtures or qualification? None of them holds a file named like a test.
+  - Node's extglob `!(*.deep).test.ts` and the check's reading of it agree in the script-collection test.
+  - An intake `*.deep.test.ts` would be collected by `test`, which the check reports.
+  - Sharding takes the expanded file list, so only shard membership changes; tiers are compared summed across shards.
+  - The static-only policy step runs `test:policy`, whose glob holds all three audits; its tests assert that.
+  - Every path in the deployment smoke scripts exists.
+  - Relative paths in the moved files: 766 literals resolved, and each unresolved one checked.
+
+### PR-B round 1 (2026-12-11, GPT-6.2 Sol, reviewed `bcc6bce7`)
+
+1. **The move commit was not rename-only** (blocking). It rewrote relative paths in the same commit, so Git saw delete and add pairs. Fixed: the branch was rebuilt with a pure rename commit followed by the path rewrites; the resulting tree is identical to the reviewed one.
+2. **`event-kinds.test.ts` could scan an empty family and pass** (blocking). Fixed: it asserts each family holds source files before scanning. The other two audits already assert their scans found something.
+3. **Tests of a public entry point were classified as integration** (blocking, a class). The generator matched only `inject` and fixture names. Fixed for the class: every test that builds the HTTP app with its real routes or starts `src/main.ts` is functional. That moves nine files (three fast, six PG) within their tiers, recorded in `move.cjs`'s `OVERRIDES`.
+4. **Three active documents named the old or wrong file** (blocking). The contracts README now names the deep equivalence file, and `push-agent-activity-live` and this change's design name the moved paths. A brace-form search found no others.
+
+Impact check:
+
+- Readers of the nine moved files: the table, `run-media-pg.cjs` (two suites), `intake-server/TESTING.md` and two other changes' docs. All were rewritten; a search for the old paths finds none. None of the nine is in `allow.json`.
+- The rename-only rebuild changes no tree, so the earlier checks still apply.
+- Checks run: placement check, `run-media-pg --list`, intake typecheck, the script-collection tests, and the three moved fast files with `event-kinds` (51 pass).
+
+### PR-B round 2 (2026-12-11, GPT-6.2 Sol, reviewed `7d643ec0`)
+
+1. **Tests that drive the app through a support fixture were still integration** (blocking, the round 1 class).
+2. **Four active references in this change's own design and proposal named old files** (blocking, the round 1 class).
+
+Two rounds in a row found more cases of the same two classes, so the loop was not converging case by case. Each class now has a rule, checked across the whole tree by a script rather than by reading:
+
+- **Rule A, a functional test.** A test is functional when it sends its own requests to the HTTP app: through the processing fixture's `http`, `requestProcessingFixtureJson`, or `fetch` on the app origin, or when it starts `src/main.ts` through `captureProcess`. The script follows each test's support imports to the four modules that start the app (`processing.ts`, `capture-process.ts`, `manual.ts`, `manual-process.ts`).
+  - 68 integration tests reach one of them. 49 send requests and are now `functional/pg/`. 19 use the fixture only for its database and runner, and stay integration.
+  - A sweep for `/api/v1`, `.inject(` and the request helper found two more files. Neither is a case: `synthetic-lead`'s `inject` belongs to its own fake, and `processing-http.test.ts` tests the helper itself.
+  - The moves keep each file's depth, so no relative path changes. The table records each correction; `move.cjs` cannot regenerate, because its sources are gone.
+- **Rule B, an active reference.** Every `tests/…test.ts` path in a tracked non-archive file must exist, unless it is an example or a file a plan will add.
+  - The script found 37 paths that do not exist. The four stale ones in this change's design and proposal are fixed.
+  - Planned `match-*` tests extend `match.test.ts`, now functional, so their plans name `functional/pg/processing/`.
+  - The rest are examples, planned files (`client-level`, `access-*`), history in notes, and the reference to a file that never existed.
+
+Impact check: the PG suite still lists 122 files and the process suite 40. No moved file is in `allow.json` or named by a workflow. `run-media-pg.cjs` and 18 docs were rewritten for the new paths. Placement check, intake typecheck, script-collection tests, `lint:tests` and `lint:markdown`: passed.
+
+### PR-B round 3 (2026-12-11, GPT-6.2 Sol, reviewed `a9f8e71d`)
+
+Both findings were gaps in round 2's rules, not new classes.
+
+1. **Rule A counted only the web app as an entry point** (blocking). It now covers every production entry point: each `src/**/*main.ts` program, `startSessionToolServer` and `startCredentialProcess`. A test is functional when its subject is one of them, used through its own interface. It stays integration when the program is a real collaborator at the boundary of the module under test.
+   - The script finds every integration test that reaches one, directly or through support. Excluding the processing-fixture users judged in round 2, it found 14.
+   - Six move to functional in their own tiers: `shared-vm-credential-process`, `agent-hints`, `image-tools`, `session-tool-refusal`, `designation` and `media-admission`.
+   - Eight stay integration:
+     - the decoder tests (another package's program) and `dispatcher-client`, which tests the client against a real peer;
+     - the two stand-in dispatcher users;
+     - `step-instructions` and `send-gate-sequence`, whose tool server is part of the lot pipeline they test.
+2. **Rule B missed the old tier shorthand** (blocking). The script now also rewrites `pg/<name>`, `process/<name>` and `process/serial/<name>` when they name a moved test: 38 references in `docs/tech-debt.md` and three other changes.
+   - This change's proposal and design keep their descriptions of the old layout, because those are what the change starts from.
+
+Stopping rule for the kind boundary: whether a test is integration or functional within a tier changes no runner, guard, budget or CI job. Further disagreement about a test the written rules place is therefore non-blocking under the tooling bar. A test the rules misplace is still blocking.
+
+Impact check:
+
+- The six moves keep each file's depth. References in `intake-server/TESTING.md`, `event-kinds.test.ts` and two notes files were rewritten.
+- The PG suite still lists 122 files.
+- Checks passed: placement check, intake typecheck, `lint:tests`, `lint:markdown`, script-collection tests, and the moved fast file with `event-kinds`.
+
+### PR-B round 4 (2026-12-11, GPT-6.2 Sol, reviewed `bcb257cd`)
+
+1. **`decoder-stop-report` was integration**, though its cases start `src/dev/media-main.ts` and `local-dispatcher-main.ts` and assert what they print (blocking).
+2. **Four PG files were functional though no case drives an entry point** (blocking): `drizzle-phase-two`, `drizzle-locks`, `host-decoder` and `history-identity`. They came from the generator's first pass, which round 2's rule did not recheck.
+3. **`media-decoder` had no functional kind** for `decoder-main.test.ts`, which drives the package's own entry point (blocking).
+4. **`design.md` still named the old contracts file** as where the remaining validation cases stay (blocking).
+
+The integration/functional boundary had now come up in three rounds, in both directions, because round 2's and round 3's rule asked for a judgement of each test's subject. It is now mechanical and written in `intake-server/TESTING.md`. A test is functional when the test file itself sends a request to, or starts, one of its package's own entry points: the HTTP app, the session-tool server, the credential process or a `main` program. Otherwise it is integration: seeding through a support fixture, starting another package's program, and requests to a stub or fake do not count.
+
+A script applies the rule in both directions to every intake integration and functional file in the local and PG tiers. It moved the five files above. Two matches are recorded exceptions, because their requests go to a stub or a fake, not the app:
+
+- `processing-http.test.ts` tests the request helper against a raw stub server.
+- `inventory-match-fake.test.ts` fetches the InvenTree fake.
+
+`media-decoder` gains the `functional` kind in `check.cjs`, its guide and the design. `decoder-main.test.ts` moves there. This departs from the design's original two kinds for the package.
+
+**Merge of `main`.** `main` gained three PRs after the move: #601, #649 and #651. They added 11 tests in the old directories, which this branch had to place.
+
+- The design expected this. The merge (`709cc6a0`) carried `main`'s edits to moved files by rename detection, and resolved two import conflicts.
+- `main` had renamed `claude-store-reader` to `claude-token-reader`. The renamed file keeps its moved place, with the move's path edits.
+- The 11 new tests were placed by the rules: three unit, six fast integration, and two PG integration in `execution`. The guard accepts the three unit files, and all 191 tests in the 11 affected fast files pass.
+- Three references `main` added in the old `pg/` shorthand were rewritten.
+
+Impact check:
+
+- The PG suite lists 124 files (122 plus `main`'s two).
+- Checks passed: placement check, intake typecheck, `lint:tests` and `lint:markdown`; `media-decoder` 114 of 114; `decoder-stop-report` 25 of 25.
+- `pnpm test:tooling` passed 592 of 593. The one failure, `turn-keeper.test.cjs` from `main`'s #651, timed out under the suite's load and passed 31 of 31 alone. It is not touched here.
+- The baseline for task 2.4 moves to the merge's base, `740eff30`.
+
+### PR-B round 5 (2026-12-11, GPT-6.2 Sol, reviewed `363f6915`)
+
+1. **`inventree-1.5.0-fake.test.ts` was functional, though its requests go to the InvenTree fake** (blocking). Round 4's script counted a `fetch` to any `origin`, so `${fake.origin}` and `${earlier.origin}` matched.
+   - The script now counts a `fetch` only when it targets the app's own `config.origin`. Run over every file, that changes this one file alone, so no genuine app request was dropped.
+   - The file is now `integration/pg/inventory/`. `inventory-match-fake.test.ts` no longer matches, so `processing-http.test.ts`, which sends its requests to a raw stub, is the only recorded exception.
+
+No other finding. The reviewer mapped all 374 tests from the base to the head with no tier change, and found no lost assertion in the merge.
+
+Impact check: the move keeps the file's depth. `intake-server/TESTING.md` names the new path, and the placement check passes.
+
+### PR-B round 6 (2026-12-11, GPT-6.2 Sol, reviewed `bcfa8016`)
+
+No finding in the merge resolution, the classification or the test inventory. Three documentation findings were blocking, and all are fixed:
+
+1. `docs/tech-debt.md` named the deleted `tests/pg` and `tests/process` directories. It now names `tests/*/pg/`, `tests/*/process/` and `tests/*/serial/`.
+2. The design's naming example named a continuation test that does not exist. It now names the real `tests/unit/local/agents/session-continuation.test.ts`.
+3. `media-decoder/TESTING.md` called an empty `integration` directory populated. It now separates what the package holds from where a new test would go.
+
+Sibling search: `git grep` for the old tier directories in active files found one more, `explicit-agent-turn-state/proposal.md`, now naming the new layout. The rest are this change's own description of the old layout and a completed task. The `contracts` guide had the same mistake as finding 3, naming empty `unit` and `policy` directories as populated, and is fixed the same way. Every kind and tier the intake guide names holds tests.
+
+### PR-B round 7 (2026-12-11, GPT-6.2 Sol, reviewed `c2481c5d`)
+
+1. **`executor.test.ts` was integration**, though it calls `startApply`, which forks `src/execution/worker-main.ts` (blocking).
+   - The rule script matched only a literal `main.ts`, so it now also counts production functions that start one of the package's `main` programs. A search of `src` for `fork`, `spawn` and `execFile` of a `main` found four:
+     - `startApply`;
+     - `reserveLocalDecoder`, through `electOwner`;
+     - `startCredentialProcess`, already counted;
+     - `launchDecoder`, which starts the decoder package's program and so does not count.
+   - Rerun over every file, the script moved `executor.test.ts` and `decoder-admission.test.ts` to functional in their tiers. `intake-server/TESTING.md`'s rule now says that starting an entry point through production code counts.
+2. **Low: the design's elapsed-time gate on the `node:test` packages' `test:unit` runs is unbuilt.** This is a limit of the plan, not a defect in merged code. It is deferred under the design's "Risks and open decisions", owned by new task 3.5 and listed in the PR body.
+
+Impact check: both moves keep their depth. Two `provision-grants-once` docs that named `executor.test.ts` were rewritten. The placement check passes, and the tier map still holds 164 PG, process and serial files.
+
+### PR-B round 8 (2026-12-11, GPT-6.2 Sol, reviewed `569dbe53`)
+
+1. **`agents.test.ts` and `held-capacity.test.ts` reach the app through `capture.edit`**, a helper on the fixture's return value that posts to the batch-edit route (blocking under the written rule). Both are now `functional/pg/agents/`.
+2. **`shared-vm-credential-command.test.ts` and `shared-vm-provider-status.test.ts` start the credential process's production listeners and send them requests** (blocking under the written rule). Both are now `functional/local/agents/`.
+3. **The design's kinds table labelled its examples as current** (blocking). The column is now "Example before the move", which is what it shows.
+
+**Decision: the integration/functional boundary within a tier is no longer blocking.** Rounds 1 to 8 found a new case of it every round. Each fix was right, and each round read the rule more broadly: helpers on a fixture's return value, then production listeners started inside a test. Three things make the class non-blocking under the tooling bar:
+
+- The two kinds differ only in their directory. Within a tier they share the same runner, script and CI job. The guard and the enforced budget act only on `unit` and `policy`, and no file has moved into or out of those.
+- No file has changed tier in any round. Every PG and process multiset is compared against the base.
+- The design already lists classification errors as an expected risk.
+
+From round 9, a test the reviewer would place in the other of these two kinds within its tier is Low. After the merge, the findings go into one Low known issue for a classification audit, with the list. Anything that moves a file between tiers, into or out of `unit` or `policy`, or breaks a written rule's runtime effect stays blocking.
+
+Impact check: the four moves keep their depth. The placement check passes. None of the four is in `allow.json`.
+
+### PR-B round 9 (2026-12-11, GPT-6.2 Sol, reviewed `44114819`)
+
+1. **`migration-names.test.ts` was unit, though it audits the checked-in migrations as data** (blocking: `test:policy` and the static-only CI route missed it). It is now `policy/local/operations/`, and `test:policy` runs 27 tests under the guard. The `.github/scripts` tests pass. The design's line saying the static-only job runs three policy tests describes the state before the change.
+2. **`raw-output-connection-open.test.ts` fakes its only seam, so it is in effect a unit test** (raised as blocking). It cannot move as it stands, because it imports `pg` at runtime to patch it, which the unit lint refuses. Before this change it ran in the fast suite with no guard, and it still does, so nothing is lost or weakened. Making it unit means changing the code under test to accept an injected client, which is beyond a move. It is filed as #657 (Low, Testing), with `TODO(#657)` in the file.
+3. **Low, under round 8's bar: six `integration/local/agents/` files meet the functional rule.** They start the server's own listeners and send them requests. They are filed together as #656 (Low, Testing), which proposes one audit.
+
+No other finding. All 374 base files map to the same tiers.
+
+### PR-B round 10 (2026-12-11, GPT-6.2 Sol, reviewed `53c38e15`)
+
+1. **Media decoder unit tests read the package's shipped assets** (raised as blocking): the logo index, the reference images and the bundled font.
+   - The guard allows reads, and reading fixed bundled data tests no real seam, any more than reading a fixture does.
+   - The unit definition in the root `TESTING.md` and in the design now says a unit test may read the package's own shipped data. No file moves.
+   - One case in `logo-match.test.ts` audits those assets byte for byte, which is a policy check. Moving it splits a test, so it is filed as #658 (Low, Testing) with `TODO(#658)` on the case. Nothing that ran it stops: `test` and `test:unit` still run it, and an asset change takes CI's code path.
+2. **The contracts guide and README said the deep test compares `validationIssues` for every contract** (blocking). It compares `validate` for every contract and `validationIssues` for the `ISSUE_CONTRACTS` list. Both docs now say so.
+
+The reviewer found no new integration/functional case beyond #656.
+
+Found by CI, not by review: `Lint / Formatting` failed on the cancelled run for `53c38e15`. Path rewrites in 21 moved files made some lines longer than Prettier's width. They are reformatted (`70ecf81a`), with lines rewrapped only. The local checks before each round ran `pnpm lint` but not `pnpm format:check`; the check list now includes it.
+
+### PR-B round 11 (2026-12-11, GPT-6.2 Sol, reviewed `e42655b2`)
+
+1. **`media-decoder/tests/unit/local/grid.test.ts` failed `pnpm format:check` at the reviewed commit** (blocking). Its rewrap was made locally but not staged with `70ecf81a`, which added only `intake-server`. It is committed now. `pnpm format:check` passes on a clean tree, and `git status` shows nothing uncommitted.
+
+No other finding. The reviewer checked 402 changed blobs against Prettier, mapped all 374 base files to the same tiers, and found nothing else in the merge resolution or the classification changes. Round 11 is the first with no blocking finding beyond the missed rewrap.
+
+The commits after `e42655b2` change only that file's line wrapping and this entry. `git diff e42655b2` shows nothing else, and the reviewed patches are unchanged.
+
+### PR-B CI and the tier comparison (task 2.4)
+
+- **CI on `ad23e6be`** passed every test and every PG and process shard. The required `Test / Intake contracts and HTTP` job failed only at its speed report: three unit files were over the 2.6 s budget.
+  - `raw-output-startup-check`: 4.4 s. Two cases wait for real deadlines of about 2 s.
+  - `raw-output`: 3.6 s, and `raw-output-property`: 2.6 s. `main`'s #601 added cases to both.
+  - All three are now in `tooling/test-budgets/allow.json` under #643, whose body lists them. Rerun on that run's reports, the speed report passes, and no other unit file is within 0.8 s of the budget without an allow entry.
+- **PG and process tiers against the base**, compared with the `tier-baseline` reports for `740eff30` (run 48702237803) through the path map, shards summed:
+
+  | Tier | Base | Head (`ad23e6be`) | Test names |
+  | --- | --- | --- | --- |
+  | PG | 1,216 passed | 1,216 passed | identical |
+  | Process, including serial | 175 passed, 16 skipped | 175 passed, 16 skipped | identical |
+
+- **Fast tiers:** compared at `15a859ca` before the merge of `main`; see "PR-B verification and adversarial pass". Since then, tests have only moved between kinds within the `local` tier, and the 11 tests `main` added were placed. The CI head ran 1,599 passing fast intake tests, 3 skipped and none failed.
+
+### PR-B round 12 (2026-12-11, GPT-6.2 Sol, reviewed `94787d02`)
+
+1. **The contracts guide and the design said "only `test:unit`" leaves out the four client tests** (blocking: a false statement). `test:deep` and `test:policy` leave them out too. Both now say that `test` runs them in CI and `test:unit` leaves them out. Coverage is unchanged.
+
+No other finding. The reviewer checked that the three new #643 allow entries match the report's paths, and that an unlisted unit file over budget still fails. It also confirmed that the grid change only rewraps lines. No new placement disagreement beyond #656.

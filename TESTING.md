@@ -2,7 +2,7 @@
 
 This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md) and [media decoder](media-decoder/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
 
-Status: the taxonomy, the placement checks and the speed report are in place. The OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/) moves the existing tests into the layout below in later pull requests; until each package's move lands, its file marks the layout as the target.
+Status: the taxonomy, the placement checks and the speed report are in place, and the intake server, contracts and media decoder tests are in the layout below. The OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/) moves the frontend's in a later pull request; until then, [its file](frontend/TESTING.md) marks the layout as the target.
 
 ## Kinds of test
 
@@ -10,7 +10,7 @@ A test's **kind** says how much of the system it makes real. Its **tier** says w
 
 | Kind | What is real | What may be faked | Typical size |
 | --- | --- | --- | --- |
-| Unit | One module or function, in memory; it may read fixture files | Everything it calls that does I/O | Milliseconds |
+| Unit | One module or function, in memory; it may read fixture files and the package's own shipped data, such as fonts or a reference index | Everything it calls that does I/O | Milliseconds |
 | Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of milliseconds |
 | Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds |
 | Functional (server), feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a page with its providers | Only external edges: inventory, providers, VM | Seconds |
@@ -33,7 +33,7 @@ Each package file says how the kind shows in a path or a file name.
 
 ## Placement is checked
 
-**A runtime guard** decides what a unit or policy test may do. `tooling/test-placement/guard.mjs` loads with each Node package's `test` and `test:policy` scripts and acts on files under `tests/unit/` and `tests/policy/`; until a package's tests move there, its guard loads but acts on nothing. In the frontend it runs in the Vitest `unit`, `unit-dom` and `policy` projects, so it covers every `*.test.ts` file now. There its patches are preloaded into each worker (`install.mjs`, through `execArgv`), before jsdom saves references to the functions it watches. In a guarded file it blocks every call that starts a process or a worker, opens a socket, or writes to the filesystem, whichever module makes the call. Reads stay allowed, so a test can read its fixtures and a policy test can read source.
+**A runtime guard** decides what a unit or policy test may do. `tooling/test-placement/guard.mjs` loads with each Node package's `test` and `test:policy` scripts and acts on files under `tests/unit/` and `tests/policy/`. In the frontend it runs in the Vitest `unit`, `unit-dom` and `policy` projects, so it covers every `*.test.ts` file now. There its patches are preloaded into each worker (`install.mjs`, through `execArgv`), before jsdom saves references to the functions it watches. In a guarded file it blocks every call that starts a process or a worker, opens a socket, or writes to the filesystem, whichever module makes the call. Reads stay allowed, so a test can read its fixtures and a policy test can read source.
 
 - What it covers is a table in `guard.mjs`: every function that `child_process`, `cluster`, `worker_threads`, `net`, `dgram`, `dns`, `dns/promises`, `fs`, `fs/promises` and `sqlite` export, and the methods of a file handle, each marked as blocked, blocked when its flags would write, or reviewed as read-only. A SQLite database is allowed only in memory or read-only, and Sharp's `toFile` is blocked where the package under test has Sharp. The table lives in `tooling/test-placement/coverage.cjs`, and the static check takes its list of filesystem writes from it. A test fails when Node gains an export the table does not list. The guard places ordinary tests; it is not a sandbox, and Node's internal bindings are out of its reach.
 - A blocked call is recorded before it throws. The file fails at the end of its run even when the code under test catches the error: in Vitest the verdict comes from a runner hook after all of the file's teardown.
@@ -44,7 +44,7 @@ Each package file says how the kind shows in a path or a file name.
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
 - A test sits in a known kind and tier for its package. Unit, policy and contract tests are only in `local`.
-- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported. A placed file must be run by its own tier's script and no other: `local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel` and `serial` by `test:process:serial`.
+- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, `test:deep` in the contracts job, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported. A placed file must be run by its own tier's script and no other: `local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel` and `serial` by `test:process:serial`. The one exception is a `*.deep.test.ts` file, too slow for the local loop: `test:deep` is its one collector, `test` must leave it out, and CI runs both scripts.
 - A `local` file reaches no database support. A `pg` file does.
 - A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
@@ -59,7 +59,7 @@ Each package file says how the kind shows in a path or a file name.
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end. Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
 - Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own, and a project declared empty is skipped; component and feature share one run.
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and process tiers'.
-- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file. Every budget is report-only until the move pull requests switch on enforcement for unit and component files.
+- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file. The unit file budget is enforced for the intake server, contracts and media decoder, where a file over it fails CI. The frontend's budgets report only until its move pull request enforces its unit and component budgets.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Run profiles and the test kit

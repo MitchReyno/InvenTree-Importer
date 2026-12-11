@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { grantProcessing } from '#/processing/grants.ts'
 import { manualFixture } from './manual.ts'
@@ -22,17 +21,9 @@ export async function until<T>(
     await new Promise((resolve) => setTimeout(resolve, 30))
   }
 }
-export async function freePort() {
-  const server = createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  if (!address || typeof address === 'string') {
-    throw new Error('manual_port_unavailable')
-  }
-  await new Promise<void>((resolve) => server.close(() => resolve()))
-  return address.port
-}
+import { freePort } from './free-port.ts'
+
+export { freePort }
 export async function manualProcess(
   port?: number,
   options: { media?: boolean; effects?: boolean; records?: boolean; retainedIpv6?: boolean } = {},

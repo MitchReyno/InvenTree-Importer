@@ -37,7 +37,7 @@ Seven blocking findings and one Low. All held against the code; none was rejecte
 
 Every task step that says a test stays unchanged, or is RED before the change, checked against the existing test file and today's code:
 
-- Task 1, "the memory test is unchanged": did not hold (finding 4); fixed. PG tiers `pg/startup-timeouts`, `pg/turn-capacity`, `pg/session-failures` and the process `sessions` tests: none asserts a category for the five remapped codes (search: `agent_output_capacity|agent_frame_capacity|agent_process_failed|agent_input_closed|agent_delivery_failed` and `provider_network` under `intake-server/tests` and `frontend/src`); holds. Frontend fixtures use `provider_network` only with `agent_turn_failed`; "frontend tests run unchanged" holds. The RED for the five remaps and the VM causes holds against `failure-model.ts:12–46, 204–215`.
+- Task 1, "the memory test is unchanged": did not hold (finding 4); fixed. PG tiers `tests/integration/pg/agents/startup-timeouts`, `tests/integration/pg/agents/turn-capacity`, `tests/functional/pg/agents/session-failures` and the process `sessions` tests: none asserts a category for the five remapped codes (search: `agent_output_capacity|agent_frame_capacity|agent_process_failed|agent_input_closed|agent_delivery_failed` and `provider_network` under `intake-server/tests` and `frontend/src`); holds. Frontend fixtures use `provider_network` only with `agent_turn_failed`; "frontend tests run unchanged" holds. The RED for the five remaps and the VM causes holds against `failure-model.ts:12–46, 204–215`.
 - Task 2, RED "failing with `agent_unknown`": holds; both sites throw an untyped `paired_guest_unavailable` and no test asserts that message. Busy-route and no-relay tests unchanged: holds.
 - Task 3, RED cases: provider-first did not hold (finding 3); the before-poll child failure is not forced today, so it is now a regression guard, with the in-flight case as the RED gate. Holding RED: Claude success then a held inbox read rejected in the drain; success then refusal after a late inbox failure; the in-flight child failure; the stop-wins write (unit and process tier). Characterization, passing today: the buffered-success delivery-first case, the later refusal without delivery failure, the queued refusal with a refused write, the Codex start-reply cases, the Codex steer cases, the Codex held read during teardown (`session-adapters.ts:590–623` breaks before the flag is read), the external cancellation. "Existing adapter tests unchanged" held except the `memoryKillOr` unit test, which imports the function the change removes; now stated as moved to row 8. The `deliveryLoop` unit test at `session-effort.test.ts:321` holds while recording stays in the adapters' callbacks.
 - Task 4, "pass unchanged after task 5, apart from imports": did not hold for direct calls to functions the codec replaces; now per-hop bindings rebound in task 5. Its resume case was wrong (finding 2); fixed.
@@ -66,7 +66,7 @@ Four blocking findings and one Low; all held and were fixed.
 | 2 | A late inbox failure could take the latch after the body had already thrown `agent_result_missing` and flip a host `failed` to `interrupted` | Another case of rules 1 and 2. The body's own error is recorded as source `body` in the adapter's `catch`, before teardown awaits the delivery, which is when both adapters select it today (`session-adapters.ts:310–332, 611–623`); row 6 maps it. A held-read regression on both adapters, a characterization that passes today |
 | 3 | The stop-wins expectation flips once BI-031 PR-D makes Claude operator writes wait for the exit | Another case of rule 5. The stop-wins test stays on the default refusal path; task 3.5 switches the Claude deployed-route adapter and process assertions to success with the item pending, whichever merges second |
 | 4 | The trailer test passed even if a receiver waited for the trailer before classifying | Another case of rule 5. At both receiving hops the trailer is held behind a barrier and the terminal result must be observable before release; at the coordinator a shutdown in that gap loses only the capture |
-| Low | The real-VM lost-report entry (then #420) named `tests/support/fake-vm-guest.ts`, which answers probes with `worker_removed` | The entry and the plan now name the inline peer in `tests/process/shared-vm-terminal.test.ts` |
+| Low | The real-VM lost-report entry (then #420) named `tests/support/fake-vm-guest.ts`, which answers probes with `worker_removed` | The entry and the plan now name the inline peer in `tests/system/process/agents/shared-vm-terminal.test.ts` |
 
 ### Pre-review impact check
 
@@ -106,8 +106,8 @@ Built on `fix/name-agent-failure-causes-categories` from `main` at `aeda3e6c`. D
 
 - **The provider error that keeps a failed turn `provider_network` is the one the diagnostic retains.** `sessionFailure` works out the retained provider error first (it needs the context's provider) and `described` checks that, so a stored record never claims a provider failure it doesn't show. The design says "a turn with a provider error"; in practice the two differ only for a failure with no provider in its context.
 - **`noConnection` is written as "subscription without tools needs a sign-in, any other route has no VM connection"**, one branch in place of the tool-worker and fallback branches. Same results for the tool and subscription routes as before.
-- **One more test than the plan lists.** `pg/session-failures` gains a read of a diagnostic stored before a remap (`agent_frame_capacity` in `provider_network`), through the details endpoint and the session list, for the scenario "A failure stored before the change". The fast test only shows such a record still validates.
-- **The admission-timeout guard is host-only in the guard test.** A wrapped `agent_admission_timeout` is covered by the per-cause test, which compares every wrapped cause with the same code on a host; the runner stores the VM case under its own code once retries are spent, which `pg/startup-timeouts` covers.
+- **One more test than the plan lists.** `intake-server/tests/functional/pg/agents/session-failures` gains a read of a diagnostic stored before a remap (`agent_frame_capacity` in `provider_network`), through the details endpoint and the session list, for the scenario "A failure stored before the change". The fast test only shows such a record still validates.
+- **The admission-timeout guard is host-only in the guard test.** A wrapped `agent_admission_timeout` is covered by the per-cause test, which compares every wrapped cause with the same code on a host; the runner stores the VM case under its own code once retries are spent, which `intake-server/tests/integration/pg/agents/startup-timeouts` covers.
 - **The closed-connection test has one timed margin.** The guest half-closes and waits for its socket to close, which needs the coordinator to have ended its side; the test then waits 100 ms for the coordinator's socket to be destroyed before the command is sent. Nothing else exposes the claimed socket's state.
 - **Running single PG and process files.** `pnpm db:intake test` passes no file arguments, so the named files were run through a local, uncommitted script that starts the test server with `scripts/test-pg.cjs`'s `ensureTestPg` and runs `tsx --test` with the same environment as `dev-services.cjs`.
 - **Code description wording** (the plan leaves it to the PR): `agent_process_failed` reads "The provider CLI stopped before the turn finished." with "Resume the session, or run the step again. If the CLI stops the same way, review what the session was doing."
@@ -131,7 +131,7 @@ Three blocking findings and three Lows; all held and were fixed.
 | 2 | The provider-error test passed with the `keptProviderError` guard removed: its fixture had no cause | A fixture with an `overloaded` provider error and an `agent_frame_capacity` cause: both fields survive, the category is `provider_network` and the guidance is the hand-written provider text. Mutation (guard removed, on a copy restored from a backup and confirmed with `cmp`): the test fails, 14 pass 1 fail |
 | 3 | The remap test took its expected text from the implementation, so `resources` with the provider text would pass | A test pins hand-written `resources` guidance for `agent_frame_capacity` and `agent_output_capacity` on host and VM; the host/VM equality test stays. Mutation (`resources` given the provider text): that test fails, 14 pass 1 fail |
 | Low | The pre-send regression waited a fixed 100 ms after the guest's close | The test captures the coordinator's side of the connection through the `net.server.socket` diagnostics channel and releases `recordChild` only once it has closed, which follows the TLS socket's destruction. Passed 5 of 5 runs; with the pre-send check reverted to the untyped error it fails with `paired_guest_unavailable` |
-| Low | Tasks 1.4 and 2.4 overstated the verification | Each now says exactly what ran (the wrapped VM admission-timeout retry case, `pg/turn-capacity`'s busy route, only `process/concurrent-relay-turns` from the process tier) and leaves the rest to CI |
+| Low | Tasks 1.4 and 2.4 overstated the verification | Each now says exactly what ran (the wrapped VM admission-timeout retry case, `intake-server/tests/integration/pg/agents/turn-capacity`'s busy route, only `intake-server/tests/system/process/agents/concurrent-relay-turns` from the process tier) and leaves the rest to CI |
 | Low | The deployment README missed the pre-send disconnect on a subscription route; the proposal's "every route without a relay" dropped the sign-in exception | Both qualified |
 
 Shared cause of findings 2, 3 and the Low on the regression: rule 5, a test whose expectation came from the code under test or from timing. The fix applies the rule to every test this PR added: expected guidance is written out where a category's text is the point (`RESOURCES_GUIDANCE`, `PROVIDER_GUIDANCE`, the CLI-stopped text, the two guards), and the equality tests stay only where the requirement is "as a host turn would".
@@ -151,7 +151,7 @@ Two blocking findings and one Low; all held and were fixed. Both blocking findin
 | --- | --- | --- |
 | 1 | `interrupted`'s recovery ("Wait until the process is confirmed stopped before explicitly resuming or starting fresh.") reaches a direct `agent_input_closed` and a VM-wrapped `agent_delivery_failed` or `agent_input_closed`, which settle `failed` and can't resume (`session-runner.ts` settlement; `RESUMABLE`) | The category's recovery now reads "Wait until the process is confirmed stopped. Then resume the session if it can be resumed, or start a fresh one." Settlement is unchanged |
 | 2 | The category table and the VM test took their expected guidance from the implementation | Fixed by rule, below |
-| Low | `design.md`'s verification said `pg/startup-timeouts` covers the requeue on both routes | Now says it drives the wrapped VM error only, and the host's unwrapped timeout is checked for its text only, as task 1.4 does |
+| Low | `design.md`'s verification said `intake-server/tests/integration/pg/agents/startup-timeouts` covers the requeue on both routes | Now says it drives the wrapped VM error only, and the host's unwrapped timeout is checked for its text only, as task 1.4 does |
 
 **The rule, applied to the whole class.** Every failure whose guidance this PR sets or newly reaches is a row in `session-failures.test.ts`. The table is a diagnostic assertion over fixture states, not a settlement test: each row's state is written in the test from reading `session-runner.ts`'s settlement, and the test checks only the diagnostic `sessionFailure` builds. The rows are the five remapped codes on a host (`agent_process_failed` and `agent_delivery_failed` recorded as `interrupted`, the other three `failed`) and every code as a cause wrapped in `agent_turn_failed` by a VM guest, recorded as `failed`; the wrapped admission-timeout row builds the wrapper even though the runner requeues that failure and stores its direct code. The direct `agent_cancelled`, `agent_worker_interrupted` and `agent_reap_pending`, whose shared text also changed, are checked by the all-codes table only, not as rows. Each row asserts hand-written summary and recovery (`CATEGORY_GUIDANCE` for all ten categories, `OWN_GUIDANCE` for the five codes with their own), that no row has another category's guidance, and that any resume advice is either for a resumable state or explicitly conditional. The all-codes table also compares each code with the hand-written text, so no expectation comes from a first result any more. Only two texts mention resuming, `interrupted`'s and `agent_process_failed`'s, and both are now conditional.
 
@@ -339,7 +339,7 @@ On origin/main's adapters with only the observation calls added, all eight cases
   - `rg -n "deliveryFailureHandler\(" intake-server` matches the definition (`turn-error.ts`), the two adapter sites (`session-adapters.ts` Claude and Codex) and three uses in `turn-error.test.ts`.
   - Both adapter sites pass the live `child`, and each now has a test that a snapshot breaks.
 - **Fixture modes.**
-  - `rg -n "'(stop-wins|steer-refused-in-teardown|refused-write-then-results|output-after-refused-write|oversize-on-release)'" intake-server` matches the fixture, `session-effort.test.ts` and `tests/process/sessions.test.ts` (stop-wins only).
+  - `rg -n "'(stop-wins|steer-refused-in-teardown|refused-write-then-results|output-after-refused-write|oversize-on-release)'" intake-server` matches the fixture, `session-effort.test.ts` and `tests/system/process/agents/sessions.test.ts` (stop-wins only).
   - No other test uses the changed or renamed modes.
 - **What moved.**
   - `release-result` is now written when the held write starts, not when the poll hands the item out.
@@ -438,7 +438,7 @@ These are the calls each adapter makes in a turn, and what can land between them
   - `rg -n "killedForMemory" intake-server/src/agents/session` finds the two `turnError` call sites in `session-adapters.ts` and its reads in `turn-error.ts`.
   - The Claude site has the new test. The Codex site has no out-of-memory reader.
 - **Fixture modes.**
-  - `rg -n "'(stop-wins|output-after-refused-write|input-closed|success-then-crash|refused-write-then-oom|steer-refused)'" intake-server` matches only the fixture, `session-effort.test.ts` and `tests/process/sessions.test.ts`.
+  - `rg -n "'(stop-wins|output-after-refused-write|input-closed|success-then-crash|refused-write-then-oom|steer-refused)'" intake-server` matches only the fixture, `session-effort.test.ts` and `tests/system/process/agents/sessions.test.ts`.
   - `rg -n "release-(exit|results|crash)" intake-server` matches only those files. `release-exit` was already used by the `no-result` mode, which the new `stop-wins` trigger doesn't touch.
 - **What moved.** Neither fixture waits for SIGTERM alone any more:
   - `output-after-refused-write` writes on whichever of the confirmed-refusal release and SIGTERM comes first;
@@ -742,8 +742,8 @@ Every other match is about pausing batches, archived batches, uploads or executo
 
 ### Tests
 
-- `intake-server/tests/session-failures.test.ts`: `recoveryFor` for every state against hand-written advice; the settlement rows (host remaps and every VM-wrapped cause) checked at the state each settles in; and a rule that a message is offered exactly in `RESUMABLE`'s states and a fresh session in the stopped ones.
-- `intake-server/tests/pg/session-failures.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
+- `intake-server/tests/policy/local/agents/session-failures.test.ts`: `recoveryFor` for every state against hand-written advice; the settlement rows (host remaps and every VM-wrapped cause) checked at the state each settles in; and a rule that a message is offered exactly in `RESUMABLE`'s states and a fresh session in the stopped ones.
+- `intake-server/tests/functional/pg/agents/session-failures.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
 - `SessionChatPanel.test.tsx`, `ProcessingJobCard.test.tsx`: every session state's line against hand-written copy, and the same rule.
 
 The Processing fixture page (`frontend/tests/fixtures/processing.html`) takes `?images=interrupted` (a host CLI crash, settled `interrupted`) or `?images=vm-crash` (the same crash on a VM, settled `failed`), so both states can be shown without an agent; in both, the Images session has an answered question it hadn't read. The default page is unchanged.
@@ -756,7 +756,7 @@ The first pass left two more places that contradicted what a session state allow
 
 ### An unread answer's note
 
-`processing/answered-line.ts` said "‹step› will read it when it resumes" for every session that wasn't running, including ones that never run again. Start fresh keeps the job's lineage and its inbox cursor (`replaceSession`, `processing/session-replacement.ts`; `tests/pg/session-replacement.test.ts` checks the pending item survives), so the fresh session reads what the old one didn't.
+`processing/answered-line.ts` said "‹step› will read it when it resumes" for every session that wasn't running, including ones that never run again. Start fresh keeps the job's lineage and its inbox cursor (`replaceSession`, `processing/session-replacement.ts`; `tests/integration/pg/agents/session-replacement.test.ts` checks the pending item survives), so the fresh session reads what the old one didn't.
 
 | Session state | Before | After |
 | --- | --- | --- |
@@ -838,7 +838,7 @@ Missed pairs found by the pass and fixed: the page header for a replaced attempt
 
 ### Tests and RED
 
-New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/tests/session-failures.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/tests/pg/session-failures.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
+New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/tests/policy/local/agents/session-failures.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/tests/functional/pg/agents/session-failures.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
 
 On origin/main fc48c0fa they fail: frontend 47 of 146, intake unit 4 advice tests (`recoveryFor` absent), PG 8 of 12, all on advice assertions, and the contracts test can't load the module. On 9d1eef32, the surfaces test fails the `resume_unavailable` pair in the lot table, counts and group pills.
 
@@ -866,7 +866,7 @@ Round 2 found five more cases of round 1's class: advice worked out from part of
 
 ### The generator's fact space
 
-`intake-server/tests/pg/session-continuation.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
+`intake-server/tests/functional/pg/agents/session-continuation.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
 
 - **One-lot cases** (`CONTINUATION_CASES`, default 40): the session state (every `SessionState` except `waiting_for_capacity`, which no session path writes); the attempt's standing: current, replaced through the Start fresh route or a later attempt, back in the queue (hand-set as `queueLotWork` writes it, cited), or cancelled through the cancellation route before the sweep; the batch paused (`setBatchPause`) and archived (the batch edits route). After arranging, a case reads the Processing read, the Agents list row and its lots, and the history read's attempt and lots, and checks they agree; then it checks the gates: a `message` session wakes on a send once each step in `needs` is cleared in order, a `queued` one is enqueued by the wake sweep, a `fresh` one's Start fresh eligibility matches `fresh_refusal`, a `replaced` or `history` one refuses sends with `session_not_reading`, and any other wakes on no send.
 - **Group cases** (`CONTINUATION_GROUP_CASES`, default 16) on one formed batch of three research lots after its first turn: the session state (`waiting_input`, `finished`, `interrupted`, `failed`), Match holds on a random subset of lots through the `/match/checks` route, the viewing lot, pause and archive; halfway, a lot leaves through the cancellation route, and three quarters in, Match requeues one (hand-set as `lot-groups.test.ts` does). Read cursors are acknowledged directly before each case, as the session's `read_inbox` does, so each wake is decided by the case's own send.
@@ -928,7 +928,7 @@ Each extraction moved code without changing it; the runner calls the extracted f
 
 ### The generator
 
-`tests/pg/session-continuation.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
+`tests/functional/pg/agents/session-continuation.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
 
 - whether the inbox takes a send from each lot (`submitSessionInbox` through the route);
 - whether the wake sweep queues the session (`wakePendingSessions` with a recording scheduler);
@@ -986,7 +986,7 @@ The three pre-existing findings are filed as known issues [#542](https://github.
   - **`none`, `replaced` and `history`:** Start fresh is refused;
   - **`none`:** no lot's send starts a turn.
 
-  Only the lots the checks use are probed (the viewer and the lot it names, or every lot for `none`), and the group default drops to 4 cases. The group cases and tests move to `tests/pg/session-continuation-groups.test.ts`, sharing `tests/support/continuation.ts` with the one-lot file, so the PG shards can split them. New named tests:
+  Only the lots the checks use are probed (the viewer and the lot it names, or every lot for `none`), and the group default drops to 4 cases. The group cases and tests move to `tests/functional/pg/agents/session-continuation-groups.test.ts`, sharing `tests/support/continuation.ts` with the one-lot file, so the PG shards can split them. New named tests:
   - "a peer's turn after Resume leaves an answer unread on a lot a Capture edit took out of delivery", which records the runner behaviour behind known issue 1;
   - the details test above.
 
@@ -1008,7 +1008,7 @@ The details read now reads the failure, the group's lots and the gates in one sn
 
 ### Open items
 
-- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `tests/pg/session-continuation-groups.test.ts`.
+- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `tests/functional/pg/agents/session-continuation-groups.test.ts`.
 - [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (Medium): a retained `shared-vm-agent/2` session reads as continuing by message, but its claim fails it. `TODO(#543)` at `readGates` in `continuation.ts`.
 - [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. `TODO(#544)` at the card's fallback in `ProcessingJobCard.tsx`.
 
@@ -1050,7 +1050,7 @@ Each mutation was applied to a backup-protected copy, run, restored from the bac
   - `assertAgrees`: both checks, which now pass `causes`.
   - `arrangeGroup`: it returns `causes`, which its other callers (the answer, peer-turn and details tests) ignore.
 
-  Search: `grep -rn "await send(\|probe(" intake-server/tests/pg/session-continuation*.ts intake-server/tests/support/continuation.ts`. It matches the four sites named above.
+  Search: `grep -rn "await send(\|probe(" intake-server/tests/*/pg/agents/session-continuation*.ts intake-server/tests/support/continuation.ts`. It matches the four sites named above.
 - **Siblings.** Every step that reads `sent` now uses `answer` (the last answer) or `assertTaken`. No check reads `after.sent` as if it were a new send.
 - **What moved.** The probe's second sweep and claim now run with no send between the steps and the claim. The tracked item is the first, so a claim that delivered it in the first step would have ended the probe there.
 - **Set and cleared.** Nothing is stored. `tracked` is set by the probe's own sends only.
@@ -1082,7 +1082,7 @@ RED evidence, at `fc48c0fa` with only the tests changed:
 
 - Journal unit tests and codec tests: fail to load (`journalTurnEnd`, `MAX_JOURNAL_DETAIL_BYTES`, `journalDetail` absent), 1 of 1 each.
 - `shared-vm-turn-end`: 5 of 13 fail: the guest's probe answer and replayed frame carry the outcome alone, and the coordinator drops a probe answer's cause.
-- `process/shared-vm-terminal` and `pg/startup-timeouts`: 4 of 17 fail: the cause-only, provider-error-only and combined probe answers store a generic failed turn, and the probed admission timeout fails the session instead of requeuing it. The outcome-only probe and the replayed final frame pass, as characterizations.
+- `intake-server/tests/system/process/agents/shared-vm-terminal` and `intake-server/tests/integration/pg/agents/startup-timeouts`: 4 of 17 fail: the cause-only, provider-error-only and combined probe answers store a generic failed turn, and the probed admission timeout fails the session instead of requeuing it. The outcome-only probe and the replayed final frame pass, as characterizations.
 
 GREEN: the same files, 42 of 42 fast and 17 of 17 PG and process.
 
@@ -1105,7 +1105,7 @@ The first VM run (at `815fd829`) found a regression this PR had introduced: `jou
 
 - **Fix.** `journal.ts` imports only types from the codec again, and keeps the outcome list as before PR-D. `journalTurnEnd` and `recordedEnd` take the codec's journal rules as an `envelope` option (`journalEnvelope(provider)` in `turn-end.ts`, which the guest passes); without one an entry is written and read with its outcome alone, which is what `journalTurn` uses. The earlier "outcome list moved into the codec" decision is withdrawn.
 - **Regression test.** `shared-vm-journal` runs `journalTurn` in a plain `node` child, as the scripts do, against an entry with a detail record. It fails at `815fd829` with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` and passes after the fix.
-- **A test support reader.** `tests/support/guest-turn.ts` took every session file starting with the attempt ID as the journal; with a detail record beside it, it found two and returned none, failing `process/shared-vm-synthetic-failure`. It now takes the name without an extension. Search for other readers of the session directory: `git grep -n readdir -- intake-server/src/agents tooling/deployment` finds only `codex-login.ts` (its own directory), and `tool-turn.sh` reads the exact entry name; neither applies.
+- **A test support reader.** `tests/support/guest-turn.ts` took every session file starting with the attempt ID as the journal; with a detail record beside it, it found two and returned none, failing `intake-server/tests/system/process/agents/shared-vm-synthetic-failure`. It now takes the name without an extension. Search for other readers of the session directory: `git grep -n readdir -- intake-server/src/agents tooling/deployment` finds only `codex-login.ts` (its own directory), and `tool-turn.sh` reads the exact entry name; neither applies.
 - **`guest-restart.sh`.** The candidate step needs the codec's envelope, so it registers `tsx` (which the runner image has for its guest) and loads `turn-end.ts` only in the candidate's branch; the previous image's read stays plain `journalTurn`.
 
 VM runs at `7f301757` on `bench-agent-m1-local`, the `controlled-provider` runner built from it, forwarding off, under the shared VM lock:
@@ -1173,7 +1173,7 @@ Each mutation was applied to a copy-backed source, the named tests run, and the 
 
 ### Checks on the fixes
 
-Run on the working tree that became the round's fix commit: the focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`), 52 of 52; `pnpm test:intake`, 292, 114 and 1269, all passing; `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check`, remark on the changed Markdown and `openspec validate --strict`, all passing. The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `pg/startup-timeouts`), each under `timeout 900`: 64 of 64.
+Run on the working tree that became the round's fix commit: the focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`), 52 of 52; `pnpm test:intake`, 292, 114 and 1269, all passing; `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check`, remark on the changed Markdown and `openspec validate --strict`, all passing. The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `intake-server/tests/integration/pg/agents/startup-timeouts`), each under `timeout 900`: 64 of 64.
 
 ### VM runs at 8041160e
 
@@ -1231,7 +1231,7 @@ The real relay needs `limactl` and a VM, so the process tier can't run it; this 
 
 **The rule.** A memory kill is produced only on the tool route (`native-turn.ts:72–74`). Any row standing for it on the plain or synthetic guest, or the plain-route coordinator, is either moved to the tool route, replaced by a cause the plain route produces (`agent_frame_capacity`, `child-lifecycle.ts:573`), or labelled injected.
 
-**Sweep.** `git grep -n -E "memory|frame_capacity|produced|injected"` over every test file this PR touched: `shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `process/shared-vm-terminal` and `pg/startup-timeouts`. Per match:
+**Sweep.** `git grep -n -E "memory|frame_capacity|produced|injected"` over every test file this PR touched: `shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `intake-server/tests/system/process/agents/shared-vm-terminal` and `intake-server/tests/integration/pg/agents/startup-timeouts`. Per match:
 
 - **`shared-vm-turn-end`, `SENT`.** The memory-kill and untyped-error rows are marked `toolRouteOnly`. The plain guest's loop labels them injected there. The synthetic column is labelled injected throughout, since the synthetic runner produces none of them.
 - **`shared-vm-turn-end`, new isolated-guest test.** A memory kill crosses the real tool worker, the real isolated supervisor (`isolatedToolTurnAt`), the guest's final frame and its journal, and that isolated guest's probe answer keeps the cause. This is the produced coverage.
@@ -1244,7 +1244,7 @@ The real relay needs `limactl` and a VM, so the process tier can't run it; this 
 - **`shared-vm-turn-end`, supervisor drop-event rows:** kept, and labelled as the tool route.
 - **`shared-vm-journal`.** The memory kill is labelled a tool supervisor's entry. The incomplete entry with a published record is labelled injected, since the guest no longer writes a record before the outcome. The new rejected-field record is labelled injected beside a produced provider error.
 - **`shared-vm-turn-end-codec`.** The memory row is labelled the tool route.
-- **`process/shared-vm-terminal` and `pg/startup-timeouts`.** Already on their producing routes since round 1. The combined row stays injected.
+- **`intake-server/tests/system/process/agents/shared-vm-terminal` and `intake-server/tests/integration/pg/agents/startup-timeouts`.** Already on their producing routes since round 1. The combined row stays injected.
 
 ### Finding 4: the spec and design
 
@@ -1346,7 +1346,7 @@ These ran on the working tree that became the round's fix commit:
 | The focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`) | 58 of 58 |
 | `pnpm test:intake` | 292, 114 and 1275, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `pg/startup-timeouts`), each under `timeout 900` | 64 of 64 |
+| The six PG and process files (`shared-vm-terminal`, `stage-profile-vm`, `shared-vm-policy`, `stale-slots`, `shared-vm-synthetic-failure`, `intake-server/tests/integration/pg/agents/startup-timeouts`), each under `timeout 900` | 64 of 64 |
 
 ### VM runs at be28a6ed
 
@@ -1428,7 +1428,7 @@ Checks on the merged tree:
 | The focused fast files, with `shared-vm-raw-output`, `guest-bundle-imports` and `build-guest` | 90 of 90 |
 | `pnpm test:intake` | 292, 114 and 1335, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ## 2026-12-11 — PR-D review round 4 (at 35127f67)
 
@@ -1456,7 +1456,7 @@ Four blocking findings, all introduced by this change and all fixed. Mitch's rul
 - **Callers.** `git grep -n -E "journalTurnEnd\(|commitTurnEnd\(|journalEntry\(|journalTurn\(" -- intake-server/src intake-server/tests tooling`:
   - `guest-turn.ts` is the only `commitTurnEnd` caller.
   - Every `journalTurnEnd` caller waits for the publication as before: the journal tests, `tests/fixtures/journal-writer.ts` and `guest-restart.sh`.
-  - `journalTurn`'s callers (tests, `process/shared-vm-terminal`, both deployment scripts) get no record, as before.
+  - `journalTurn`'s callers (tests, `intake-server/tests/system/process/agents/shared-vm-terminal`, both deployment scripts) get no record, as before.
 - **Between the calls.** A connection that closes after the outcome line makes the frame sends fail. The guest still waits for the publication, then rethrows, as an unsent report did before. An abort after the check doesn't reach publication, which takes no signal. On the tool route the coordinator's close after the report lets the relay remove the supervisor mid-publication. That loses only a record that no one needs once the report has arrived.
 - **Readers of the record.** Unchanged. Before this round the record could already appear after a complete entry. It still never sits beside an incomplete one.
 - **Round 1–3 tests.** The order tests (outcome first, the microtask boundary at the guest, the kill points, the probe waits) pass unchanged.
@@ -1470,7 +1470,7 @@ These ran on the working tree that became the round's fix commit:
 | The focused fast files (`shared-vm-journal`, `shared-vm-turn-end`, `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `shared-vm-raw-output`, `guest-bundle-imports`, `build-guest`) | 92 of 92 |
 | `pnpm test:intake` | 292 and 114 passing; 1336 of 1337 in the third suite. The failure was `synthetic-lead`'s random-sequence test timing out at 60 s, known issue #484, in a file this change doesn't touch; run alone afterwards, it passed twice (46 s and 21 s) |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ### VM runs at e22a03ed (bundled guest)
 
@@ -1556,7 +1556,7 @@ These ran on the working tree that became the round's fix commit:
 | The focused fast files, with the new `shared-vm-detail-budget` | 104 of 104 |
 | `pnpm test:intake` | 292, 114 and 1349, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ### VM runs at 122cb4eb (bundled guest)
 
@@ -1640,7 +1640,7 @@ These ran on the working tree that became the round's fix commit:
 | `shared-vm-journal` alone, three runs in a row | 31 of 31 each time |
 | `pnpm test:intake` | 292, 114 and 1357, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ### VM runs at f9c8d6e4 (bundled guest, with the deadline field)
 
@@ -1713,7 +1713,7 @@ These ran on the merged working tree that became the round's commit:
 | `shared-vm-journal` alone, three runs | 31 of 31 each time |
 | `pnpm test:intake` | 295, 114 and 1375, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ### VM runs at b405778c (bundled guest, merged with `main`)
 
@@ -1771,7 +1771,7 @@ These ran on the working tree that became the round's fix commit:
 | `shared-vm-journal` alone, three runs | 31 of 31 each time |
 | `pnpm test:intake` | 295, 114 and 1376, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 | VM runs | none, as the wire is unchanged (above) |
 
 ## 2026-12-11 — PR-D review round 9 (at ef680324)
@@ -1859,13 +1859,13 @@ These ran on the working tree that became the round's fix commit:
 | `shared-vm-journal` alone, three runs | 31 of 31 each time |
 | `pnpm test:intake` | 295, 114 and 1377, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check` and `openspec validate --strict` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ## 2026-12-11 — PR-D review round 10 (at 991fcb86)
 
 Five blocking findings, all introduced by this change. CI at `991fcb86` passed. Mitch's decision: fix all five, and keep reviewing until a round finds nothing this PR introduced.
 
-The finding already on `main` is filed as #623 (Medium): the inherited startup-timeout PG tests raise a native admission timeout from a `synthetic-session/1` driver. It is left as is, with `TODO(#623)` at both sites in `tests/pg/startup-timeouts.test.ts`, and it is an open item here.
+The finding already on `main` is filed as #623 (Medium): the inherited startup-timeout PG tests raise a native admission timeout from a `synthetic-session/1` driver. It is left as is, with `TODO(#623)` at both sites in `tests/integration/pg/agents/startup-timeouts.test.ts`, and it is an open item here.
 
 ### Findings and fixes
 
@@ -1899,7 +1899,7 @@ The search covered each test in the PR's changed test files (`git diff --name-on
 - **`shared-vm-turn-end`.** Five matching tests are on `detailClock`: the isolated memory kill, the guest's final frame and probe answer, the probe that waits for an entry, the resent command, and the replayed admission timeout. Two stay on real time:
   - "the supervisor's reading of each worker frame" matched only because the next test's helper follows it in the file; it reads no record.
   - "a probe of an abandoned entry ends with the coordinator's connection" reads no record (the entry is incomplete), and needs a real TLS close.
-- **Process and PG tiers.** `process/shared-vm-terminal` calls `recordedEnd` without an envelope, which reads no record. `pg/startup-timeouts` decodes injected frames.
+- **Process and PG tiers.** `intake-server/tests/system/process/agents/shared-vm-terminal` calls `recordedEnd` without an envelope, which reads no record. `intake-server/tests/integration/pg/agents/startup-timeouts` decodes injected frames.
 
 ### Impact check
 
@@ -1919,7 +1919,7 @@ These ran on the working tree that became the round's fix commit:
 | Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 28, 31, 21 and 17 of each, all passing every time |
 | `pnpm test:intake` | 295, 114 and 1378, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ## 2026-12-11 — PR-D review round 11 (at c549b4a0)
 
@@ -1958,7 +1958,7 @@ Search: `git diff origin/main...HEAD -U0 -- intake-server/tests` and the working
 | `shared-vm-journal`, the abandoned-entry test | `setTimeout(bound.abort, 200)` | Mocked: it runs under `t.mock.timers`. |
 | `shared-vm-detail-budget`, `tracedFiles(…, holdEntryClose)` | `delayMs(2000)` | A fallback only a wrong order reaches: the record opens before the entry's close is even entered. Without it, the mutation would hang rather than fail. |
 | `shared-vm-turn-end`, the abandoned-probe test | `setTimeout(300)`, then `Date.now()` under 2 s | It needs a real TLS close. The entry never completes, so the sleep can't change the answer, and the alternative to the close is the guest's 12 s wait. |
-| `process/shared-vm-terminal`, the probe tests | `AbortSignal.timeout(30000)` as the turn's signal | A ceiling for a turn whose peer answers at once. |
+| `intake-server/tests/system/process/agents/shared-vm-terminal`, the probe tests | `AbortSignal.timeout(30000)` as the turn's signal | A ceiling for a turn whose peer answers at once. |
 | `tests/support/vm-hops.ts`, `pairedGuestSocket` and `connectGuest` | a 10 ms accept poll, and `secureConnect` | Waits for a connection; no assertion depends on their length. |
 | The bridge's `TIMING` (peer waits of 1.5–5 s) | coordinator peer waits | Every bridge test provides its peer before or during the wait. |
 
@@ -1978,7 +1978,7 @@ These ran on the working tree that became the round's fix commit:
 | Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ## 2026-12-11 — PR-D review round 12 (at 52005472)
 
@@ -2017,7 +2017,7 @@ Search: the PR's changed test files and `tests/support/detail-clock.ts`, for `io
 | `shared-vm-journal`, `shared-vm-turn-end` pending-entry and abandoned tests | were `ioSettled()` gates and mocked `setTimeout` ticks | Replaced by `pollClock` registration gates. |
 | `shared-vm-journal`, `probed()` | was `AbortSignal.timeout(300)` | Replaced by a signal that never ends; explicit aborts in `probedUntilAbandoned`. |
 | `shared-vm-journal`, the two pending-entry tests | were `AbortSignal.timeout(10_000)` | Replaced by signals that never end. |
-| `process/shared-vm-terminal` probe tests | `AbortSignal.timeout(30000)` as the turn's signal | A ceiling. The peer answers at once, and the abort can only turn a passing test into a timeout, never into a wrong answer. |
+| `intake-server/tests/system/process/agents/shared-vm-terminal` probe tests | `AbortSignal.timeout(30000)` as the turn's signal | A ceiling. The peer answers at once, and the abort can only turn a passing test into a timeout, never into a wrong answer. |
 | `tests/support/vm-hops.ts`, `coordinatorContext` | `AbortSignal.timeout(10_000)` | The same kind of ceiling, for bridge tests whose peers answer at once. |
 | `shared-vm-turn-end`, the abandoned-probe test (updated in round 13) | was `setTimeout(300)`, then `Date.now()` under 2 s | Now gated on `polls.armed(1)`, with the guest's 12 s `AbortSignal.timeout` held to a signal that never ends, so only the real TLS close ends the armed poll; no elapsed check. |
 | `shared-vm-detail-budget`, `tracedFiles(…, holdEntryClose)` (updated in round 13) | `setTimeout(2000)` fallback | Reached only by a wrong order, and cleared once the record opens, so it no longer outlives the check. |
@@ -2039,7 +2039,7 @@ These ran on the working tree that became the round's fix commit:
 | Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ## 2026-12-11 — PR-D review round 13 (at b0379712)
 
@@ -2057,7 +2057,7 @@ Four blocking findings and one Low, all introduced by this change. All five are 
 
    No other test the PR adds or changes pairs one.
 3. **The simulated peers returned detail with a greeting no detail-capable guest sends.**
-   - `process/shared-vm-terminal`'s `settledFrom` and `shared-vm-turn-end`'s `coordinatorReadsProbe` now greet as an upgraded peer (`deadline_ms: true`, as in `guest-turn.ts`'s greeting) by default. A separate legacy peer, with no `deadline_ms`, serves the outcome-only rows.
+   - `intake-server/tests/system/process/agents/shared-vm-terminal`'s `settledFrom` and `shared-vm-turn-end`'s `coordinatorReadsProbe` now greet as an upgraded peer (`deadline_ms: true`, as in `guest-turn.ts`'s greeting) by default. A separate legacy peer, with no `deadline_ms`, serves the outcome-only rows.
    - Each checks that an upgraded peer receives the turn's time left beside the command and a legacy one none, and that the probe's `inspectTerminal` names the recorded command without `deadline_ms`. `coordinatorContext` now carries a turn deadline.
    - **Mutation:** a coordinator that records the deadline inside the command fails the probe-answer test and the Codex test.
 
@@ -2065,9 +2065,9 @@ Four blocking findings and one Low, all introduced by this change. All five are 
 
    | Peer | Version | Why |
    | --- | --- | --- |
-   | `process/shared-vm-terminal`, `settledFrom`, the detail rows | upgraded | They return a cause or provider error |
-   | `process/shared-vm-terminal`, `settledFrom`, the outcome-only row | legacy | An older guest's answer |
-   | `process/shared-vm-terminal`, the first test's replay peers | legacy | They journal and answer the outcome alone (`journalTurn`, `recordedEnd` without an envelope) |
+   | `intake-server/tests/system/process/agents/shared-vm-terminal`, `settledFrom`, the detail rows | upgraded | They return a cause or provider error |
+   | `intake-server/tests/system/process/agents/shared-vm-terminal`, `settledFrom`, the outcome-only row | legacy | An older guest's answer |
+   | `intake-server/tests/system/process/agents/shared-vm-terminal`, the first test's replay peers | legacy | They journal and answer the outcome alone (`journalTurn`, `recordedEnd` without an envelope) |
    | `shared-vm-turn-end`, `coordinatorReadsProbe` | upgraded, with legacy for the outcome-only row | As above |
    | `shared-vm-turn-end`, `coordinatorReadsFinal` | as on `main` | A first report's detail doesn't depend on the deadline field (PR-C) |
    | `shared-vm-detail-budget`, the opted-in test's peer and the late lost report's turn peer | upgraded | They stand for a guest that journals detail; the late peer journals the command without the deadline |
@@ -2090,7 +2090,7 @@ These ran on the working tree that became the round's fix commit:
 | Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900`, `process/shared-vm-terminal` included | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900`, `intake-server/tests/system/process/agents/shared-vm-terminal` included | 65 of 65 |
 
 ## 2026-12-11 — PR-D review round 14 (at 6e363f63)
 
@@ -2129,7 +2129,7 @@ Each must use values that tell the limits apart, and assert the field on the hop
 | a late replacement peer answers from the outcome without reading the record | 100 ms, under the 250 ms answer reserve | the test sends the probe to the guest |
 | the read-budget tests (held reads, the 120 ms allowance, a read past its deadline, the two pauses) | 120 ms `readBy` against the 200 ms cap, or the cap alone | journal-level, no hop |
 | `shared-vm-turn-end`, `coordinatorReadsProbe` (as of this round) | the context's turn has 10 s, the probe 45 s | the command's `deadline_ms` is at most 10 s; the probe's `deadline_ms` is at most 10 s (the turn's), not 45 s |
-| `process/shared-vm-terminal`, `lostReport` (as of this round) | the runner's turn has 15 min, the probe 45 s | the command's `deadline_ms` is over 45 s and at most 15 min; the probe's is at most 45 s (its own) |
+| `intake-server/tests/system/process/agents/shared-vm-terminal`, `lostReport` (as of this round) | the runner's turn has 15 min, the probe 45 s | the command's `deadline_ms` is over 45 s and at most 15 min; the probe's is at most 45 s (its own) |
 
 ### Impact check
 
@@ -2146,7 +2146,7 @@ These ran on the working tree that became the round's fix commit:
 | Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
-| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+| The six PG and process files and `intake-server/tests/system/process/agents/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
 
 ## 2026-12-11 — PR-D merge of main (#629)
 
@@ -2193,7 +2193,7 @@ These ran on the merged working tree that became the merge commit:
 | Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 29 and 17 of each, all passing every time |
 | `pnpm test:intake` | 327 and 114 passing; 1468 of 1469 in the third suite |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
-| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 107 of 107 |
+| The seven PG and process files, plus #629's `intake-server/tests/integration/pg/db/db-relax`, `intake-server/tests/integration/pg/agents/raw-output-connection` and `intake-server/tests/integration/pg/agents/raw-output-storage`, each under `timeout 900` | 107 of 107 |
 
 The one `pnpm test:intake` failure was `raw-output-capture`'s "a partial line is counted when the turn is cancelled": its record came back empty under the full suite's load. It is `main`'s test, last changed in #362. This PR's tree is identical to `main` for that test and the code it exercises (`raw-output.ts`, `child.ts`). Run alone, it passed three times in a row. No issue covers it yet; it is reported to the coordinator as a possible known issue already on `main`.
 
@@ -2260,7 +2260,7 @@ These ran on the working tree that became the round's fix commit:
 | `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
 | `pnpm test:intake` | 327, 114 and 1472, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
-| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 (one fewer than before: the combined-field process test moved to the codec file) |
+| The seven PG and process files, plus #629's `intake-server/tests/integration/pg/db/db-relax`, `intake-server/tests/integration/pg/agents/raw-output-connection` and `intake-server/tests/integration/pg/agents/raw-output-storage`, each under `timeout 900` | 106 of 106 (one fewer than before: the combined-field process test moved to the codec file) |
 
 ## 2026-12-11 — PR-D review round 16 (at bf4b343e)
 
@@ -2277,7 +2277,7 @@ Three blocking findings and two Low items, all in tests and docs. There were no 
      - the guest-only tests in `shared-vm-detail-budget`;
      - the probe and replay tests in `shared-vm-raw-output`;
      - the near-cutoff test.
-   - The guest-only tests and the two `shared-vm-raw-output` tests run only the guest's `take`, which is held and asserted. Only the near-cutoff test runs the coordinator side, and it holds and asserts all three. No other test this PR adds or changes reads a trailer (searched for `raw_output`, `rawOutput` and `trailer` in `shared-vm-turn-end`, `shared-vm-journal` and `process/shared-vm-terminal`). `main`'s own raw-output tests are unchanged here.
+   - The guest-only tests and the two `shared-vm-raw-output` tests run only the guest's `take`, which is held and asserted. Only the near-cutoff test runs the coordinator side, and it holds and asserts all three. No other test this PR adds or changes reads a trailer (searched for `raw_output`, `rawOutput` and `trailer` in `shared-vm-turn-end`, `shared-vm-journal` and `intake-server/tests/system/process/agents/shared-vm-terminal`). `main`'s own raw-output tests are unchanged here.
    - **Mutation:** a clock that doesn't hold `trailerSource` fails the near-cutoff test.
 2. **The crash tests could pass without a kill.**
    - The journal writer fixture now arms a referenced timer at its step, so it stays alive until it is killed.
@@ -2303,7 +2303,7 @@ These ran on the working tree that became the round's fix commit:
 | `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
 | `pnpm test:intake` | 327, 114 and 1472, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
-| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+| The seven PG and process files, plus #629's `intake-server/tests/integration/pg/db/db-relax`, `intake-server/tests/integration/pg/agents/raw-output-connection` and `intake-server/tests/integration/pg/agents/raw-output-storage`, each under `timeout 900` | 106 of 106 |
 
 ## 2026-12-11 — PR-D review round 17 (at 77db0f22), with a merge of main
 
@@ -2366,7 +2366,7 @@ These ran on the working tree that became the round's fix commit, which includes
 | `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
 | `pnpm test:intake`, two runs | 327 and 114 both times; 1669 of 1670 in the third suite each time (see below) |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
-| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+| The seven PG and process files, plus #629's `intake-server/tests/integration/pg/db/db-relax`, `intake-server/tests/integration/pg/agents/raw-output-connection` and `intake-server/tests/integration/pg/agents/raw-output-storage`, each under `timeout 900` | 106 of 106 |
 
 Each `pnpm test:intake` run had one failure, in a different case each time, but both in `raw-output-capture`'s "a {finished, failed} Claude VM turn with a stalled final store read" tests, which #651 brought from `main`. The first run failed the finished/timeout case, the second the failed/shutdown case. The finished/timeout case passed alone three times in a row.
 
@@ -2409,7 +2409,7 @@ These ran on the working tree that became the round's fix commit:
 | `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
 | `pnpm test:intake`, two runs | 327 and 114 both times; 1667 of 1670 in the third suite each time (see below) |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check origin/main...HEAD` | all passing |
-| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+| The seven PG and process files, plus #629's `intake-server/tests/integration/pg/db/db-relax`, `intake-server/tests/integration/pg/agents/raw-output-connection` and `intake-server/tests/integration/pg/agents/raw-output-storage`, each under `timeout 900` | 106 of 106 |
 
 Both `pnpm test:intake` runs ran while other worktrees loaded the machine, at load averages of 26 to 55. Each failed three tests, all different and none in this PR's files:
 
@@ -2455,10 +2455,10 @@ Three blocking findings: two in tests and one in the design. There was no runtim
    | `shared-vm-detail-budget`, the late lost report's turn peer | `terminalProbe: true`, `deadline_ms`, no `raw_output` | `guestGreeting()` |
    | `shared-vm-detail-budget`, its replacement prober | `terminalProbe: true`, `deadline_ms`, no `raw_output` | `guestGreeting()` |
    | `shared-vm-turn-end`, `coordinatorReadsProbe`'s peer and prober | subscription, `terminalProbe: true`, `deadline_ms` only when upgraded | `guestGreeting(provider, { legacy })` |
-   | `process/shared-vm-terminal`, the inline peer | Claude subscription, `terminalProbe: true`, the route's tool fields, `deadline_ms` when upgraded | `guestGreeting('claude', { legacy })` plus the tool route's fields (`builtinTools`, `turnPolicy`, `evidenceRelease`, `evidenceFiles`, `reapProof`), as the isolated supervisor adds them |
+   | `intake-server/tests/system/process/agents/shared-vm-terminal`, the inline peer | Claude subscription, `terminalProbe: true`, the route's tool fields, `deadline_ms` when upgraded | `guestGreeting('claude', { legacy })` plus the tool route's fields (`builtinTools`, `turnPolicy`, `evidenceRelease`, `evidenceFiles`, `reapProof`), as the isolated supervisor adds them |
    | real guests (`serveGuestTurn` via `pairedGuestSocket` or `connectGuest`) | the guest's own | unchanged |
 
-   Greetings this PR doesn't change are left as they are: the peers in `main`'s raw-output tests, and `process/shared-vm-terminal`'s first two peers, which are `main`'s.
+   Greetings this PR doesn't change are left as they are: the peers in `main`'s raw-output tests, and `intake-server/tests/system/process/agents/shared-vm-terminal`'s first two peers, which are `main`'s.
 3. **The design promised a trailer whether or not publication finished.** It now says publication can't hold the final frame beyond its budget, and that any available trailer follows under the existing capture bounds. An uncaptured turn, or one whose capture yields no usable bytes, sends only the final frame. The runbook's "final report and raw-output trailer" now reads "final report and any raw-output trailer it has".
 
 ### Impact check
@@ -2477,7 +2477,7 @@ These ran on the working tree that became the round's fix commit:
 | `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 on a rerun; the first run, at a load average near 20, failed `raw-output-capture`'s long-turn test once |
 | `pnpm test:intake` | 327 and 114; five failures in the third suite (see below) |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check origin/main...HEAD` | all passing |
-| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+| The seven PG and process files, plus #629's `intake-server/tests/integration/pg/db/db-relax`, `intake-server/tests/integration/pg/agents/raw-output-connection` and `intake-server/tests/integration/pg/agents/raw-output-storage`, each under `timeout 900` | 106 of 106 |
 
 `pnpm test:intake` started when the load average had fallen to 9.8, but other worktrees raised it to 47 during the run. Five tests failed:
 
@@ -2486,3 +2486,51 @@ These ran on the working tree that became the round's fix commit:
 - `synthetic-lead`'s random-sequence test, at its 60 s limit.
 
 This PR changes none of those files (`git diff origin/main...HEAD`). Run alone, `agent-child-lifecycle`, `raw-output` and `synthetic-lead` passed 274 of 274, and `agents` passed 17 of 17.
+
+## 2026-12-11 — PR-D merge of main (#652)
+
+`main` brought #652, which moves the intake tests by kind into `tests/<kind>/<tier>/<area>/`, plus planning docs (#650, #660, #661, #662, #663, #668). Git followed #652's renames for every test file this PR changes. This PR adds one test file, which needed moving by hand.
+
+### Moves
+
+| Before | After | Why this kind and tier |
+| --- | --- | --- |
+| `tests/shared-vm-detail-budget.test.ts` (added by this PR) | `tests/integration/local/agents/shared-vm-detail-budget.test.ts` | It drives the real guest and coordinator over paired TLS sockets and real files, with no database and no worker process: integration, fast tier, as `shared-vm-journal` is |
+| `tests/shared-vm-journal.test.ts` | `tests/integration/local/agents/shared-vm-journal.test.ts` | moved by #652 |
+| `tests/shared-vm-raw-output.test.ts` | `tests/integration/local/agents/shared-vm-raw-output.test.ts` | moved by #652 |
+| `tests/shared-vm-turn-end.test.ts` | `tests/integration/local/agents/shared-vm-turn-end.test.ts` | moved by #652 |
+| `tests/shared-vm-turn-end-codec.test.ts` | `tests/unit/local/agents/shared-vm-turn-end-codec.test.ts` | moved by #652; the injected combined-field test this PR added is pure decoding, so it stays a unit test |
+| `tests/pg/startup-timeouts.test.ts` | `tests/integration/pg/agents/startup-timeouts.test.ts` | moved by #652 |
+| `tests/process/shared-vm-terminal.test.ts` | `tests/system/process/agents/shared-vm-terminal.test.ts` | moved by #652 |
+| `tests/support/detail-clock.ts`, `tests/support/frame-limit.ts`, `tests/support/vm-hops.ts`, `tests/support/guest-turn.ts`, `tests/fixtures/journal-writer.ts` | unchanged | `support/` and `fixtures/` keep their places |
+
+### Conflict resolutions
+
+| File | What `main` wanted | What this PR wanted | What was kept |
+| --- | --- | --- | --- |
+| `integration/local/agents/shared-vm-raw-output.test.ts`, `integration/local/agents/shared-vm-turn-end.test.ts`, `integration/pg/agents/startup-timeouts.test.ts`, `system/process/agents/shared-vm-terminal.test.ts`, the imports | The support imports at the new depth (`../../../support/…`), and `free-port.ts` for `freePort` | Its added imports: `detail-clock`, `frame-limit`, `guestGreeting`, `HOST_CAPTURE`, the turn-end decoders, and `TLSSocket` | This PR's imports, at `main`'s depth, with `free-port.ts` |
+| `design.md` (verification) and `tasks.md` (task 6) | Short paths such as `pg/startup-timeouts` rewritten as full paths, on `main`'s older copy of these lines | Their current text | This PR's text, then the same rewrite applied across this change's docs (below) |
+
+### Paths that changed beyond the conflicts
+
+- **`shared-vm-journal.test.ts`** found its crash fixture and package directory relative to its own file. It now uses `FIXTURES` and `PACKAGE_ROOT` from `tests/support/paths.ts`, as #652 has tests do.
+- **`shared-vm-detail-budget.test.ts`** imports its support modules from `../../../support/`.
+- **The docs.** In `design.md`, `tasks.md`, `notes.md`, `proposal.md`, both spec deltas, `agents/ARCHITECTURE.md`, the deployment README and the PR body, a script rewrote each path or `pg/…` and `process/…` name, using #652's rename list, to its new full path, as `main` did for its docs. Bare file names, such as `shared-vm-journal`, are left as `main` leaves them. A search for any remaining `pg/` or `process/` path outside the new layout finds only `main`'s own line in this file.
+
+### Rechecked against what `main` brought
+
+- **No production code changed.** In `src`, `main` changed only `agents/ARCHITECTURE.md`, where #652 updated test paths. `tooling/deployment/tests/dispatch/smoke.sh` and `live-tools.sh` changed only to name the moved test files.
+- **The guest, coordinator, journal and raw-output code are unchanged.** So is what the guest sends, and when.
+
+### Checks on the merge
+
+These ran on the merged working tree:
+
+| Check | Result |
+| --- | --- |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end`, at their new paths | 35, 31, 29 and 17 of each, all passing every time |
+| `unit/local/agents/shared-vm-turn-end-codec`, `integration/local/agents/shared-vm-guest-claim`, `policy/local/agents/session-failures` and `integration/local/agents/raw-output-capture` | 68 of 68 |
+| `pnpm lint:tests` (placement check) and `intake-server`'s `test:unit` (with the placement guard) | passing; 613 of 613 |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| The seven PG and process files, plus #629's `db-relax`, `raw-output-connection` and `raw-output-storage`, at their new paths, each under `timeout 900` | 106 of 106 |
+| `pnpm test:intake` | left to CI: the load average stayed between 16 and 51 from other worktrees |
