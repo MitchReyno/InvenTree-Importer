@@ -114,7 +114,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - migration `NNNN_agent_session_raw_output.sql`, numbered with the next free number when this PR is written, with the `captured_at` index, and the drizzle schema;
   - grants in `processing/grants.ts`: runner INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE; API SELECT;
   - `retainRawOutput`, called by the runner after settlement commits on a path that stores a record: size checked in the app, then one transaction of its own with an aggregate 2-second deadline, each statement's `statement_timeout` and `lock_timeout` (capped at 1 second) set to the time remaining, holding the parameter-logging `current_setting` check and the insert guarded by the 5,000-row cap and by the session having reached the turn, with `ON CONFLICT DO NOTHING`;
-  - retention is switched on by one constant, `RAW_OUTPUT_RETENTION`, which is `false` in PR-B, PR-C and PR-D (tests switch it on). PR-E sets it to `true` in the same delivery that syncs the main specs, so no deployed build keeps output while the main spec still forbids it;
+  - retention is switched on by one constant, `RAW_OUTPUT_RETENTION`, which is `false` in PR-B to PR-E (tests switch it on). PR-F sets it to `true` in the same delivery that syncs the main specs, so no deployed build keeps output while the main spec still forbids it;
   - the runner takes the snapshot before any error is replaced, and stores it on the normal settlement path and on the startup-timeout requeue;
   - `startRawOutputSweep` in the agent worker process: no overlapping runs, 20 batches of 500 per run, and an early stop at shutdown;
   - `--exclude-table-data` in `operations/pg-tools.ts`;
