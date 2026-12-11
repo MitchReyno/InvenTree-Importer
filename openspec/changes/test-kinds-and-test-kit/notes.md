@@ -71,6 +71,8 @@ Known issues PR-D leaves open. Filed by PR-D:
 - #732 (Low): the `killedGroup` tests report a failed spawn twice.
 - #735 (Low): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
 
+Where the code site is single and traced, it carries a `TODO(#n)`: #723, #727, #729, #732 and #735. #721 and #722 are not yet traced to one site (#721 could be the lead or the test's world model), so the change that traces them adds the TODO. #726 spans 39 files.
+
 Earlier issues where PR-D added a new case or symptom:
 
 - #664 (Medium): `deep` found its second case, seed 437.

@@ -2482,6 +2482,7 @@ describe('header work read cadence', () => {
   })
 })
 
+// TODO(#723): these step 60 s of reads and can pass Vitest's 5 s timeout under heavy load.
 describe('Resume on a quiet live channel', () => {
   function pausedWork(): HeaderWorkDto {
     return { ...work(), paused_batches: [{ batch_id: batchId, title: 'Heyyy' }] }
@@ -2538,6 +2539,7 @@ describe('Resume on a quiet live channel', () => {
   })
 })
 
+// TODO(#723): steps 60 s of reads and can pass Vitest's 5 s timeout under heavy load.
 test('a lane released in another target context shows after the next verification read, with no hint', async () => {
   vi.useFakeTimers()
   const api = client()
