@@ -234,7 +234,7 @@ test('fake supervision starts the shared server with the shared child env before
   assert.equal(started.prepared.root, '/state/fake')
 })
 
-const { startsApplyRunner } = require('../dev/stack.cjs')
+const { applyRunnerConfigPath, startsApplyRunner } = require('../dev/stack.cjs')
 
 test('the API target environment needs an explicit read-only decision', () => {
   const fake = {
@@ -252,11 +252,53 @@ test('the API target environment needs an explicit read-only decision', () => {
   assert.throws(() => startsApplyRunner({ version: 1 }, undefined), /read_only_decision_required/)
 })
 
-test('only a writable mock starts the apply runner', () => {
+test('a writable mock or writable designated local stack starts the apply runner', () => {
+  const writer = { deploymentId: 'dep', runnerConfigPath: '/state/retained/runner.json' }
   assert.equal(startsApplyRunner({ version: 1 }, false), true)
   assert.equal(startsApplyRunner({ version: 1 }, true), false)
   assert.equal(startsApplyRunner({ version: 2 }, false), false)
   assert.equal(startsApplyRunner({ version: 3 }, true), false)
+  assert.equal(startsApplyRunner({ version: 3 }, false), false, 'not yet designated')
+  assert.equal(startsApplyRunner({ version: 3, writer }, false), true)
+  assert.equal(startsApplyRunner({ version: 3, writer }, true), false)
+  assert.equal(applyRunnerConfigPath({ version: 3, writer }), writer.runnerConfigPath)
+  assert.equal(applyRunnerConfigPath({ version: 1, runnerConfigPath: '/v1.json' }), '/v1.json')
+})
+
+test('a writable local stack gives the API its deployment and never the writer token', () => {
+  const target = {
+    kind: 'local-inventree',
+    origin: 'http://127.0.0.1:4320',
+    credentialRef: 'local_inventree_dev',
+  }
+  const WRITER = 'inv-planted0writer0token-20261211'
+  // A token wherever a careless reader might find one: beside the writer block and in a
+  // runner config shaped like the mock's.
+  const state = {
+    version: 3,
+    writer: {
+      runnerUrl: 'postgresql://intake_runner:x@127.0.0.1:55433/intake_dev_x',
+      applyUrl: 'postgresql://intake_apply:x@127.0.0.1:55433/intake_dev_x',
+      deploymentId: 'dep',
+      runnerConfigPath: '/state/retained/runner.json',
+      credential: WRITER,
+    },
+    runnerConfig: { profile: { credential: WRITER, origin: 'http://127.0.0.1:4320' } },
+  }
+  const env = apiTargetEnv(target, state, 'inv-read-20261106', { readOnly: false })
+  assert.deepEqual(env, {
+    INTAKE_CREDENTIAL_REF: 'local_inventree_dev',
+    INTAKE_DEV_API_KEY: 'inv-read-20261106',
+    INTAKE_READ_ORIGIN: 'http://127.0.0.1:4320',
+    INTAKE_DEPLOYMENT_ID: 'dep',
+  })
+  for (const secret of [WRITER, 'intake_runner', 'intake_apply', 'runner.json']) {
+    assert.equal(JSON.stringify(env).includes(secret), false, secret)
+  }
+  assert.equal(
+    apiTargetEnv(target, state, 'inv-read-20261106', { readOnly: true }).INTAKE_DEPLOYMENT_ID,
+    undefined,
+  )
 })
 
 test('only a child given the secrets directory in its own settings receives it', () => {

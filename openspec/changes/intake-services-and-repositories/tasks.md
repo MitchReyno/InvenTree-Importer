@@ -34,13 +34,13 @@ The owner tasks run in sequence. Each one's consumers call services that earlier
 | Bundle | Outcome and included work | Task coverage | Why this boundary | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A | <ul><li>the map with every table's owner and reasons</li><li>the policy test and its fixtures</li><li>the generated legacy list</li><li>ESLint layer rules (empty module list)</li><li>`entries-shrink.cjs` in the lint workflow</li><li>the fragment inventory</li><li>guideline and architecture sections</li></ul> | 1 | The rules and the check must exist before code moves into them; no production code moves here | BI-041 PR-B and PR-D merged | `main`, `refactor/intake-services-and-repositories-rules`, `refactor(intake-services-and-repositories): add table ownership rules and check` | Policy test and mutation evidence; `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`; independent review; CI green |
-| PR-B | `execution` and `operations` repositories and services: execution's tables, `operations`' `history_identity` and `schema_migration`, `operations`' joined reads, and its writes to execution tables through execution services | 2 | Two owners that write each other's tables, and `operations` has no later PR | PR-A merged | `main`, `refactor/intake-services-and-repositories-execution`, `refactor(intake-services-and-repositories): split execution into services and repositories` | [Owner PR gates](#owner-pr-gates) |
+| PR-B | `execution` and `operations` repositories and services: execution's tables, `operations`' `history_identity` and `schema_migration`, `operations`' joined reads, and its single-owner writes to execution tables through execution services | 2 | Two owners that write each other's tables, and `operations` has no later PR | PR-A merged | `main`, `refactor/intake-services-and-repositories-execution`, `refactor(intake-services-and-repositories): split execution into services and repositories` | [Owner PR gates](#owner-pr-gates) |
 | PR-C | `review` and `operator-review` | 3 | `operator-review` owns no tables and reads only review's | PR-B and BI-041 PR-F merged, because BI-041's stage-outputs split imports `operator-review/repository.ts` | `main`, `refactor/intake-services-and-repositories-review`, `refactor(intake-services-and-repositories): split review into services and repositories` | Owner PR gates |
-| PR-D | `capture`, including `capture/repository.ts` split and every other module's capture SQL | 4 | The largest single file; three modules read its tables | PR-C merged | `main`, `refactor/intake-services-and-repositories-capture`, `refactor(intake-services-and-repositories): split capture into services and repositories` | Owner PR gates |
+| PR-D | `capture`, including `capture/repository.ts` split and every other module's single-owner capture SQL | 4 | The largest single file; three modules read its tables | PR-C merged | `main`, `refactor/intake-services-and-repositories-capture`, `refactor(intake-services-and-repositories): split capture into services and repositories` | Owner PR gates |
 | PR-E | `media`, including `media/commands.ts` and `media/repository.ts` | 5 | One owner | PR-D merged | `main`, `refactor/intake-services-and-repositories-media`, `refactor(intake-services-and-repositories): split media into services and repositories` | Owner PR gates |
 | PR-F | `processing` outside `match`, including `processing/commands.ts`, `processing/repository.ts`, `currentness.ts`, and `agents`' writes to processing tables | 6 | The largest owner; `match` is split off to keep review readable | PR-E merged | `main`, `refactor/intake-services-and-repositories-processing`, `refactor(intake-services-and-repositories): split processing into services and repositories` | Owner PR gates |
 | PR-G | `processing/match`, including `match/commands.ts` | 7 | A cohesive sub-area with its own `schema.ts` | PR-F merged | `main`, `refactor/intake-services-and-repositories-match`, `refactor(intake-services-and-repositories): split match into services and repositories` | Owner PR gates |
-| PR-H | `agents`, including `processing`'s reads and writes of agent tables | 8 | One owner; last because it consumes most others | PR-G merged | `main`, `refactor/intake-services-and-repositories-agents`, `refactor(intake-services-and-repositories): split agents into services and repositories` | Owner PR gates |
+| PR-H | `agents`, including `processing`'s single-owner reads and writes of agent tables | 8 | One owner; last because it consumes most others | PR-G merged | `main`, `refactor/intake-services-and-repositories-agents`, `refactor(intake-services-and-repositories): split agents into services and repositories` | Owner PR gates |
 | PR-I | <ul><li>`db` and `research` repositories</li><li>services and joined-read repositories for every remaining module that reaches the database: `header`, `inbox`, `attention`, `records`, `live`, `workers`, `dev` and `main.ts`</li><li>an empty legacy list, removed</li><li>ESLint for every module</li></ul> | 9 | Closes enforcement once every owner has moved | PR-H merged | `main`, `refactor/intake-services-and-repositories-finish`, `refactor(intake-services-and-repositories): enforce table ownership everywhere` | Owner PR gates; the legacy list is gone and every retained negative fixture still fails |
 | PR-Z | Reconcile tasks, remove `entries-shrink.cjs`, archive the change, update the index | 10 | Closes the change once its work has merged | PR-A to PR-I merged | `main`, `docs/intake-services-and-repositories-archive`, `docs(intake-services-and-repositories): sync specs and archive` | Overlap check; strict validation; no unchecked box; review; CI green |
 
@@ -49,7 +49,7 @@ The owner tasks run in sequence. Each one's consumers call services that earlier
 Every owner PR (PR-B to PR-I) merges only when all of these hold on its exact head:
 
 - The diff reads as a move ([behaviour neutrality](design.md#behaviour-neutrality-rests-on-tests-and-review)): every moved line that is not dimmed under `--color-moved` is explained in the PR body. The body also lists moved statements no test reaches, which review reads against the old code.
-- The policy test passes with the owner in the map's `migratedModules`, which checks [the owner's legacy conditions](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint): legacy entries naming the owner's tables remain only as joined statements in modules that move later, and the owner's own files keep only carry-overs.
+- The policy test passes with the owner in the map's `migratedModules`, which checks [the owner's legacy conditions](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint): a legacy entry naming the owner's tables remains only as a joined read in a module whose own PR comes later, or a joined write to another owner's table that moves later; and the owner's own files keep only carry-overs and joined writes whose written table's owner moves later, each under its legacy entry.
 - `entries-shrink.cjs` passes against the PR's base.
 - The fast tier, `pnpm typecheck`, `pnpm lint` and `pnpm test:policy` pass locally. So do the PG and process files that cover the owner's module, run file by file.
 - In CI, the full PG and process tiers pass. Tests are preserved as [the design](design.md#tests-move-with-their-code-into-the-test-kinds-layout) sets out: per-tier names with outcomes equal the base, every collected file maps through the rename map, and sequence-harness tuples under `TEST_PROFILE=ci` are unchanged. The PG and process comparison uses BI-041's tier-baseline workflow dispatched for the exact base and for the exact head, with all seven shard manifests on each side verified to name its SHA. Ordinary PR CI tests the merge ref and stays green as a separate gate. PR-I's expected policy-test difference is the one [the design](design.md#tests-move-with-their-code-into-the-test-kinds-layout) lists; product test names and outcomes stay exactly equal.
@@ -62,10 +62,10 @@ Every owner PR (PR-B to PR-I) merges only when all of these hold on its exact he
 Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist names the owner-specific work.
 
 1. **Inventory.** Run the check to list `O`'s legacy entries, and dispatch the tier-baseline workflow for the exact base. Group `O`'s tables into aggregates, and list every function that holds `O`'s SQL, wherever it sits.
-2. **Repositories.** Move each statement on `O`'s tables into `O/<aggregate>.repository.ts`, unchanged. Name lock functions for the lock they take. Merge exact duplicates only.
+2. **Repositories.** Move each single-owner statement on `O`'s tables, wherever it sits, into `O/<aggregate>.repository.ts`, unchanged; joined statements follow step 5. Name lock functions for the lock they take. Merge exact duplicates only.
 3. **Services.** Move `O`'s use cases, including any transaction control in `O`'s files, into `O/<aggregate or workflow>.service.ts`, keeping the order of every call. Split `O/repository.ts` and `O`'s use-case `commands.ts` into services and repositories, then delete them. Pure logic stays in plain modules.
-4. **Callers.** Switch other modules' reads, locks and writes of `O`'s tables to `O`'s services, adding pass-through service functions where needed.
-5. **Joined statements, fragments and carry-overs.** Each joined occurrence has one delivery PR: a write's is its written table's owner's PR, and a read's, locking or not, is its consumer's PR. Move the joined occurrences assigned to this PR into `O`'s repositories, and turn each legacy entry into a `joined` entry with its foreign tables, foreign constants, locks and reason. Move `O`'s fragment producers into `O`'s repositories, keeping their listed consumers. Move statements on tables whose owners move later into `O`'s repositories unchanged, as carry-overs. Joined occurrences assigned to a later PR stay where they are under their legacy entries, even when they sit in `O`'s files.
+4. **Callers.** Switch other modules' single-owner reads, locks and writes of `O`'s tables to `O`'s services; their joined statements follow step 5. Every task's "switch … to services" step below means this, adding pass-through service functions where needed.
+5. **Joined statements, fragments and carry-overs.** Each joined occurrence has one delivery PR: a write's is its written table's owner's PR, and a read's, locking or not, is its consumer's PR. Move the joined occurrences assigned to this PR into `O`'s repositories, and turn each legacy entry into a `joined` entry with its foreign tables, foreign constants, locks and reason. Move `O`'s fragment producers into `O`'s repositories, keeping their listed consumers. Move `O`'s single-owner statements on tables whose owners move later into `O`'s repositories unchanged, as carry-overs. Joined occurrences assigned to a later PR stay where they are under their legacy entries, even when they sit in `O`'s files.
 6. **Ownership calls.** Move Drizzle declarations whose owner the map changed into `O/schema.ts`.
 7. **Tests.** Update imports. Move unit tests named after a split module to follow its source. Change no assertion.
 8. **Configuration and docs.** Add `O` to the map's `migratedModules`, which ESLint reads. Update `O`'s architecture file, `intake-server/ARCHITECTURE.md` and every tracked document or active plan that cites a moved path.
@@ -90,7 +90,6 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - the legacy list generated from `main` and reviewed.
 - Risks and decisions:
   - The ownership calls in the design's candidates table are decided here, each with a reason in the map.
-  - If Mitch chooses the read-only repository alternative, the import rule and the guideline section change before this task starts.
 
 - [ ] 1.1 Confirm BI-041 PR-B and PR-D have merged. Rerun the table inventory on the current `main` and update the proposal's counts in this PR if they moved by more than a few percent.
 - [ ] 1.2 Write `table-ownership.json` `owners` for every live table. The map's keys are `owners`, `migratedModules`, `legacy`, `joined`, `fragments`, `functions` and `exempt`.
@@ -115,7 +114,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 2. `execution` and `operations`
 
 - PR delivery: PR-B.
-- Outcome: `execution`'s 37 tables, and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services. `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
+- Outcome: `execution`'s 37 tables, and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services, apart from joined statements, which follow the design's joined rule (`priorDesignation()` stays an `operations` joined read). `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
 - Scope and approach: the [standard owner move](#standard-owner-move) for both `execution` and `operations`, which has no later PR of its own. Both join `migratedModules` in this PR. Consumers of execution tables: `review` (5 files), `operations` (2), and one file each in `processing`, `media` and `dev`.
 - Prerequisites: task 1.
 - Acceptance: the owner PR gates, which include the legacy conditions for `execution` and `operations`.
@@ -127,15 +126,15 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 2.1 Inventory `execution`'s legacy entries and SQL, and group its tables into aggregates (deployments, runs and operations, approvals, target claims, sources and history).
 - [ ] 2.2 Move the statements into repositories and the use cases into services.
-- [ ] 2.3 Switch `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
-- [ ] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign statements on later owners' tables as carry-overs.
+- [ ] 2.3 Switch the single-owner statements of `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
+- [ ] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign single-owner statements on later owners' tables as carry-overs.
 - [ ] 2.5 Update `tests/support/database.ts`'s test-template digest inputs, which hash `operations/migrate.ts` and `operations/migration-files.ts` by path, to hash the runner and every file its migration SQL and lock helpers move into, including BI-033's shared lock helper if it has landed; run `test-databases.test.ts`. If BI-033 lands later, it adds its helper's file to the digest inputs itself, as its plan's task 2.2 says. Whichever PR changes the input list also updates the list in `intake-server/TESTING.md`. Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
 - [ ] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 3. `review` and `operator-review`
 
 - PR delivery: PR-C.
-- Outcome: `review`'s tables, including the `manual_transfer_read_*` tables if task 1 moved them, are reached only through review's repositories and services. `review/repository.ts`, `review/commands.ts` and `operator-review/repository.ts` are replaced.
+- Outcome: `review`'s tables, including the `manual_transfer_read_*` tables if task 1 moved them, are reached only through review's repositories and services, apart from joined statements, which follow the design's joined rule. `review/repository.ts`, `review/commands.ts` and `operator-review/repository.ts` are replaced.
 - Scope and approach: the standard owner move for `review`. `operator-review` owns no tables. Its statements, including the join of `manual_preparation` and `manual_approval` in `operator-review/impact.ts`, read only review's tables, so they move whole into review repositories and are called through review services on the existing client. It gets a repository of its own only if PR-C's inventory finds a statement that spans several owners. The existing `capture-boundaries` audit, which stops `capture` from importing `operator-review`, keeps passing with the new file names.
 - Prerequisites: task 2.
 - Acceptance: the owner PR gates, which include the legacy conditions for `review`.
@@ -146,14 +145,14 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 3.1 Inventory `review`'s and `operator-review`'s SQL and group review's tables (preparations, approvals, match validation, transfer reads, review facts).
 - [ ] 3.2 Move the statements into repositories and the use cases into services, replacing `review/repository.ts` and `review/commands.ts`.
 - [ ] 3.3 Replace `operator-review/repository.ts` with services that call review services, moving its single-owner statements into review repositories.
-- [ ] 3.4 Switch `header` and `processing` reads of review tables to review services.
+- [ ] 3.4 Switch `header`'s and `processing`'s single-owner reads of review tables to review services.
 - [ ] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` or their shared helper, the map's `migratedModules` and cited paths. `capture-boundaries.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
 - [ ] 3.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 4. `capture`
 
 - PR delivery: PR-D.
-- Outcome: `capture/repository.ts` (1,994 lines, 33 functions) is replaced by capture services and repositories, and the capture SQL in `processing` (16 files), `agents` (15), `media` (6), `review` (2), `records` (1) and `live` (1) is reached through capture services.
+- Outcome: `capture/repository.ts` (1,994 lines, 33 functions) is replaced by capture services and repositories, and the single-owner capture SQL in `processing` (16 files), `agents` (15), `media` (6), `review` (2), `records` (1) and `live` (1) is reached through capture services. Joined reads of capture tables, such as the media worker's claim, move in their consumers' PRs.
 - Scope and approach: the standard owner move for `capture`. Likely aggregates are batches, subjects and Parts, lots, observations, selections, and revisions and publications. The caller-facing lock functions (`lockCaptureForEdit`, `lockCaptureForInputs`, `lockCaptureForInputSettlement`, `lockCaptureForAgentWrite`, `lockCaptureForOperatorCommand`) keep their names and become **service** functions, because they do more than lock: `lockCaptureForEdit` checks revisions, validates the edit and returns a scope that calls `appendEvent`. Only their SQL and row-lock primitives move into repositories; the private `lockCaptureSubjectHeads` row-lock query is one of those primitives. Review compares each one's call, refusal and publication order with the old code.
 - Prerequisites: task 3; BI-041 PR-F merged.
 - Acceptance: the owner PR gates, which include the legacy conditions for `capture`; `capture/repository.ts` is gone.
@@ -166,14 +165,14 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 4.1 Inventory capture's SQL across all modules and group its tables into aggregates.
 - [ ] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
 - [ ] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
-- [ ] 4.4 Switch `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
+- [ ] 4.4 Switch the single-owner statements of `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
 - [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the scan covers both the file holding the record-edit dispatch (today the `record` branch of `applyLockedCaptureEdit`) and the file holding its handler (today's `applyRecordEdit`), if the split separates them. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
 - [ ] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 5. `media`
 
 - PR delivery: PR-E.
-- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached through media repositories and services. `media/commands.ts` is split: its caller-facing functions stay services, because `lockMediaBatch` checks capture authority and refuses archived batches and revision conflicts, while their SQL and lock primitives (the revision lock and advance, and the advisory lock) move into repositories. The revision lock that Review takes (`review/approve-preparation.ts`) keeps a thin service entry point. `media/repository.ts` is replaced.
+- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached, for single-owner statements, through media repositories and services. `media/commands.ts` is split: its caller-facing functions stay services, because `lockMediaBatch` checks capture authority and refuses archived batches and revision conflicts, while their SQL and lock primitives (the revision lock and advance, and the advisory lock) move into repositories. The revision lock that Review takes (`review/approve-preparation.ts`) keeps a thin service entry point. `media/repository.ts` is replaced.
 - Scope and approach: the standard owner move for `media`. Consumers: `processing` (8 files), `agents` (7), `review` (5), `capture` (2) and `operations` (1).
 - Prerequisites: task 4.
 - Acceptance: the owner PR gates, which include the legacy conditions for `media`.
@@ -184,14 +183,14 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 5.1 Inventory media's SQL across all modules and group its tables (versions, blobs, previews and renders, image selections, commands).
 - [ ] 5.2 Move the statements and lock primitives into repositories, keeping `media/commands.ts`'s caller-facing functions as services and comparing their call, refusal and order with the old code.
 - [ ] 5.3 Move the use cases into services, and delete `media/repository.ts` and `media/commands.ts`.
-- [ ] 5.4 Switch consumers to media services.
+- [ ] 5.4 Switch consumers' single-owner statements to media services.
 - [ ] 5.5 Update tests, the map's `migratedModules` and cited paths.
 - [ ] 5.6 Confirm `media/local-dispatcher-main.ts`'s SQLite lock is unchanged, and that `media/figure-render-consumer.ts` stays a channel adapter with its listen, unsubscribe-and-release and discard paths unchanged. The `pg_notify` sent inside `media/figure-renders.ts`'s transaction becomes a repository primitive called at the same point, on the caller's client. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 6. `processing` without `match`
 
 - PR delivery: PR-F.
-- Outcome: `processing`'s tables outside `match` are reached through processing repositories and services. `agents`' writes to processing tables (`handlers.ts`, `question-dedupe.ts`, `lot-delivery.ts`, `group-turn.ts`) go through processing services.
+- Outcome: `processing`'s tables outside `match` are reached, for single-owner statements, through processing repositories and services. `agents`' single-owner writes to processing tables (`handlers.ts`, `question-dedupe.ts`, `lot-delivery.ts`, `group-turn.ts`) go through processing services, and their joined writes to processing tables, such as the `processing_proposal_match` insert that calls `processing_match_binding()`, move into processing repositories in this PR as the written table's owner.
 - Scope and approach:
   - The standard owner move for `processing`, outside `processing/match`.
   - Likely aggregates: jobs, attempts, questions, proposals, messages, inputs and currentness.
@@ -211,7 +210,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 6.1 Inventory processing's SQL outside `match`, across all modules, and group its tables.
 - [ ] 6.2 Move the statements into repositories.
 - [ ] 6.3 Move the use cases into services, including `currentness.ts`, `commands.ts` and `repository.ts`, and delete the old files.
-- [ ] 6.4 Switch `agents`' writes and reads, and `media`, `records`, `review`, `header` and `capture` reads, to processing services.
+- [ ] 6.4 Switch the single-owner statements in `agents` (writes and reads) and in `media`, `records`, `review`, `header` and `capture` (reads) to processing services.
 - [ ] 6.5 List processing's joined reads, with reasons.
 - [ ] 6.6 Update tests, the map's `migratedModules`, `src/processing/ARCHITECTURE.md` and cited paths.
 - [ ] 6.7 Run the owner PR gates and record the adversarial pass in `notes.md`.
@@ -219,7 +218,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 7. `processing/match`
 
 - PR delivery: PR-G.
-- Outcome: the `match` tables are reached through match repositories and services under `processing/match`, and `match/commands.ts` is replaced by `match.service.ts` or aggregate services.
+- Outcome: the `match` tables are reached, for single-owner statements, through match repositories and services under `processing/match`, and `match/commands.ts` is replaced by `match.service.ts` or aggregate services.
 - Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables (`local-reads.ts`, `held.ts`, `modes.ts`) move into match repositories and are listed.
 - Prerequisites: task 6.
 - Acceptance: the owner PR gates, which include the legacy conditions for `match`.
@@ -229,14 +228,14 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 7.1 Inventory match's SQL and group its tables.
 - [ ] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
-- [ ] 7.3 Switch `review`'s match-gate callers and other consumers to match services.
+- [ ] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
 - [ ] 7.4 Update tests, the map's `migratedModules` and cited paths.
 - [ ] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 8. `agents`
 
 - PR delivery: PR-H.
-- Outcome: `agents`' 17 tables are reached through agent repositories and services, and `processing`'s reads and writes of agent tables go through agent services. `agents/tools/handlers.ts` holds no SQL.
+- Outcome: `agents`' 17 tables are reached, for single-owner statements, through agent repositories and services, and `processing`'s single-owner reads and writes of agent tables go through agent services. Its joined reads of agent tables moved in PR-F. `agents/tools/handlers.ts` holds no SQL.
 - Scope and approach: the standard owner move for `agents`. Consumers: `processing` (16 files, including the `agent_session` writes in `attempts.ts` and `session-attempts.ts`), `header` (2) and one file each in `media`, `capture` and `operations`. The agent model catalogue's `store.ts` is split, not renamed: `observeCatalogGeneration()` opens a transaction and `publishCatalogRead()` locks the row, checks the sign-in fence and decides whether to publish or discard, so those stay in `model-catalog.service.ts`, and only their SQL primitives move into `model-catalog.repository.ts`. PR-H's adversarial pass names the lock-then-fence-then-publish order.
 - Prerequisites: task 7.
 - Acceptance: the owner PR gates, which include the legacy conditions for `agents`.
@@ -250,7 +249,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
 - [ ] 8.2 Move the statements into repositories and the use cases into services.
-- [ ] 8.3 Switch `processing`, `header`, `media`, `capture` and `operations` to agent services.
+- [ ] 8.3 Switch the single-owner statements of `processing`, `header`, `media`, `capture` and `operations` to agent services.
 - [ ] 8.4 List agents' joined reads, with reasons.
 - [ ] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
 - [ ] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters, checked as the design's [channel adapter list](design.md#three-kinds-of-file-named-by-suffix) describes for each. Run the owner PR gates and record the adversarial pass in `notes.md`.

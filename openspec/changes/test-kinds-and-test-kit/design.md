@@ -42,15 +42,15 @@ Repository facts the design relies on:
 
 A test's **kind** says how much of the system it makes real. Its **environment** says what it needs to run. The two are separate, because today's directories conflate them.
 
-| Kind | What is real | What may be faked | Typical size | Example today |
+| Kind | What is real | What may be faked | Typical size | Example before the move |
 | --- | --- | --- | --- | --- |
-| Unit | One module or function, in memory; may read fixture files | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
+| Unit | One module or function, in memory; may read fixture files and the package's own shipped data | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
 | Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of ms | `components/ui/Dialog.test.tsx` |
 | Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds | `pg/` repository tests; `agent-child.test.ts` |
-| Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.test.tsx` |
+| Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.feature.test.tsx` |
 | System | Several real processes: workers, supervisors, DBOS recovery, VM smoke | Only what qualification forbids | Seconds to minutes | `process/` |
 | End-to-end | Built UI in a real browser against a running intake server and PostgreSQL | Inventory (owned fake); agent work is seeded, not run | Seconds per journey | None yet |
-| Policy | Source, configuration or generated artifacts read as data | – | Milliseconds | `event-kinds.test.ts`, `theme/theme.test.ts` |
+| Policy | Source, configuration or generated artifacts read as data | – | Milliseconds | `event-kinds.test.ts`, `theme/theme.policy.test.ts` |
 | Contract | A contract schema, its generated artifacts and its validators | – | Milliseconds to seconds | `contracts/tests` |
 
 The rule for choosing a kind is: **test a rule at the lowest kind that can observe it.** Then add one test at the boundary where the rule's wiring could break. For example, the continuation decision is a unit test; one functional test shows a stopped session's page gets it. Every seam that production crosses (a socket, a process boundary, a SQL statement) has at least one integration test with the real seam. Many of the missing real-boundary issues (#468, #509, #524, #537) are gaps in that rule.
@@ -101,7 +101,7 @@ Only the kind is decided anew. For example:
 A file whose tier itself looks wrong is recorded in the classification's notes and moved between tiers only in a later, reviewed change, not in the move PR.
 
 - **Areas** are the top-level `src` directories: `agents`, `capture`, `processing`, `media`, `live`, `inventory`, `review`, `operations`, `db`, `http` and so on.
-  - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/agents/session/continuation.test.ts`, so its tests can be found from the source path.
+  - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/local/agents/session-continuation.test.ts`, so its tests can be found from the source path.
   - Integration, functional and system tests are named after the seam or feature, under the owning area.
 - **Scripts.** Node 24's test runner expands the globs itself. The globs are quoted, so the shell does not expand them, and end in `*.test.ts`: a pattern ending in `/**` also matches directories on Node 24.22.2. A tooling test runs each script's exact arguments against a fixture tier holding a directly nested test, a deeper test and a non-test file, and asserts the collected file list. Each script keeps today's runner arguments unchanged: the fast tier's 60 s timeout; `test:pg`'s global setup, concurrency, shard and JUnit arguments; the same for `test:process:parallel`; and `test:process:serial` unsharded, at concurrency 1, without global setup, and only after the parallel files pass.
 
@@ -125,8 +125,8 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
 The same rule applies to `contracts` and `media-decoder`. Each has only the `local` tier and no area folders.
-- **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage, and only `test:unit` leaves them out.
-- **media-decoder:** `tests/unit/local/` and `tests/integration/local/`.
+- **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage. `test:unit` leaves them out.
+- **media-decoder:** `tests/unit/local/`, `tests/integration/local/` and `tests/functional/local/`, the last for the test of its own entry point.
 
 Rejected:
 
@@ -140,26 +140,26 @@ Tests stay colocated, because the frontend guidelines and existing structure put
 
 | Project | Include | Exclude | Environment | Setup |
 | --- | --- | --- | --- | --- |
-| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | `node` | none |
-| `unit-dom` | `src/**/*.dom.test.ts` | – | `jsdom` | `src/test-setup.ts` |
+| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | `node` | the placement guard |
+| `unit-dom` | `src/**/*.dom.test.ts` | – | `jsdom` | `src/test-setup.ts` and the placement guard |
 | `component` | `src/**/*.test.tsx` | `*.feature.test.tsx` | `jsdom` | `src/test-setup.ts` |
 | `feature` | `src/**/*.feature.test.tsx` | – | `jsdom` | `src/test-setup.ts` |
-| `policy` | `src/**/*.policy.test.ts` | – | `node` | none |
-| `scripts` | `scripts/**/*.test.mjs` | – | `node` | none (today these run under jsdom by accident) |
+| `policy` | `src/**/*.policy.test.ts` | – | `node` | the placement guard |
+| `scripts` | `scripts/**/*.test.mjs` | – | `node` | none; before PR-A these ran under jsdom by accident |
 
 - **The kind follows behaviour, not the file extension.**
   - A unit test of a hook or a DOM helper that needs a document but renders no component is `*.dom.test.ts`: still a unit test, run in jsdom.
-  - The 9 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`) are among them: they use `renderHook` and `document`, even where they run `index.html`'s inline script. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes.
-  - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`. The feature files get the same treatment: until task 3 adds the suffix, task 1 lists them explicitly in `feature` and excludes them from `component`, so no project is empty in PR-A.
+  - The 10 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`, `masthead-motion.test.ts`) are among them: `theme` and `masthead-style` use `renderHook` and `document`, even where they run `index.html`'s inline script, and `masthead-motion` passes a `document.createElement` root to its controller. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes. `theme` and `masthead-motion` each have one such case.
+  - Before task 3 renamed them, task 1 listed them explicitly in `unit-dom` and excluded them from `unit`. The feature files got the same treatment: until task 3 added the suffix, task 1 listed them explicitly in `feature` and excluded them from `component`, so `unit-dom` and `feature` had files in PR-A. `policy` was declared empty until task 3 added its first files.
   - Each per-project timing step first checks collection. A project declared empty is skipped with a note; a project that unexpectedly collects nothing fails the step.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
-- **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
+- **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, runs `vitest list --filesOnly --json` once and groups the collected files by project. It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
   - The one-time migration comparisons are separate checks:
     - task 1 compares with the base commit's list;
     - task 3 compares with the base list through its old-to-new path map;
     - task 7 compares its splits through a split map.
   - So later additions and splits pass the permanent gate.
-- **Restoration:** `restoreMocks`, `unstubGlobals` and `unstubEnvs` become true for every project. The three files that leave stubs in place are fixed in the same PR.
+- **Restoration:** every project runs through the custom runner `frontend/scripts/vitest-runner.mjs`, which restores spies, stubbed globals and stubbed environment variables before each test and after its teardown, as [`frontend/TESTING.md`](../../../frontend/TESTING.md#rules) describes. It replaced the planned `restoreMocks`, `unstubGlobals` and `unstubEnvs` options, which would undo a stub an `aroundEach` hook sets before the test runs. The three files that left stubs in place were fixed in PR-A.
 
 ### Placement is enforced at runtime for unit and policy tests, and statically for tiers
 
@@ -237,7 +237,7 @@ Rejected:
 
 - The first PR adds `tooling/test-budgets/report.cjs`. It puts each kind's spread, its budget and the slowest files on the job summary, and keeps every file's and test's time in a `test-speed-*` artifact for each job, the PostgreSQL and process tiers included.
   - **Vitest:** the JSON report's per-file `startTime` and `endTime` span from the first test case's start to the last case's end, in the locked Vitest 5.0.5. They exclude import, collection and setup time. The per-file budget is therefore defined as test execution time, as for `node:test`.
-  - **Collection and setup** are covered by a separate elapsed-time gate per Vitest run, timed from start to finish in CI. `unit` and `unit-dom` each run alone; `component` and `feature` share one run, since apart they lose the overlap that keeps the job near its old length. A project declared empty is skipped with a note.
+  - **Collection and setup** are covered by a separate elapsed-time gate per Vitest run, timed from start to finish in CI. `unit`, `unit-dom`, `policy` and `scripts` each run alone; `component` and `feature` share one run, since apart they lose the overlap that keeps the job near its old length. A project declared empty would be skipped with a note; since task 3, none is.
   - The report's tests include a slow-setup control: a file whose import is slow but whose cases are fast passes its per-file budget but fails its project's elapsed gate.
   - **`node:test`:** JUnit times individual cases only, so a file's import and startup cost is invisible there (`.github/scripts/shard_report.py` sums case times). Per-file budgets for `node:test` are therefore defined as summed case time.
   - **Elapsed time:** a separate gate times the whole `test:unit` run, start to finish, in each `node:test` package, and each Vitest project as above. Import or startup cost spread across files shows up there.
@@ -245,6 +245,7 @@ Rejected:
 - Budgets are then set at twice the measured 95th percentile per kind. From the move PRs onward, unit and component files over budget fail CI.
 - From task 7 onward, feature tests are also held to a fixed budget in seconds per test. It is set from task 1's measurement and written in `frontend/TESTING.md`, independent of each test's own timeout, because Vitest's JSON report gives durations but not effective timeouts. The report fails a feature test over budget even when Vitest passed it.
 - Other kinds report only, because their duration depends on the machine and on shared services.
+- The frontend's file budgets scale with the run's speed: the median of its files over 50 ms against a reference run's, never below 1, and only with at least 20 such files. PR-C found that CI runners differ by about 1.5× across every file, which a fixed budget cannot absorb. The `node:test` packages keep fixed budgets: their reports mix unit timings with integration and functional ones, which must not loosen the unit budget. Elapsed gates stay fixed, so a slowdown across the unit, unit-dom and policy runs still fails its gate. A slowdown across every component file is not caught, because the component-and-feature gate reports only (#689).
 - Known exceptions sit in `tooling/test-budgets/allow.json`, each with an issue number, so slow tests are visible instead of silent.
 
 **Run profiles.** Sequence and property tests read counts from the kit, keyed by test and profile:
@@ -272,7 +273,7 @@ Rejected:
   - It becomes one **top-level** test per variant and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
   - Every variant, seed and step count of the `ci` profile still runs, in the same order. Chunk test names carry the variant ID, and the executed tuples are compared with the baseline's. A negative control swaps the two `/6` variants and must fail the comparison.
   - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout. Each loaded run sets `TEST_PROFILE=ci` and clears every seed override, so it runs the full corpus rather than the `quick` default. Each run's executed tuples are compared with the baseline.
-- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (`contracts/tests/validation-schemas.test.ts`), moves to its own `*.deep.test.ts` file. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
+- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (first in `contracts/tests/validation-schemas.test.ts`), moves to its own file, `contracts/tests/contract/local/validation-equivalence.deep.test.ts`. The other tests stay in that file, now `contracts/tests/contract/local/validation-schemas.test.ts`. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
   - **Comparing the contracts move.** The base's full contracts result, from its single `test` command, is compared with the union of the head's normal and deep commands.
   - The local delta must be exactly the named equivalence case.
   - Required CI must run that case once, with `--max-opt=1` kept on both commands.
@@ -297,7 +298,7 @@ New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev d
 | `sequence` | fast-check configured per profile. Helpers wrap `fc.commands` and `fc.scheduler` so tests can inject events between a turn's calls, and print `{ seed, path }` plus a readable step list on failure | 7 mulberry32 copies and their loops |
 | `helpers` (main export, pure) | `sha256Hex`, `deferred` | 8 `sha` copies |
 | `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline) | 4 `freePort`, 5 `until` copies |
-| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
+| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/integration/local/support/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
 | `fake-pool` | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL | 8 hand-rolled `as unknown as Pool` fakes |
 
 Contract-shaped data lives with the contracts, not in the kit:
@@ -317,7 +318,7 @@ The frontend's fake server stays at the injection seam:
 
 - **`frontend/src/test/fake-intake.ts`** is a fake transport, a function with the same shape as `fetch`. It routes requests by method and path and validates every request body and reply with the contracts validators. It fails the test on any unrouted request.
 - **The no-database phase** answers with the real bootstrap and health replies and 404 for routes the server does not register, as `intake-server/src/main.ts` does (#456).
-- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.test.tsx:3026–3047` returns HTTP 200 with an invalid history UUID and delays one `Response.clone()`. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
+- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.feature.test.tsx` ("a superseded malformed bootstrap landing after a newer generation does not latch update-required") returns HTTP 200 with an invalid history UUID, and defers the `.json()` read of the first clone (the app's own inspection) while the client's decoder reads a second, untouched clone. On the fake transport, task 7 keeps that race with a `raw(...)` reply. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
 - **App-level tests** install it in place of `globalThis.fetch`; component tests pass it to `ApiClientsProvider` clients.
 
 **Parity vectors** replace hand-copied server rules:
@@ -359,9 +360,9 @@ A rename-only commit lets Git's rename detection carry edits from other branches
 
 Tasks 6 and 7 split five files by behaviour onto the kit:
 
-- `synthetic-lead.test.ts`
-- `App.test.tsx`
-- `pg/stage-outputs.test.ts`
+- `intake-server/tests/integration/local/agents/synthetic-lead.test.ts`
+- `App.feature.test.tsx`
+- `intake-server/tests/functional/pg/processing/stage-outputs.test.ts`
 - `ProcessingWorkspace.test.tsx`
 - `RecordsStage.test.tsx`
 
@@ -369,7 +370,7 @@ Each resulting file covers one behaviour area, and the shared helpers move into 
 
 Where a feature test only checks a rule that a pure function or repository owns, the case moves down to a unit or integration test of that function. One feature test of the wiring stays.
 
-For `App.test.tsx` specifically:
+For `App.feature.test.tsx` specifically:
 
 - the 17 `fetch` stubs become the fake transport, which closes #418 and #557;
 - the no-database transition tests (#456) cover two distinct histories, as today, with the fake answering 404 for Capture and live routes while offline, as the real no-database server does:
@@ -377,7 +378,7 @@ For `App.test.tsx` specifically:
     - the draft survives;
     - the Capture read after adoption is a fresh read;
     - the live socket in use was opened after adoption.
-  - **Clean cold boot** (`App.test.tsx:3225–3308`). This is the normal configured no-database path:
+  - **Clean cold boot** (`App.feature.test.tsx`, "bringing the database online under no-database allows same-history CSRF refresh on restart while keeping writes latched"). This is the normal configured no-database path:
     - The app starts with no database and no Capture. The server still issues a CSRF token for the configured bootstrap, but registers no live route (`api/server.ts:97–104,183–185`, `main.ts:168–182`).
     - The frontend still attempts the live socket from the bootstrap's scope (`App.tsx:423–440`, `LiveUpdates.tsx:42–65`), so the fake refuses that upgrade, as the server does.
     - The database then comes online and the app adopts it automatically.
@@ -449,10 +450,10 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
 
 - **Typecheck is not duplicated, and stays as it is.**
   - The Test jobs typecheck when they run.
-  - `lint.yml`'s `typecheck` job runs only for static-only changes, where the Test jobs are skipped (`lint.yml:72–103`).
+  - `lint.yml`'s `typecheck` job runs for a package group whose change is static only, where that group's Test job is skipped (`lint.yml:74–105`). Selection is per group: one change can select the Frontend Test job and the Intake typecheck at once.
   - Together they typecheck every selected change once. The change keeps both.
-- **Policy tests:** the source-audit step in that `typecheck` job replaces its three-file list with `pnpm --filter @invimport/intake-server test:policy`. The Test jobs run policy tests as part of `test`. The coverage pattern is unchanged: policy tests run on every selected change, once.
-- **Formatting test repair.** `tooling/tests/formatting.test.mjs` builds a disposable fixture that copies `eslint.config.mjs` without its `tooling/eslint/typed-rules.mjs` import or the TypeScript project inputs the typed rules need (`formatting.test.mjs:20–37`). It fails today, which may be why it runs nowhere in CI. PR-A repairs the fixture and proves `pnpm test:formatting` passes before adding its CI step.
+- **Policy tests:** the source-audit step in that `typecheck` job replaces its three-file list with `pnpm --filter @invimport/intake-server test:policy`. The Test jobs run policy tests as part of `test`. From PR-C, the Intake job's timing step runs the intake server's local unit and policy files a second time, through `test:unit`, to time them for its elapsed gate. So the intake server's policy tests run once when the Intake group's change is static only, twice when the Intake Test job runs, and not at all when the Intake group is not selected.
+- **Formatting test repair.** `tooling/tests/formatting.test.mjs` builds a disposable fixture. Before PR-A, the fixture copied `eslint.config.mjs` without its `tooling/eslint/typed-rules.mjs` import or the TypeScript project inputs the typed rules need, so the test failed and ran nowhere in CI. PR-A repaired the fixture, which now copies those inputs, and added its CI step in `Lint / Formatting`.
 - **Tooling tests:** `test:tooling` runs `tooling/tests/*.test.{cjs,mjs}` by glob, and replaces the hand-kept `test:dev` list in the Intake job's "development supervisor policies" step.
   - Tests that need a tool installed later in that job are excluded from the glob by an explicit list in the script, and keep their own steps. Tests that CI already runs in their own step are excluded the same way, so nothing runs twice. Today the list is:
     - `formatting`, which needs `uv` and the locked backend environment. It gets its own step in `Lint / Formatting`, after `setup-uv` and `uv sync --locked`, as `Lint / Backend` does;
@@ -460,7 +461,7 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
     - `readability` and `unused-code` (lint job);
     - `known-issues` (Changed paths).
   - A tooling test checks that every file in `tooling/tests/` is run by exactly one of `test:tooling` or a listed script.
-  - This puts `test:formatting`, which runs nowhere in CI today, into CI.
+  - This put `test:formatting`, which had run nowhere in CI, into CI in PR-A.
   - `test:dev` and the other named scripts stay as local aliases.
 - **Path selection.** `ci_paths.py` gains rules, each with cases in its unit tests (`.github/scripts/test_*.py`), and the rules feed the reusable workflows' inputs as the existing ones do:
   - `test-kit/` selects every TypeScript test job;
@@ -525,6 +526,11 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.
 - **End-to-end stack startup in CI is unproven.** Journey 1 proves it first.
+- **Deferred limit, delivered by task 3.5: no elapsed-time gate on the `node:test` packages' `test:unit` in PR-B.**
+  - PR-B enforces their per-file unit budget, as summed case time, but no CI step times a whole `test:unit` run. Import or startup cost spread across files is therefore unchecked for the intake server, contracts and media decoder.
+  - CI runs `test`, not `test:unit`, so the gate needs a separate timed run of `test:unit` in each package's job. That is out of proportion for a pull request that moves files and changes no test's speed.
+  - Deferring it adds no new gap: these packages had no elapsed gate before.
+  - Task 3 builds it beside the frontend's enforced budgets (3.5).
 - **Deferred limit: the screenshot proofs stay outside CI.**
   - Their baseline stays gitignored, which the proposal lists as a problem.
   - Fixing it means Playwright screenshot assertions in a required job, which depends on Mitch's decision to make `e2e` required.

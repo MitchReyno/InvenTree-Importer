@@ -53,24 +53,30 @@ export function responseObject(bytes: Buffer): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-/** InvenTree's 404 for a route it doesn't know (`legacy_stock_attachment_route.json`). */
-const UNKNOWN_ROUTE_DETAIL = 'API endpoint not found'
+/** The records a `/4` step reads to learn whether InvenTree deleted them. */
+export type GoneModel = 'StockItem' | 'Part'
 
 /**
- * Whether a read says its record is gone: a 404 whose JSON `detail` isn't the unknown-route one.
- * The deleted-record body is unrecorded until `write-to-real-inventree` task 7 records it.
+ * Whether a read says its record was deleted: exactly the 404 InvenTree 1.5.0 answers for one
+ * (`stock_read_deleted.json`, `part_read_deleted.json`). Any other 404, such as the unknown-route
+ * one, a proxy's page or another model's, leaves the record's state unknown.
  */
-export function recordGone(status: number, bytes: Buffer) {
+export function recordGone(status: number, bytes: Buffer, model: GoneModel) {
   if (status !== 404) {
     return false
   }
-  let detail: unknown
+  let body: Record<string, unknown>
   try {
-    detail = responseObject(bytes).detail
+    body = responseObject(bytes)
   } catch {
     return false
   }
-  return typeof detail === 'string' && detail !== UNKNOWN_ROUTE_DETAIL
+  const keys = Object.keys(body)
+  return (
+    keys.length === 1 &&
+    keys[0] === 'detail' &&
+    body.detail === `No ${model} matches the given query.`
+  )
 }
 
 export function responsePk(value: unknown): string {

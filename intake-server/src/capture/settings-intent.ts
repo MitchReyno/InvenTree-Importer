@@ -3,6 +3,7 @@ import { and, asc, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import {
   captureIntentFromLegacy,
+  companyDraftKey,
   nextLegacyContext,
   validate,
   type CaptureBatchSettingsChangeDto,
@@ -25,6 +26,7 @@ import {
 } from './schema.ts'
 import { retainCaptureContext, validateSupplierReference } from './context.ts'
 import { fail } from './model.ts'
+import { readCatalogueDrafts } from './catalogue-drafts.ts'
 
 export interface SettingsOwner {
   batchId: string
@@ -264,7 +266,27 @@ async function applyDrafts(
       await retainDraft(client, owner, retiring as CaptureReferenceDraftDto, version, true)
     }
   }
+  await refuseManufacturerTwins(client, owner.batchId, requested)
   return requestedById
+}
+
+/** InvenTree keeps one company per name, so a supplier draft can't share a manufacturer draft's. */
+async function refuseManufacturerTwins(
+  client: PoolClient,
+  batchId: string,
+  requested: CaptureBatchSettingsChangeDto['drafts'],
+) {
+  const manufacturers = new Set(
+    (await readCatalogueDrafts(client, batchId)).flatMap((draft) =>
+      draft.kind === 'manufacturer' ? [companyDraftKey(draft.value.name)] : [],
+    ),
+  )
+  const clash = requested.some(
+    (draft) => draft.kind === 'company' && manufacturers.has(companyDraftKey(draft.value.name)),
+  )
+  if (clash) {
+    fail('company_draft_name_taken')
+  }
 }
 
 async function applyNotes(

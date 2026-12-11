@@ -720,11 +720,54 @@ function rules(result) {
   return result.findings.map((finding) => `${finding.rule} ${finding.file}`)
 }
 
+const DEEP_FILES = {
+  'pkg/tests/unit/local/quick.test.ts': 'export {}\n',
+  'pkg/tests/unit/local/area/slow.deep.test.ts': 'export {}\n',
+}
+const LOCAL_WITHOUT_DEEP = "tsx --test 'tests/*/local/**/!(*.deep).test.ts'"
+const DEEP_ONLY = "tsx --test 'tests/*/local/**/*.deep.test.ts'"
+
+test('a deep test collected only by the deep command passes, and test leaves it out', () => {
+  const result = checkFixture({
+    ...DEEP_FILES,
+    'pkg/package.json': JSON.stringify({
+      scripts: { test: LOCAL_WITHOUT_DEEP, 'test:deep': DEEP_ONLY },
+    }),
+  })
+  assert.deepEqual(rules(result), [])
+})
+
+test('a deep test that test also collects is reported', () => {
+  const result = checkFixture({
+    ...DEEP_FILES,
+    'pkg/package.json': JSON.stringify({
+      scripts: { test: "tsx --test 'tests/*/local/**/*.test.ts'", 'test:deep': DEEP_ONLY },
+    }),
+  })
+  assert.deepEqual(rules(result), ['wrong-tier-script tests/unit/local/area/slow.deep.test.ts'])
+})
+
+test('a deep test no CI command collects is reported', () => {
+  const result = checkFixture({
+    ...DEEP_FILES,
+    'pkg/package.json': JSON.stringify({ scripts: { test: LOCAL_WITHOUT_DEEP } }),
+  })
+  assert.deepEqual(rules(result), ['uncollected-test tests/unit/local/area/slow.deep.test.ts'])
+})
+
 test('a local file reaching database support fails', () => {
   const result = checkFixture({
     'pkg/tests/integration/local/capture/lots.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nformedBatch()\n`,
   })
   assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/capture/lots.test.ts'])
+})
+
+test('a local file may import the driver itself to stub it; reaching database support fails', () => {
+  const result = checkFixture({
+    'pkg/tests/integration/local/db/stub.test.ts': `import pg from 'pg'\npg.Client.prototype.connect = () => {}\n`,
+    'pkg/tests/integration/local/db/reach.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nimport pg from 'pg'\nformedBatch(pg)\n`,
+  })
+  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/db/reach.test.ts'])
 })
 
 test('a pg file without database support fails', () => {
@@ -1014,9 +1057,8 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
     .join('\n')
   for (const script of CI_TEST_SCRIPTS) {
     const named =
-      script === 'test'
-        ? /pnpm --filter @invimport\/[\w-]+ test$/m.test(workflows)
-        : workflows.includes(`script: '${script}'`)
+      new RegExp(`pnpm --filter @invimport/[\\w-]+ ${script}$`, 'm').test(workflows) ||
+      workflows.includes(`script: '${script}'`)
     assert.ok(named, script)
   }
 })
@@ -1262,7 +1304,8 @@ test('an unexpectedly empty project fails, a declared empty one passes', () => {
 function runVitestProbe(source, { project = 'unit' } = {}) {
   const frontend = join(root, 'frontend')
   const scripts = project === 'scripts'
-  const suffix = scripts ? 'test.mjs' : project === 'unit-dom' ? 'dom.test.ts' : 'test.ts'
+  const suffixes = { scripts: 'test.mjs', 'unit-dom': 'dom.test.ts', policy: 'policy.test.ts' }
+  const suffix = suffixes[project] ?? 'test.ts'
   const name = `placement-probe-${process.pid}-${Date.now()}.${suffix}`
   const relativeFile = `${scripts ? 'scripts' : 'src'}/${name}`
   const file = join(frontend, relativeFile)
@@ -1316,6 +1359,42 @@ test('swallows a blocked write', () => {
   assert.equal(report.numTotalTests, 1, output)
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest policy files fail on a file write, and may read source', () => {
+  const write = runVitestProbe(
+    `
+import { test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+test('writes', () => {
+  try {
+    writeFileSync('/tmp/placement-probe-should-not-exist', 'x')
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+    { project: 'policy' },
+  )
+  assert.equal(write.report.numTotalTests, 1, write.output)
+  assert.notEqual(write.status, 0, write.output)
+  assert.match(write.output, /test_placement_guard: fs-write/)
+
+  const read = runVitestProbe(
+    `
+import { expect, test } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+test('reads the page', () => {
+  expect(readFileSync(join(__dirname, '..', 'index.html'), 'utf8')).toContain('<script')
+})
+`,
+    { project: 'policy' },
+  )
+  assert.equal(read.status, 0, read.output)
+  assert.equal(read.report.numPassedTests, 1, read.output)
 })
 
 test('Vitest unit files fail on a socket', () => {

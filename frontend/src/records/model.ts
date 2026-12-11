@@ -71,6 +71,11 @@ const REFUSALS: Record<string, (part: string) => string> = {
   record_part_has_no_spec: (part) => `“${part}” needs a decision before it can be edited.`,
   record_scope_empty: () => 'Every Part is excluded, so nothing would change.',
   record_not_found: () => 'This record is no longer in the batch.',
+  record_field_changed: (part) =>
+    `“${part}” was saved since you started editing it. Load current values, then choose again.`,
+  record_base_missing: () => 'This edit didn’t say what it was edited from.',
+  catalogue_draft_reference_invalid: () =>
+    'That draft was retired or is another kind of record. Reload, then choose again.',
 }
 
 /**

@@ -60,7 +60,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ### Contract validators compile on first use
 
-`@invimport/contracts` compiled every schema when it was imported. The brief's schemas added about 1.2 s to that, which made the API's first start miss the 5 s health deadline in `tests/pg/media-startup-authority.test.ts`. Validators now compile on first use and are kept; importing the contracts takes about 0.2 s instead of about 2.8 s. A contracts test compiles every schema, so a schema the strict compiler refuses still fails a test.
+`@invimport/contracts` compiled every schema when it was imported. The brief's schemas added about 1.2 s to that, which made the API's first start miss the 5 s health deadline in `tests/functional/pg/media/media-startup-authority.test.ts`. Validators now compile on first use and are kept; importing the contracts takes about 0.2 s instead of about 2.8 s. A contracts test compiles every schema, so a schema the strict compiler refuses still fails a test.
 
 ### Open items
 
@@ -455,9 +455,9 @@ Moved out of PR-F on 2026-12-01 (Mitch's decision after review round 7 kept find
 - **Review of the integrated branch (2026-12-06).** Six findings, each with a regression written first except the import cycle. (1) Retained dev setup now reapplies the manual runner and apply roles' grants, so a runner provisioned before 0065 reads the cutover tables; the upgrade test failed on the missing grant. (2) The claim-location bind takes the gate from the earlier runner's own retained configuration (`bindManualClaimLocation`), not a free path; a directory holding a copy of the earlier activation was accepted before. (3) The fence refuses a `/3` deployment on another inventory listener than the target's earlier deployments (`cutover_inventory_mismatch`). (4) The switch takes a share lock on the target's manual dispatches, and an ordinary runner that reaches a queued verification after the switch leaves it for the verify-only runner; both orderings failed first (the switch missed a dispatch being marked running, and the earlier runner interrupted the verification). (5) See the decision on legacy unknowns below. (6) The rules shared by the writer, approval and recovery moved to `cutover-policy.ts`, removing the `authority.ts`–`cutover.ts` import cycle.
 - **Review round 2 of the integrated branch (2026-12-06).** Four fixes, each regression written first and failing. (1) A verification the earlier runner picked up after the switch was left queued, but its DBOS workflow completed and nothing would deliver it again; either runner of the earlier deployment now runs a switched verification read-only in process, chosen under the dispatch row's lock. (4) A run whose unknown has one record but which also has an untouched write or a repairable attachment now blocks the switch: verification would offer that write only after the fence refused it. (5) The origin trigger refuses `http://127.0.0.1:80`, which no runner can name. (6) A trailing blank line. Findings 2 and 3 concern the trusted operator's inputs and went to Mitch (decisions below).
 - **Legacy bind needs the sent creates' witnesses (Mitch's decision, 2026-12-06).** A private copy of the earlier runner's configuration could name a second gate holding a copied `activation.json`, so the switch would check the copy for the claim while a pre-0065 child still held the real gate. The bind now also requires the gate to hold, with matching bytes, the witness the earlier writer wrote before each create whose result records a send (`response` or `transport_loss`); otherwise `earlier_gate_witness_missing`. A copied activation therefore fails once the earlier writer has sent anything. A deployment that has sent nothing has no witness to require.
-- **Inventory identity across loopback spellings is PR-G2's (Mitch's decision, 2026-12-06).** The fence compares a retained `[::1]` or `localhost` origin by the listener it names, so it treats `[::1]:<port>` and `127.0.0.1:<port>` as one inventory, though two processes could listen there. Kept, so a retained `[::1]` target can still cut over. Open item for PR-G2: before enabling `/3`, provisioning confirms that the `/3` origin reaches the same inventory as the earlier deployment's. (Owner after the 2026-12-11 split: task 16, PR-G2c1, as a provisioning check.)
-- **Open item: the gate volume is a deployment constraint (2026-12-06).** Bound by path, not physical directory (round 8, Mitch's decision). PR-G2 provisioning should confirm that the earlier runner, the upgrade step and the switch mount the same gate volume. (Owner after the 2026-12-11 split: task 16, PR-G2c1, as a provisioning check.)
-- **Open item: a legacy gate missing an unsent create's witness (2026-12-06).** A pre-0065 writer that stopped after journaling a create's intent and before writing its witness leaves that create without a result or a witness, so the bind refuses its real gate (`earlier_gate_witness_missing`) and the target can't switch. Settling it needs a trusted reconciliation that proves the create was never sent; PR-G2's cutover operation is where that belongs. (Owner after the 2026-12-11 split: task 16, PR-G2c1, which fixes it only if it blocks the switch and registers it as a known issue otherwise.)
+- **Inventory identity across loopback spellings is PR-G2's (Mitch's decision, 2026-12-06).** The fence compares a retained `[::1]` or `localhost` origin by the listener it names, so it treats `[::1]:<port>` and `127.0.0.1:<port>` as one inventory, though two processes could listen there. Kept, so a retained `[::1]` target can still cut over. Open item for PR-G2: before enabling `/3`, provisioning confirms that the `/3` origin reaches the same inventory as the earlier deployment's. (Owner after the 2026-12-11 split: task 16, PR-G2c1, as a provisioning check. Closed by task 16: the activation command asks the operator to retype a differently spelled earlier origin.)
+- **Open item: the gate volume is a deployment constraint (2026-12-06).** Bound by path, not physical directory (round 8, Mitch's decision). PR-G2 provisioning should confirm that the earlier runner, the upgrade step and the switch mount the same gate volume. (Owner after the 2026-12-11 split: task 16, PR-G2c1, as a provisioning check. Closed by task 16: the activation command checks what its process can see, below.)
+- **Open item: a legacy gate missing an unsent create's witness (2026-12-06).** A pre-0065 writer that stopped after journaling a create's intent and before writing its witness leaves that create without a result or a witness, so the bind refuses its real gate (`earlier_gate_witness_missing`) and the target can't switch. Settling it needs a trusted reconciliation that proves the create was never sent; PR-G2's cutover operation is where that belongs. (Owner after the 2026-12-11 split: task 16, PR-G2c1, which fixes it only if it blocks the switch and registers it as a known issue otherwise. Registered as #626 by task 16; see its decision below.)
 - **Review round 3 of the integrated branch (2026-12-06).** Six fixes, each regression written first and failing. (1, critical) The legacy bind counted only creates with a sent result, but the witness is written before the send, so a create still in flight had a witness at the real gate and none in a copy; a create with no result now needs its witness too. A writer that stopped between its intent and its witness leaves none, so that target's bind fails closed (open item). (2) Under `REPEATABLE READ` the origin trigger's lookup missed a deployment another target committed after the snapshot; each listener's target is now recorded in `executor_origin_target`, whose primary key sees it. (3) An unattributable unknown beside an untouched create blocked the switch for good, though nothing behind it can ever resume; it is retired again. (4) A retained media run whose attachment verification would offer a repair now blocks the switch like an effects run. (5) Port 80's canonical origin is `http://127.0.0.1`, the runner's own spelling; `:80` and ports above 65535 are refused. (6) A verify-only runner, and the verification entry point, refuse before the switch, so one started early can't interrupt a queued write.
 - **Review round 4 of the integrated branch (2026-12-06).** Mitch asked for the loop to continue until a round is clean (the usual cap is about three rounds). (1, critical) A retained deployment's writer bound the claim location by passing any gate holding its activation, so a replacement pointed at a copied gate could register it while an older child still wrote from the real one, skipping the bind's witness check. 0065 now records the deployments that predate it in `executor_retained_deployment`; their writers refuse until the trusted bind names their gate (`claim_location_unbound`), and the switch requires that only of them. The bind no longer needs a cutover, so a retained deployment can write again after the upgrade; development setup runs it for its own retained runner and reports a refusal. (2) Mitch's decision: 0065 refuses to run (`retained_listener_shared_by_targets`, changing nothing) on a database where two targets' deployments share a listener, instead of silently picking one owner. Deployment rows are immutable, so resolving one needs a trusted repair outside the application. (3) The retained-media verification test now starts from an unknown attachment and checks a new read and receipt; with the attachment verification skipped it fails. (4) The retained-`[::1]` fake listens on `::1` and `127.0.0.1` only, not every interface.
 - **Review round 8 of the integrated branch, the last (2026-12-06).** Mitch's decisions: stop the review loop after this round, and (1, critical) treat the gate volume as a deployment constraint rather than bind a physical directory. The claim location is a path, so the earlier runner, the upgrade step and the switch must see the same gate volume there; another volume at that path would show no claim while a writer still held one. Binding device and inode would catch it, but an immutable binding would then block the switch for good after a volume restore. Recorded in the execution architecture and the deployment README; PR-G2 provisioning should check it. (2) Verification now requires the journalled create's destination and dependency PKs to be the plan's prior record or the one this run's own create was attributed to, whatever that record's state now, so a digest-valid body naming another Part is refused; a missing approved key is refused rather than thrown.
@@ -472,7 +472,418 @@ Moved out of PR-F on 2026-12-01 (Mitch's decision after review round 7 kept find
 - **Execution (review round 2):** 0056 edited in place again (origin trigger). The three regressions (both builds on one origin under different targets, a fill re-read over one page, a queued verification at the switch) were written first and failed on their assertions before the fixes.
 - **Execution (review round 1):** migration `0056` gained `executor_target_claim` in place rather than in a new migration, since it has not merged. The three regressions (two gate roots with the earlier request held open, a verify-only profile at a second fake, an incomplete fill re-read) were written first and failed on their assertions before the fixes.
 - **Execution (phase 2):** the cutover PG tests were written first and failed at import; the Part image download test failed on its assertion (`settled_complete` instead of `recovery_required`) before the change. Negative controls were run after implementation, each file restored from a backup copy.
-- **Execution:** the cutover is a trusted seam with no operator command or route yet; PR-G2's activation needs to call it and provision the activation. (Owner after the 2026-12-11 split: task 16, PR-G2c1, whose operator command closes this item.) The verification entry point covers effects plans (`bench-effects-plan/*`) and a retained `bench-media-plan/1`'s attachment verification. A stock plan, and a media plan's stock, has no verification recovery to serve: an unknown stock create there was only ever left for manual inspection, so at the switch it neither blocks (one attributed PK) nor is offered anything new.
+- **Execution:** the cutover is a trusted seam with no operator command or route yet; PR-G2's activation needs to call it and provision the activation. (Owner after the 2026-12-11 split: task 16, PR-G2c1, whose operator command closes this item. Closed by task 16's `pnpm apply:activate-effects`, refused until the switch-on build.) The verification entry point covers effects plans (`bench-effects-plan/*`) and a retained `bench-media-plan/1`'s attachment verification. A stock plan, and a media plan's stock, has no verification recovery to serve: an unknown stock create there was only ever left for manual inspection, so at the switch it neither blocks (one attributed PK) nor is offered anything new.
+
+## Task 16 (PR-G2c1): effects activation command and dev migration
+
+### The legacy-gate witness item doesn't block the switch (16.1)
+
+Decided by Claude under Mitch's standing go-ahead, 2026-12-11. A pre-`0065` writer that stopped between a create's intent and its witness leaves its real gate unbindable (`earlier_gate_witness_missing`), so that target's claim location stays unbound and the switch refuses it (`claim_location_unbound`). That isn't a new block the activation adds: since `0065`, a retained deployment's writer refuses to write until the bind passes, so every target writing today has already bound its gate, and one that can't is already refused at its upgrade step (`apply-upgrade`, or development setup's report). Reaching it needs a writer from before `0065` to stop inside the short window between an intent's commit and its witness write, and it fails closed with nothing written to the inventory. Fixing it needs a trusted reconciliation that records the create as never sent, which weakens the copied-gate check for that create and deserves its own review. Registered as #626 (Medium, Missing Functionality, related to #607), with `TODO(#626)` at the bind's witness check in `execution/cutover-bind.ts`.
+
+### Where the command lives and how it is gated (16.3)
+
+- **Module.** `operations/effects-activation.ts` (`activateEffectsDeployment`, with `EFFECTS_ACTIVATION_ENABLED` exported `false`) beside `retained-apply.ts`, and its entry point `operations/effects-activation-main.ts`, run as `pnpm apply:activate-effects --runner-config=… --stage-runner-config=… --verify-runner-config=… --actor=… [--origin=…] [--confirm-inventory=…]` with `INTAKE_OP_DATABASE_URL`, following `apply:designate`. Refusals print one JSON line with a fixed code, and a blocked switch's blockers (run ids and reasons), never a path or URL.
+- **The constant.** The function's first statement refuses `effects_activation_disabled` when its `enabled` option is false; the entry point passes the constant, and tests pass `enabled: true`. `migrateDevEffects` takes the same option and passes it through. No other check reads the constant, so task 11 flips one line.
+- **What the command does that the seams didn't.** It provisions the `/3` deployment row (new id and epoch, the earlier deployment's target, context and continuity, the canonical spelling of its listener) in the fence's transaction, so a failed fence leaves no row; it replaces `activation.json` by rename, never leaving the gate without one (the test helper unlinked and recreated it); and it writes the `/3` writer's configuration (the earlier one with the new deployment, origin and `owned-fake-effects/3`) and the earlier runner's verify-only one (`verifyOnly: true`) exclusively, so a rerun finds them and an operator's other file is never replaced.
+- **Order and reruns.** Every check, including the output paths, runs before the first change. A blocked switch leaves only the fence, deliberately: the fence keeps earlier approvals out while the operator drains, which is what it is for. A rerun reuses the recorded `/3` deployment and cutover; one that finds the switch recorded, the gate holding the `/3` activation and both configurations written reports `already_active` and changes nothing.
+- **Earlier deployments it accepts.** Only an owned fake's `owned-fake-effects/1` or `/2` writer whose configuration describes its deployment row exactly, on the target's current context (`effects_target_context_changed` otherwise, a clearer refusal than the fence's generic `cutover_deployment_invalid`). Runners with no effects capability (stock or media plans alone), verify-only runners and designated servers are refused (`effects_activation_runner_refused`).
+
+### Provisioning checks (16.3)
+
+- **Inventory identity.** The database's own `executor_origin_listener` compares the `/3` origin with the earlier one, before the fence does, so a different listener is refused with no row written (`cutover_inventory_mismatch`). Nothing the app can read proves two loopback spellings reach one process, and the owned fake has no instance identity to compare, so when the earlier origin is spelled differently (a retained `[::1]` or `localhost`) the operator retypes it (`--confirm-inventory`, `effects_inventory_unconfirmed` otherwise), as designation's `--confirm-origin` does. Decided by Claude; **Mitch may prefer a probe**, which would need an identity read on the fake.
+- **Gate volume.** Bound by path (Mitch's 2026-12-06 decision), so the command checks what its own process sees: the runner's gate realpath is the target's bound claim location; it holds the earlier deployment's own activation, or the `/3` one on a rerun; and it holds the witness of every create the earlier writer sent (a `response` or `transport_loss` result). A copy named by another configuration fails the first; another volume mounted at the path fails the second or third. Creates with no result aren't required here, unlike the bind: a post-`0065` writer that stopped before its witness leaves an unattributable unknown the switch retires, and requiring its witness would block what the switch allows. The bind's check and this one share `requireGateWitnesses` in `execution/cutover-bind.ts`, with an `inFlight` option. A retained deployment with no bound gate is refused before the fence (`claim_location_unbound`), since the switch would refuse it after.
+
+### The dev migration (16.3)
+
+- `migrateDevEffects` reads the dev state (which still refuses `/2`: `invalid_dev_profile`), returns `current` for a state already on `/3`, runs the command with the dev state's runner configuration and its actor, writing `retained/runner-effects-3.json` and `retained/runner-verify.json`, and then replaces `app.json` once, naming the `/3` configuration as `runnerConfigPath` and the earlier one as the new optional `verifyRunnerConfigPath`. `retained/runner.json` is left as it was. A fresh state starts on `/3` by setup creating the stock state and then migrating it, as task 11 calls it, so the migration has one starting point. The reader accepts `/1` with `runner.json` alone or `/3` with both paths, checking the verify-only runner is the earlier deployment's on the same target, gate, roles and media. The design's state table has the row.
+- The reader didn't need to widen to `/2`: no dev state has ever named it, so the `/2` test stays a refusal.
+
+### Departures and limits
+
+- **The earlier runner isn't started by `pnpm dev` yet.** `tooling/dev.cjs` starts one runner, from `runnerConfigPath`, which after the migration is the `/3` writer; the earlier deployment's verify-only runner exists only as a configuration, so a migrated dev state can verify its retained runs only once task 11 starts it. Added to task 11's scope, with the packaged sequence's runner restarts and a Compose entry for the command, since this task writes the configurations and nothing calls them.
+- **The admission check isn't the command's.** Task 11 makes the enabled command run task 17's admission check itself; this task leaves it out, as the plan says.
+- **RED test fix.** The gate-volume test first copied the activation from the gate it had just moved aside; it now copies from the moved real gate. Negative controls for that test (the witness check removed, then the bound-path comparison removed, each restored from a backup copy) each fail at their own refusal.
+
+### Review round 1 (`40080c9d`, 2026-12-11)
+
+Three blocking findings, each checked at its cited lines. All need activation enabled; the shipped entry points change nothing.
+
+1. **A complete copy of the gate at the bound path passes the volume check** (`operations/effects-activation.ts`, `requireSameGateVolume`). **Not fixed; for Mitch.** A complete copy holds the same path, activation, witnesses and any token file a bind could have written, so nothing the database stores today (`executor_target_claim` holds the path alone) or the copy's contents can tell it from the real gate. Only physical identity can: the gate directory's device and inode, recorded by the process that writes from the real gate. That reverses Mitch's round-8 decision of 2026-12-06 not to bind device and inode, which an immutable binding would make permanent after a volume restore; on `main` the switch already checks the copy for the writer claim the same way, and the decision recorded it as a deployment constraint. A version that respects the restore concern would need a migration (a mutable `(device, inode)` per target), the writer's gate check recording it before each claim (the apply role then writes it), a trusted re-record after a restore, and the activation comparing its gate with the last record, refusing a target no writer has passed since (which a fresh dev target with no runs is). Proposed as a follow-up decision rather than built in this loop; until then the execution architecture states the limit beside the command. No regression added: no implementable check distinguishes the copy.
+2. **Publication could undo an explicit disable** (`publishActivation`, formerly `replaceActivation`). Fixed. No gate lock exists to share: apply is disabled by the operator rewriting `activation.json`, and maintenance only inspects it (`operations/quiescence.ts`, `requireDisabledGate`). So publication now replaces only the exact enabled earlier activation (or finds the exact `/3` one, a rerun): it renames the file aside, checks the moved bytes, and links the `/3` activation in with `publishExclusive`, which fails if anything was written at the path meanwhile; a changed predecessor is linked back unless someone has written the path since, and either way `effects_gate_activation_changed` is thrown. The switch, already recorded, stays (forward-only). Regression: the test's `beforePublish` hook (a test seam in `EffectsActivationOptions`) disables the gate after the switch; the command refuses, the disabled bytes stand, nothing is left aside and no configuration is written. RED: the command published over the disable.
+3. **Output paths could strand the switched deployment** (`requireDistinctPaths`, `configsToWrite`). Fixed. `resolveOutputs` resolves each output through its existing parent's real path before anything changes and refuses (`effects_runner_configuration_path_refused`) a destination inside the gate tree, two spellings of one file, or the input configuration; writes go to the resolved paths. An existing output is read with `readRunnerConfig`, so a mode or owner the runner refuses is refused with the runner's own code before the fence. Regressions: a `/3` configuration in `witnesses/`, a verify-only path aliasing it through a symlinked directory, and a byte-matching verify-only configuration at mode `0644`, each refused with the fence and switch unset. RED: the in-gate path was accepted.
+
+**Impact check of the fixes.**
+
+- **Readers of `activation.json`** (`grep -rn "activation.json'\|'activation.json\|activation()" src`): `ExternalGate.activation`, `check` and `claim` (`execution/ownership.ts:127,139,235`) refuse during the rename window, fail closed; `claimLocationVisible` (`cutover-policy.ts:174`) would report the gate unavailable to a concurrent switch in that window, fail closed; `bindEarlierClaimLocation` (`cutover-bind.ts:41`) likewise; `requireDisabledGate` (`quiescence.ts:11`) refuses maintenance in that window; `designate.ts:198,523` work on a designated deployment's own new gate, not this one. None reads other files in the gate root, so the transient `.<uuid>.previous` file is not mistaken for anything (`ExternalGate.check` lists only `witnesses/`).
+- **Siblings of the publication rule** (`grep -rn "publishExclusive(\|readRunnerConfig(" src`): `designate.ts:522` publishes into a gate it has just created empty, so there is no predecessor to protect; not applicable. `dev/effects-migration.ts` replaces `app.json`, the dev state the setup process alone writes, with no operator disable to preserve; not applicable. `readRunnerConfig` callers (`retained-apply.ts:29`, `review/cutover.ts:79`, `runner-main.ts:34`, `dev/state.ts:276`, `dev/effects-migration.ts:51`) already read through it; the command's existing-output check now matches them.
+- **What moved.** Output resolution now runs right after reading the earlier configuration, before any database read; the predecessor check runs after the switch, immediately before publication; configurations are still written last.
+- **Set and cleared.** The aside file is created and removed within one publication. A crash inside that window leaves the gate without an activation and the predecessor in `.<uuid>.previous`; writers refuse the gate, and a rerun refuses (`effects_gate_volume_mismatch`) until the operator renames it back. Recorded as a limit, not automated. (Superseded in round 2: a rerun now finishes it.)
+
+### Review round 2 (`6f853580`, 2026-12-11)
+
+Three blocking findings, each checked at its cited lines; round 1's finding 1 stays accepted under Mitch's 2026-12-06 path-binding decision. RED first for each: the interrupted publication wasn't refused (the hook didn't exist and nothing was left aside), the dangling symlink failed after the switch with `EEXIST`, and the repointed alias was published to.
+
+1. **An interrupted publication couldn't resume.** The aside name is now deterministic, `.activation-<id of the /3 deployment>.previous` in the gate (`asidePath`). Preflight (`requireSameGateVolume` with `publicationResumable`) accepts the earlier activation, the `/3` one, or, once the switch is recorded, no activation with the exact predecessor aside; anything else, a disable included, is refused as `effects_gate_activation_changed`. `publishActivation` finishes from any of those: it removes a leftover aside once the `/3` activation is in place, moves a present predecessor aside (after removing an older aside of the same predecessor), checks the aside, and links the `/3` activation in. When something is written at the empty path meanwhile, the aside is kept and the writer's file stands. A database record was the alternative; the aside file is the durable record already, beside the activation it concerns, and needs no migration. Regression: a hook (`afterPredecessorAside`) stops publication after the rename; a rerun publishes and leaves the gate clean; in a second fixture a disable written into the empty path is refused on the rerun and stands.
+2. **A dangling symlink at an output passed preflight.** `configsToWrite` now uses `lstat` to see any entry at the path and reads every existing entry with `readRunnerConfig`, which refuses a symlink or other non-regular file (`private_manual_runner_configuration_required`). Regression: a dangling symlink at the verify-only output is refused with the fence, switch and gate unchanged.
+3. **Publication could follow a repointed gate alias.** `requireSameGateVolume` returns the gate's real path, and the witness check, the predecessor check and publication use it, never the configured spelling. Just before publishing, `requireGateUnmoved` refuses (`effects_gate_volume_mismatch`) if the configured gate no longer resolves to that path. Regression: a runner naming its gate through a symlinked parent, repointed at `beforePublish` to a full copy elsewhere; the command refuses and neither gate's activation changes.
+
+**The shared cause and other cases.** The rule: the enabled path decides from a preflight read and must not act later on a path or file that may have changed without checking it again. Every read-then-act step in `operations/effects-activation.ts` and `dev/effects-migration.ts`:
+
+- The earlier runner configuration: read once; the command acts only on that in-memory copy and never writes the file. Holds.
+- Output paths: resolved to real paths before the fence and written there; an entry appearing at one after preflight makes `publishExclusive` fail with `EEXIST` after the switch, and a rerun reads it with `readRunnerConfig` and continues if it is the same configuration or refuses it as a conflict. Recoverable; holds.
+- The recorded cutover: a concurrent fence makes this one's transaction fail with `cutover_conflict`, rolling back the deployment row. Holds.
+- The gate's activation and path: fixed by findings 1 and 3.
+- **The claim location (extra case, fixed).** Preflight compared the gate with the bound claim location only when one was bound. An earlier writer passing its gate after preflight binds it; the switch then checks that location, while publication used the runner's gate. `requireGateUnmoved` now also requires the bound location, if any, to be the published gate.
+- Witnesses only grow and are never rewritten, and the switch checks the writer claim itself. Holds.
+- **The dev state (extra case, hardened).** `migrateDevEffects` replaced `app.json` from a copy read before the command ran. Setup alone writes it, under the launcher's supervisor lock (`tooling/dev.cjs` `claimSupervisorLock`), so no second writer runs today; it now also re-reads the file just before replacing it and refuses `development_state_changed` if the bytes differ. No regression test: reaching it needs a second setup past the lock, and the function has no seam between its reads.
+
+**Impact check of the fixes.**
+
+- **Readers of the gate** (`grep -rn "activation.json'\|'activation.json\|activation()" src`, the same matches as round 1): `ExternalGate.activation`, `check` and `claim` (`execution/ownership.ts`), `claimLocationVisible` (`cutover-policy.ts`), `bindEarlierClaimLocation` (`cutover-bind.ts`) and `requireDisabledGate` (`quiescence.ts`) fail closed while the activation is aside, now possibly across a process stop until a rerun; none lists the gate root, so the named aside is never read as anything else (`ExternalGate.check` lists only `witnesses/`). `designate.ts` uses its own new gate. Backup's `requireDisabledGate` refuses such a gate, which is right: it is neither enabled nor disabled until the rerun finishes.
+- **Siblings of the output check** (`grep -rn "publishExclusive(\|readRunnerConfig(" src`): `designate.ts` publishes into a gate it just created empty; `retained-apply.ts`, `review/cutover.ts`, `runner-main.ts` and `dev/state.ts` read runner configurations through `readRunnerConfig`, which already uses `lstat`. Not applicable.
+- **Siblings of configured-spelling use** (`grep -n "earlier.gateRoot\|gateRoot" src/operations/effects-activation.ts`): `resolveOutputs` (already compares real paths), `requireSameGateVolume` (now returns the real path) and `requireGateUnmoved`; publication takes the real path. The runner configurations still carry the configured spelling, which the runners resolve themselves.
+- **Ordering.** Preflight now reads the aside too; the gate recheck runs after the switch and the test hook, immediately before publication; configurations are still written last.
+- **Set and cleared.** The aside is created by the rename in `publishActivation` and removed by the same call once the `/3` activation is linked, or by the next run once it finds the `/3` activation in place. It is kept when someone writes the empty path meanwhile, and removed by a later run that finds the predecessor back in place. The round 1 limit (manual repair after a crash in the window) no longer holds and is withdrawn.
+
+### Review round 3 (`ca9e2da1`, 2026-12-11)
+
+Six blocking findings. The loop wasn't converging case by case, so the coordinator decided, applying Mitch's runtime-guard bar (escapes block only on ordinary paths; rarer routes become Low known issues): fix 1, 2, 3, 5 and 6 by design, and defer 4.
+
+**Review bar from round 4: concurrent external changes to the filesystem during the command don't block; each becomes a Low known issue.**
+
+1. **A restored database could be switched while the original gate was published to.** Fixed by `requireRunnerDatabase` in `operations/effects-activation.ts`. Before any database read of the target it connects with the runner's and apply roles' URLs and tries the command's own advisory lock: advisory locks are per database, so finding it taken proves the same database, and a free one (another database, a restore included) is released and refused (`effects_runner_database_mismatch`; `effects_runner_database_unreachable` when a role can't connect). Nothing existing fit better: `history_identity` changes on restore but the runner and apply roles can't read it, and `pg_control_system()` needs privileges they lack. Regression: a runner configuration whose roles reach a second fixture's database, with the same deployment, target and gate, refused with nothing changed.
+2. **Overlapping invocations could delete the only resumable aside.** Fixed: `targetActivationLock` takes a session advisory lock keyed `bench-effects-activation:<target>` on a dedicated connection, with `pg_try_advisory_lock`, before the first database read, and holds it through publication; a second invocation refuses (`effects_activation_in_progress`) rather than waits, and a crash releases it with the session. Regression: a second invocation from inside the first's `beforePublish` is refused and the first activates.
+3. **A failed restore could discard the only predecessor.** Fixed by `publicationStep`, an exported function with one case per on-disk state of the activation and this cutover's aside (`next/absent` done, `next/predecessor` remove the aside, `predecessor/absent` move aside, `predecessor/predecessor` drop the duplicate aside, `absent/predecessor` link the `/3` activation once switched, anything else refuse). `publishActivation` takes one step at a time from a fresh read. No failure removes the aside: a failed link of the `/3` activation tries to link the predecessor back and keeps the aside either way; the aside goes only when the activation in place makes it redundant (`next/predecessor`, or `predecessor/predecessor` after a link back). A file moved aside that turns out to be an operator's change is linked back and its aside removed only once the path holds the same bytes. Preflight uses the same function. Regression: publication and the restore link both fail (injected through `publicationFiles`, a test seam); the predecessor stays aside with its bytes, no activation is in place, and a rerun finishes.
+4. **Deferred: an output parent replaced by a symlink mid-command.** A concurrent external change during a one-off operator command, out of the bar above. **Limit, to register as a Low known issue when this merges:** after preflight resolves an output's parent outside the gate, replacing that directory with a symlink into `witnesses/` before the configurations are written lets `publishExclusive` write a runner configuration into the witness journal, which the next writer refuses. Registered as #679, with `TODO(#679)` at the configuration write.
+5. **Outputs differing only in case could alias.** Fixed: `resolveOutputs` compares the two outputs, the input configuration and the gate tree after Unicode NFC normalisation and lower-casing. Regression: `Runner-Effects.json` and `runner-effects.json` in one directory refused before the fence.
+6. **The happy-path test didn't check the witnesses and claim location across activation.** Fixed in the test: it snapshots the bound `executor_target_claim` row and every witness's name and bytes before activation (asserting both exist) and compares them right after. It passed at once, as the code already kept them.
+
+RED: findings 1, 2, 3 and 5 failed first (each was not refused, and the case pair failed after the switch with `EEXIST`); finding 6 is the strengthened test, which passed.
+
+**Impact check of the fixes.**
+
+- **Other advisory locks** (`grep -rn "pg_try_advisory_lock\|hashtextextended" src`): 21 matches, each keyed on its own prefixed text (`bench-stock-writer:` in `execution/ownership.ts`, `bench-lot-claim/1:`, `bench-media-batch/1:`, `bench-intake-migrations`, the agents' supervisor, slot and credential keys, and others); none uses `bench-effects-activation:`, so only a 64-bit hash collision could make one block another, which would refuse rather than corrupt. The runner and apply roles' probe sessions take the key only in another database and end at once.
+- **Readers of the gate** (`grep -rn "activation.json'\|'activation.json\|activation()" src`): as rounds 1 and 2; publication now leaves `predecessor/predecessor` after a failed link of the `/3` activation that restored the predecessor, which writers accept as the earlier activation and the switch already fences, and `absent/predecessor` when the restore also failed, which they refuse, fail closed.
+- **Siblings of the output check** (`grep -rn "publishExclusive(\|readRunnerConfig(" src`): unchanged from round 2; `designate.ts` publishes into its own new gate with one name, so case aliasing can't arise.
+- **Siblings of the database check:** `retained-apply-main.ts` and `review/cutover.ts`'s bind read a runner configuration and act on the operational database without proving they match; they bind a claim location only, and a mismatch there makes the runner refuse (`claim_location_unbound`), so they aren't switched to another database's deployment. Not changed; noted.
+- **Ordering.** Reading the runner configuration, the output resolution and the lock come first; the database check runs under the lock, then the state snapshot (deployment, cutover, inventory, gate, outputs), the fence, the switch, the gate recheck, publication and the configurations, then the lock is released.
+- **Set and cleared.** The lock is set before the first database read and cleared in a `finally`, or by the session ending. The aside's lifecycle is the step table above.
+
+### Review round 4 (`fb685b4b`, 2026-12-11)
+
+Four blocking findings under the round-4 bar; the deferred output-parent race stays deferred (a Low known issue at merge). RED first: the two-database test refused with the wrong code (`earlier_runner_configuration_mismatch`, after the old target-keyed probe had passed), the scheduler and witness-directory tests weren't refused, and the strengthened rerun assertion passed, as the code already kept the bytes.
+
+1. **A second activation could make the wrong database pass the identity check.** The target lock alone named the same key in every database, so a probe reaching database A saw A's own activation's lock and passed an invocation running on B. `targetActivationLock` now also takes `bench-effects-activation-identity:<random uuid>` on the same session, and `requireRunnerDatabase` probes that key, which no other invocation can hold. Release takes both with `pg_advisory_unlock_all`. Regression: with A's target lock held by another session of A, an invocation on database B with A's runner configuration refuses (`effects_runner_database_mismatch`) and neither database gains a fence.
+2. **A malformed witness directory passed preflight.** The writer's check of the journal (a private gate, a private real `witnesses/` directory, private regular `<intent id>.json` files) is now `privateWitnesses` in `execution/ownership.ts`; `ExternalGate.check` uses it, and `requireGateWitnesses` in `cutover-bind.ts` calls it first, so the bind and the activation's preflight refuse what the writer would. Regressions: a symlinked `witnesses/`, a `0755` one, and a fresh gate with none, each refused as `effects_gate_volume_mismatch` with no fence.
+3. **The scheduler URL wasn't checked.** `requireRunnerDatabase` now probes `schedulerDatabaseUrl` too: the supported topology puts the scheduler in the application's database (`intake-server/README.md`, coherent archive). Regression: a configuration where only that URL reaches another database is refused before the fence.
+4. **The rerun assertion missed witness bytes.** The happy-path test now takes the byte-and-claim snapshot immediately before and after the rerun as well.
+
+**Other connections and paths the emitted configurations carry** (the fields of `ManualRunnerConfig`, `review/runner.ts`, and its `profile`):
+
+- `runnerDatabaseUrl`, `applyDatabaseUrl`, `schedulerDatabaseUrl`: probed against this database (findings 1 and 3).
+- `gateRoot`: resolved to the bound claim location, with its activation, witnesses and journal shape checked (rounds 1–4).
+- `deploymentId`, `profile.origin`, `profile.effectsCapability`: the `/3` values this command provisions, or the earlier ones it checked against the deployment row.
+- `profile.targetId` and `profile.contextId`: checked against the deployment row and the target's current context.
+- `mediaBlobRoot`: **not validated; listed.** It is copied unchanged from the configuration the earlier runner already runs with, and the runner's child opens it with `BlobStore.initialize` against the database's store identity before any media read (`execution/worker-main.ts`), so a wrong root refuses there. Checking it here would mean opening the store, whose initialisation can create it.
+- `profile.credential` and `profile.protectedOrigins`: **not validated; listed.** Copied unchanged; only a request to the inventory could test the credential, and the transport checks the protected origins on every send.
+
+**Impact check of the fixes.**
+
+- **Readers of the witness journal** (`grep -rn "witnesses'" src`): `ExternalGate.check` (now through `privateWitnesses`, the same checks in the same order after its activation check), `ExternalGate.witness` (writes, unchanged), `requireGateWitnesses` (bind and activation; now also refuses a malformed journal, a stricter refusal for the bind that matches what its writer would do), `operations/quiescence.ts` `requireDisabledGate` (maintenance; its own private-directory check, unchanged), and `designate.ts` (creates a new gate's empty journal). No reader was loosened.
+- **Siblings of the identity probe:** `retained-apply-main.ts` and the bind still don't probe; as noted in round 3, a mismatch there only leaves the runner refusing.
+- **Ordering.** The identity key is taken right after the target lock and before the probes; both are released together in the `finally`. `privateWitnesses` runs before any witness content is compared.
+- **Set and cleared.** The identity key lives exactly as long as the target lock's session hold; a crash releases both.
+
+Checks on the fix: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1808 of 1809; the one failure was `raw-output-capture.test.ts` "a partial line is counted when the turn is cancelled", outside this change, which passed 3 of 3 runs alone (a timing flake under load). The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, executor, and process effects-activation) passed 79 of 79.
+
+### Review round 5 (`8344d0a1`, 2026-12-11): redesign
+
+Six blocking findings. Counts by round were 3, 3, 6, 4, 6, so the loop was not converging.
+
+**The class.** Almost every finding shares one cause: the command made the irreversible switch and only afterwards found that a later write, or a check the `/3` writer makes, would fail. Each round fixed one such case. Instead, the order now makes the class impossible: everything that can fail on its own happens before the fence. Only the publication the command checked follows the switch.
+
+**The redesign** (the coordinator's direction; the decisions inside it are Claude's):
+
+1. **Configurations go to a provisioned directory.**
+   - `--stage-runner-config` and `--verify-runner-config` are gone. Both configurations go into one provisioned directory: by default the one holding the earlier runner's configuration, or `--config-dir`.
+   - They are named `runner-effects-3-<id>.json` and `runner-verify-<id>.json` after the `/3` deployment, so two targets never share a file.
+   - They are written first, before the fence, with `publishExclusive`. A file already there must equal the expected configuration.
+   - The directory must exist and lie outside every gate. Gates here are this runner's gate, every claim location registered for any target, and any directory holding an `activation.json` or `witnesses` entry, itself or above. That last rule covers another target's gate this database hasn't registered.
+   - If the fence then fails, the files are removed, since their deployment never exists. If writing the second file fails, the first is removed.
+   - The result names both paths. `migrateDevEffects` records them, and `readDevState` derives the expected names from the `/3` deployment id (`effectsRunnerConfigNames`, one place).
+2. **The gate passes the writer's own checks.**
+   - The configured gate spelling must pass the writer's root rule: a private directory, not a final symlink (`requireGateRoot` in `ownership.ts`, over the writer's `privatePath`).
+   - The gate must be writable for publication's rename and link (`effects_gate_not_writable`). Only the gate needs write access: the rename and link stay inside it. Requiring its parent writable as well would refuse a gate mounted at a volume root under a read-only parent, so the parent is not checked.
+   - The dev migration first checks that its state directory is writable (`development_state_unwritable`).
+3. **Preflight shares the writer's witness reconciliation.** The writer's witness-to-intent reconciliation is now `reconcileWitnesses` in `ownership.ts`, which `ExternalGate.check` calls. `requireGateWitnesses` keeps its own rule for which intents must have a witness, then runs the full reconciliation, so the bind and activation preflight refuse any journal the writer would.
+4. **Only a trusted bind names the gate.**
+   - The packaged command refuses an unbound target (`claim_location_unbound`) and never binds. A binding it made could name a copy while the earlier writer drains elsewhere.
+   - The trusted bind (`bindEarlierClaimLocation`) now also accepts a deployment whose target has no retained deployment, with the same checks and the operator's exit confirmation. Before, only a writer's first apply bound such a target.
+   - `migrateDevEffects` binds a fresh state's gate that way: setup created it and the runner is stopped.
+   - `switchEffectsDeployment` takes the gate the caller will publish to (`claimRoot`) and refuses `claim_location_changed` under the target lock, before recording the switch or any retirement.
+5. **The order.** Lock, then the database probe, then the checks, then the configurations, then the fence, then the switch, then publication.
+
+**Per finding:**
+
+| Finding | Closed by |
+| --- | --- |
+| 1. A foreign or partial witness passed preflight | 3 |
+| 2. A symlink gate spelling passed | 2 |
+| 3. A binding arriving before the switch was caught only after commit | 4 |
+| 4. An output in another target's gate | 1 |
+| 5. A read-only destination found after the switch | 1, plus 2 for the gate and dev-state halves |
+| 6. Two targets' outputs colliding | 1 |
+
+The output-parent repoint race stays deferred, as before: a Low known issue at merge.
+
+**Limit (packaged).** A packaged target whose earlier deployment is from after migration 0065 and has never applied has no binding. `upgradeRetainedApply` binds only retained deployments, so such a target has no packaged bind command, and the activation refuses it until its writer's first apply binds the gate. The function supports the bind; exposing it to operators belongs with task 11's packaged sequence.
+
+**Tests.**
+
+- RED-first wasn't practical: the output arguments were removed, so the new tests can't run against the old interface.
+- Negative controls instead, each run against its regression and restored from a backup afterwards:
+  - The in-transaction claim check, the full reconciliation in `requireGateWitnesses`, the gate-root rule and the unbound refusal each made their regression fail.
+  - Removing the registered-gate comparison alone did not fail its test. The ancestor `activation.json` and `witnesses` scan also catches those directories, so the two rules cover each other.
+- Obsolete and replaced:
+  - "output destinations inside the gate or aliasing each other" became "a configuration directory inside a gate, or one that looks like a gate", which covers the gate, `witnesses/`, an unregistered gate, a missing directory and a symlinked alias.
+  - "a dangling symlink at an output destination" became the rerun test of an already written configuration that the runner refuses (loose mode, then a dangling symlink).
+  - "output names differing only in case" is gone, since the names are derived.
+- Changed:
+  - The blocked-switch test binds first and expects the configurations to be written before the fence.
+  - The disable and interrupted-publication tests no longer expect the configurations to be absent.
+  - The fresh-gate witness test binds before removing `witnesses/`.
+  - The happy path checks the derived paths.
+  - The process test uses the paths the result returns.
+- New:
+  - read-only configuration directory refused before the fence;
+  - symlinked gate spelling refused;
+  - foreign witness refused;
+  - unbound packaged target refused, then activated after the trusted bind;
+  - claim location changed between the checks and the switch, refused inside the switch with no switch or retirement recorded.
+
+**Impact check.**
+
+- **Callers of the changed seams.** Searched with `grep -rn "requireGateWitnesses(\|privateWitnesses(\|reconcileWitnesses(\|switchManualEffectsDeployment(\|switchEffectsDeployment(\|bindManualClaimLocation(\|bindEarlierClaimLocation(\|requireGateRoot(" src`:
+  - `retained-apply.ts:38` and `dev/retained-grants.ts:36` call the bind only for retained deployments, so widening it changes nothing for them.
+  - `dev/effects-migration.ts` is the new bind caller.
+  - `cutover-bind.ts:61` is the bind's witness check, now with full reconciliation. That is stricter, but only to what its writer already requires.
+  - `ownership.ts:236` is `ExternalGate.check`. Its logic is unchanged: the loop moved into `reconcileWitnesses`.
+  - `review/cutover.ts:71` passes `claimRoot` through.
+  - `effects-activation.ts` is the only caller passing it.
+- **Readers.** `readDevState` reads the derived names. The CLI's removed flags appear nowhere else; `package.json` keeps the script.
+- **Ordering.** The configurations moved before the fence. The fence's failure and the second write's failure remove what this invocation wrote. A rerun after a blocked switch reuses the recorded deployment, so it finds the same files.
+- **Set and cleared.** The command never sets a claim location. Configuration files are cleared only by the invocation that wrote them, before its fence exists.
+- **Events between calls.**
+  - Between the writes and the fence: another invocation (refused by the lock), or the operator removing a file (a rerun writes it again).
+  - Between the fence and the switch: a binding change, which the immutable table prevents and the switch would refuse anyway.
+  - Between the switch and publication: an operator's disable (stands), or a gate repoint (refused before publishing).
+  - A gate made read-only after the checks is a concurrent external change, under the round 4 bar.
+
+Checks on the redesign: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1809 of 1809. The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 83 of 83.
+
+### Review round 6 (`1895fdde`, 2026-12-11)
+
+Six blocking findings, sorted under Mitch's runtime-guard review bar: guard escapes block only on ordinary paths, and rarer routes become Low known issues. Four are fixed and two deferred.
+
+**Review bar for round 7 (final):** only ordinary operator paths block. Rare storage, restore-copy and concurrent-external-change routes become Low known issues.
+
+**Fixed:**
+
+1. **An earlier writer could invalidate the witness check before the switch.** A writer draining after the checks could stop mid-witness, be reaped and release its claim, and the switch would then commit. Now `switchEffectsDeployment`, given the caller's `claimRoot`, reconciles that gate's journal again with `reconcileWitnesses`. This runs under the target lock, after the dispatch and host-claim checks and before any retirement or switch is written, and refuses with `claim_location_witnesses_refused`. Regression: a partial witness written between the checks and the switch is refused, with the fence kept and no switch or retirement recorded.
+3. **The dev migration could write an `app.json` its own reader rejects.** With `retained/` symlinked to another volume, the command returns resolved paths, which the reader refuses. The migration now stores the state's own `retained/<name>` spellings, after checking each resolves to the file the command wrote (`development_state_paths_changed` otherwise). It then validates the proposed state with the reader's own checks (`parseDevState`, split out of `readDevState`) before replacing `app.json`. Regression: a dev state whose `retained/` was moved to another volume and symlinked migrates, its reader accepts the result, and a rerun reports `current`.
+4. **Configurations the command writes skipped the runner's size check.** A compact earlier config near 16 KiB exceeds the limit once `verifyOnly` is added. Both exact serialisations now pass `parseRunnerConfig` (split out of `readRunnerConfig`: the reader's byte limit and parse checks) before either is written (`effects_runner_configuration_invalid`). Regression: an earlier config 10 bytes under the limit, whose verify-only config is over it, is refused before anything is written, with no fence.
+6. **The gate-directory regression didn't prove its claim.** That test now snapshots the other gate's root and `witnesses/` before and after each refused invocation.
+
+**Deferred** (Low known issues to register at merge, with the output-parent race above):
+
+- **#2: the dev migration can bind a claim in the wrong database.** If the pool reaches a restored copy of a fresh, unbound dev database, the migration binds the copy's claim before the command's database identity check refuses. This needs a restored copy and a mispointed pool. Fix: move the dev-only bind behind the shared database and deployment checks, under the activation lock. Registered as #680, related to #626.
+- **#5: gate writability doesn't prove hard links.** On a filesystem that renames but refuses hard links, publication moves the predecessor aside after the switch and can neither link the `/3` activation nor restore the predecessor. This depends on the storage. Fix: prove the exclusive link with scratch names in the gate before the fence. Registered as #681.
+
+**RED.**
+- The partial-witness test and the 16 KiB test failed with "the activation was not refused".
+- The symlinked-retained test failed with `invalid_dev_paths` from the reader after the migration had switched the target.
+- The strengthened gate-directory test passed, as the code already wrote nothing there.
+- An earlier version of the symlinked test built the state from realpath'd paths, which the reader never accepts. It also left its fixture undisposed when setup failed, so the test file hung until its time limit. The helper now disposes the fixture when its own setup fails.
+
+**Impact check.**
+
+- **`parseRunnerConfig`** is a split of `readRunnerConfig` with the same checks in the same order. Every caller of `readRunnerConfig` (`grep -rn "readRunnerConfig(" src`: the runner, the dev state, the bind wrapper, the upgrade step and the activation) is unaffected. The activation is its only direct caller.
+- **`parseDevState`** is a split of `readDevState`, which keeps its root and file checks. The migration is its only direct caller.
+- **The switch's reconciliation** runs only when `claimRoot` is given, and only the activation passes it. Callers searched with `grep -rn "switchManualEffectsDeployment(\|switchEffectsDeployment(" src`: `review/cutover.ts:71` (passes it through) and `operations/effects-activation.ts` (passes it).
+  - It runs under the target lock, which the writer doesn't take, so a writer could still write between it and the commit. That is the concurrent route the round 7 bar treats as Low. A writer holding the host claim already blocks the switch.
+- **Ordering.**
+  - The output validation runs before the first write and so before the fence.
+  - The dev state checks run after the switch, as before, since the `/3` deployment id names the files. A state the reader refuses leaves `app.json` as it was, and a rerun finds the recorded deployment.
+- **Set and cleared.** No new stored state.
+
+Checks on the fixes: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 86 of 86. The fast intake suite passed 1807 of 1810. The failures were in `tests/agent-child-lifecycle.test.ts`, which imports only `agents/` and `research/` code that this branch doesn't change: two failed in the suite, and one different test failed in each of two runs of that file alone. Four distinct child-process timing tests failed across the three runs.
+
+### Review round 7 (`aee5d86c`, 2026-12-11)
+
+Three blocking findings, all on ordinary operator paths, all fixed.
+
+1. **A same-database login copied into another role's field passed.** The advisory-lock probe proves only the database. Each login must now also hold its purpose's runtime grants, checked on the probe's own session before anything is written (`effects_runner_role_mismatch`).
+   - The lists (`RUNTIME_GRANTS` in `effects-activation.ts`) come from the provisioning grants: `review/grants.ts`'s `grantManual`, over `execution/grants.ts`'s `grantExecutor` and `operations/grants.ts`'s `grantProjection`.
+   - The runner needs UPDATE on `manual_dispatch.state` and `safe_code`, `outbox.acked_at` and `ui_stream.head`, INSERT on `ui_event`, and SELECT on the cutover tables and `executor_supported_intent`.
+   - Apply needs INSERT on the stock, attachment and supported journals, `executor_supported_conflict` and `executor_target_claim`, UPDATE on `target.revision`, `executor_run.id` and `executor_guard.active_run`, and SELECT on the cutover tables.
+   - The scheduler needs USAGE and CREATE on its DBOS `dbos` schema, or CREATE on the database before its first start creates it.
+   - A table the database doesn't have yet is skipped. Each list holds a privilege the other roles lack.
+   - Regression: four same-database swaps (apply as runner, runner as apply, runner as scheduler, scheduler as apply) are each refused, with no fence and no configuration written.
+2. **A read-only `witnesses/` passed.** The gate and its `witnesses/` must now both be writable and searchable before the fence (`effects_gate_not_writable`). The writer creates `writer/` in the gate and writes each witness before its send. Regression: `witnesses/` at `0500` is refused with no fence, which holds when the tests run as non-root.
+3. **The wrong-volume regression didn't prove the rejected gates were untouched.** It now snapshots each rejected gate's entries and file bytes immediately before and after its own invocation, while that gate is in place: the copy elsewhere, and the other volume at the bound path.
+
+**Other permissions the switched writer or verify-only runner need at start or first write:**
+
+- **Database:** the runner, apply and scheduler logins' grants are checked as above. The verify-only runner uses the same logins. The SELECTs the earlier runner already exercises on every dispatch are not listed one by one; the earlier runner running at all shows them.
+- **Gate:** checked. The root is a private directory owned by this process's user, not a final symlink. The activation is private. Every witness is a private file owned by this user. The gate and `witnesses/` are writable and searchable.
+  - The writer and the runner's config reader require files owned by their own user (`privatePath`, `readRunnerConfig`). The command therefore runs as the runners' user, or the ownership checks refuse it before the fence.
+  - The configurations it writes are `0600` and owned by that user, so the runners can read them.
+- **Configuration directory:** writing first proves it.
+- **Media blob root:** not checked; listed. It is copied unchanged from the configuration the earlier runner runs with, and `BlobStore.initialize` refuses a wrong root at the first media read.
+- **Credential and protected origins:** not checked; listed, as in round 4.
+
+**RED.** The role-swap and `0500` tests failed with "the activation was not refused". The strengthened wrong-volume test passed, as the code already left both gates alone.
+
+**Impact check.**
+
+- **What changed.** Only `operations/effects-activation.ts` changed among the shared modules; no shared execution, review or dev code changed.
+  - `requireRunnerDatabase` now runs a grant query on each probe session, after the identity probe.
+  - The gate writability check now covers `witnesses/` and needs search as well as write.
+- **Siblings.** Searched with `grep -rn "requireRunnerDatabase\|effects_gate_not_writable" src`: both are used only in this module.
+- **Ordering.** The grant check runs before the database reads that plan the activation. The writability check runs before the configurations are written, so both precede the fence.
+- **Set and cleared.** No new state.
+- **Events between calls.** A grant revoked or a permission changed after the checks is a concurrent external change, Low under the round 7 bar.
+
+Checks on the fixes: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files passed 88 of 88: pg effects-activation and dev-effects-migration (31), and pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation (57). The fast suite wasn't rerun: no shared code changed, only the activation module, its test and docs.
+
+### Review round 8 (`63bdd1ad`, 2026-12-11)
+
+Two blocking findings, both fixed.
+
+1. **The role preflight missed the attachment effect and verification inserts.** The cause was the class, not the case: the preflight's list was a hand-made copy of the provisioning grants. Now one source serves both.
+   - `grantExecutor`, `grantProjection` and `grantManual` are now data: `executorGrantPlan`, `projectionGrantPlan` and `manualGrantPlan`. Each returns its list of GRANT statements, with the same relation guards, and `applyGrantPlan` (`db/grant-plan.ts`) applies them.
+   - The preflight's `RUNTIME_PRIVILEGES` is `requiredPrivileges(manualGrantPlan('runner' | 'apply'))`, checked with `has_table_privilege`, `has_column_privilege`, `has_sequence_privilege` and `has_schema_privilege`. A statement provisioning skips, because a migration hasn't created its relation, is skipped here too.
+   - "A privilege only this role holds" follows from the plans: the runner's UPDATE on `manual_dispatch`, apply's journal inserts.
+   - The scheduler has no grant function. A packaged scheduler is provisioned outside the code, so its check stays DBOS's own requirement.
+   - Regressions:
+     - An apply login missing only INSERT on `executor_attachment_effect` is refused before any configuration or fence.
+     - The preflight list equals what the catalog shows provisioning granted the fixture's runner and apply roles, and each list holds a privilege the other lacks.
+2. **The disabled-command test missed in-place witness changes.** `activationState` now records each witness's bytes, not only its name, so every test using it, the disabled one included, sees an in-place rewrite. The dev tests' database snapshot now includes `executor_target_claim`, so the disabled dev test would catch a bind moved ahead of the guard.
+
+**RED.** The revoke test failed with "the activation was not refused" while the preflight still used the hand-written list. The equality and snapshot tests passed: they guard the design.
+
+**Impact check: what the grant functions grant must not change.**
+
+- **Callers.** Searched with `grep -rn "grantManual(\|grantExecutor(\|grantProjection(" src tests`:
+  - `src/processing/grants.ts:151`;
+  - `src/operations/deployment-provision.ts:27`;
+  - `src/operations/retained-apply.ts:15,16`;
+  - `src/review/grants.ts` (now through the plans);
+  - `src/dev/readonly-setup.ts:45,52`;
+  - `src/dev/setup.ts:77,180,188`;
+  - `tests/support/manual.ts:232`;
+  - `tests/support/dev-legacy.ts:28`;
+  - `tests/support/question-figures.ts:135`;
+  - `tests/qualification/media-load.ts:62`;
+  - `tests/process/figure-renders.test.ts:357`;
+  - and the pg tests media-busy-decoder, media-renditions, dev-retained-grants, executor, media-backfill, evidence-observations, header-work, media-image-selection, header-stage-counts, designation and media.
+  - Every caller keeps the same signature and the same role validation (`invalid_runtime_role`).
+- **Parity, checked directly.** A temporary pg test, run once and not committed, granted two fresh roles in one migrated database with media tables. One role got the functions as they were at `63bdd1ad`, the other the plan-based functions. The test compared their catalog grants (`aclexplode` over tables, sequences, columns and the schema) for `grantManual` api, runner and apply, `grantExecutor` approval, apply and delivery, and `grantProjection`. All seven were identical.
+- **Ordering.** Statements are applied one by one instead of in a few multi-statement queries. Grants commute, and each relation guard is checked just before its statement, as the functions checked theirs.
+
+Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1809 of 1809. The covering files (pg effects-activation and dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) and the grant callers' pg tests (designation, header-work, header-stage-counts, evidence-observations, media, media-renditions, media-busy-decoder, media-backfill and media-image-selection) passed 152 of 177 with none failing. The other 25 are media tests skipped without the decoder image; their grant calls go through `grantProjection`, which the parity check covered.
+
+### Review round 9 (`63210908`, 2026-12-11)
+
+Two blocking findings and one non-blocking finding, all fixed.
+
+1. **A rotated scheduler login with schema grants but no table grants passed.** Once the `dbos` schema exists, the scheduler login now needs what the pinned DBOS (5.4.0) grants a non-owner role in `getDbosSchemaPermissionsSql`: USAGE on the schema; SELECT, INSERT, UPDATE and DELETE on every table; SELECT on every view; USAGE on every sequence; and EXECUTE on every function. Every start updates `workflow_status`.
+   - CREATE on the schema is no longer required. A non-owner given DBOS's own grants doesn't hold it, so the earlier check would have refused a correctly rotated role.
+   - Before the first start, CREATE on the database is still required, as a separate case.
+   - Regression: a scheduler login with USAGE and CREATE on `dbos` but no table grants is refused with `effects_runner_role_mismatch`, with no fence and no configuration written.
+2. **A maintenance login in a runtime field passed.** `runtimeIdentity` now reads each runtime login's `current_user` on its probe session and refuses it with `effects_runner_role_refused` when any of these holds:
+   - it isn't named as provisioning names runtime roles (`RUNTIME_ROLE`, exported from `db/grant-plan.ts`, the pattern `applyGrantPlan` enforces);
+   - it is a superuser, can create roles or databases, or bypasses row security;
+   - it is a member of the owner of the database, the public schema or any public relation.
+   - The runner and apply logins must also differ.
+   - Nothing records which role is provisioned for which field. The role grants themselves identify the field, together with the name pattern, the absence of elevated authority and distinct identities.
+   - Regression: the fixture's owner URL in each of the three runtime fields is refused, with no fence and no configuration written.
+3. **The documented command wasn't reachable from the workspace root.** Root `package.json` now delegates `apply:activate-effects`, as it does `apply:designate`. The disabled regression now runs the public command (`pnpm --silent apply:activate-effects` from the workspace root) and checks its one JSON refusal line.
+
+**Found while fixing.**
+
+- The scheduler query first named the schema as a `'dbos'::regnamespace` literal. Postgres resolves that when it plans the query, so the query failed on a database where the schema doesn't exist yet, even though that branch never runs. Every fixture without a real scheduler start was then refused as unreachable. It uses `to_regnamespace('dbos')` now.
+- `AND` doesn't order its operands, so `has_sequence_privilege` ran on tables. A `CASE` now limits it to sequences.
+- Both were checked by running the query against a scratch `dbos` schema holding a table, a view, a sequence and a function: true for its owner, false for a login with only schema USAGE.
+- The root delegate first ran the inner `pnpm --filter` without `--silent`, so pnpm echoed the command line, arguments included, and the disabled test's "no path in the output" assertion failed. The delegate passes `--silent` now.
+
+**RED.**
+- The disabled test failed with no JSON line, because there was no root delegate.
+- The maintenance-login and scheduler tests failed with "the activation was not refused".
+
+**Impact check.**
+
+- **What changed.** Only `operations/effects-activation.ts`, the exported `RUNTIME_ROLE` constant in `db/grant-plan.ts` (no behaviour change) and the root `package.json` changed. No shared runtime code changed.
+- **Readers of the scheduler check.** Searched with `grep -rn "holdsRuntimeGrants\|runtimeIdentity\|RUNTIME_ROLE" src`: `RUNTIME_ROLE` is used in `applyGrantPlan` and the activation; the other two only in the activation.
+- **Siblings.** Every fixture and dev role is created `intake_<uuid>` with `NOSUPERUSER NOCREATEDB NOCREATEROLE` (`tests/support/manual.ts`, `dev/setup.ts`), so none is refused.
+- **Ordering.** Identity runs on each probe session after the database probe and before the grant check. The runner and apply comparison follows all three probes. All of it precedes every read that plans the activation, and therefore the configurations and the fence.
+- **Set and cleared.** No new state.
+
+Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files (pg effects-activation and dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 92 of 92. The fast suite wasn't rerun: the only shared-code change exports an existing constant.
+
+### Review round 10 (`a9467747`, 2026-12-11)
+
+**Stopping decision (Claude's, relayed by the coordinator).** Preflight completeness against operator misconfiguration is open-ended. After this round, one confirmation round is scoped to these fixes. Any further preflight gap becomes a Low known issue: task 11 runs the real command end to end, which is where the remaining provisioning shapes meet the real runtime.
+
+**Fixed:**
+
+1. **An empty or half-migrated `dbos` schema passed.** If DBOS 5.4.0 finds no version table (`dbos.dbos_migrations`, read by `getCurrentSysDBVersion` in `sysdb_migrations/migration_runner.js`), it migrates the schema from the start and creates its tables. With the schema present but that table missing, the scheduler login now needs CREATE on the schema. Regression: an empty precreated `dbos` schema with a USAGE-only scheduler login is refused before the fence.
+3. **The blocked-switch test didn't establish that the configurations precede the fence.** A test-only `beforeFence` hook now runs once the configurations are written, just before the fence. The test reads both there through the runner's own reader and sees no cutover row, then checks they remain after the blocked switch.
+4. **The dual-failure test didn't prove the restore was tried.** Publication and restore now have separate fault spies. The test asserts publication is tried first, on `activation.json`, and then the restore links the deployment's aside back to `activation.json`. It passed on the existing code: it proves the behaviour rather than finding a defect.
+
+**Deferred** (a Low known issue to register at merge, with the others above):
+
+- **#2: a runtime login whose role or connection `search_path` omits `public`.** Preflight looks relations up as `public.*`, but the runners use unqualified names, so such a login passes and then fails at the first unqualified query. The fix is to check on the probe sessions that unqualified runtime names resolve to the `public` relations, or to set the search path explicitly in both. Registered as #682.
+- **A `dbos` schema whose version table is behind the pinned DBOS.** DBOS would run the remaining migrations, which may need CREATE. Preflight doesn't compare the version with the required migration count. This falls under the stopping decision above.
+
+**RED.** The blocked-switch test failed because the hook never ran (`atFence` undefined). The empty-schema test failed with "the activation was not refused".
+
+**Impact check.**
+
+- **Code changed.** Only `operations/effects-activation.ts`, in two places:
+  - one more clause in the scheduler's existing-schema branch;
+  - a test-only hook, called once per invocation between the configuration writes and the fence and absent in production.
+- **Siblings.** Searched with `grep -rn "beforeFence\|dbos_migrations" src`: the hook is used only in the module, and the table name only in the scheduler check.
+- **Ordering.** The configuration writes and the fence keep their order; the hook sits between them. The scheduler check still runs on the probe session, before any write.
+
+Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files passed 93 of 93. The fast suite wasn't rerun: no shared code changed.
+
+### Test placement after #652
+
+`main` now places intake tests by kind, tier and area (#652). Merging it moved this task's three test files, classified by `intake-server/TESTING.md`'s rules:
+
+| Was | Now | Why |
+| --- | --- | --- |
+| `tests/pg/effects-activation.test.ts` | `tests/functional/pg/operations/effects-activation.test.ts` | It drives the HTTP app through the cutover helpers and runs the `apply:activate-effects` main program; it covers `src/operations` |
+| `tests/pg/dev-effects-migration.test.ts` | `tests/functional/pg/dev/dev-effects-migration.test.ts` | It drives the HTTP app through the same helpers; it covers `src/dev` |
+| `tests/process/effects-activation.test.ts` | `tests/system/process/operations/effects-activation.test.ts` | It starts real runner processes, as its sibling `system/process/execution/effects-cutover.test.ts` does |
+
+Earlier review rounds above name the files by their paths at the time. The disabled-command test now finds the workspace root through `tests/support/paths.ts`'s `PACKAGE_ROOT` instead of counting its own depth.
+
+### RED (16.2)
+
+All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).
+
+### Open items
+
+- #626: a retained deployment whose writer stopped before an unsent create's witness can never bind its gate or switch (16.1).
+- #679 (Low): a configuration directory replaced by a symlink mid-command can redirect a runner configuration into a gate's `witnesses/` (round 3).
+- #680 (Low): the dev migration can bind a claim location in a restored copy of a fresh dev database, through a mispointed pool, before the identity check (round 6).
+- #681 (Low): a gate on a filesystem that refuses hard links is left without an activation after the switch (round 6).
+- #682 (Low): a runtime login whose `search_path` omits `public` passes preflight and fails the runners' unqualified queries (round 10).
+- #683 (Low): a scheduler login with USAGE and CREATE on an empty precreated `dbos` schema but no CREATE on the database passes preflight; DBOS 5.4.0's first migration, `CREATE SCHEMA IF NOT EXISTS "dbos"`, needs CREATE on the database even when the schema exists (round 11, deferred under round 10's stopping decision).
+
+Each `TODO(#n)` sits at its one code site: #679, #681, #682 and #683 in `operations/effects-activation.ts`, #680 in `dev/effects-migration.ts`. The command ships disabled until task 11, so none is reachable yet.
 
 ## Task 8 (PR-H): the brief on the session page
 
@@ -560,7 +971,7 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 
 ### Departures
 
-- **2026-11-27, task 10:** the server tool tests (`tests/pg/image-tools.test.ts`) were written after the handlers, not before; a negative control (the Images-only check removed from `preview_images`) made them fail. The relay, media selection and frontend tests failed first.
+- **2026-11-27, task 10:** the server tool tests (`tests/functional/pg/agents/image-tools.test.ts`) were written after the handlers, not before; a negative control (the Images-only check removed from `preview_images`) made them fail. The relay, media selection and frontend tests failed first.
 - **2026-11-27, task 10:** the worktree was installed with `pnpm install --frozen-lockfile --offline`, as in task 2, because contracts changed; the lockfile is unchanged.
 - **2026-11-27, task 10:** the fixes for the first review round (an image returned after its photo was removed, a photo moved out of the lot, a second recipe on a page left unchecked, confirmation against the review's own media revision, drafts and unresolved requests kept per lot) were written before their regressions; each regression fails on the earlier code.
 - **2026-11-27, task 10:** the relay stages the image tools' replies on the `shared-vm-agent/3` tool-worker route the coordinator has today; the packaged `/4` worker and the dispatcher in the coordinator are task 11's, as the task says. (Now task 14's, delivered by PR-G2a, #510.)
@@ -643,7 +1054,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 **Non-goals.** The grouped claim, routing, release and requeue (PR-I1); Match pagination; PR-G2's live requalification; live push of session activity (BI-028).
 **Blocking bar.** A defect an operator reaches in normal use of a batch with lot groups: a row, fold, link, count or drawer that shows, opens or answers the wrong session or lot, or loses an answer. Fixture-only paths and rare paging or ordering races are recorded, not fixed in the loop.
 
-**Not converging (rounds 3 to 5).** Each round found one more place where a row, fold, link or drawer pointed at something its page or state didn't show: round 3 the folded attempts' anchor links, round 4 a legacy record holding a slot and the first-start window, round 5 the drawer's questions from other lots, a legacy folded attempt's link and the step card's count. The shared rule: everything the list or the Processing read points at is on the page it points to, and a group's drawer shows every lot of its live attempt. `assertPagesShowRows` (`tests/pg/lot-groups.test.ts`) now states the whole server side of that rule and runs in five group scenarios: a row's job opens its session, naming the same lots in the same states, a folded attempt with a session is on its lot's page and one without is on none, and each step card's `earlier_sessions` matches its page. The drawer's side became attempt scoping in round 6 (below).
+**Not converging (rounds 3 to 5).** Each round found one more place where a row, fold, link or drawer pointed at something its page or state didn't show: round 3 the folded attempts' anchor links, round 4 a legacy record holding a slot and the first-start window, round 5 the drawer's questions from other lots, a legacy folded attempt's link and the step card's count. The shared rule: everything the list or the Processing read points at is on the page it points to, and a group's drawer shows every lot of its live attempt. `assertPagesShowRows` (`tests/functional/pg/processing/lot-groups.test.ts`) now states the whole server side of that rule and runs in five group scenarios: a row's job opens its session, naming the same lots in the same states, a folded attempt with a session is on its lot's page and one without is on none, and each step card's `earlier_sessions` matches its page. The drawer's side became attempt scoping in round 6 (below).
 
 **Round 5 (Codex, on 8e07a1ea), fixed.**
 - (Important) The group drawer asked only the row's lot's questions. It now takes every lot sharing the live attempt; the closed and Answered groups follow the same helper, found by the impact check.
@@ -745,7 +1156,7 @@ Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt fo
 
 ### Open items
 
-- `App.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
+- `App.feature.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
 - #454: a lot whose queue entry is cancelled before another claim leaves the Processing read, and with it its earlier sessions' answered questions from the session views' Answered folds.
 - #452: the header summary and the activity popover count only claimed work.
 - #449: `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.
@@ -903,7 +1314,7 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 
 - **Fixed — the scheduler refused every `/4` command.** `ProcessingCommandV5` listed no `/4`, so `executeSessionCommand` rejected the commands normal queueing seals; the process tests called `runSessionTurn` directly and missed it. `/4` is added and the contract artifacts regenerated. Test: a normally queued `/4` command runs through `executeSessionCommand` (red with `invalid_contract` before). The admission sweep (`git grep shared-vm-agent/3` in `contracts/src`, `intake-server/src`, `frontend/src`, `tooling`) found no other list missing `/4`: the `/6` input profiles leave it out by design, since `/4` seals only `/7`.
 - **Fixed — a cancellation committed before the send could still be sent.** For a lead turn, which Match doesn't gate, a cancel committing after the child was recorded and before the watcher's poll was sent. (A lot turn was already refused, as Match's gate checks its lineage.)
-- **Design change, not another patch.** Rounds 1 and 2 found the same class: a decision taken earlier (at claim, or by the watcher) and acted on at the send. The rule now: the send gate works the whole send decision out again from a fresh read, under locks held until the frame has gone. `requireTurnOwned` (`agents/session/slots.ts`) checks the supervisor fence and locks the job, attempt and slot rows for share in cancellation's order; then the lots' Match rows are taken `NOWAIT` and Match's gate is checked. A sequence test (`tests/pg/send-gate-sequence.test.ts`) injects every combination of none, cancel, Match hold and a Match writer holding the row at both gaps (before the child is recorded, and between that and the send), for a lot turn and for the lead, and checks the invariant: a command is sent only when nothing landed, a cancellation leaves the attempt cancelled, a hold or held row puts the turn back unsent.
+- **Design change, not another patch.** Rounds 1 and 2 found the same class: a decision taken earlier (at claim, or by the watcher) and acted on at the send. The rule now: the send gate works the whole send decision out again from a fresh read, under locks held until the frame has gone. `requireTurnOwned` (`agents/session/slots.ts`) checks the supervisor fence and locks the job, attempt and slot rows for share in cancellation's order; then the lots' Match rows are taken `NOWAIT` and Match's gate is checked. A sequence test (`tests/integration/pg/agents/send-gate-sequence.test.ts`) injects every combination of none, cancel, Match hold and a Match writer holding the row at both gaps (before the child is recorded, and between that and the send), for a lot turn and for the lead, and checks the invariant: a command is sent only when nothing landed, a cancellation leaves the attempt cancelled, a hold or held row puts the turn back unsent.
 - **Registered:** the release tests' gaps (two turns on one relay, a suppressed acknowledgement, a write that fails after staging) join #499.
 
 ### PR-G2a pre-review impact check (round 3)

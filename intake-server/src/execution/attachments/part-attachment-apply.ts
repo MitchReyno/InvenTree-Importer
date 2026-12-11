@@ -169,7 +169,8 @@ export async function settleMissingParent(
     parent.read,
     recovery,
   )
-  if (!read || !recordGone(read.status, read.bytes)) {
+  const model = parent.specification.kind === 'get_part' ? 'Part' : 'StockItem'
+  if (!read || !recordGone(read.status, read.bytes, model)) {
     return
   }
   await recordSupportedConflict(

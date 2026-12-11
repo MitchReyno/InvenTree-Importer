@@ -12,6 +12,7 @@ from changes_code import changes_code
 from comment_changes import may_be_comment_only
 
 CI = Path(__file__).resolve().parents[1] / "workflows" / "ci.yml"
+CLOSING = CI.with_name("closing-references.yml")
 
 
 class ChangesCodeTests(unittest.TestCase):
@@ -126,27 +127,53 @@ class EventOutputTests(unittest.TestCase):
 
 
 class WorkflowStepTests(unittest.TestCase):
-    def test_changed_paths_checks_closing_references_on_every_body_edit(self):
+    def test_only_the_closing_reference_check_reruns_on_a_body_edit(self):
+        """ci.yml ignores title and body edits; closing-references.yml checks them."""
         ci = CI.read_text(encoding="utf-8")
-        types = re.search(r"^  pull_request:\n    types: \[(.*)\]$", ci, re.MULTILINE)
-        self.assertIsNotNone(types)
         self.assertEqual(
-            {name.strip() for name in types.group(1).split(",")},
+            pull_request_types(ci), {"opened", "synchronize", "reopened"}
+        )
+        self.assertNotIn("closing-references.cjs", ci)
+        self.assertNotIn("changes_code.py", ci)
+
+        workflow = CLOSING.read_text(encoding="utf-8")
+        self.assertEqual(
+            pull_request_types(workflow),
             {"opened", "synchronize", "reopened", "edited"},
         )
-        job = ci.split("\n  changes:\n", 1)[1].split("\n  test:\n", 1)[0]
-        self.assertIn("    name: Changed paths\n", job)
-        self.assertIn("      pull-requests: read\n", job)
-        self.assertIn("      issues: read\n", job)
-        classify = job.index("run: python3 .github/scripts/changes_code.py")
-        check = job.index("run: node tooling/known-issues/closing-references.cjs")
+        self.assertIn("  pull-requests: read\n", workflow)
+        self.assertIn("  issues: read\n", workflow)
+        self.assertIn("    name: Closing references\n", workflow)
+        classify = workflow.index("run: python3 .github/scripts/changes_code.py")
+        check = workflow.index("run: node tooling/known-issues/closing-references.cjs")
         self.assertLess(classify, check)
-        step = job[: classify].rsplit("\n      - ", 1)[1]
+        step = workflow[:classify].rsplit("\n      - ", 1)[1]
         self.assertIn("        id: code\n", step)
-        self.assertIn("        if: github.event_name == 'pull_request'\n", step)
         self.assertIn(
-            "CHANGES_CODE: ${{ steps.code.outputs.code }}", job[classify:check]
+            "CHANGES_CODE: ${{ steps.code.outputs.code }}", workflow[classify:check]
         )
+
+    def test_a_body_edit_cannot_cancel_a_ci_run(self):
+        groups = [
+            re.search(r"^  group: (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE)
+            for path in (CI, CLOSING)
+        ]
+        self.assertTrue(all(groups))
+        self.assertNotEqual(groups[0].group(1), groups[1].group(1))
+
+    def test_both_workflows_classify_with_the_same_compiler(self):
+        pins = [
+            re.findall(r"typescript@(\S+)", path.read_text(encoding="utf-8"))
+            for path in (CI, CLOSING)
+        ]
+        self.assertEqual(len(pins[0]), 1)
+        self.assertEqual(pins[0], pins[1])
+
+
+def pull_request_types(workflow: str) -> set[str]:
+    types = re.search(r"^  pull_request:\n    types: \[(.*)\]$", workflow, re.MULTILINE)
+    assert types is not None
+    return {name.strip() for name in types.group(1).split(",")}
 
 
 if __name__ == "__main__":

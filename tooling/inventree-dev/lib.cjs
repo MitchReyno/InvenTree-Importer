@@ -20,7 +20,14 @@ const IMAGE =
 const ORIGIN = 'http://127.0.0.1:4320'
 const DB_VOLUME = 'bench-inventree-dev-db'
 const DATA_VOLUME = 'bench-inventree-dev-data'
-const INVENTREE_SERVICES = ['inventree-server', 'inventree-worker', 'inventree-init']
+// Caddy in front of gunicorn, as InvenTree's own deployment runs it, so `/media/` downloads work.
+const PROXY_IMAGE = 'caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d'
+const INVENTREE_SERVICES = [
+  'inventree-server',
+  'inventree-worker',
+  'inventree-init',
+  'inventree-proxy',
+]
 const FILES = {
   state: 'inventree-dev.json',
   env: 'inventree.env',
@@ -509,23 +516,22 @@ async function upUnlocked(ctx, options = {}) {
       'InvenTree is already initialized for this image; skipped migrate, static files and bootstrap.',
     )
   }
-  const server = await ctx.docker(
-    composeArgs(
-      ctx,
-      'up',
-      '-d',
-      '--no-deps',
-      '--wait',
-      '--wait-timeout',
-      '60',
-      'inventree-server',
-      'inventree-worker',
-    ),
-    { quiet: true },
-  )
+  const started = (...services) =>
+    ctx.docker(
+      composeArgs(ctx, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '60', ...services),
+      { quiet: true },
+    )
+  // A stack from before the proxy publishes port 4320 from inventree-server, which releases it
+  // only when recreated, so the proxy that takes the port over starts after.
+  const server = await started('inventree-server', 'inventree-worker')
   if (server.status !== 0) {
     await logTail(ctx, 'inventree-server', state)
     throw refuse('inventree_server_unhealthy')
+  }
+  const proxy = await started('inventree-proxy')
+  if (proxy.status !== 0) {
+    await logTail(ctx, 'inventree-proxy', state)
+    throw refuse('inventree_proxy_unhealthy')
   }
   if (options.seed !== false) await ctx.seed(state)
   ctx.log(
@@ -665,6 +671,8 @@ async function status(ctx) {
 
 module.exports = {
   IMAGE,
+  INVENTREE_SERVICES,
+  PROXY_IMAGE,
   ORIGIN,
   TOKEN,
   PROJECT,

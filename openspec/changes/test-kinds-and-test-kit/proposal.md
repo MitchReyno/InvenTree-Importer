@@ -21,7 +21,7 @@ The outcome sought is a suite where each test's kind is visible from its path an
   | --- | --- |
   | #425 fixtures disposed before their users | the kit's owned-resource disposal |
   | #484 sequence-test timeout under load | the sequence test split into top-level chunk tests that keep every seed |
-  | #418, #419, #456, #557 | the `App.test.tsx` split onto the fake transport |
+  | #418, #419, #456, #557 | the `App.feature.test.tsx` split onto the fake transport |
   | #522, #523 | contract-validated builders that advance revisions and cursors as the server does |
   | #497 request-target check never loads Settings or Agents | a synthetic bootstrap in the existing check, plus an end-to-end route journey against the real server |
 
@@ -52,14 +52,14 @@ These counts were measured on `main` at `1f428c9f` (2026-12-11). They come from 
   | Suite | Tests | Wall-clock | Slowest |
   | --- | --- | --- | --- |
   | contracts | 292 | about 2 min | one equivalence test takes 102 s |
-  | frontend | 2,792 | about 1 m 50 s | `App.test.tsx` 85 s, `AgentsSection.test.tsx` 40 s |
+  | frontend | 2,792 | about 1 m 50 s | `App.feature.test.tsx` 85 s, `AgentsSection.test.tsx` 40 s |
   | intake-server fast tier | 1,299 | – | single tests of 18–24 s |
 
   The intake-server's 18–24 s tests are seeded sequence and process tests.
 - **Size and churn.**
   - intake-server has 134k lines of test support against 98k of source. In the last 60 intake-server and frontend commits, test lines added were 2.1 times source lines added.
   - The test files edited most often since September are feature suites: `AgentSessions.test.tsx` (21 commits), `HeaderStatus.test.tsx` (20), `RecordsStage.test.tsx` (18) and `ProcessingOverview.test.tsx` (16).
-  - `synthetic-lead.test.ts` is 5,618 lines with 133 tests and about 220 local helpers. `App.test.tsx` is 4,323 lines with 17 separate `fetch` stubs.
+  - `synthetic-lead.test.ts` is 5,618 lines with 133 tests and about 220 local helpers. `App.feature.test.tsx` is 4,323 lines with 17 separate `fetch` stubs.
 - **Duplicated infrastructure.**
   - The seeded generator (mulberry32) is copied 7 times, each copy with its own environment knobs and seed counts.
   - `synthetic-lead.test.ts:5118` lets `SEQUENCE_SEED` override the seed count, so `SEQUENCE_SEEDS` is ignored whenever it is set.
@@ -114,11 +114,11 @@ The existing stack covers most of this. Directories, ESLint `no-restricted-impor
 | Option and version | Goal fit and strengths | Limitations, risks and adoption cost | Primary evidence (checked 2026-12-11) | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
 | **fast-check 4.11.0** (MIT) for sequence tests | Model-based testing with async commands (`fc.commands`, `asyncModelRun`). It prints a `{ seed, path }` that replays one failing run, and it shrinks the executed command list. `fc.scheduler` controls when wrapped promises resolve, which is how the project's rule about injecting events between an agent's calls within a turn can be tested directly. `fc.configureGlobal` sets the run count per tier. Framework-agnostic, so it works under both `node:test` and Vitest. | Migrating an existing hand-rolled generator onto it changes the sequences explored, so current seeds stop replaying. The docs site defaults to the 5.x preview; 4.x docs are at v4.fast-check.dev. It is one more dev dependency. | [model-based testing](https://fast-check.dev/docs/advanced/model-based-testing/), [race conditions](https://fast-check.dev/docs/advanced/race-conditions/), [global settings](https://fast-check.dev/docs/configuration/global-settings/); `npm view fast-check` | Whether it finds the bugs the hand-rolled harnesses found. Task 4 ports one harness and replays a known historical defect before the decision is final. |
-| **Custom shared harness** (extract the existing mulberry32 loop into the kit) | Keeps today's sequences and seeds exactly; no dependency; tiny. | No shrinking, no scheduler; each test still writes its own interleaving logic, which is the part that keeps finding bugs late. | `intake-server/tests/raw-output-property.test.ts:17`, `synthetic-lead.test.ts:4648` | None. This is the fallback if fast-check fails its proof of fit. |
+| **Custom shared harness** (extract the existing mulberry32 loop into the kit) | Keeps today's sequences and seeds exactly; no dependency; tiny. | No shrinking, no scheduler; each test still writes its own interleaving logic, which is the part that keeps finding bugs late. | `intake-server/tests/unit/local/agents/raw-output-property.test.ts:17`, `intake-server/tests/integration/local/agents/synthetic-lead.test.ts:4648` | None. This is the fallback if fast-check fails its proof of fit. |
 | **@playwright/test 1.65.2** (Apache-2.0) for end-to-end tests | Starts one or more web servers before the run (`webServer`, each with a URL to wait on). Has a test runner, traces, and screenshot assertions with committed baselines. The project's demo-recording skills already use Playwright. | Adds browser downloads to CI (cacheable). Screenshot baselines depend on the platform, so they are generated and checked on the CI image only. | [web server](https://playwright.dev/docs/test-webserver); `npm view @playwright/test` | Whether the intake server, serving the built UI from `FRONTEND_ASSETS` with the owned inventory fake, starts within CI's limits; task 8 proves one journey before adding the rest. |
 | **Raw DevTools Protocol scripts** (`frontend/scripts/chrome.cjs`, existing) | Already present; no dependency. | No runner, waiting, isolation, traces or baseline management; the existing scripts are not in CI, which is part of the problem. | `frontend/scripts/check-screenshots.cjs` | – |
 | **MSW 3.0.10** (MIT) for the frontend fake server | Intercepts `fetch` in Node with `setupServer` from `msw/node`, and has Vitest examples. | The frontend's clients already take an injected transport (`ApiClientsProvider`, the contracts client `transport`), and only 11 files stub `fetch` directly. MSW would intercept below that seam and add a dependency to replace a few stubs. Its docs do not say how it behaves under jsdom. | [docs](https://mswjs.io/docs/), [quick start](https://mswjs.io/docs/quick-start); `frontend/src/test/render.tsx` | – |
-| **Contract-checked fake transport** (custom, in the kit) | Uses the existing injection seam and validates every request and reply with `@invimport/contracts`, which meets the rule that fixtures must be states the real system can produce. | Custom code to maintain; the route table has to be built. | `contracts/src/client.ts`; root `CODE_GUIDELINES.md` "Testing and tools" | Route coverage needed by `App.test.tsx`, checked in task 5. |
+| **Contract-checked fake transport** (custom, in the kit) | Uses the existing injection seam and validates every request and reply with `@invimport/contracts`, which meets the rule that fixtures must be states the real system can produce. | Custom code to maintain; the route table has to be built. | `contracts/src/client.ts`; root `CODE_GUIDELINES.md` "Testing and tools" | Route coverage needed by `App.feature.test.tsx`, checked in task 5. |
 
 Recommendations:
 

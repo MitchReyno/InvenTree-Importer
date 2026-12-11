@@ -168,7 +168,7 @@ test('an explicit mock overrides the real-server settings and names them', () =>
   ])
 })
 
-test('the read-only switch applies to the mock and refuses writes to a real server', () => {
+test('the read-only switch applies to the mock and the local stack, and an external server needs designating', () => {
   assert.equal(resolveDevelopmentSettings({ INTAKE_INVENTREE_READ_ONLY: 'true' }).readOnly, true)
   assert.equal(
     resolveDevelopmentSettings({
@@ -177,11 +177,26 @@ test('the read-only switch applies to the mock and refuses writes to a real serv
     }).readOnly,
     true,
   )
-  refusal(
-    { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_INVENTREE_READ_ONLY: 'false' },
-    'inventree_writes_not_supported',
-  )
-  refusal({ ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: '0' }, 'inventree_writes_not_supported')
+  const writable = resolveDevelopmentSettings({
+    INTAKE_USE_LOCAL_INVENTREE: 'true',
+    INTAKE_INVENTREE_READ_ONLY: 'false',
+  })
+  assert.equal(writable.readOnly, false)
+  assert.deepEqual(writable.targetSettings, { INTAKE_TARGET_PROFILE: 'local-inventree' })
+  for (const value of ['false', '0']) {
+    assert.throws(
+      () => resolveDevelopmentSettings({ ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: value }),
+      (error) => {
+        const lines = settingsRefusalLines(error).join('\n')
+        return (
+          error.message === 'inventree_writes_need_designation' &&
+          /INTAKE_INVENTREE_READ_ONLY: .*pnpm apply:designate/.test(lines) &&
+          !lines.includes('synthetic-read-token') &&
+          !lines.includes('inventory.example.invalid')
+        )
+      },
+    )
+  }
 })
 
 test('contradictory or incomplete inventory settings are refused', () => {
@@ -477,6 +492,16 @@ test('the startup summary names the inventory, access, profile and ignored setti
     ),
     /^Inventory: local InvenTree \(read-only\)\./,
   )
+  assert.match(
+    startupSummary(
+      'local-inventree',
+      resolveDevelopmentSettings({
+        INTAKE_USE_LOCAL_INVENTREE: 'true',
+        INTAKE_INVENTREE_READ_ONLY: 'false',
+      }),
+    ),
+    /^Inventory: local InvenTree \(writable: approvals add records to it\)\./,
+  )
 })
 
 test('the target policy accepts every derived credential reference', async () => {
@@ -718,5 +743,35 @@ test('VM evidence delivery validates and defaults before launch', () => {
   assert.deepEqual(
     refusedNames({ INTAKE_VM_EVIDENCE_DELIVERY: 'typo' }, 'invalid_development_setting'),
     ['INTAKE_VM_EVIDENCE_DELIVERY'],
+  )
+})
+
+test('catalogue creation is admitted for a local run only with owned_test and the mock inventory', () => {
+  assert.equal(resolveDevelopmentSettings({}).catalogueCreation, false)
+  assert.equal(
+    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' }).catalogueCreation,
+    true,
+  )
+  assert.equal(
+    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: '' }).catalogueCreation,
+    false,
+  )
+  assert.deepEqual(
+    refusedNames({ INTAKE_TEST_CATALOGUE_CREATION: 'true' }, 'invalid_development_setting'),
+    ['INTAKE_TEST_CATALOGUE_CREATION'],
+  )
+  assert.deepEqual(
+    refusedNames(
+      { ...EXTERNAL, INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
+      'invalid_development_setting',
+    ),
+    ['INTAKE_TEST_CATALOGUE_CREATION'],
+  )
+  assert.deepEqual(
+    refusedNames(
+      { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
+      'invalid_development_setting',
+    ),
+    ['INTAKE_TEST_CATALOGUE_CREATION'],
   )
 })

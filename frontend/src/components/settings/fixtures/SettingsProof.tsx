@@ -114,6 +114,7 @@ const header: HeaderClient = {
       ...identity,
       target: {
         kind: 'owned_test',
+        writes: 'owned_test',
         state: tokenRefused ? 'unavailable' : 'reachable',
         freshness: 'fresh',
         observed_at: new Date().toISOString(),

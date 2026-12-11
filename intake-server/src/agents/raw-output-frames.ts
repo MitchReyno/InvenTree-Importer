@@ -118,14 +118,29 @@ const CLAUDE_FRAGMENT_FIELDS = new Map<string, string>([
   ['input_json_delta', 'partial_json'],
 ])
 
-/** A reasoning block's text fields, replaced wherever the block appears. */
-// TODO(#532): Codex rollout reasoning shapes are missing here and from the residue check.
+/**
+ * Every reasoning shape, by its `type`, with the fields holding its text, replaced wherever the
+ * shape appears. The residue check is built from the same types. The Codex shapes are those of
+ * the pinned CLI, 0.166.0: app-server items and parts from `codex app-server generate-ts`, and
+ * the rollout events and turn items it still reads and writes from `codex-rs/protocol`.
+ */
 const REASONING_FIELDS = new Map<string, readonly string[]>([
   ['thinking', ['thinking', 'signature']],
   ['redacted_thinking', ['data']],
   ['thinking_delta', ['thinking']],
   ['signature_delta', ['signature']],
+  // Codex response item and v2 thread item.
   ['reasoning', ['summary', 'content', 'text', 'encrypted_content']],
+  // A Codex reasoning item's summary and content parts.
+  ['summary_text', ['text']],
+  ['reasoning_text', ['text']],
+  // Codex rollout events and their streamed deltas.
+  ['agent_reasoning', ['text']],
+  ['agent_reasoning_raw_content', ['text']],
+  ['reasoning_content_delta', ['delta']],
+  ['reasoning_raw_content_delta', ['delta']],
+  // A Codex turn item, as `item_started` and `item_completed` carry it.
+  ['Reasoning', ['summary_text', 'raw_content']],
 ])
 
 /**
@@ -180,17 +195,19 @@ function named(key: string, names: readonly string[]) {
 
 /**
  * Reasoning-shaped JSON left in tool output that no parse covered, checked once escapes are
- * undone: a reasoning block's type, or a Codex reasoning notification.
+ * undone: any type in `REASONING_FIELDS`, or a Codex reasoning notification.
  */
 // TODO(#430): the bare `item/reasoning/` substring also replaces a notification's own method.
-const REASONING_RESIDUE =
-  /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning|thinking_delta|signature_delta)"|item\/reasoning\//
+const REASONING_RESIDUE = new RegExp(
+  `"type"\\s*:\\s*"(?:${[...REASONING_FIELDS.keys()].join('|')})"|item/reasoning/`,
+)
 
 /**
  * The readings of text the residue check tests, decoded as the record keeps it: with every
  * backslash dropped, and with JSON whitespace escapes read as whitespace first. A backslash can
  * be an escape or text, so either reading counts. Undefined when escaped too deeply to decode.
  */
+// TODO(#665): terminal colour codes between tokens hide reasoning from every reading.
 function readings(text: string) {
   const decoded = decodedFully(text)
   if (decoded === undefined) {
@@ -270,6 +287,57 @@ function bracketSpans(text: string, from: number, spans: [number, number][]) {
 function hasReasoningResidue(text: string) {
   const read = readings(text)
   return read === undefined || read.some((reading) => REASONING_RESIDUE.test(reading))
+}
+
+/** A registered reasoning field name used as a JSON key, in a shape or a notification's params. */
+const REASONING_FIELD_KEY = new RegExp(
+  `"(?:${[...new Set([...[...REASONING_FIELDS.values()].flat(), 'delta'])].join('|')})"\\s*:`,
+)
+
+/**
+ * Whether text holds JSON cut short that may hide reasoning: some reading leaves a bracket open,
+ * and some reading uses a reasoning field name as a key. Cut JSON can stop before the `type` that
+ * marks it, as when `jq -S` sorts the keys, and its parts that parse alone lose their parent, so
+ * neither the order of the keys nor where they sit is trusted. Text escaped too deeply to read
+ * counts as such JSON.
+ */
+// TODO(#664): a preview that closes cut JSON with no type in it keeps the reasoning.
+// TODO(#666): a stray bracket and a complete object with such a key withhold the whole string.
+function hasCutReasoningJson(text: string) {
+  const read = readings(text)
+  const decoded = decodedFully(text)
+  if (read === undefined || decoded === undefined) {
+    return true
+  }
+  // Only readings that keep escaped quotes escaped can tell a string's brace from structure.
+  const open = [text, decoded].some(leavesBracketUnclosed)
+  const all = [text, decoded, ...read]
+  return open && all.some((reading) => REASONING_FIELD_KEY.test(reading))
+}
+
+/** Whether a bracket opened outside a string never closes in order; a wrong closer counts too. */
+function leavesBracketUnclosed(text: string) {
+  const closers: string[] = []
+  let inString = false
+  let escaped = false
+  for (const char of text) {
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (char === '\\') {
+        escaped = true
+      } else if (char === '"') {
+        inString = false
+      }
+    } else if (char === '{' || char === '[') {
+      closers.push(char === '{' ? '}' : ']')
+    } else if ((char === '}' || char === ']') && closers.length && closers.pop() !== char) {
+      return true
+    } else if (char === '"' && closers.length) {
+      inString = true
+    }
+  }
+  return closers.length > 0
 }
 
 /**
@@ -598,6 +666,11 @@ class FrameWalk {
    */
   private toolText(text: string, level: number): string {
     this.charge(utf8Bytes(text))
+    // Read whole, so a part that parses alone can't hide the cut parent it came from.
+    this.charge(utf8Bytes(text))
+    if (hasCutReasoningJson(text)) {
+      return withheldToolText(text, 'reasoning')
+    }
     if (level >= EMBEDDED_MAX_LEVELS) {
       return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : text
     }
@@ -741,7 +814,7 @@ class FrameWalk {
   /** A property name, redacted. One that holds a reasoning block can't be kept or replaced. */
   private key(key: string) {
     this.charge(utf8Bytes(key))
-    if (hasReasoningResidue(key)) {
+    if (hasReasoningResidue(key) || hasCutReasoningJson(key)) {
       throw new WalkRefused('reasoning_key')
     }
     // Assigning this name to a plain object sets its prototype instead of keeping the value.

@@ -24,8 +24,8 @@ Linked item: BI-033 (Provision database grants from one matrix), added to `docs/
 Grant sources, all in `intake-server/src/`:
 
 - Per-area functions: `operations/grants.ts` (`grantProjection`, `grantFoundation`), `capture/grants.ts` (`grantCaptureRead`, `grantCaptureInputLocks`, `grantCapture`, `grantCaptureAgentWrites`), `execution/grants.ts` (`grantExecutor` by purpose), `review/grants.ts` (`grantManual` by purpose), `media/grants.ts` (`grantMedia` by six purposes), `research/grants.ts` and `processing/grants.ts` (`grantProcessing` by purpose, `grantAgentWriter`). They only add privileges; none revokes.
-- Grants outside any function: the media worker's `UPDATE(revision) ON media_batch` is written out at `dev/setup.ts:76`, `dev/setup.ts:185`, `dev/readonly-setup.ts:54` and `tests/process/figure-renders.test.ts:359`; the scheduler's `CREATE ON DATABASE` at `dev/readonly-setup.ts:41`, `tests/support/manual.ts:201` and `tests/support/processing.ts:130`.
-- `grantExecutor` and `grantManual` check `to_regclass` before eight table groups, so they run on databases migrated only up to an older migration, which `tests/support/manual.ts:106` and `tests/pg/dev-retained-grants.test.ts:17` rely on.
+- Grants outside any function: the media worker's `UPDATE(revision) ON media_batch` is written out at `dev/setup.ts:76`, `dev/setup.ts:185`, `dev/readonly-setup.ts:54` and `tests/system/process/media/figure-renders.test.ts:359`; the scheduler's `CREATE ON DATABASE` at `dev/readonly-setup.ts:41`, `tests/support/manual.ts:201` and `tests/support/processing.ts:130`.
+- `grantExecutor` and `grantManual` check `to_regclass` before eight table groups, so they run on databases migrated only up to an older migration, which `tests/support/manual.ts:106` and `tests/integration/pg/dev/dev-retained-grants.test.ts:17` rely on.
 - Migrations own function privileges: 13 of the 14 `SECURITY DEFINER` functions are revoked from `PUBLIC` in the migration that creates them. Migration `0019` notes that a migration never creates roles.
 
 Callers:
