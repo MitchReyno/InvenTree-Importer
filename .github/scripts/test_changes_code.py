@@ -153,6 +153,14 @@ class WorkflowStepTests(unittest.TestCase):
             "CHANGES_CODE: ${{ steps.code.outputs.code }}", workflow[classify:check]
         )
 
+    def test_a_body_edit_cannot_cancel_a_ci_run(self):
+        groups = [
+            re.search(r"^  group: (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE)
+            for path in (CI, CLOSING)
+        ]
+        self.assertTrue(all(groups))
+        self.assertNotEqual(groups[0].group(1), groups[1].group(1))
+
     def test_both_workflows_classify_with_the_same_compiler(self):
         pins = [
             re.findall(r"typescript@(\S+)", path.read_text(encoding="utf-8"))
