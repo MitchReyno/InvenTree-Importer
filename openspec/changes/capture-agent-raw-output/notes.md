@@ -1061,3 +1061,5 @@ PR-F review round 5 (GPT-6.2 Sol, at `4a3aa6ef6`): one P3 and two Low.
 3. Low, filed as #685 (Medium by the register's definitions, as it needs a rare combination of events): concurrent stores from several workers sharing a database can pass the row cap. Marked `TODO(#685)` at the insert.
 
 Impact check: the delta and the main spec got the same text, and `openspec validate --specs` passes. The TODO is a comment only.
+
+PR-F review round 6 (GPT-6.2 Sol, at `8625195f0`): one P3, fixed. The guide and `docs/agent-sessions.md` didn't say that a worker which loses its raw output connection while running stops sweeping until it restarts, so expired rows stay in the database though reads hide them. Both now say so, and the guide tells operators to restart the session worker after `raw_output_disabled`.
