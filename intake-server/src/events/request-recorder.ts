@@ -36,13 +36,18 @@ export function requestRecorder(request: FastifyRequest): RequestRecorder | unde
 export function installRequestRecorder(
   app: FastifyInstance,
   log: EventLog,
-  options: { quietRoutes?: ReadonlySet<string>; events?: RecorderEvents } = {},
+  options: {
+    quietRoutes?: ReadonlySet<string>
+    /** A request only a catch-all route answered, recorded as unmatched (null route). */
+    unmatched?: (request: FastifyRequest) => boolean
+    events?: RecorderEvents
+  } = {},
 ) {
   const quiet = options.quietRoutes ?? new Set<string>()
   const events = options.events ?? { completed: 'request_completed', aborted: 'request_aborted' }
   app.addHook('onRequest', (request, reply, done) => {
     const started = performance.now()
-    const route = request.routeOptions.url ?? null
+    const route = options.unmatched?.(request) ? null : (request.routeOptions.url ?? null)
     const level: Level | undefined = route !== null && quiet.has(route) ? 'debug' : undefined
     let mode: Mode = 'http'
     let written = false

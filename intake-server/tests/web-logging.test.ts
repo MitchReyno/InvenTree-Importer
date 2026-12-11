@@ -2,6 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { connect } from 'node:net'
 import { once } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import pg from 'pg'
 import WebSocket from 'ws'
 import type { Pool } from 'pg'
@@ -11,6 +14,7 @@ import type { ErrorRecord } from '#/events/error-record.ts'
 import { recordingLog } from '#/events/log.ts'
 import { targetHealthReport } from '#/header/binding.ts'
 import { registerLive } from '#/live/routes.ts'
+import { registerFrontendAssets } from '#/api/frontend-assets.ts'
 import { registerAttention } from '#/attention/routes.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 import { loggedServer, until } from './support/web-logging.ts'
@@ -286,4 +290,30 @@ test("a database failure in Operator Review's routes leads with its own error an
   assert.equal(error.code, 'operator_review_failed')
   assert.deepEqual(error.context, { batch_id: batch })
   assert.match(JSON.stringify(error.cause), /ECONNREFUSED/)
+})
+
+test('an unknown API path the static fallback answers is an info record with no route; an asset stays quiet', async (t) => {
+  const dist = await mkdtemp(join(tmpdir(), 'web-logging-dist-'))
+  t.after(() => rm(dist, { recursive: true, force: true }))
+  await writeFile(join(dist, 'index.html'), '<!doctype html>')
+  await writeFile(join(dist, 'app.js'), 'export {}')
+  const server = await loggedServer((app) => registerFrontendAssets(app, dist, undefined))
+  t.after(() => server.app.close())
+  const asset = await server.send({ path: '/app.js' })
+  const missing = await server.send({ path: '/api/v1/no-such-endpoint?secret=never-logged' })
+  assert.equal(asset.status, 200)
+  assert.equal(missing.status, 404)
+  await until(
+    () => server.log.records.filter((record) => record.event === 'request_completed').length >= 3,
+  )
+  const terminal = server.log.records
+    .filter((record) => record.event === 'request_completed' && record.method === 'GET')
+    .filter((record) => record.status !== 200 || record.route !== '/api/v1/bootstrap')
+    .map((record) => [record.route, record.status, record.level])
+  assert.deepEqual(terminal, [
+    ['/*', 200, 'debug'],
+    [null, 404, 'info'],
+  ])
+  assert.equal(JSON.stringify(server.log.records).includes('never-logged'), false)
+  assert.equal(JSON.stringify(server.log.records).includes('no-such-endpoint'), false)
 })

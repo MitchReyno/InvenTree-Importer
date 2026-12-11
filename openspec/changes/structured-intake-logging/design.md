@@ -323,7 +323,7 @@ The tool-call catch keeps `session_tool_failed` and gains the error record.
 
 **Choice.** `failureRun(log, { failed, recovered })` writes the `failed` event once when a run of failures starts and `recovered` once when it ends. Its state is one in-memory boolean per loop, as `processing/match/sweep.ts` hand-codes today. `succeeded()` is called only on evidence that the failed kind of work has now succeeded, never on an idle pass. Match's sweep resolves every second even when failed requests are waiting out their backoff (`processing/match/settle.ts:716–745, 777–800`). So the sweep keeps two runs, one per kind of work:
 
-- **Scan** (`match_scan_failed` / `match_scan_recovered`): the drift scan and pending-list query. Any later pass where both succeed recovers it, even with an empty queue.
+- **Scan** (`match_scan_failed` / `match_scan_recovered`): the drift scan and pending-list query. Any later pass where both succeed recovers it, even with an empty queue, unless that pass then fails to save a request's backoff (`MatchDeferFailed`), which is a database failure and keeps the run failed.
 - **Settle** (`match_settle_failed` / `match_settle_recovered`): it remembers the IDs of the requests whose settlement failed. It recovers once every one of them has left that set by settling successfully or by being superseded. The recovery record counts each.
 
 Another request settling while a failed one waits out its backoff is not recovery.

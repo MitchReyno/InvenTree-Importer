@@ -113,9 +113,19 @@ async function requirePartList(response: Response) {
     })
   }
   const bytes = await readBoundedBody(response.body, MAX_CHECK_BODY_BYTES, CHECK_BODY_DEADLINE_MS)
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch (error) {
+    // The decoder's message does not quote the body, so it is kept.
+    throw new ProbeAnswerUnusable('probe_answer_not_json', {
+      cause: error,
+      context: { status: 200 },
+    })
+  }
   let body: unknown
   try {
-    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    body = JSON.parse(text)
   } catch {
     // The parser's message quotes the start of the body, so it is not kept as the cause.
     throw new ProbeAnswerUnusable('probe_answer_not_json', { context: { status: 200 } })

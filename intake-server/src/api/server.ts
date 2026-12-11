@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
@@ -97,6 +97,10 @@ const QUIET_ROUTES: ReadonlySet<string> = new Set([
   '/*',
 ])
 
+/** The static fallback also catches unknown API paths; those are API misses, not assets. */
+const apiMiss = (request: FastifyRequest) =>
+  request.routeOptions.url === '/*' && request.url.startsWith('/api/')
+
 /** No DB connections, workers or target requests are started by constructing the web API. */
 export function createServer(
   config: DevConfig,
@@ -124,7 +128,7 @@ export function createServer(
   )
   installContracts(app)
   // First, so a request the guards below refuse is still recorded.
-  installRequestRecorder(app, log, { quietRoutes: QUIET_ROUTES })
+  installRequestRecorder(app, log, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
   app.addHook('onRequest', async (req, reply) => {
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
     if (

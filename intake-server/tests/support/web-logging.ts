@@ -8,7 +8,7 @@ import { clientLevel } from './client-level.ts'
 
 /** A configured web API with a recording logger; `extend` adds routes before it listens. */
 export async function loggedServer(
-  extend: (app: FastifyInstance, log: RecordingLog, config: DevConfig) => void,
+  extend: (app: FastifyInstance, log: RecordingLog, config: DevConfig) => void | Promise<void>,
 ) {
   const config = devConfig({
     INTAKE_DEV_API_KEY: 'synthetic-web-logging-key',
@@ -16,7 +16,7 @@ export async function loggedServer(
   })
   const log = recordingLog()
   const app = createServer(config, { mediaEnabled: false }, log)
-  extend(app, log, config)
+  await extend(app, log, config)
   await app.listen({ host: '127.0.0.1', port: 0, ...LISTEN_TEXT })
   const port = (app.server.address() as AddressInfo).port
   const host = new URL(config.origin).host

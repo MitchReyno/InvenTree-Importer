@@ -598,3 +598,12 @@ Adversarial pass (by hand): `routeIdContext` reads `routeOptions.url`, which Fas
 Non-blocking, filed: [#719](https://github.com/MitchReyno/InvenTree-Importer/issues/719) (Low). The launcher writes decoded control characters from error text to the terminal; the site is marked `TODO(#719)`.
 
 Adversarial pass (by hand): `wrapForeign` passes our own errors and any 4xx through, so validation 400s, Operator Review's `payload_conflict` 409 and `CaptureError` answers are unchanged. A wrapped error has no `statusCode`, so the root handler still answers `500 internal_error`, as before. The error-class codes are new log values only; no public answer carries them.
+
+## 2026-12-11 — PR-A review round 10 (GPT-6.2 Sol, at bea498dbf, narrowed bar): 2 blocking
+
+1. **Important: unknown API GETs vanished at `info` when the built frontend is served.** The static plugin's `/*` route also catches `/api/...` paths, so a stale client's 404 was recorded as a quiet static request (`debug`, route `/*`). The recorder takes an `unmatched` predicate. The server passes one for a request only `/*` answered under `/api/`, which is recorded at the normal level with a null route; the answer is unchanged. A new `web-logging` test uses the real static plugin: a served asset logs at `debug` under `/*`, an unknown API path logs a 404 at `info` with no route, and neither the path nor its query appears in any record. Control: without the predicate the test fails.
+2. **Minor: the scan recovery summary and task 3.2.10 described the cause shape before round 1.** The design now says a pass whose backoff save fails keeps the scan run failed. The task says the defer failure throws `MatchDeferFailed` with an `AggregateError` of both failures.
+
+Non-blocking, fixed anyway (small): a probe answer labelled JSON that isn't valid UTF-8 lost its decoder error. Decoding is now separate from parsing, and the decoder error, which does not quote the body, is kept as the cause; the parser's excerpt is still dropped. Regression: a `{ 0xff }` body gives `probe_answer_not_json` with cause `ERR_ENCODING_INVALID_ENCODED_DATA`. Control: without the cause, it fails.
+
+Adversarial pass (by hand): `/*` is the only catch-all (`rg "'/\*'" src`). Unknown non-API paths still log quietly as static, as the spec allows. A matched API route never has `routeOptions.url === '/*'`, so it is unaffected. `loggedServer` now awaits its `extend` callback; existing callers return nothing, so they behave as before.

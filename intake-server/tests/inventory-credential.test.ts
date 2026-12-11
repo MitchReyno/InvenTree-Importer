@@ -783,6 +783,26 @@ test('an unusable check answer logs why, by status or shape, and still answers 5
   }
 })
 
+test('a check answer that is not valid UTF-8 keeps the decoder error as its cause', async (t) => {
+  const log = recordingLog()
+  const server = await credentialServer({
+    secretsDir: await secretsDir(t),
+    log,
+    probeWith: async () =>
+      new Response(new Uint8Array([0x7b, 0xff, 0x7d]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+  })
+  const response = await server.replace(PLANTED)
+  assert.equal(response.statusCode, 503)
+  const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
+  assert.equal(failed.length, 1)
+  const error = failed[0]!.error as ErrorRecord
+  assert.equal(error.message, 'probe_answer_not_json')
+  assert.equal(error.cause?.code, 'ERR_ENCODING_INVALID_ENCODED_DATA')
+})
+
 test('a token loaded from the secrets directory is redacted from any record that quotes it', async (t) => {
   const directory = await secretsDir(t)
   const token = 'loaded-from-disk-0123456789abcdef'
