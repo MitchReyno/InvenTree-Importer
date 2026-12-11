@@ -47,10 +47,10 @@ A test's **kind** says how much of the system it makes real. Its **environment**
 | Unit | One module or function, in memory; may read fixture files and the package's own shipped data | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
 | Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of ms | `components/ui/Dialog.test.tsx` |
 | Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds | `pg/` repository tests; `agent-child.test.ts` |
-| Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.test.tsx` |
+| Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.feature.test.tsx` |
 | System | Several real processes: workers, supervisors, DBOS recovery, VM smoke | Only what qualification forbids | Seconds to minutes | `process/` |
 | End-to-end | Built UI in a real browser against a running intake server and PostgreSQL | Inventory (owned fake); agent work is seeded, not run | Seconds per journey | None yet |
-| Policy | Source, configuration or generated artifacts read as data | – | Milliseconds | `event-kinds.test.ts`, `theme/theme.test.ts` |
+| Policy | Source, configuration or generated artifacts read as data | – | Milliseconds | `event-kinds.test.ts`, `theme/theme.policy.test.ts` |
 | Contract | A contract schema, its generated artifacts and its validators | – | Milliseconds to seconds | `contracts/tests` |
 
 The rule for choosing a kind is: **test a rule at the lowest kind that can observe it.** Then add one test at the boundary where the rule's wiring could break. For example, the continuation decision is a unit test; one functional test shows a stopped session's page gets it. Every seam that production crosses (a socket, a process boundary, a SQL statement) has at least one integration test with the real seam. Many of the missing real-boundary issues (#468, #509, #524, #537) are gaps in that rule.
@@ -317,7 +317,7 @@ The frontend's fake server stays at the injection seam:
 
 - **`frontend/src/test/fake-intake.ts`** is a fake transport, a function with the same shape as `fetch`. It routes requests by method and path and validates every request body and reply with the contracts validators. It fails the test on any unrouted request.
 - **The no-database phase** answers with the real bootstrap and health replies and 404 for routes the server does not register, as `intake-server/src/main.ts` does (#456).
-- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.test.tsx:3026–3047` returns HTTP 200 with an invalid history UUID and delays one `Response.clone()`. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
+- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.feature.test.tsx:3026–3047` returns HTTP 200 with an invalid history UUID and delays one `Response.clone()`. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
 - **App-level tests** install it in place of `globalThis.fetch`; component tests pass it to `ApiClientsProvider` clients.
 
 **Parity vectors** replace hand-copied server rules:
@@ -360,7 +360,7 @@ A rename-only commit lets Git's rename detection carry edits from other branches
 Tasks 6 and 7 split five files by behaviour onto the kit:
 
 - `intake-server/tests/integration/local/agents/synthetic-lead.test.ts`
-- `App.test.tsx`
+- `App.feature.test.tsx`
 - `intake-server/tests/functional/pg/processing/stage-outputs.test.ts`
 - `ProcessingWorkspace.test.tsx`
 - `RecordsStage.test.tsx`
@@ -369,7 +369,7 @@ Each resulting file covers one behaviour area, and the shared helpers move into 
 
 Where a feature test only checks a rule that a pure function or repository owns, the case moves down to a unit or integration test of that function. One feature test of the wiring stays.
 
-For `App.test.tsx` specifically:
+For `App.feature.test.tsx` specifically:
 
 - the 17 `fetch` stubs become the fake transport, which closes #418 and #557;
 - the no-database transition tests (#456) cover two distinct histories, as today, with the fake answering 404 for Capture and live routes while offline, as the real no-database server does:
@@ -377,7 +377,7 @@ For `App.test.tsx` specifically:
     - the draft survives;
     - the Capture read after adoption is a fresh read;
     - the live socket in use was opened after adoption.
-  - **Clean cold boot** (`App.test.tsx:3225–3308`). This is the normal configured no-database path:
+  - **Clean cold boot** (`App.feature.test.tsx:3225–3308`). This is the normal configured no-database path:
     - The app starts with no database and no Capture. The server still issues a CSRF token for the configured bootstrap, but registers no live route (`api/server.ts:97–104,183–185`, `main.ts:168–182`).
     - The frontend still attempts the live socket from the bootstrap's scope (`App.tsx:423–440`, `LiveUpdates.tsx:42–65`), so the fake refuses that upgrade, as the server does.
     - The database then comes online and the app adopts it automatically.

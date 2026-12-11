@@ -149,7 +149,7 @@ Pre-review impact check:
   - `stockCurrencyRefusal`: contract, server `requireStockCurrency` and client `currencyProblem`; all pass retired lots.
   - `priceFits|canonicalAmount`: contract, server `stored`, client `stockChange`; all canonicalise.
   - `settingsChange(`: the three `BatchSettingsPanel` call sites, all given the batch, and the new unit test.
-  - `batch_settings` in tests: `App.test.tsx` pinned the exact settings command and now expects the four unset defaults; the server PG tests send commands without `stock_defaults`, which stay valid and leave the defaults alone.
+  - `batch_settings` in tests: `App.feature.test.tsx` pinned the exact settings command and now expects the four unset defaults; the server PG tests send commands without `stock_defaults`, which stay valid and leave the defaults alone.
   - `estimating` and confirms built as `[...ownTags, tag]`: none left.
 - **Moved steps.** The stock-only `markLotEdited` now runs before the stock writes, as for every other lot edit. `add_tags` reads the lot's tags inside the locked transaction, just before its write. The projection looks up the estimate before building the stock view.
 - **Set and cleared across turns.** The editor's edits are set by input, cleared by a successful save or once the saved values catch up, and dropped on unmount; inputs are disabled while a save is in flight, so no edit lands between the send and its reset.

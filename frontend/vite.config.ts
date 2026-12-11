@@ -162,24 +162,6 @@ const GUARD_PRELOAD = [
   new URL('../tooling/test-placement/install.mjs', import.meta.url).href,
 ]
 
-// Unit tests that need a document, listed until task 3 of `test-kinds-and-test-kit` renames them
-// `*.dom.test.ts`.
-const DOM_UNIT_FILES = [
-  'src/components/processing/fixtures/ProcessingProof.test.ts',
-  'src/debug/debug-mode.test.ts',
-  'src/electronics-current/scene.test.ts',
-  'src/lifecycle/write-gate.test.ts',
-  'src/operator/location-fact.test.ts',
-  'src/processing/pending-sends.test.ts',
-  'src/queries/snapshots.test.ts',
-  'src/theme/masthead-motion.test.ts',
-  'src/theme/masthead-style.test.ts',
-  'src/theme/theme.test.ts',
-]
-
-// Feature tests: the whole app with its providers. Task 3 renames them `*.feature.test.tsx`.
-const FEATURE_FILES = ['src/App.test.tsx', 'src/App.media.test.tsx', 'src/ProcessingShell.test.tsx']
-
 export default defineConfig({
   define: { __APP_BUILD__: JSON.stringify(buildIdentity()) },
   plugins: [credentialFileGuard(), withoutViteClient(), react()],
@@ -219,12 +201,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['src/**/*.test.ts'],
-          exclude: [
-            ...configDefaults.exclude,
-            'src/**/*.dom.test.ts',
-            'src/**/*.policy.test.ts',
-            ...DOM_UNIT_FILES,
-          ],
+          exclude: [...configDefaults.exclude, 'src/**/*.dom.test.ts', 'src/**/*.policy.test.ts'],
           environment: 'node',
           setupFiles: [PLACEMENT_GUARD],
           execArgv: GUARD_PRELOAD,
@@ -235,7 +212,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit-dom',
-          include: ['src/**/*.dom.test.ts', ...DOM_UNIT_FILES],
+          include: ['src/**/*.dom.test.ts'],
           environment: 'jsdom',
           setupFiles: [DOM_SETUP, PLACEMENT_GUARD],
           execArgv: GUARD_PRELOAD,
@@ -247,7 +224,7 @@ export default defineConfig({
         test: {
           name: 'component',
           include: ['src/**/*.test.tsx'],
-          exclude: [...configDefaults.exclude, 'src/**/*.feature.test.tsx', ...FEATURE_FILES],
+          exclude: [...configDefaults.exclude, 'src/**/*.feature.test.tsx'],
           environment: 'jsdom',
           setupFiles: [DOM_SETUP],
           runner: RUNNER,
@@ -257,7 +234,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'feature',
-          include: ['src/**/*.feature.test.tsx', ...FEATURE_FILES],
+          include: ['src/**/*.feature.test.tsx'],
           environment: 'jsdom',
           setupFiles: [DOM_SETUP],
           runner: RUNNER,

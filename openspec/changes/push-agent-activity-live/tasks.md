@@ -141,12 +141,12 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - `intake-server/src/live/{projection.ts,routes.ts}`: remove `batchId` parameter, `batch_id` SQL ordering (`ORDER BY b.updated_at DESC, b.id DESC`), and `live_batch_unavailable`.
   - `frontend/src/components/operations/LiveUpdates.tsx` and `frontend/src/App.tsx`: remove `batchId` prop and socket effect dependency so navigation keeps the existing connection alive.
 - Prerequisites: Task 4.
-- Acceptance: "Live authorized channel", "Live scope and stream limit", single-socket navigation regression in `App.test.tsx`, `/2` `1002` close in `intake-server/tests/functional/pg/live/live.test.ts`.
+- Acceptance: "Live authorized channel", "Live scope and stream limit", single-socket navigation regression in `App.feature.test.tsx`, `/2` `1002` close in `intake-server/tests/functional/pg/live/live.test.ts`.
 - Verification: `pnpm contracts:check`, `pnpm typecheck`, lints, `pnpm test:openspec`, contracts/intake/frontend targeted tests and full GitHub CI matrix.
 
 - [x] 4b.1 Bump `LIVE_PROTOCOL` to `bench-intake-live/3`, drop `LiveSubscribe.batch_id`, regenerate contracts and update `contracts/tests/contract/local/{live.test.ts,validation-schemas.test.ts}`.
 - [x] 4b.2 Remove `batchId` prioritization and `live_batch_unavailable` from `intake-server/src/live/{projection.ts,routes.ts}` and update `intake-server/tests/{functional/pg/live/live.test.ts,functional/pg/live/live-bounds-process.test.ts,system/process/operations/operations.test.ts,system/serial/dev/dev-stack.test.ts}` with `/2` `1002` and `batch_id`-rejected `1008` cases.
-- [x] 4b.3 Remove `batchId` prop/dependency from `LiveUpdates.tsx` and `<LiveUpdates>` in `App.tsx`, update `LiveUpdates.test.tsx` / `HeaderStatus.test.tsx` / `App.test.tsx` (regression test proving list <-> batch <-> settings navigation keeps one socket), and reconcile OpenSpec (`openspec/specs/live-updates/spec.md`, change specs/proposal/design/tasks/notes) and architecture docs.
+- [x] 4b.3 Remove `batchId` prop/dependency from `LiveUpdates.tsx` and `<LiveUpdates>` in `App.tsx`, update `LiveUpdates.test.tsx` / `HeaderStatus.test.tsx` / `App.feature.test.tsx` (regression test proving list <-> batch <-> settings navigation keeps one socket), and reconcile OpenSpec (`openspec/specs/live-updates/spec.md`, change specs/proposal/design/tasks/notes) and architecture docs.
 
 ## 5. Relevance-scoped reconciliation and command cutoffs
 

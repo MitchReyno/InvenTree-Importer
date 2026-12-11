@@ -28,13 +28,13 @@ const JUNIT = `<?xml version="1.0" encoding="utf-8"?>
 const VITEST = {
   testResults: [
     {
-      name: `${ROOT}/frontend/src/lifecycle/write-gate.test.ts`,
+      name: `${ROOT}/frontend/src/lifecycle/write-gate.dom.test.ts`,
       startTime: 1000,
       endTime: 1050,
       assertionResults: [{ fullName: 'gates writes', duration: 40 }],
     },
     {
-      name: `${ROOT}/frontend/src/App.test.tsx`,
+      name: `${ROOT}/frontend/src/App.feature.test.tsx`,
       startTime: 2000,
       endTime: 14000,
       assertionResults: [
@@ -46,8 +46,8 @@ const VITEST = {
 }
 
 const VITEST_PROJECTS = [
-  { file: 'src/lifecycle/write-gate.test.ts', projectName: 'unit-dom' },
-  { file: 'src/App.test.tsx', projectName: 'feature' },
+  { file: 'src/lifecycle/write-gate.dom.test.ts', projectName: 'unit-dom' },
+  { file: 'src/App.feature.test.tsx', projectName: 'feature' },
 ]
 
 const NO_BUDGETS = { perFileSeconds: {}, perTestSeconds: {}, elapsedSeconds: {}, enforced: [] }
@@ -77,8 +77,8 @@ test('Vitest files take their kind from their project', () => {
   assert.deepEqual(
     files.map((file) => [file.file, file.kind, file.seconds]),
     [
-      ['frontend/src/lifecycle/write-gate.test.ts', 'unit', 0.05],
-      ['frontend/src/App.test.tsx', 'feature', 12],
+      ['frontend/src/lifecycle/write-gate.dom.test.ts', 'unit', 0.05],
+      ['frontend/src/App.feature.test.tsx', 'feature', 12],
     ],
   )
 })
@@ -116,12 +116,14 @@ test("a package's enforced budget fails its own file over it, and no other packa
   assert.match(result.notices[0], /\(report only\)/)
 })
 
-test('the enforced unit budget covers the moved packages, not the frontend yet', () => {
+test('the unit budget is enforced in every package, and the component budget in the frontend', () => {
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
   assert.deepEqual(budgets.enforced, [
     'file:intake-server:unit',
     'file:contracts:unit',
     'file:media-decoder:unit',
+    'file:frontend:unit',
+    'file:frontend:component',
   ])
 })
 
@@ -139,7 +141,7 @@ test('the per-test feature budget fails a slow feature test even when Vitest pas
   const budgets = { ...NO_BUDGETS, perTestSeconds: { feature: 5 }, enforced: ['test:feature'] }
   const result = evaluate(files, {}, budgets, [])
   assert.deepEqual(result.violations, [
-    'frontend/src/App.test.tsx > renders the app: 9.00 s over the feature per-test budget of 5 s',
+    'frontend/src/App.feature.test.tsx > renders the app: 9.00 s over the feature per-test budget of 5 s',
   ])
 })
 

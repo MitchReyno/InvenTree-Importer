@@ -154,7 +154,7 @@ Seven blocking findings and one minor. All were accepted and fixed in the next c
    - Fixed: Vitest files use their per-file elapsed time. `node:test` budgets are defined as summed case time, plus an elapsed-time gate on each package's whole `test:unit` run.
 4. **A dispatch-only `deep.yml` can't run before it is merged.**
    - Fixed: a path-filtered `pull_request` trigger proves it on PR-D; the first manual dispatch is a post-merge check.
-5. **The validating fake would block `App.test.tsx`'s deliberate malformed-reply test.**
+5. **The validating fake would block `App.feature.test.tsx`'s deliberate malformed-reply test.**
    - Fixed: a scoped `raw(...)` reply for adverse wire cases, which asserts that the malformed body reached the client boundary.
 6. **Screenshot retirement could move coverage out of the required frontend job.**
    - Fixed by descoping. The screenshot and masthead scripts stay unchanged, recorded as a deferred limit in the design's risks, until `e2e` is required.
@@ -668,7 +668,7 @@ Impact check: the key normalisation changes only how the runner records a proper
 
 Three blocking findings: two fixed, and one documented as a limit and recorded as Low.
 
-1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
+1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.dom.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
 2. **`pnpm lint:tests` did not run the frontend placement rule.** Only `lint:frontend` ran it. Fixed: `lint:tests` also runs the frontend ESLint config over `src/**/*.test.ts`, which takes about 6 seconds. CI's `Lint / TypeScript` job runs `lint:tests`; it is selected by frontend and intake changes and installs the whole workspace. A regression checks the command; it failed against `1c845d0d`'s `package.json`. `TESTING.md` now says that the rule covers frontend unit files.
 3. **Documented limit, Low: a Vitest case that skips itself while running is left out of its file's span.** Vitest 5.0.5 keeps the case's duration but reports no start time. The speed report is evidence for budgets, not a gate on any test, so this is documented in `TESTING.md` and will be filed as a Low known issue after merge.
 
@@ -996,3 +996,21 @@ The commits after `e42655b2` change only that file's line wrapping and this entr
 1. **The contracts guide and the design said "only `test:unit`" leaves out the four client tests** (blocking: a false statement). `test:deep` and `test:policy` leave them out too. Both now say that `test` runs them in CI and `test:unit` leaves them out. Coverage is unchanged.
 
 No other finding. The reviewer checked that the three new #643 allow entries match the report's paths, and that an unlisted unit file over budget still fails. It also confirmed that the grid change only rewraps lines. No new placement disagreement beyond #656.
+
+### PR-B round 13 (2026-12-11, GPT-6.2 Sol, reviewed `94787d02..213575f0`)
+
+No blocking finding, so the loop ended. [#652](https://github.com/MitchReyno/InvenTree-Importer/pull/652) merged as `c4ba787f` on the reviewed head `213575f0`, with CI green on that SHA.
+
+## PR-C implementation
+
+- **Every one of the ten listed `*.test.ts` files needed a document.** With the temporary lists removed, all ten failed under `node` (78 cases), and `unit-dom` and `feature` collected nothing. The plan counted nine: `masthead-motion.test.ts` joined the list later.
+- **`write-gate` touches the DOM only indirectly.** Its case table reads the `location` global, so it is `*.dom.test.ts` although nothing in it renders or uses `document`.
+- **`location-fact` renders `ReviewTable`** through `createElement`, so it is `location-fact.test.tsx`, in `component`. Its content is unchanged.
+- **`ProcessingProof` has no source-only part.** Both of its cases drive `window.history`, so the whole file is `*.dom.test.ts` and nothing is split out as policy. This departs from the task text.
+- **Two cases read text alone and are split out as policy:** `theme`'s "runs before the app module" and `masthead-motion`'s "is set before first paint by the page script, under the same key". Each keeps its `describe` name, so its full name is unchanged. `masthead-style`'s pre-paint cases run the script against a document, so they stay in its DOM file.
+- **No `unit` file writes files.** A search of `frontend/src` tests for `mkdtemp` and `writeFile` found none.
+- **Budgets.** `file:frontend:unit` and `file:frontend:component` are enforced. Three files were over budget on #652's CI and are allowed under [#671](https://github.com/MitchReyno/InvenTree-Importer/issues/671): `AgentsSection.test.tsx` (27.5 s), `OperatorReview.test.tsx` (21.1 s) and `scene.dom.test.ts` (3.9 s).
+- **Elapsed gate for `node:test` packages (3.5).** `tooling/test-budgets/time-runs.cjs` times each package's `test:unit` run whole in the Intake job, and the speed report reads the times as elapsed gates. The gates report only until this PR's CI measures them.
+- **`main` failed CI on `c4ba787f`.** `App.media.test.tsx`'s "media requests require an explicit enabled bootstrap flag: true" timed out at 5 s in `Test / Frontend`. This is the load timeout #419 tracks, not a PR-B regression: PR-B changed no frontend file. A rerun of the job was cancelled when `main` moved on to `5962c3a7`, whose own run replaces it.
+- **Guard controls through the `policy` project.** The Vitest probes in `tooling/tests/test-placement.test.mjs` ran only through `unit` and `unit-dom`, because `policy` could not collect a file before. A control pair now runs through `policy`: a swallowed file write fails the file, and a read of `index.html` passes. With the guard removed from the `policy` project, the pair fails.
+- **The base comparison (3.3).** At `c4ba787f` and at the head, every project was run through `vitest-projects.cjs`. Both sides have 3,046 cases with identical full names through the path map, and every base file is collected once at the head, with the two split files added. Statuses differ only by local load timeouts: ten at the base, in files this PR does not touch, and one at the head in `App.feature.test.tsx`, which passed 75/75 alone. `main` moved to `5962c3a7` with no frontend or tooling change, so the baseline stands.

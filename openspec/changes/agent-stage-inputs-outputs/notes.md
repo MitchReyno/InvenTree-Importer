@@ -745,7 +745,7 @@ Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt fo
 
 ### Open items
 
-- `App.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
+- `App.feature.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
 - #454: a lot whose queue entry is cancelled before another claim leaves the Processing read, and with it its earlier sessions' answered questions from the session views' Answered folds.
 - #452: the header summary and the activity popover count only claimed work.
 - #449: `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.

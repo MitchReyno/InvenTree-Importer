@@ -7,5 +7,11 @@
     "feature": null
   },
   "elapsedSeconds": {},
-  "enforced": ["file:intake-server:unit", "file:contracts:unit", "file:media-decoder:unit"]
+  "enforced": [
+    "file:intake-server:unit",
+    "file:contracts:unit",
+    "file:media-decoder:unit",
+    "file:frontend:unit",
+    "file:frontend:component"
+  ]
 }

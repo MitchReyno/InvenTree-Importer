@@ -139,6 +139,13 @@ jobs:
         run: pnpm --filter @invimport/intake-server test
         env:
           INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-server.xml
+      # JUnit times cases only; each unit run is timed whole for its elapsed gate.
+      - name: Time each package's unit run
+        run: >-
+          node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
+          "contracts test:unit=pnpm --filter @invimport/contracts test:unit"
+          "media-decoder test:unit=pnpm --filter @invimport/media-decoder test:unit"
+          "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
@@ -147,6 +154,7 @@ jobs:
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts-deep.xml"
           --junit "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.xml"
           --junit "intake-server=$RUNNER_TEMP/test-reports/intake-server.xml"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data

@@ -38,5 +38,17 @@
   {
     "file": "media-decoder/tests/unit/local/view.test.ts",
     "issue": 643
+  },
+  {
+    "file": "frontend/src/OperatorReview.test.tsx",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/components/settings/AgentsSection.test.tsx",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/electronics-current/scene.dom.test.ts",
+    "issue": 671
   }
 ]

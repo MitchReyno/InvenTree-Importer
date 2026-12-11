@@ -2,7 +2,7 @@
 
 This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md) and [media decoder](media-decoder/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
 
-Status: the taxonomy, the placement checks and the speed report are in place, and the intake server, contracts and media decoder tests are in the layout below. The OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/) moves the frontend's in a later pull request; until then, [its file](frontend/TESTING.md) marks the layout as the target.
+Status: the taxonomy, the placement checks and the speed report are in place, and every TypeScript package's tests are in the layout below. The shared test kit and the run profiles arrive in later pull requests of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
 
 ## Kinds of test
 
@@ -57,9 +57,9 @@ Each package file says how the kind shows in a path or a file name.
 `tooling/test-budgets/report.cjs` puts each file's time against its kind's budget, and each run's elapsed time against its gate, on the CI job summary.
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end. Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
-- Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own, and a project declared empty is skipped; component and feature share one run.
+- Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own; component and feature share one run. CI also times each `node:test` package's `test:unit` run whole.
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and process tiers'.
-- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file. The unit file budget is enforced for the intake server, contracts and media decoder, where a file over it fails CI. The frontend's budgets report only until its move pull request enforces its unit and component budgets.
+- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file. Both are enforced in every package that has the kind, where a file over its budget fails CI. Other kinds report only.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Run profiles and the test kit
