@@ -300,3 +300,17 @@ All in merged code, as known issues:
 - #765: raw output checks stderr lines it then discards.
 - #769: some fragment markers and per-route kept reasoning are not pinned by tests.
 
+
+## PR-Z review
+
+Scope: the sync of the four MODIFIED requirements into `openspec/specs/processing-agent-sessions/spec.md`, the archive, BI-058's entry, and the `capture-agent-raw-output` delta alignment. Bar: a finding blocks when the main spec no longer says what the merged code does, a scenario is lost, a check fails, or the archive leaves a reader pointing at a missing path. Wording is non-blocking.
+
+### Adversarial pass (2026-12-12, on `762a8579c`, before round 1)
+
+- Each synced requirement equals the archived delta's block, and keeps every scenario the main spec had (checked by script).
+- No old sentence is left in `openspec/specs` (searched for the old budgets, the reasoning placeholders and the withholding reason); the only reasoning text is the synced redaction requirement.
+- No path outside the archive names the change's old directory (`git grep`).
+- The overlap check: this change before archiving and `capture-agent-raw-output` after alignment report no conflicts; the remaining errors on `agent-stage-inputs-outputs` and `name-agent-failure-causes` are the same on `origin/main`.
+- `openspec validate --specs`: 38 passed; `openspec validate capture-agent-raw-output`: passed.
+
+Found and fixed: the `capture-agent-raw-output` delta's stale copy of the four requirements, and BI-058's description, still in the old tense.
