@@ -60,6 +60,7 @@ const TESTCASE = /<testcase\b((?:\s+[\w:.-]+="[^"]*")*)\s*\/?>/g
 const ATTRIBUTE = /([\w:.-]+)="([^"]*)"/g
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 
+// TODO(#638): a literal reference written in a test name, such as `&#65;`, is decoded too.
 function decodeXml(value) {
   return value.replace(
     /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([0-9a-f]+));/gi,
@@ -128,6 +129,7 @@ function readVitest(report, projectList, frontend = 'frontend') {
       package: frontend,
       project: project ?? 'unknown',
       kind: PROJECT_KIND[project] ?? 'unclassified',
+      // TODO(#639): a case that skips itself while running has no start time, so its work is left out.
       seconds: Math.max(0, (result.endTime - result.startTime) / 1000),
       tests,
     }

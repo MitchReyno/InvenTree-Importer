@@ -301,6 +301,7 @@ function scanModule(file) {
       node.initializer.text === 'worker'
     ) {
       // A worker-scoped Vitest fixture tears down after the guard's last verdict.
+      // TODO(#635): a scope given by a constant, and some other syntax forms, are not followed.
       capabilities.add('worker-fixture')
     }
     ts.forEachChild(node, visit)

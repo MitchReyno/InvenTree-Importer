@@ -49,6 +49,18 @@ PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
     Wording and minor consistency findings are fixed when cheap and do not block. The bar is set for test and CI tooling, which needs less than a deployed path.
 - **2026-12-11, PR-A guard bar narrowed by Mitch after round 3.** A runtime guard escape blocks only when an ordinary unit test could reach it by accident: through a public module export, a documented Vitest hook or a common library. Deliberate evasions and rarer routes, such as internal bindings, catching the guard's error at import and then skipping every test, or exotic handle tricks, are recorded as Low known issues after merge. `TESTING.md` says the guard is not a sandbox.
 
+## Open items
+
+Known issues left in merged PR-A code, all Low:
+
+- #633: the placement guard misses files written from native code.
+- #634: the placement guard does not cover some less common Node built-ins.
+- #635: the static placement check misses some syntax forms.
+- #636: a stub set in a skipping `aroundEach` hook outlives its test.
+- #637: two kinds of frontend stub are not restored between tests.
+- #638: the speed report decodes a character reference written in a test name.
+- #639: a Vitest case that skips itself is left out of its file's time.
+
 ## Review rounds
 
 ### Round 1 (2026-12-11, GPT-6.2 Sol, reviewed `4a37134b`)

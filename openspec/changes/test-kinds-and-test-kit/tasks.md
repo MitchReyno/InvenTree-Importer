@@ -147,7 +147,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 1.8 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 1.9 CI green; merge.
+- [x] 1.9 CI green; merge.
 
 ## 2. Move intake-server, contracts and media-decoder tests by kind
 

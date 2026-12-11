@@ -15,6 +15,7 @@
 //
 // Node's internal bindings (`process.binding`) and code that captured a function before the guard
 // loaded are out of reach: the guard places ordinary tests; it is not a sandbox.
+// TODO(#634): diagnostic writers, dgram's sync binds, `inspector.open` and `process.execve` are not covered.
 const COVERAGE = {
   'node:child_process': {
     capability: 'process',
