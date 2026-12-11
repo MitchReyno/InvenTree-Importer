@@ -675,10 +675,20 @@ Round 15's other fixes and the best-effort cancels were confirmed. The seven rem
 
 1. The proposal and `SilentLogController`'s comment now use the spec's wording: requests that reach `onRequest`, written subject to level, and `request_failed` per attempted 500 under the ID that response would carry.
 2. The post-handoff lists were duplicated; there is now one paragraph. The hooks' calls are written as the code makes them (`requestRecorder(request)?.markUpgradeCandidate()`, `?.handedOff()`).
-3. The field-allowlist scenario and catalogue comment say the runtime allowlist is authoritative; TypeScript catches only an extra field written in an object literal for an event that declares fields.
+3. The field-allowlist scenario and catalogue comment say the runtime allowlist is authoritative. The catalogue comment names TypeScript's excess-property check; the spec says only that typechecking refuses many such calls (round 17: a variable with no matching property is also refused).
 4. The credential guard is described as a literal-text check with its exact exclusions (`redaction/secrets.ts` and four named files); registration of a new credential reader is still a review rule.
-5. The launcher's current framing limit is 65,536 UTF-16 code units, not bytes; the 1 MiB byte cap and discard are task 6 (PR-D).
+5. The launcher's current framing check is a threshold of 65,536 UTF-16 code units, tested after each chunk (round 17), not bytes; the 1 MiB byte cap and discard are task 6 (PR-D).
 6. The generator's populations are stated separately: registered values in five encodings, shape plants in three, and `ready` registered but never planted.
 7. An early startup failure reaches the logger without `WebStartupRefused`, and the logger records it as `UnexpectedError` with the original as its cause.
 
 Adversarial pass (by hand): text only; each claim was rechecked against the cited code (the hooks' calls, `SECRET_SITES_PENDING`, `ENCODINGS` and the plant cases, `createLineWriter`'s `pending.length`).
+
+## 2026-12-11 — PR-A review round 17 (GPT-6.2 Sol, at da2501226): 5 blocking, all documentation
+
+1. Typechecking refuses more undeclared-field calls than "object literals only" (a variable with no matching property is refused too). The spec now says typechecking refuses many such calls, not every one; the runtime allowlist is authoritative.
+2. The credential guard scans `.ts` files under `src` and flags two literal spellings; the design says so.
+3. The launcher's 65,536-unit check is a threshold applied after each chunk, not a hard limit; a long line whose newline arrives in the same chunk is emitted whole.
+4. No focused test checks fixed markers against a key equal to `ready`. The real check is the process test whose API key `local` occurs in the `web_ready` line; the design and task 1.2.6 name it. (`ready` is registered in the generator and one unit test, but no marker is checked against it.)
+5. The startup paragraph still said the guarded catch replaces the error with `new Error(code)`; it now says the catch rethrows `WebStartupRefused` with the original as its cause.
+
+Adversarial pass (by hand): text only; checked against `sourceFiles`, `createLineWriter`, `web-process-logging.test.ts`'s `local` key and `main.ts`'s guarded catch.
