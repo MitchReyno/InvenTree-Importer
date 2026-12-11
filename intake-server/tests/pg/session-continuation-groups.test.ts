@@ -7,6 +7,7 @@ import {
   CRASHED_TURN_LIMIT,
   READ_LEVEL_HEADER,
   type CaptureSnapshotDto,
+  type AgentSessionListDto,
   type ProcessingSnapshotDto,
   type SessionContinuationDto,
   type SessionContinuationWait,
@@ -939,4 +940,56 @@ test("a delivery counts an idle group's wake once, never more wakes than session
     sessions: live.rows[0].attempts,
     woken: 0,
   })
+})
+
+test('a Match-held lot of a crash-limited group reads Waiting on Match from every view', async (t) => {
+  const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+    ...LIVE,
+    outcome: 'interrupted',
+    held: [2],
+    viewer: 2,
+  })
+  const { fixture, batchId } = batch
+  await crashGroupToLimit(batch, runner, attemptId, members[1].job_id)
+  const held = members[2]
+  // The session's advice is still Start fresh, refused while Match holds the lot; the held lot
+  // keeps its standing beside it.
+  const expected = {
+    action: 'fresh',
+    needs: [],
+    stopped: 'crashed',
+    lot_group: true,
+    fresh_refusal: 'match_waiting',
+    lot: { standing: 'held', via: null },
+  }
+  // The history (`readContinuation` checks the session list and Processing read agree with it).
+  assert.deepEqual(
+    await readContinuation(fixture, batchId, held.job_id, attemptId, held.lot_id),
+    expected,
+  )
+  const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+    .value as ProcessingSnapshotDto
+  assert.deepEqual(snapshot.jobs.find((job) => job.id === held.job_id)?.continuation, expected)
+  const list = (await fixture.http(`/agent-sessions?batch_id=${batchId}`))
+    .value as AgentSessionListDto
+  const listed = list.sessions
+    .find((session) => session.attempt_id === attemptId)
+    ?.lots?.find((lot) => lot.job_id === held.job_id)
+  assert.equal(listed?.held, true)
+  assert.deepEqual(listed?.continuation, expected)
+  const history = (
+    await fixture.http(
+      `/batches/${batchId}/processing/${held.job_id}/history?attempt_id=${attemptId}`,
+    )
+  ).value as SessionHistoryDto
+  const inHistory = history.session.attempts
+    .find((attempt) => attempt.id === attemptId)
+    ?.lots?.find((lot) => lot.job_id === held.job_id)
+  assert.equal(inHistory?.held, true)
+  // The advice is the same as without the standing.
+  const { lot: _standing, ...withoutStanding } = expected
+  assert.equal(
+    continuationAdvice(snapshot.jobs.find((job) => job.id === held.job_id)!.continuation!),
+    continuationAdvice(withoutStanding as SessionContinuationDto),
+  )
 })

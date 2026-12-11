@@ -508,7 +508,7 @@ test(
     const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
-    // The grants a role provisioned before migration 0069 holds.
+    // The grants a role provisioned before migration 0072 holds.
     await fixture.db.pool.query(
       `REVOKE UPDATE(crash_streak) ON agent_session FROM ${fixture.runner.name}`,
     )

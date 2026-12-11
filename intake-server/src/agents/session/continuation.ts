@@ -274,6 +274,12 @@ export const readsGates = (facts: ContinuationFacts) => {
 }
 
 /** The one decision of how a session continues, from one job's view of it. */
+/** Whether Match holds the viewing lot, still active in the group. */
+function heldViewer(group: ContinuationFacts['group']) {
+  const viewer = group?.members.find((member) => member.jobId === group.viewerJobId)
+  return viewer?.membership === 'active' && viewer.held
+}
+
 /** Lots other than the viewing one still active in the session and still holding it. */
 function othersActive(group: ContinuationFacts['group']) {
   return (
@@ -305,6 +311,11 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     ...(action === 'fresh' && stopped ? { stopped } : {}),
     ...(stopped === 'crashed' && othersActive(facts.group) ? { lot_group: true as const } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
+    // A crash-limited group's lot Match holds keeps its standing beside the Start fresh advice,
+    // so every view of the lot reads the same hold; no lot's message wakes the session.
+    ...(stopped === 'crashed' && heldViewer(facts.group)
+      ? { lot: { standing: 'held' as const, via: null } }
+      : {}),
   }
   if (action !== 'message' && action !== 'queued') {
     return continuation

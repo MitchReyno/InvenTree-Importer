@@ -1199,7 +1199,7 @@ test('a coordinator role granted before the crash streak settles turns once its 
     toolUrl: 'http://127.0.0.1:1/unused',
   })
   try {
-    // Migration 0069 grants nothing, so a runner role provisioned before it holds every grant
+    // Migration 0072 grants nothing, so a runner role provisioned before it holds every grant
     // `grantProcessing` gives but the new column's (the only one it added).
     const role = fixture.runner.name
     await fixture.db.pool.query(`REVOKE UPDATE(crash_streak) ON agent_session FROM ${role}`)

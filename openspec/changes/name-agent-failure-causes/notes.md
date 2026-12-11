@@ -1644,3 +1644,30 @@ Frontend mutations restored from a copy and checked with `cmp` (0).
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 14 (at e4eb2dc1)
+
+Two findings introduced by this branch, and `origin/main` merged.
+
+### Merge check
+
+Merged `origin/main` (the stock-details change, migrations `0070` and `0071`, and new contracts). No conflicts. Main had already added a migration numbered `0069` (`0069_designated_inventree.sql`, from the round-12 merge), so this branch's `0069_crash_streak.sql` is renamed `0072_crash_streak.sql`, after main's last, with every reference (README rollout, design.md, tasks.md, `agents/ARCHITECTURE.md`, the schema comment, two test comments). The repository's `tests/migration-names.test.ts` refuses two migrations sharing a number, so the duplicate would have failed the fast suite (it ran before the round-12 merge brought main's `0069`, and wasn't rerun after it); it passes with `0072`. `0072` also keeps the applied order the same as the name order. Contracts regenerated after the merge; `generate.cjs --check` passes; both typechecks pass.
+
+### Findings and decisions
+
+1. **High: a held lot's pill differed by view.** For a crash-limited group, the continuation of a lot Match holds now also carries `lot: {standing: 'held', via: null}` beside `fresh`, stopped `crashed` (and its refusal, `match_waiting`), so the Processing read has the hold the session list and history carry as `held`. The advice is unchanged (`continuationAdvice` doesn't read `lot` for `fresh`); the contract doc says so. On the frontend one function, `groupLotStatus` (`processing/source.ts`), holds the precedence (left, then held, then the job through the session's state and continuation), and the three projections (`snapshotLotStatus` for the Processing read, `lotStatus` for the list and the history) only supply its facts. PG regression: "a Match-held lot of a crash-limited group reads Waiting on Match from every view" reads the held lot's continuation from the history, the Processing read and the list, and the list's and history's `held`; mutation H3 (the crashed continuation drops the hold) fails it. Frontend: the surfaces test reads the same held, crash-limited lot from the snapshot, the list and the history; mutation P4 (the snapshot ignores the hold) fails it.
+2. **Surface test gaps.** The group lot pill check now also renders the list path's lots (`listedSessions` with real group lots); mutation P5 (the list's lots drop their continuation) fails it. The Examine lead fixture now has its own batch-level continuation and no `lot_group`, as the server gives a lead.
+
+### Mutations (round 14)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| H3 | The crashed continuation drops a held lot's standing | the PG held-lot regression |
+| P4 | The Processing projection ignores the hold | the frontend held-lot test and the group pill test |
+| P5 | The list's lots drop their continuation | the frontend group pill test (list path) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

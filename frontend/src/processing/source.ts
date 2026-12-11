@@ -391,19 +391,45 @@ const LEFT_BY_JOB: Partial<
   ready: 'finished',
 }
 
+/**
+ * A group lot's pill, in the one order every view uses: a lot that left reads how it left, a lot
+ * Match holds reads Waiting on Match (even when only Start fresh continues the session), and any
+ * other reads its own job through the session's state and continuation.
+ */
+function groupLotStatus(lot: {
+  left: Extract<SessionLotStatus, { kind: 'left' }>['how'] | null
+  held: boolean
+  state: Job['state']
+  sessionState: SessionStateDto | null | undefined
+  continuation: ContinuationStop | undefined
+}): SessionLotStatus {
+  if (lot.left) {
+    return { kind: 'left', how: lot.left }
+  }
+  if (lot.held) {
+    return { kind: 'held' }
+  }
+  return {
+    kind: 'job',
+    state: lot.state,
+    sessionState: lot.sessionState,
+    ...(lot.continuation ? { continuation: lot.continuation } : {}),
+  }
+}
+
 /** Where a lot of the Processing read stands in its group's session, from its continuation. */
 function snapshotLotStatus(
   member: Job,
   sessionState: SessionStateDto | undefined,
 ): SessionLotStatus {
   const standing = member.continuation?.lot?.standing
-  if (standing === 'held') {
-    return { kind: 'held' }
-  }
-  if (standing === 'departed') {
-    return { kind: 'left', how: LEFT_BY_JOB[member.state] ?? 'released' }
-  }
-  return { kind: 'job', state: member.state, sessionState, continuation: member.continuation }
+  return groupLotStatus({
+    left: standing === 'departed' ? (LEFT_BY_JOB[member.state] ?? 'released') : null,
+    held: standing === 'held',
+    state: member.state,
+    sessionState,
+    continuation: member.continuation,
+  })
 }
 
 /** Where a listed lot stands in its session (`sessionState`), from its membership, Match and its own job. */
@@ -411,12 +437,13 @@ export function lotStatus(
   lot: SessionGroupLotDto,
   sessionState: SessionStateDto | null = null,
 ): SessionLotStatus {
-  if (lot.membership !== 'active') {
-    return { kind: 'left', how: lot.membership }
-  }
-  return lot.held
-    ? { kind: 'held' }
-    : { kind: 'job', state: lot.state, sessionState, continuation: lot.continuation }
+  return groupLotStatus({
+    left: lot.membership !== 'active' ? lot.membership : null,
+    held: lot.held,
+    state: lot.state,
+    sessionState,
+    continuation: lot.continuation,
+  })
 }
 
 /** The batch's session list as Processing's session rows, each with its earlier attempts. */

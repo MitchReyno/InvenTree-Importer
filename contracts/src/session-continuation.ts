@@ -91,9 +91,11 @@ export const SessionContinuation = object({
   fresh_refusal: Type.Optional(choice(START_FRESH_REFUSALS)),
   /**
    * Present with `message`, `queued` or `none` when the lot is in a lot group whose session
-   * doesn't read its messages: Match holds it, or it has left. `via` is a lot still in the session
-   * whose message the session takes instead, one whose message wakes a turn where there is one;
-   * null when none can take one (with `message`, the action is then `none`).
+   * doesn't read its messages: Match holds it, or it has left. Also present, held, with `fresh`
+   * stopped `crashed` when Match holds the lot, so the lot's standing reads the same everywhere;
+   * the advice is still Start fresh, and `via` is null. Otherwise `via` is a lot still in the
+   * session whose message the session takes instead, one whose message wakes a turn where there is
+   * one; null when none can take one (with `message`, the action is then `none`).
    */
   lot: Type.Optional(
     object({
