@@ -2606,3 +2606,12 @@ Removing each fix made a test fail.
 ### PR-E impact check before round 37
 
 - **`serve`'s parse refusals and `sentOf`.** Their readers are all the users of the fake, covered by the full frontend suite.
+
+### PR-E round 37 (2026-12-12, GPT-6.2 Sol, reviewed `dcad665af`)
+
+No blocking findings, so the loop stops here. Two Low findings remain.
+
+- **#1 (Low, filed as #760).** With no database, a malformed `Content-Type` that passes the guards gets the fake's 404 where Fastify answers 415. `TODO(#760)` marks the place.
+- **#2 (Low, a deferred limit owned by task 7).** `captureSnapshot({ notes: [] })` can omit the creation note the repository always writes. It is added to the task 7 limit in `design.md`'s "Risks and open decisions".
+
+Task 5.7 is done. Review was clean at `dcad665af`; the commit after it adds only this record, the `TODO` comment and the plan's limit entry.

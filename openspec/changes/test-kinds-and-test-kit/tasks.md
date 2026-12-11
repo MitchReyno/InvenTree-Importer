@@ -369,7 +369,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 5.6 Update the root `TESTING.md`, `contracts/TESTING.md` (the builders and vectors) and `frontend/TESTING.md` (the fake transport).
 
-- [ ] 5.7 Independent exact-head review; fix and re-review until clean.
+- [x] 5.7 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 5.8 CI green; merge.
 

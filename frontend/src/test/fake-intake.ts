@@ -518,6 +518,7 @@ export function fakeIntake(
     // no media type, is refused with 415 (Fastify's `handle-request.js`), and the route's request
     // schema is then checked. With no database the guards run first and only bodiless setup routes
     // exist, so a body no parser reads meets the 404, as does one a parser accepts.
+    // TODO(#760): a malformed content type meets the no-database 404 here, not Fastify's 415.
     const parsedBy = media !== undefined && PARSED_MEDIA.has(media)
     const parserRefused = BODY_METHODS.has(method) && parsedBy ? sent.refused : undefined
     const unparsed = media === undefined ? request.body !== undefined : !parsedBy
