@@ -10,9 +10,7 @@
     "minimumFileSeconds": 0.05,
     "minimumFiles": 20,
     "referenceMedianSeconds": {
-      "frontend": 0.582,
-      "contracts": 0.882,
-      "intake-server": 0.585
+      "frontend": 0.582
     }
   },
   "elapsedSeconds": {

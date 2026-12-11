@@ -1054,3 +1054,12 @@ Impact check: the fixes change only plan text. A search of `design.md`, `tasks.m
 - **media-decoder has 7 timed files**, under the 20 needed, so it is not scaled. Its slow unit files are allowed under #643.
 - **No reference median for media-decoder**, and none is needed while it has too few files.
 - **Round 1's fixes change only plan text.** No `design.md`, `tasks.md` or `proposal.md` still points at a renamed file by a line number.
+
+### PR-C round 2 (2026-12-11, GPT-6.2 Sol, reviewed `4eaaf7ad`)
+
+1. **The scaling loosened the existing `node:test` unit budget** (blocking: lowered CI coverage). In the Intake job, integration and functional timings set the package factor, so a slower integration sample let a 3.1 s unit file pass. Fixed: only the frontend has a reference median, so the `node:test` packages keep the fixed budgets they had before this PR. A regression test over the checked-in budgets shows a slow integration run leaves a 3.1 s unit file failing.
+2. **The guides promised failures CI does not make** (blocking: a false statement). They called 2.6 s and 15.9 s hard limits, and said a slowdown across every file fails an elapsed gate. They now say the frontend's budgets scale, and that only enforced gates fail. The component blind spot is recorded in the design and #689.
+3. **The design still said nine DOM files** (blocking: one more case of round 1's stale plan text). It now says ten, names `masthead-motion`, and says which two files have a policy case split out.
+4. **The 50 ms cutoff can move files into the cohort on a slow run, keeping the factor near 1** (non-blocking: a speed issue, which Mitch ruled non-blocking on 2026-12-11). Filed as #689 with the other two limits of the scaling.
+
+Impact check: the scaling's only reader is `evaluate`'s per-file check. Removing the `node:test` references makes those packages behave exactly as at the base. A search of the active docs for "2.6 s", "15.9 s" and "elapsed gate" found only the three updated statements.

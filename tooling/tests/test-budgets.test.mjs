@@ -430,3 +430,31 @@ test('an elapsed gate is not scaled by the run speed', () => {
     'frontend component and feature: 150.00 s elapsed over its gate of 100 s',
   ])
 })
+
+test('the checked-in budgets scale only the frontend, so node:test timings cannot loosen a unit budget', () => {
+  const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
+  assert.deepEqual(Object.keys(budgets.runSpeed.referenceMedianSeconds), ['frontend'])
+
+  const slowIntegration = Array.from({ length: 40 }, (_, index) => ({
+    file: `intake-server/tests/integration/local/f${index}.test.ts`,
+    package: 'intake-server',
+    kind: 'integration',
+    seconds: 5,
+    tests: [],
+  }))
+  const unit = {
+    file: 'intake-server/tests/unit/local/slow.test.ts',
+    package: 'intake-server',
+    kind: 'unit',
+    seconds: 3.1,
+    tests: [],
+  }
+  const result = evaluate([...slowIntegration, unit], {}, budgets, [])
+  assert.equal(result.runSpeed['intake-server'], undefined)
+  assert.deepEqual(result.violations, [
+    'intake-server/tests/unit/local/slow.test.ts: 3.10 s over the unit budget of 2.6 s',
+  ])
+
+  const slowFrontend = timedFiles('frontend', 25, 0.582 * 1.5)
+  assert.equal(evaluate(slowFrontend, {}, budgets, []).runSpeed.frontend.toFixed(2), '1.50')
+})
