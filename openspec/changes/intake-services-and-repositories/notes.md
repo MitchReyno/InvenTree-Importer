@@ -209,3 +209,15 @@ Two blocking findings and two minor ones, all fixed:
 Impact check before round 11:
 - The `fragments` allowance now has three readers (the fragments section, the check's failure rule and PR-I's ESLint rule), and all three name it. A search for "joined` entr" across the design and tasks found no other rule that lists import allowances.
 - Scoping to PostgreSQL affects the layer table, PR-I and Tasks 5 and 8; all four are updated.
+
+### Round 11 (2026-12-11, GPT-6.2 Sol, reviewed `69939d8b`, option B bar)
+
+One blocking finding and two minor ones, all fixed:
+
+1. Operator Review's statements read only review's tables, so they move into review repositories and go through review services. It gets no repository of its own unless PR-C finds a statement spanning several owners.
+2. The capture audit scans `*.service.ts` and `*.repository.ts` recursively and asserts that the record-edit entry point's file is scanned.
+3. The archive paragraph points to the command-level exemptions and the rollout paragraph for BI-033's post-restore step, instead of saying it adds grants only.
+
+Impact check before round 12:
+- "Modules with no tables may have a joined-only repository": the design's joined section lists `operator-review` as allowed to, which remains true; Task 3 now says it needs none today.
+- No other section describes BI-033's post-restore step.

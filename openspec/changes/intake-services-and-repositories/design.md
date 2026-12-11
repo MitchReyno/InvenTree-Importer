@@ -186,7 +186,7 @@ New code never adds legacy entries. A branch that adds SQL for a table before it
 
 The migration runner's statements on `schema_migration` need no entry: `operations` owns that table, so they move into an `operations` repository in PR-B like any other owner's statements.
 
-Archive's other statements are not exempt. It pages through `media_blob`, which moves to a media service in PR-E. Its update of `history_identity` is `operations`' own table, which moves in PR-B. BI-033's planned post-restore step adds grant statements only, which fall under the first exemption.
+Archive's other statements are not exempt. It pages through `media_blob`, which moves to a media service in PR-E. Its update of `history_identity` is `operations`' own table, which moves in PR-B. BI-033's planned post-restore step is covered by the command-level exemptions for its ownership and comment commands, and by the [rollout paragraph](#migration-rollout-and-recovery) for its two data reads.
 
 **Known gaps:**
 

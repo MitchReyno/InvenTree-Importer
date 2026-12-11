@@ -134,7 +134,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-C.
 - Outcome: `review`'s tables, including the `manual_transfer_read_*` tables if task 1 moved them, are reached only through review's repositories and services. `review/repository.ts`, `review/commands.ts` and `operator-review/repository.ts` are replaced.
-- Scope and approach: the standard owner move for `review`. `operator-review` owns no tables; its reads of review tables go through review services, and its joined statements stay in an `operator-review` repository with `joined` entries. The existing `capture-boundaries` audit, which stops `capture` from importing `operator-review`, keeps passing with the new file names.
+- Scope and approach: the standard owner move for `review`. `operator-review` owns no tables. Its statements, including the join of `manual_preparation` and `manual_approval` in `operator-review/impact.ts`, read only review's tables, so they move whole into review repositories and are called through review services on the existing client. It gets a repository of its own only if PR-C's inventory finds a statement that spans several owners. The existing `capture-boundaries` audit, which stops `capture` from importing `operator-review`, keeps passing with the new file names.
 - Prerequisites: task 2.
 - Acceptance: the owner PR gates, which include the legacy conditions for `review`.
 - TDD approach: as task 2.
@@ -143,7 +143,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 3.1 Inventory `review`'s and `operator-review`'s SQL and group review's tables (preparations, approvals, match validation, transfer reads, review facts).
 - [ ] 3.2 Move the statements into repositories and the use cases into services, replacing `review/repository.ts` and `review/commands.ts`.
-- [ ] 3.3 Replace `operator-review/repository.ts` with services that call review services, and a repository for its listed joined reads.
+- [ ] 3.3 Replace `operator-review/repository.ts` with services that call review services, moving its single-owner statements into review repositories.
 - [ ] 3.4 Switch `header` and `processing` reads of review tables to review services.
 - [ ] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` or their shared helper, the map's `migratedModules` and cited paths. `capture-boundaries.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
 - [ ] 3.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
@@ -165,7 +165,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
 - [ ] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
 - [ ] 4.4 Switch `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
-- [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.test.ts`, which reads `capture/repository.ts` from disk, to scan every `capture/*.service.ts` and `capture/*.repository.ts` file, the files that inherit the record-edit path. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
+- [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the file holding the record-edit entry point (today's `applyRecordEdit`) is among the scanned files. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
 - [ ] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 5. `media`
