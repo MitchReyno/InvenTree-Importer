@@ -226,18 +226,25 @@ export function nextCapture(
   // then `locked.finish`).
   const seen = new Set(before.observations.map((each) => each.id))
   const added = after.observations.filter((each) => !seen.has(each.id)).length
+  // TODO(#749): a bulk Match answer keeps observations without an event each.
   const needed = added + (contentOf(after) === contentOf(before) ? 0 : 1)
   if (step.events < needed) {
     throw new Error(`capture_step_observation_unpublished: the step needs ${needed} events`)
   }
-  // A note written by the step shares its transaction's `now()` with `updated_at` (`note` and the
-  // revision update in `capture/repository.ts`).
+  // A note shares its transaction's `now()` with that transaction's `updated_at` (`note` and the
+  // revision update in `capture/repository.ts`). A one-event step is one transaction; over several,
+  // each note falls between the two reads.
   const earlier = new Set(before.notes.map((each) => each.id))
   const misdated = after.notes.find(
-    (each) => !earlier.has(each.id) && each.created_at !== after.updated_at,
+    (each) =>
+      !earlier.has(each.id) &&
+      (step.events === 1
+        ? each.created_at !== after.updated_at
+        : Date.parse(each.created_at) < Date.parse(before.updated_at) ||
+          Date.parse(each.created_at) > Date.parse(after.updated_at)),
   )
   if (misdated) {
-    throw new Error(`capture_step_note_time: note ${misdated.id} is not dated at updated_at`)
+    throw new Error(`capture_step_note_time: note ${misdated.id} is not dated within the step`)
   }
   return checkedCapture(after)
 }

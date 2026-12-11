@@ -131,6 +131,26 @@ test('a note a step writes is dated with the step, as one transaction writes bot
   assert.throws(() => add('2026-11-02T00:00:00.000Z'), /capture_step_note_time/)
 })
 
+test('a step over several commits keeps each note at its own time between the two reads', () => {
+  const twice = (created_at: string) =>
+    nextCapture(captureSnapshot(), { events: 2, batch: 2 }, (read) => ({
+      ...read,
+      updated_at: '2026-11-02T00:05:00.000Z',
+      lots: [captureLot()],
+      notes: [
+        ...read.notes,
+        captureNote({ id: testId('e', 1), subject_id: TEST_IDS.lot, created_at }),
+        captureNote({
+          id: testId('e', 2),
+          subject_id: TEST_IDS.lot,
+          created_at: '2026-11-02T00:05:00.000Z',
+        }),
+      ],
+    }))
+  assert.equal(twice('2026-11-02T00:03:00.000Z').notes.length, 3)
+  assert.throws(() => twice('2026-11-02T00:06:00.000Z'), /capture_step_note_time/)
+})
+
 test('a snapshot refuses a note another actor wrote, as the repository writes the batch actor', () => {
   const actor = testId('7', 1)
   assert.equal(captureSnapshot({ actor_id: actor }).notes[0].actor_id, actor)
@@ -396,10 +416,7 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   // An unclaimed row says whether it can be cancelled, which is exactly while the batch is live.
   const { can_cancel, ...silent } = waiting
   void can_cancel
-  assert.throws(
-    () => processingSnapshot(lots, { jobs: [silent] }),
-    /is unclaimed with no can_cancel/,
-  )
+  assert.throws(() => processingSnapshot(lots, { jobs: [silent] }), /has no can_cancel/)
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, can_cancel: false }] }),
     /is unclaimed with can_cancel false/,
@@ -408,6 +425,8 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
     () => processingSnapshot(lots, { jobs: [{ ...waiting, session_state: 'running' as const }] }),
     /is unclaimed but carries session_state/,
   )
+  // A claimed row says so too, from the builder on.
+  assert.throws(() => processingJob({ can_cancel: undefined }), /can_cancel/)
   // A step with no Capture read still checks each job's shape.
   const claimed = processingSnapshot(lots, { jobs: [processingJob()] })
   assert.throws(

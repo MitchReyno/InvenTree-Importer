@@ -288,6 +288,7 @@ export function fakeIntake(
     csrf,
   })
 
+  // TODO(#750): every generation's bootstrap serves this token, so a restart does not rotate it.
   const defaultCsrf = bootstrapReply({}, { database: false }).csrf_token
   let generation = generationOf(options.phase ?? 'online', options.history, defaultCsrf)
   const routes: Route[] = []

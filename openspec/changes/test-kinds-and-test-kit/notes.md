@@ -1953,3 +1953,28 @@ Removing each of the six checks failed a test.
 - **`continued`.** Its callers are found by searching for `continued(`: the builder tests only.
 - **`jobsProblem` and `processingProblem`.** Readers are `processingSnapshot`, `nextProcessing` and the tests. The frontend builder users (`ProcessingSessionRows`, `BatchReload`, `useBatchRecords`) are rerun in the full suite.
 - **`generationOf`.** Its callers are the first-generation setup and `setPhase`.
+
+### PR-E round 12 (2026-12-12, GPT-6.2 Sol, reviewed `51cc6adb0`)
+
+Two blocking findings, both fixed here, and two Low findings in the closed classes, filed under the stopping rule.
+
+- **#1 (blocking), claimed jobs without `can_cancel`.** Every job must carry `can_cancel`, not only unclaimed ones. `processingJob` now runs `jobsProblem` too.
+- **#2 (blocking), note times across several commits.** A new note must carry `updated_at` exactly only in a one-event step. Over several events, each note falls between the two reads' `updated_at`. A two-commit step is the control.
+- **#3 (Low, counters).** A bulk Match answer keeps observations without an event each. Filed as #749, with a TODO at the counting line.
+- **#4 (Low, fake edge).** A restarted fake server accepts the old token once its bootstrap is served. Filed as #750, with a TODO at the default token.
+
+**Convergence.** Each round since round 8 has found new cases in the same two classes. The stopping rule now files them, and blocking findings have moved to field-presence and multi-commit modelling. Round 13 is held to the same bar.
+
+### PR-E adversarial pass before round 13
+
+- **A `processingJob` override that drops `can_cancel`.** It is refused at build. Callers that spread a job and delete the field are caught by the snapshot and step checks.
+- **Note times.**
+  - In a multi-event step, a note dated exactly at either read's `updated_at` passes. The bounds are inclusive, since the first commit can share the earlier read's time to the millisecond.
+  - An invalid date cannot reach the check, because the contract's `date-time` format refuses it first.
+  - A zero-event step cannot add a note, since content changed and needs a batch raise and an event.
+- **A one-event step with two notes.** Both must carry `updated_at`, as `create` and `add_lot` each write one note per transaction.
+
+### PR-E impact check before round 13
+
+- **`processingJob`.** Searching for `processingJob(` finds only the builder tests. Frontend tests build jobs inside `processingSnapshot` and `nextProcessing`, which run `jobsProblem`; the full suite passes.
+- **`nextCapture` note rule.** Callers are the four frontend files, the builder tests and PG parity. All existing multi-note steps use one event.

@@ -10,7 +10,7 @@ import { checkEvents, checkRaise, raised } from './steps.ts'
  * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.ts`).
  */
 export function processingJob(overrides: Partial<ProcessingJobDto> = {}): ProcessingJobDto {
-  return checkedPart('ProcessingJob', ProcessingJob, {
+  const job: ProcessingJobDto = checkedPart('ProcessingJob', ProcessingJob, {
     id: TEST_IDS.job,
     subject_id: TEST_IDS.lot,
     stage: 'research',
@@ -25,6 +25,11 @@ export function processingJob(overrides: Partial<ProcessingJobDto> = {}): Proces
     questions: [],
     ...overrides,
   })
+  const shape = jobsProblem([job])
+  if (shape) {
+    throw new Error(`ProcessingJob refuses the built value: ${shape}`)
+  }
+  return job
 }
 
 /**
@@ -114,6 +119,10 @@ const UNCLAIMED_FIELDS = new Set([
 /** Why a job is neither an unclaimed row nor a claimed attempt, or undefined. */
 export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
   for (const job of jobs) {
+    // Every row says whether it can be cancelled (`processing/read.ts`).
+    if (typeof job.can_cancel !== 'boolean') {
+      return `job ${job.id} has no can_cancel`
+    }
     if (job.state !== 'unclaimed') {
       if (job.attempt_id === undefined) {
         return `job ${job.id} is ${job.state} with no attempt`
@@ -123,9 +132,6 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     const extra = Object.keys(job).find((field) => !UNCLAIMED_FIELDS.has(field))
     if (extra || job.proposals.length > 0) {
       return `job ${job.id} is unclaimed but carries ${extra ?? 'proposals'}`
-    }
-    if (typeof job.can_cancel !== 'boolean') {
-      return `job ${job.id} is unclaimed with no can_cancel`
     }
   }
   return undefined
