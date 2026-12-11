@@ -28,11 +28,21 @@ export async function readRunnerConfig(path: string): Promise<ManualRunnerConfig
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
     stat.mode & 0o077 ||
-    stat.size > 16384
+    stat.size > RUNNER_CONFIG_MAX_BYTES
   ) {
     throw new Error('private_manual_runner_configuration_required')
   }
-  const parsed = strictJson(await readFile(file, 'utf8'))
+  return parseRunnerConfig(await readFile(file, 'utf8'))
+}
+
+const RUNNER_CONFIG_MAX_BYTES = 16384
+
+/** A manual runner's config from its file's text, with the reader's size limit and checks. */
+export function parseRunnerConfig(text: string): ManualRunnerConfig {
+  if (Buffer.byteLength(text) > RUNNER_CONFIG_MAX_BYTES) {
+    throw new Error('private_manual_runner_configuration_required')
+  }
+  const parsed = strictJson(text)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('invalid_manual_runner_configuration')
   }

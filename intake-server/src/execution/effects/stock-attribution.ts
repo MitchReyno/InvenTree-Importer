@@ -120,7 +120,7 @@ export async function applyStockLink(
   }
   const linkSent = current.createIntentId !== null
   // A deleted item can never be linked, so a link never sent settles rather than resuming forever.
-  if (!linkSent && recordGone(read.status, read.bytes)) {
+  if (!linkSent && recordGone(read.status, read.bytes, 'StockItem')) {
     await recordSupportedConflict(
       context.pool,
       context.runId,

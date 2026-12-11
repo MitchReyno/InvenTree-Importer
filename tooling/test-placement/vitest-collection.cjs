@@ -13,9 +13,8 @@ const FRONTEND = join(__dirname, '../../frontend')
 
 const PROJECTS = ['unit', 'unit-dom', 'component', 'feature', 'policy', 'scripts']
 
-// Projects that may collect nothing yet. Task 3 of `test-kinds-and-test-kit` adds the first
-// `*.policy.test.ts` files and empties this list.
-const DECLARED_EMPTY = new Set(['policy'])
+// Projects that may collect nothing; every project has files now.
+const DECLARED_EMPTY = new Set()
 
 // Directories that hold no tests of the frontend's own: dependencies and Git's state at any
 // depth, and build output and coverage at the package root only. Other dot directories are

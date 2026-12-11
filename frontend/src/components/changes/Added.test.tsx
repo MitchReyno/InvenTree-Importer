@@ -8,6 +8,7 @@ import type {
   ManualWorkspaceDto,
 } from '@invimport/contracts'
 import { render } from '#/test/render'
+import type { ApprovalTarget } from '#/header/approval-target'
 import { eventTimeText } from '#/components/ui'
 import { Added } from './Added'
 
@@ -75,6 +76,7 @@ const confirmed = run(1, {
   ] as ManualRunDto['part_outputs'],
 })
 const uncertain = run(2, {
+  capability: 'owned-fake-effects/3',
   state: 'recovery_required',
   effect_certainty: 'unknown',
   attributed_stock_ids: ['7102'],
@@ -171,7 +173,18 @@ function workspace(
   } as unknown as ManualWorkspaceDto
 }
 
-function setup(runs: ManualRunDto[], preparations: ManualPreviewDto[] = []) {
+const OWNED: ApprovalTarget = { writes: 'owned_test', label: null, writer: null }
+const WORKSHOP: ApprovalTarget = {
+  writes: 'designated_server',
+  label: 'Workshop InvenTree',
+  writer: 'intake-writer',
+}
+
+function setup(
+  runs: ManualRunDto[],
+  preparations: ManualPreviewDto[] = [],
+  writesTo: ApprovalTarget = OWNED,
+) {
   const command = vi.fn()
   const view = render(
     <Added
@@ -180,12 +193,86 @@ function setup(runs: ManualRunDto[], preparations: ManualPreviewDto[] = []) {
       busy={false}
       command={command}
       targetUrl="https://inventory.example.test/"
+      writesTo={writesTo}
     />,
   )
   return { ...view, command }
 }
 
 describe('Added', () => {
+  it('names the test target only when approvals write to the owned test inventory', () => {
+    setup([confirmed], [], WORKSHOP)
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).not.toHaveTextContent('Test InvenTree')
+  })
+
+  // A `/4` stock line whose create reply was lost, as the run reports it (`review/runs.ts`).
+  const lostFourth = (n: number) =>
+    run(n, {
+      capability: 'inventree-effects/1',
+      state: 'recovery_required',
+      effect_certainty: 'unknown',
+      operations: [
+        {
+          ...operation(lotC, 'unknown', null),
+          part_label: 'RES-0144 10k resistor',
+          location_label: 'Drawer 3',
+        },
+        operation(lotD, 'unknown', '7104'),
+      ],
+    })
+
+  it('a lost create on a designated server names the Part and location to inspect', () => {
+    setup([lostFourth(6)], [], WORKSHOP)
+    const round = screen.getByRole('region', { name: 'Round 6' })
+    expect(round).toHaveTextContent(
+      'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+    )
+    expect(round).toHaveTextContent(
+      'Packet D’s result is being checked. It is never created again.',
+    )
+    expect(round).toHaveTextContent('each line below says how its result is checked')
+    expect(round).not.toHaveTextContent('import reference')
+    expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
+  })
+
+  it.each([
+    ['restarted read-only', { writes: 'none', label: null, writer: null } as ApprovalTarget],
+    ['before the connection is read', undefined],
+  ])('a /4 round keeps its own wording %s', (_, writesTo) => {
+    render(
+      <Added
+        batch={batch}
+        workspace={workspace([lostFourth(6)])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+        writesTo={writesTo}
+      />,
+    )
+    const round = screen.getByRole('region', { name: 'Round 6' })
+    expect(round).not.toHaveTextContent('import reference')
+    expect(round).toHaveTextContent(
+      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+    )
+  })
+
+  it('a /4 round on the owned test inventory never says it checks by import reference', () => {
+    setup([{ ...lostFourth(7), capability: 'owned-fake-effects/4' }], [], OWNED)
+    const round = screen.getByRole('region', { name: 'Round 7' })
+    expect(round).not.toHaveTextContent('import reference')
+    expect(round).toHaveTextContent(
+      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3.',
+    )
+  })
+
+  it('a round that does not name its plan claims no import reference', () => {
+    const { capability: _, ...unnamed } = lostFourth(8)
+    setup([unnamed as ManualRunDto], [], OWNED)
+    const round = screen.getByRole('region', { name: 'Round 8' })
+    expect(round).not.toHaveTextContent('import reference')
+  })
+
   it('behind the whole window, backs the outcome strip and the empty state', () => {
     document.documentElement.dataset.masthead = 'window'
     try {

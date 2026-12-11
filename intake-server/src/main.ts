@@ -14,6 +14,7 @@ import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
 import { compatibleSchema } from './operations/compatibility.ts'
 import { readHistoryId } from './operations/history-identity.ts'
 import { registerReadiness } from './operations/readiness.ts'
+import { applyTarget } from './operations/apply-target.ts'
 import { catalogueCreationSwitch, devConfig, processingConfig } from './config.ts'
 import { webAccess } from './processing/session-policy.ts'
 import { database } from './db/database.ts'
@@ -179,6 +180,7 @@ async function main() {
       config,
       mediaStore !== undefined,
       process.env.INTAKE_PROCESSING_PROFILE,
+      process.env.INTAKE_DEPLOYMENT_ID,
     )
     if (db) {
       registerLive(server, projectionDb!.pool, config, historyId)
@@ -229,9 +231,11 @@ async function main() {
       }
       registerAgents(server, db.pool, processing, undefined, credentials)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)
+      // Fixed for this process: the deployment it was started with and its designation.
+      const writes = await applyTarget(db.pool, runtime.deploymentId, config.targetId)
       const connection = scopedConnectionStatus(
         healthDb.pool,
-        config,
+        { ...config, applyTarget: writes },
         runtime.readOrigin,
         targetReads?.probe,
         targetReads?.serverVersion,

@@ -56795,6 +56795,49 @@
                   }
                 ]
               },
+              "writes": {
+                "anyOf": [
+                  {
+                    "const": "owned_test",
+                    "type": "string"
+                  },
+                  {
+                    "const": "local_inventree",
+                    "type": "string"
+                  },
+                  {
+                    "const": "designated_server",
+                    "type": "string"
+                  },
+                  {
+                    "const": "none",
+                    "type": "string"
+                  }
+                ]
+              },
+              "write_label": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "writer_username": {
+                "anyOf": [
+                  {
+                    "pattern": "^[A-Za-z0-9_.@+-]{1,150}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "credential_source": {
                 "anyOf": [
                   {
@@ -62484,6 +62527,38 @@
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
             "type": "string"
           },
+          "capability": {
+            "anyOf": [
+              {
+                "const": "owned-fake-stock/1",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-media/1",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/1",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/2",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/3",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/4",
+                "type": "string"
+              },
+              {
+                "const": "inventree-effects/1",
+                "type": "string"
+              }
+            ]
+          },
           "state": {
             "anyOf": [
               {
@@ -63361,6 +63436,14 @@
                 },
                 "recovery_allowed": {
                   "type": "boolean"
+                },
+                "part_label": {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "location_label": {
+                  "maxLength": 256,
+                  "type": "string"
                 }
               }
             }
@@ -63570,6 +63653,38 @@
                   "maxLength": 40,
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
                   "type": "string"
+                },
+                "capability": {
+                  "anyOf": [
+                    {
+                      "const": "owned-fake-stock/1",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-media/1",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/1",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/2",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/3",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/4",
+                      "type": "string"
+                    },
+                    {
+                      "const": "inventree-effects/1",
+                      "type": "string"
+                    }
+                  ]
                 },
                 "state": {
                   "anyOf": [
@@ -64448,6 +64563,14 @@
                       },
                       "recovery_allowed": {
                         "type": "boolean"
+                      },
+                      "part_label": {
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "location_label": {
+                        "maxLength": 256,
+                        "type": "string"
                       }
                     }
                   }
@@ -170295,7 +170418,8 @@
           "web",
           "media",
           "updates",
-          "apply"
+          "apply",
+          "apply_target"
         ],
         "properties": {
           "status": {
@@ -170343,8 +170467,28 @@
             "type": "string"
           },
           "apply": {
-            "const": "separately-supervised-owned-fake-only",
+            "const": "separately-supervised",
             "type": "string"
+          },
+          "apply_target": {
+            "anyOf": [
+              {
+                "const": "owned_test",
+                "type": "string"
+              },
+              {
+                "const": "local_inventree",
+                "type": "string"
+              },
+              {
+                "const": "designated_server",
+                "type": "string"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              }
+            ]
           }
         }
       },

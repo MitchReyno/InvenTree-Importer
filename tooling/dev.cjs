@@ -22,6 +22,7 @@ const { developmentEnvironment } = require('./dev/environment.cjs')
 const {
   agentChildEnvironment,
   apiTargetEnv,
+  applyRunnerConfigPath,
   startsApplyRunner,
   developmentNeedsDocker,
   startSupervision,
@@ -372,6 +373,10 @@ async function main() {
       ...(target.kind === 'read-only'
         ? { INTAKE_READ_ORIGIN: target.origin, INTAKE_CREDENTIAL_REF: target.credentialRef }
         : {}),
+      // Setup designates the local stack and writes the runner's private config from these.
+      ...(target.kind === 'local-inventree' && !resolved.readOnly
+        ? { INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: publicOrigin }
+        : {}),
       ...(settings.INTAKE_DEV_ADMIN_URL
         ? { INTAKE_DEV_ADMIN_URL: settings.INTAKE_DEV_ADMIN_URL }
         : {}),
@@ -526,7 +531,7 @@ async function main() {
         await child(
           'apply',
           'src/review/runner-main.ts',
-          { INTAKE_RUNNER_CONFIG: state.runnerConfigPath },
+          { INTAKE_RUNNER_CONFIG: applyRunnerConfigPath(state) },
           (text) => text.includes('manual runner ready'),
         ).ready()
       }

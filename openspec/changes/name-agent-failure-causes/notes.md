@@ -884,7 +884,7 @@ Found by the generator while building it: `waiting_for_capacity` is never writte
 ### Findings 6 and 7
 
 - `InterruptedSessionSurfaces.test.tsx` gives each group lot its own job ID, carries the continuation in both reads, and checks a held lot reads Waiting on Match from the Processing read and the history alike.
-- The proof fixture's list row carries the host metadata (`runs_on`, `web`) the history read gives, every read carries the continuation, worked out with the fixture's pause, and `ProcessingProof.test.ts` validates the Processing, list and history reads against the contracts under each variant and checks that the three reads agree for the same attempt. The validation found and fixed four drifts: the list row's failure carried the full diagnostic instead of the summary, its earlier attempts lacked `job_id` and `occupies_slot`, the Research history lacked `start_fresh`, and the Examine history's session state was `running` where the other reads say `waiting_input`.
+- The proof fixture's list row carries the host metadata (`runs_on`, `web`) the history read gives, every read carries the continuation, worked out with the fixture's pause, and `ProcessingProof.dom.test.ts` validates the Processing, list and history reads against the contracts under each variant and checks that the three reads agree for the same attempt. The validation found and fixed four drifts: the list row's failure carried the full diagnostic instead of the summary, its earlier attempts lacked `job_id` and `occupies_slot`, the Research history lacked `start_fresh`, and the Examine history's session state was `running` where the other reads say `waiting_input`.
 - The delta spec separates the stored crash (the writer's recovery) from the advice a read projects.
 
 ### Frontend
@@ -910,7 +910,7 @@ Round 3 found six blockers. Two are more cases of the class the redesign meant t
 3. **The composer's reason is factual.** `sessionSendReason` says only "This session isn’t reading this lot’s messages.", and only when the shown attempt's continuation has `lot`; which lot to send from comes only from `continuation.lot.via`. Page and drawer regressions with every lot held.
 4. **The answer note keeps every gate.** `deliveryNote` composes the operator's steps, Match clearing the lot and `waits_for`, and a fresh session's refusal. The PG answer test pauses, answers, holds the lot on Match, clears Match, and checks the answer is still unread and the claim parks; Resume then delivers it.
 5. **The generator observes the gates itself.** See "The generator" below.
-6. **The proof serves the projected recovery.** `ProcessingProof.tsx` renders the interrupted recovery through `continuationAdvice`; `ProcessingProof.test.ts` asserts the exact recovery on the list, history and details reads for the host crash and the VM crash.
+6. **The proof serves the projected recovery.** `ProcessingProof.tsx` renders the interrupted recovery through `continuationAdvice`; `ProcessingProof.dom.test.ts` asserts the exact recovery on the list, history and details reads for the host crash and the VM crash.
 
 ### The gate predicates
 

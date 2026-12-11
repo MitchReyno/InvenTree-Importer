@@ -20,6 +20,7 @@ import {
   executorRuns,
   runRetirements,
 } from './schema.ts'
+import { reconcileWitnesses } from './ownership.ts'
 import { executorTransaction } from './transaction.ts'
 
 /**
@@ -158,7 +159,7 @@ async function earlierRunIds(client: PoolClient, targetId: string, build: string
  */
 export async function switchEffectsDeployment(
   pool: Pool,
-  input: { cutoverId: string; activeDispatches: ActiveDispatches },
+  input: { cutoverId: string; activeDispatches: ActiveDispatches; claimRoot?: string },
 ) {
   return executorTransaction(pool, async (client) => {
     const cutover = (
@@ -173,6 +174,13 @@ export async function switchEffectsDeployment(
       throw new Error('cutover_missing')
     }
     await lockTarget(client, cutover.targetId)
+    // A caller that will publish to a gate names it, so a switch never lands for another one.
+    if (
+      input.claimRoot !== undefined &&
+      (await boundClaimRoot(client, cutover.targetId)) !== input.claimRoot
+    ) {
+      throw new Error('claim_location_changed')
+    }
     const recorded = await targetCutover(client, cutover.targetId)
     if (recorded?.switchedAt) {
       return { cutoverId: cutover.id, retiredRunIds: await retiredBy(client, cutover.id) }
@@ -207,6 +215,13 @@ export async function switchEffectsDeployment(
     }
     if (blockers.length) {
       throw new CutoverBlockedError(blockers)
+    }
+    // An earlier writer may have drained since the caller checked the gate; with its claim released,
+    // the journal it left must still be one the next writer accepts.
+    if (input.claimRoot !== undefined) {
+      await reconcileWitnesses(client, input.claimRoot).catch(() => {
+        throw new Error('claim_location_witnesses_refused')
+      })
     }
     for (const { runId, reason } of retire) {
       await executeDatabaseQuery(

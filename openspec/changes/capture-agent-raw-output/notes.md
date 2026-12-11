@@ -1009,3 +1009,86 @@ Impact check for round 4: `leavesBracketUnclosed` is read only by `hasCutReasoni
 **Decision (Mitch, 2026-12-11):** file both and merge. The choices were widening the rule to any reasoning key outside JSON that parsed whole plus stripping colour codes, fixing colour only, or filing both. Filed #664 (preview leak, Medium), #665 (colour codes, Medium) and #666 (round 3's stray-bracket cost, Low), each related to #532, with `TODO(#n)` at their sites.
 
 Open items: #664, #665 and #666.
+
+## PR-F
+
+Started 2026-12-11, once #532 (#670) and #534 (#601) merged. `RAW_OUTPUT_RETENTION` is now `true`, and the change's deltas are synced into the main specs.
+
+- Delta check against PR-E's bounds and accepted limits: the deltas already state capture in bounded units after settlement, one raw output connection opened at startup when there is room, storage and the sweep stopping until restart once it is lost, and records that may be lost when the writer is full, behind a lock or shutting down. "A turn recovered during launch keeps no record" is covered by "decided once, before its CLI starts" with "raw output is off for the worker", as the writer is set only after launch. No delta changed.
+- Sync: all six capabilities, with every main-spec scenario kept. `pnpm openspec:overlap --change capture-agent-raw-output` reports no conflicts, before and after the sync. Its warnings name other active changes that touch the same capabilities but not the same requirements, so sync order doesn't change the result.
+- Open items carried into retention: #664 and #665 (reasoning text that reaches a record on two narrow routes) and #666 (over-withholding), filed when #532 merged by Mitch's decision. With retention on, the two leaks now reach stored records, which only operators can read, for 14 days.
+
+PR-F review round 1 (GPT-6.2 Sol, at `563354112`): three findings, all fixed.
+
+1. P2: the deployment guide still said this build opens no raw output connection. It now gives the rollout for the build that keeps raw output: the role limit of five, and what `raw_output_connection_unavailable` and `raw_output_logging_unsafe` mean.
+2. P2: the storage requirement left out the startup logging check, which leaves the sweep running and storage off (`session-worker-main.ts`). The requirement now says so, with a scenario.
+3. P3: "capture work SHALL run after settlement" held only on the host. The capture requirement now separates the live copy-and-count from finalization, which runs after settlement on the host and after the terminal frame on a VM.
+
+Impact check: the delta and the main spec got the same text. Search `git grep "after settlement\|after the turn's settlement commits"` over docs, ARCHITECTURE files and main specs found two more claims in `agents/ARCHITECTURE.md`, both fixed the same way. No code changed.
+
+PR-F review round 2 (GPT-6.2 Sol, at `f0b3008c4`): one P2 and three P3, all fixed.
+
+1. P2: the rollout refreshed only the coordinator's grants; the API role needs its read grant too, or the dialog can't open. The guide now names both roles.
+2. P3: "still sweeps" held only while the raw output connection stays open (a timed-out check can lose it). The guide, the requirement and its scenario now say so.
+3. P3: the debug-off exception in debug-mode and ui-design-system named failed sessions; Raw output is offered on failed attempts, earlier ones included. Both now say attempts.
+4. P3: "deleted by a sweep 14 days after capture" merged the read cutoff and deletion. The requirement now states each.
+
+Impact check: delta and main specs got the same text (`openspec validate --specs` passes). Search for other "failed session" raw output wording: `git grep -n "failed session" openspec/specs/{debug-mode,ui-design-system,agents-overview}` — the remaining matches are scenarios about a failed session's current attempt, which stay true. No code changed.
+
+PR-F review round 3 (GPT-6.2 Sol, at `ffadfa3ba`): three P3 and one non-blocking item, all fixed.
+
+1. The guide said the dialog fails to open without the API grant; it opens and says raw output is unavailable right now.
+2. `docs/agent-sessions.md` and the guide said records are kept 14 days; reads hide them at 14 days and the hourly sweep deletes them later.
+3. The capture requirement promised whole lines; a first or last line longer than its part is kept cut, with a marker (`buildHead`, `buildTail`).
+4. Non-blocking: the delivery checklist in `tasks.md` still had PR-E turning retention on. It now lists PR-E and PR-F apart, and task 7.6 and the overlap check are ticked.
+
+Rounds 2 and 3 both found wording that said more or less than the code does. The shared rule: each sentence PR-F adds states only what the code does, conditions included. Audit against it of every sentence PR-F adds (the constant's comment, `agents/ARCHITECTURE.md`, `docs/agent-sessions.md`, the guide, the spec additions): two more fixed. The constant's comment named only a lack of room, though a failed logging check also stops storage. The guide implied the two limits were the whole logging check, which also refuses `auto_explain`, pgAudit and non-UTF-8 encodings.
+
+Decision (Mitch, 2026-12-11, during PR-F's review): raw output records will keep the provider's readable reasoning, still through secret, known-value and base64 redaction, with encrypted reasoning kept only as a size marker. The rule against keeping reasoning was carried over from the agent-led intake plan's default ("private reasoning stay unretained, as today") with no reason of its own, and reasoning is often what explains a turn when debugging. A follow-up change after PR-F makes the switch and settles the stdout budgets, so that reasoning can't crowd the failure out of the tail. It supersedes #664 and #665, and likely #666, #429 and #430.
+
+PR-F review round 4 (GPT-6.2 Sol, at `16030cb76`): two P3 and one non-blocking item, all fixed.
+
+1. The capture requirement promised that an oversized first line is kept cut. The head takes lines by raw size, so an opening line too big for it goes to the tail ring and can be left out with the gap (`keep`, `buildTail`). The requirement now says how the two parts are chosen.
+2. "A capture failure SHALL only mark the record incomplete" held only for the live tap. A finalization that fails or misses its wait leaves no record (`take`). The requirement now says both.
+3. Non-blocking: section 7's delivery lines in `tasks.md` still gave PR-E the switch and the sync.
+
+Rounds 2 to 4 were all wording; each round found fewer and smaller cases (4, 3, 2). The follow-up change above rewrites the capture requirement's budget sentence anyway.
+
+PR-F review round 5 (GPT-6.2 Sol, at `4a3aa6ef6`): one P3 and two Low.
+
+1. P3, fixed: the credentials requirement named host API keys only; a direct VM guest on an API key keeps text too (`rawOutputRoute`, `keepsText` in the trailer). The requirement now says any API key from the CLI's environment, on the host or a direct VM guest.
+2. Low, fixed: the "Capture fails" scenario said the record keeps what was captured before the error. After a tap exception the recorder detaches, and stdout lines captured before it are kept only as size markers (`closeEntryText`). The scenario now says so.
+3. Low, filed as #685 (Medium by the register's definitions, as it needs a rare combination of events): concurrent stores from several workers sharing a database can pass the row cap. Marked `TODO(#685)` at the insert.
+
+Impact check: the delta and the main spec got the same text, and `openspec validate --specs` passes. The TODO is a comment only.
+
+PR-F review round 6 (GPT-6.2 Sol, at `8625195f0`): one P3, fixed. The guide and `docs/agent-sessions.md` didn't say that a worker which loses its raw output connection while running stops sweeping until it restarts, so expired rows stay in the database though reads hide them. Both now say so, and the guide tells operators to restart the session worker after `raw_output_disabled`.
+
+PR-F review round 7 (GPT-6.2 Sol, at `3c733f4bf`): one P3, fixed, and one filed.
+
+1. P3, fixed: the guide said the worker opens one connection more than before, which is its maximum but not what it holds. With retention on it holds every pool full from startup: the coordinator role's four plus raw output's one, the writer's four when configured, and the scheduler's four (thirteen, or nine without the writer). The guide now gives those counts and says the startup check doesn't reserve room for the API.
+2. Filed as #688 (Medium): a backup's `SHARE` lock on every table makes a store or sweep that overlaps it fail its lock wait. Store and sweep failures release the connection as broken, so raw output stops until restart. Turns are unaffected, and the guide already says to restart after `raw_output_disabled`. Marked `TODO(#688)` where the connection is released.
+
+PR-F review round 8 (GPT-6.2 Sol, at `ee8bef21f`): two P3, fixed, and one filed.
+
+1. P3: round 4's rewording put an opening line too long for the head among the lines left out, but it goes to the tail and is kept whole when it fits there (the 40 KiB opening-frame regression in `raw-output.test.ts`). The requirement now says a line that doesn't fit the head is offered to the tail. A repeat of round 4's case: I described the head without reading `keep` through to `buildTail`.
+2. P3: the guide sized only `max_connections`. The startup check also counts the database's `CONNECTION LIMIT`, and the server's reserved slots. The guide now names both limits.
+3. Filed as #690 (High by the register's definitions, though visual only): a failed session's page shows two Raw output buttons in debug mode, a PR-D defect. Marked `TODO(#690)` in `SessionPageHeader.tsx`.
+
+PR-F review round 9 (GPT-6.2 Sol, at `a08188c59`): one P3 and one Low, fixed.
+
+1. P3: the stdout sentence said a newest line over 224 KiB is kept cut, but a line over the step limit (a 1.7 MB image echo) is kept only as a size marker. This was the third finding on that sentence (rounds 4, 8, 9), each from describing how lines are chosen. The shared rule: the requirement should state the bounds and the markers, which hold on every path, and leave the mechanism to `design.md`. It now says "at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size". The scenarios keep the specific cases.
+2. Low: task 1's note on `RAW_OUTPUT_RETENTION` still gave the switch to PR-E.
+
+PR-F review round 10 (GPT-6.2 Sol, at `e0984277b`): one P3, fixed. The redaction scenarios didn't say they apply only on routes that keep text; a Codex subscription turn keeps totals only. The redaction requirement now says so once, and the Codex reasoning scenario names an API-key turn. Task 7.7's Codex check reads text only on an API-key route.
+
+PR-F review round 11 (GPT-6.2 Sol, at `d8205a767`): one P3 and one Low, fixed. The same class as round 10: the capture scenarios asserted markers without restricting them to routes that keep text, and two said the record "ends with" a marker, where a later discard marker can follow. The capture requirement now says text and markers appear only on routes that keep text, and those scenarios say the record "holds" the marker. Task 7.7 now checks a Codex subscription row as withheld instead of searching text it doesn't have. Class search: every other scenario asserting text (a failed VM tool turn, provider message text, raw output out of logs) is on a Claude subscription or API-key route, so the class is closed.
+
+PR-F review round 12 (GPT-6.2 Sol, at `170e849ab`): one P3, fixed, and one filed.
+
+1. P3: the capture requirement promised a marker for every refusal; refused stderr is counted only (`stderrChunk`). It now says so.
+2. Filed as #701 (High): the dialog's pane says "Nothing was printed" for a withheld turn that printed output, a PR-D defect. Marked `TODO(#701)` in `RawOutputDialog.tsx`.
+
+Rounds 5 to 12 have each found one or two new places where the synced spec's capture and redaction text (written and reviewed in PR-A to PR-E, synced here) says slightly more or less than the recorder does. Each is a P3 with no runtime effect. Raised with Mitch whether to stop the loop here.
+
+Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. Every blocking finding since round 5 was a P3 mismatch in the capture and redaction text written in PR-A to PR-E, never a runtime problem. The follow-up change that keeps reasoning rewrites those requirements, and starts with a full audit of them against the recorder.

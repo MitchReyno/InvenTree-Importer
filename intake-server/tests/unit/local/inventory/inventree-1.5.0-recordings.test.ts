@@ -7,6 +7,7 @@ import {
   declaredStatuses,
   firstRow,
   objectBody,
+  replyBytes,
   schemaPath,
   sequenceNamed,
   sequences,
@@ -225,4 +226,62 @@ test('an unknown token is refused with 401 on every identity read', () => {
 
 test('a parameter reply names its model with the dotted label', () => {
   assert.equal(objectBody(caseNamed('parameter_create')).model_type, 'part.part')
+})
+
+test('the media proxy serves an uploaded file to any valid token and refuses no token or an unknown one', () => {
+  const [upload, writer, reader, none, unknown, direct] = sequenceNamed(
+    'sequence_media_proxy_download',
+  ).steps
+  assert.ok(upload && writer && reader && none && unknown && direct)
+  const path = objectBody(upload).attachment
+  assert.match(String(path), /^\/media\/attachments\/stockitem\/\d+\/[^/]+\.png$/)
+  for (const step of [writer, reader]) {
+    assert.equal(step.request.path, path)
+    assert.equal(step.request.through, 'media_proxy')
+    assert.equal(step.response.status, 200)
+    assert.equal(step.response.headers?.['content-type'], 'image/png')
+    assert.equal(step.response.headers?.['content-disposition'], 'attachment')
+    assert.equal(replyBytes(step).length, objectBody(upload).file_size)
+  }
+  assert.deepEqual(replyBytes(reader), replyBytes(writer))
+  for (const step of [none, unknown]) {
+    assert.equal(step.response.status, 401)
+    assert.equal(replyBytes(step).toString('utf8'), 'Unauthorized')
+  }
+  // gunicorn alone doesn't serve media: it sends the browser to the app.
+  assert.equal(direct.request.through, 'server')
+  assert.equal(direct.response.status, 302)
+  assert.equal(direct.response.headers?.location, '/web')
+})
+
+test('the media proxy serves a Part image the same way, at the path the Part names', () => {
+  const [patch, writer, reader, none] = sequenceNamed('sequence_part_image_proxy_download').steps
+  assert.ok(patch && writer && reader && none)
+  const image = String(objectBody(patch).image)
+  assert.match(image, /^\/media\/part_images\/[^/]+\.png$/)
+  for (const step of [writer, reader]) {
+    assert.equal(step.request.path, image)
+    assert.equal(step.response.status, 200)
+    assert.equal(step.response.headers?.['content-type'], 'image/png')
+  }
+  assert.deepEqual(replyBytes(reader), replyBytes(writer))
+  assert.equal(none.response.status, 401)
+})
+
+test('a deleted record reads as 404 naming its model, whichever token reads it', () => {
+  for (const [name, model] of [
+    ['stock_read_deleted', 'StockItem'],
+    ['stock_read_deleted_reader', 'StockItem'],
+    ['part_read_deleted', 'Part'],
+    ['attachment_read_deleted', 'Attachment'],
+  ] as const) {
+    const read = caseNamed(name)
+    assert.equal(read.response.status, 404, name)
+    assert.deepEqual(read.response.body, { detail: `No ${model} matches the given query.` }, name)
+  }
+  const [deleted, download] = sequenceNamed('sequence_deleted_attachment_file').steps
+  assert.ok(deleted && download)
+  assert.equal(deleted.response.status, 204)
+  assert.equal(download.response.status, 404)
+  assert.equal(replyBytes(download).length, 0)
 })
