@@ -10,7 +10,7 @@ Mitch decided on 2026-12-11, during PR-F of `capture-agent-raw-output` (#704), t
 
 - **Readable reasoning is kept,** through the same secret, known-value, `Bearer`, JSON Web Token and base64 redaction as all other text.
 - **Encrypted reasoning stays a size marker,** in the provider's own frames only: Claude thinking `signature`, `redacted_thinking` `data` and `signature_delta`, and Codex `encrypted_content`. Nothing searches tool output for reasoning any more (Mitch's choice).
-- **Stdout gets a larger budget,** so kept reasoning can't push a turn's failure out of the saved tail: a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so a VM record always fits its 4 MiB trailing frame (Mitch's choice).
+- **Stdout gets a larger budget,** so kept reasoning is much less likely to push a turn's failure out of the saved tail: a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so a VM record always fits its 4 MiB trailing frame (Mitch's choice).
 - **The capture and redaction requirements state only what the recorder does.** PR-F's review loop kept finding one or two sentences per round that said more or less than the code. This change starts with a full audit of those requirements and corrects them in its delta.
 
 ## Change identity and linked items

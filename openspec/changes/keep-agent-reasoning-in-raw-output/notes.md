@@ -41,3 +41,17 @@ Five blocking findings and two non-blocking ones, all fixed in the plan:
 7. (non-blocking) `contracts:generate` before `contracts:check`; the budget docs move to PR-A; BI-029's description is in the present tense, and BI-058 no longer claims the failure can't be pushed out.
 
 **Pre-review impact check.** Readers of known forms: `printedForms`, `knownForms` (also `learnFinalToken`'s change test, unaffected by more forms), `cutStart` (more endings to check, still bounded) and `leakPieces`, which stays on the plain and one-layer forms (design). Checking before measuring: `buildHead`, `buildTail` and `stderrText` all measure, `bytes_kept` already reads the checked text, and the gap and omission counts follow what is dropped after the check. Siblings searched with `grep -n "checked(\|knownForms()\|leakPieces\|bytes_kept" raw-output*.ts`: every match is one of those above.
+
+### Round 2 (2026-12-11, gpt-6.2-sol on 4014f4b4)
+
+Six blocking findings and one non-blocking one, all fixed in the plan:
+
+1. Deleting the embedded walk also lost base64 redaction inside nested JSON (escaped `/` splits a run). This is round 1's finding 1 again, so the shared rule is written down and tested directly: every redaction kind is found in one matching view with up to four layers of JSON string escaping undone, mapped back to the raw text, and a generated test covers each kind at depths one to four.
+2. The opaque registry would have marked a reasoning-shaped object inside a structured tool result. It now applies only in the walker's provider context; new scenario "A reasoning-shaped tool result".
+3. Markers added after choosing lines (cut, gap, closing, discarded, stderr omission) must also be checked and charged; one helper does both.
+4. The live head counts a line over the step limit as its size marker; the spec says so, with the scenario "An oversized frame at the start".
+5. The timing measurement repeats on PR-A's final head as a merge gate, and "retained" in the VM scenarios means arrived within the wait and accepted by storage.
+6. PR-A's RED step separates tests that must fail today from mixed-version controls that pass today, and the old stored row is one the old writer could persist.
+7. (non-blocking) The proposal says "much less likely", like BI-058.
+
+**Pre-review impact check.** Readers of the matching view: `Redactor.redact` (frames and stderr), `leaks` (the last check), `cutStart` (stderr of an early-ended turn, which must map its cut through the same view) and `knownForms`. Searched with `grep -n "cutStart\|leaks(\|redact(" raw-output*.ts`: every match is one of these. The `Bearer` reach keeps its own quoting rule; finding the word in the deeper view adds matches, never removes them. The view's work is charged to the work budget like today's decoding. Leak pieces stay on the plain and one-layer forms. The provider-context rule reads the walker's existing `Context`, which `toolOutputKey` already sets.
