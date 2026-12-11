@@ -568,6 +568,16 @@ The TypeScript tests are grouped by the environment they need, not by kind. The 
 - Follow-up: moving the local screenshot and masthead proofs into Playwright, and committing their baselines, waits until the new `e2e` check is required; the plan defers it.
 - OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
 
+#### BI-052 — Intake services and repositories
+
+The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged; each PR shows every test still runs with the same outcome, and review reads the diff as a move.
+
+- Change: `intake-services-and-repositories`
+- Status: Planned
+- Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout. Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
+- OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
+
 #### BI-011 — Remove unused legacy code
 
 Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
