@@ -1587,3 +1587,27 @@ test('the ring releases evicted lines at once and keeps at most its byte limit',
   const record = await finish(rec)
   assert.equal(JSON.parse(lines(record).at(-1)!).seq, 3 * RAW_OUTPUT_LIMITS.ringLines - 1)
 })
+
+test('the leak check finds no line before its slicer lets it run', async () => {
+  const rec = recorder()
+  const text = 'first line\nsecond line\nthird'
+  const indexOf = String.prototype.indexOf
+  let scans = 0
+  String.prototype.indexOf = function (this: string, ...args: Parameters<string['indexOf']>) {
+    if (this.valueOf() === text) {
+      scans += 1
+    }
+    return indexOf.apply(this, args)
+  }
+  try {
+    const checked = Reflect.get(rec, 'checked') as (
+      parts: (string[] | string)[],
+      slice: () => Promise<boolean>,
+    ) => Promise<string[] | undefined>
+    // A slicer that refuses at once: nothing of the text may be scanned.
+    assert.equal(await checked.call(rec, [text], async () => false), undefined)
+    assert.equal(scans, 0)
+  } finally {
+    String.prototype.indexOf = indexOf
+  }
+})

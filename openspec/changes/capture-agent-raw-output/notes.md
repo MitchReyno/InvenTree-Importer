@@ -873,3 +873,9 @@ PR-E code review round 23 (at `02955f133`): two findings, both fixed.
 2. **P2:** the tail's omission pass checked the slicer only at indexes that were multiples of 256, so after a unit's last line it could count up to 255 entries more. It now checks on entry and then every 256 entries counted. The other stride loops already start their count at 0.
 
 Suites: unit 354; PG and process 108.
+
+PR-E code review round 24 (at `47c175022`): one finding, fixed.
+
+1. **P2:** `for…of` advanced the line iterator, and so scanned the next stderr line, before `await slice()`. The first line was thus found in the redaction's unit. `checked` now waits for the slicer first and only then takes the next line. Regression test: with a slicer that refuses at once, the text is never scanned (`indexOf` is counted); it fails with the old order.
+
+Suites: unit 355; PG and process 108.

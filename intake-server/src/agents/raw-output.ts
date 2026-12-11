@@ -742,10 +742,17 @@ export class RawOutputRecorder implements ChildOutputTap {
    */
   private async checked(parts: (string[] | string)[], slice: Slicer) {
     const result: string[] = []
-    for (const line of lineIterator(parts)) {
+    const lines = lineIterator(parts)
+    // The slicer comes first, so even finding the next line waits for its unit.
+    for (;;) {
       if (!(await slice())) {
         return undefined
       }
+      const next = lines.next()
+      if (next.done) {
+        break
+      }
+      const line = next.value
       if (!line || !this.leaksIn(line)) {
         result.push(line)
         continue
