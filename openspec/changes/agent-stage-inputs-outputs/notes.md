@@ -718,6 +718,44 @@ Six blocking findings, sorted under Mitch's runtime-guard review bar: guard esca
 
 Checks on the fixes: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 86 of 86. The fast intake suite passed 1807 of 1810. The failures were in `tests/agent-child-lifecycle.test.ts`, which imports only `agents/` and `research/` code that this branch doesn't change: two failed in the suite, and one different test failed in each of two runs of that file alone. Four distinct child-process timing tests failed across the three runs.
 
+### Review round 7 (`aee5d86c`, 2026-12-11)
+
+Three blocking findings, all on ordinary operator paths, all fixed.
+
+1. **A same-database login copied into another role's field passed.** The advisory-lock probe proves only the database. Each login must now also hold its purpose's runtime grants, checked on the probe's own session before anything is written (`effects_runner_role_mismatch`).
+   - The lists (`RUNTIME_GRANTS` in `effects-activation.ts`) come from the provisioning grants: `review/grants.ts`'s `grantManual`, over `execution/grants.ts`'s `grantExecutor` and `operations/grants.ts`'s `grantProjection`.
+   - The runner needs UPDATE on `manual_dispatch.state` and `safe_code`, `outbox.acked_at` and `ui_stream.head`, INSERT on `ui_event`, and SELECT on the cutover tables and `executor_supported_intent`.
+   - Apply needs INSERT on the stock, attachment and supported journals, `executor_supported_conflict` and `executor_target_claim`, UPDATE on `target.revision`, `executor_run.id` and `executor_guard.active_run`, and SELECT on the cutover tables.
+   - The scheduler needs USAGE and CREATE on its DBOS `dbos` schema, or CREATE on the database before its first start creates it.
+   - A table the database doesn't have yet is skipped. Each list holds a privilege the other roles lack.
+   - Regression: four same-database swaps (apply as runner, runner as apply, runner as scheduler, scheduler as apply) are each refused, with no fence and no configuration written.
+2. **A read-only `witnesses/` passed.** The gate and its `witnesses/` must now both be writable and searchable before the fence (`effects_gate_not_writable`). The writer creates `writer/` in the gate and writes each witness before its send. Regression: `witnesses/` at `0500` is refused with no fence, which holds when the tests run as non-root.
+3. **The wrong-volume regression didn't prove the rejected gates were untouched.** It now snapshots each rejected gate's entries and file bytes immediately before and after its own invocation, while that gate is in place: the copy elsewhere, and the other volume at the bound path.
+
+**Other permissions the switched writer or verify-only runner need at start or first write:**
+
+- **Database:** the runner, apply and scheduler logins' grants are checked as above. The verify-only runner uses the same logins. The SELECTs the earlier runner already exercises on every dispatch are not listed one by one; the earlier runner running at all shows them.
+- **Gate:** checked. The root is a private directory owned by this process's user, not a final symlink. The activation is private. Every witness is a private file owned by this user. The gate and `witnesses/` are writable and searchable.
+  - The writer and the runner's config reader require files owned by their own user (`privatePath`, `readRunnerConfig`). The command therefore runs as the runners' user, or the ownership checks refuse it before the fence.
+  - The configurations it writes are `0600` and owned by that user, so the runners can read them.
+- **Configuration directory:** writing first proves it.
+- **Media blob root:** not checked; listed. It is copied unchanged from the configuration the earlier runner runs with, and `BlobStore.initialize` refuses a wrong root at the first media read.
+- **Credential and protected origins:** not checked; listed, as in round 4.
+
+**RED.** The role-swap and `0500` tests failed with "the activation was not refused". The strengthened wrong-volume test passed, as the code already left both gates alone.
+
+**Impact check.**
+
+- **What changed.** Only `operations/effects-activation.ts` changed among the shared modules; no shared execution, review or dev code changed.
+  - `requireRunnerDatabase` now runs a grant query on each probe session, after the identity probe.
+  - The gate writability check now covers `witnesses/` and needs search as well as write.
+- **Siblings.** Searched with `grep -rn "requireRunnerDatabase\|effects_gate_not_writable" src`: both are used only in this module.
+- **Ordering.** The grant check runs before the database reads that plan the activation. The writability check runs before the configurations are written, so both precede the fence.
+- **Set and cleared.** No new state.
+- **Events between calls.** A grant revoked or a permission changed after the checks is a concurrent external change, Low under the round 7 bar.
+
+Checks on the fixes: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files passed 88 of 88: pg effects-activation and dev-effects-migration (31), and pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation (57). The fast suite wasn't rerun: no shared code changed, only the activation module, its test and docs.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).

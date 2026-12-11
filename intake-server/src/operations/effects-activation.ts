@@ -241,12 +241,13 @@ async function targetActivationLock(pool: Pool, targetId: string) {
  * and a restore of the same data elsewhere is told apart.
  */
 async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
-  for (const url of [
-    earlier.runnerDatabaseUrl,
-    earlier.applyDatabaseUrl,
-    earlier.schedulerDatabaseUrl,
-  ]) {
+  for (const [url, purpose] of [
+    [earlier.runnerDatabaseUrl, 'runner'],
+    [earlier.applyDatabaseUrl, 'apply'],
+    [earlier.schedulerDatabaseUrl, 'scheduler'],
+  ] as const) {
     const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
+    const refusals = ['effects_runner_database_mismatch', 'effects_runner_role_mismatch']
     try {
       await client.connect()
       const probe = await client.query<{ free: boolean }>(
@@ -256,8 +257,11 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
       if (probe.rows[0].free) {
         throw new Error('effects_runner_database_mismatch')
       }
+      if (!(await holdsRuntimeGrants(client, purpose))) {
+        throw new Error('effects_runner_role_mismatch')
+      }
     } catch (error) {
-      if (error instanceof Error && error.message === 'effects_runner_database_mismatch') {
+      if (error instanceof Error && refusals.includes(error.message)) {
         throw error
       }
       throw new Error('effects_runner_database_unreachable')
@@ -266,6 +270,73 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
       await client.end().catch(() => undefined)
     }
   }
+}
+
+/**
+ * What each login does at runtime that only its own grants allow, from the provisioning grants
+ * (`review/grants.ts`'s `grantManual`, over `execution/grants.ts`'s `grantExecutor` and
+ * `operations/grants.ts`'s `grantProjection`). A table a database doesn't have yet is skipped.
+ * Each list includes a privilege the other roles lack, so a login in the wrong field is refused.
+ */
+const RUNTIME_GRANTS: Record<
+  'runner' | 'apply',
+  [table: string, column: string | null, privilege: string][]
+> = {
+  runner: [
+    ['manual_dispatch', 'state', 'UPDATE'],
+    ['manual_dispatch', 'safe_code', 'UPDATE'],
+    ['outbox', 'acked_at', 'UPDATE'],
+    ['ui_event', null, 'INSERT'],
+    ['ui_stream', 'head', 'UPDATE'],
+    ['executor_effects_cutover', null, 'SELECT'],
+    ['executor_effects_switch', null, 'SELECT'],
+    ['executor_target_claim', null, 'SELECT'],
+    ['executor_supported_intent', null, 'SELECT'],
+  ],
+  apply: [
+    ['executor_intent', null, 'INSERT'],
+    ['executor_result', null, 'INSERT'],
+    ['executor_effect', null, 'INSERT'],
+    ['executor_verification', null, 'INSERT'],
+    ['executor_attachment_intent', null, 'INSERT'],
+    ['executor_attachment_result', null, 'INSERT'],
+    ['executor_supported_intent', null, 'INSERT'],
+    ['executor_supported_result', null, 'INSERT'],
+    ['executor_supported_effect', null, 'INSERT'],
+    ['executor_supported_assessment', null, 'INSERT'],
+    ['executor_supported_conflict', null, 'INSERT'],
+    ['executor_target_claim', null, 'INSERT'],
+    ['executor_effects_cutover', null, 'SELECT'],
+    ['executor_effects_switch', null, 'SELECT'],
+    ['target', 'revision', 'UPDATE'],
+    ['executor_run', 'id', 'UPDATE'],
+    ['executor_guard', 'active_run', 'UPDATE'],
+  ],
+}
+
+/**
+ * Whether the login holds its purpose's runtime grants. The scheduler's DBOS system schema is
+ * created by its first start (which needs CREATE on the database) and used by it afterwards.
+ */
+async function holdsRuntimeGrants(client: Client, purpose: 'runner' | 'apply' | 'scheduler') {
+  if (purpose === 'scheduler') {
+    const scheduler = await client.query<{ ok: boolean }>(
+      `SELECT CASE WHEN to_regnamespace('dbos') IS NULL
+         THEN has_database_privilege(current_database(),'CREATE')
+         ELSE has_schema_privilege('dbos','USAGE') AND has_schema_privilege('dbos','CREATE') END AS ok`,
+    )
+    return scheduler.rows[0].ok
+  }
+  const grants = RUNTIME_GRANTS[purpose]
+  const held = await client.query<{ ok: boolean }>(
+    `SELECT coalesce(bool_and(CASE
+       WHEN to_regclass(g.relation) IS NULL THEN true
+       WHEN g.attribute IS NULL THEN has_table_privilege(g.relation,g.privilege)
+       ELSE has_column_privilege(g.relation,g.attribute,g.privilege) END),true) AS ok
+     FROM unnest($1::text[],$2::text[],$3::text[]) AS g(relation,attribute,privilege)`,
+    [grants.map((g) => g[0]), grants.map((g) => g[1]), grants.map((g) => g[2])],
+  )
+  return held.rows[0].ok
 }
 
 /**
@@ -480,10 +551,13 @@ async function requireSameGateVolume(
   await requireGateWitnesses(pool, deployment.id, gate, { inFlight: false }).catch(() => {
     throw mismatch
   })
-  // Publication renames and links inside the gate.
-  await access(gate, constants.W_OK).catch(() => {
-    throw new Error('effects_gate_not_writable')
-  })
+  // Publication renames and links inside the gate, the writer claims it with a `writer/` entry
+  // there, and writes each witness in `witnesses/` before its send.
+  for (const directory of [gate, join(gate, 'witnesses')]) {
+    await access(directory, constants.W_OK | constants.X_OK).catch(() => {
+      throw new Error('effects_gate_not_writable')
+    })
+  }
   return gate
 }
 

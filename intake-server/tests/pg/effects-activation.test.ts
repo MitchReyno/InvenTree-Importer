@@ -395,6 +395,17 @@ test(
           }
         }
       }
+      // Every entry of a gate and its bytes, so a refused invocation is seen to leave it alone.
+      const gateFiles = async (gate: string) => {
+        const files: Record<string, string> = {}
+        for (const name of (await readdir(gate)).sort()) {
+          files[name] = name === 'witnesses' ? '<dir>' : await readFile(join(gate, name), 'utf8')
+        }
+        for (const name of (await readdir(join(gate, 'witnesses'))).sort()) {
+          files[`witnesses/${name}`] = await readFile(join(gate, 'witnesses', name), 'utf8')
+        }
+        return files
+      }
       const before = await activationState(fixture)
 
       // A configuration naming another directory, even a full copy of the gate.
@@ -404,17 +415,21 @@ test(
       await writeFile(elsewhere, JSON.stringify({ ...fixture.runnerConfig, gateRoot: copied }), {
         mode: 0o600,
       })
+      const copiedBefore = await gateFiles(copied)
       assert.equal(
         await refusalCode(activate(fixture, { runnerConfigPath: elsewhere })),
         'effects_gate_volume_mismatch',
       )
+      assert.deepEqual(await gateFiles(copied), copiedBefore, 'the copy is left alone')
 
       // Another volume at the bound path: the activation is there, the writer's witnesses aren't.
       const real = join(fixture.root, 'real-gate')
       await rename(fixture.gateRoot, real)
       try {
         await copyGate(real, fixture.gateRoot, false)
+        const otherBefore = await gateFiles(fixture.gateRoot)
         assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+        assert.deepEqual(await gateFiles(fixture.gateRoot), otherBefore, 'the other volume too')
       } finally {
         await rename(fixture.gateRoot, join(fixture.root, 'other-volume'))
         await rename(real, fixture.gateRoot)
@@ -1068,6 +1083,62 @@ test(
       assert.deepEqual(await activationState(fixture), before)
       await noFence(fixture)
     } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a login copied into another role’s field reaches the same database but is refused before anything is written',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const { runnerDatabaseUrl, applyDatabaseUrl, schedulerDatabaseUrl } = fixture.runnerConfig
+      const before = await activationState(fixture)
+      for (const [name, swap] of [
+        ['apply as runner', { runnerDatabaseUrl: applyDatabaseUrl }],
+        ['runner as apply', { applyDatabaseUrl: runnerDatabaseUrl }],
+        ['runner as scheduler', { schedulerDatabaseUrl: runnerDatabaseUrl }],
+        ['scheduler as apply', { applyDatabaseUrl: schedulerDatabaseUrl }],
+      ] as const) {
+        const config = join(fixture.root, 'runner-swapped.json')
+        await writeFile(config, JSON.stringify({ ...fixture.runnerConfig, ...swap }), {
+          mode: 0o600,
+        })
+        assert.equal(
+          await refusalCode(activate(fixture, { runnerConfigPath: config })),
+          'effects_runner_role_mismatch',
+          name,
+        )
+        await unlink(config)
+        assert.deepEqual(await activationState(fixture), before, name)
+      }
+      await noFence(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a witnesses directory the writer can’t write a witness into is refused before the fence',
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const witnesses = join(fixture.gateRoot, 'witnesses')
+    try {
+      await settledRun(fixture)
+      await chmod(witnesses, 0o500)
+      const before = await activationState(fixture)
+      assert.equal(await refusalCode(activate(fixture)), 'effects_gate_not_writable')
+      assert.deepEqual(await activationState(fixture), before)
+      await noFence(fixture)
+    } finally {
+      await chmod(witnesses, 0o700).catch(() => undefined)
       await fixture.dispose()
     }
   },
