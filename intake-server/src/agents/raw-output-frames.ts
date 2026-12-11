@@ -207,6 +207,7 @@ const REASONING_RESIDUE = new RegExp(
  * backslash dropped, and with JSON whitespace escapes read as whitespace first. A backslash can
  * be an escape or text, so either reading counts. Undefined when escaped too deeply to decode.
  */
+// TODO(#665): terminal colour codes between tokens hide reasoning from every reading.
 function readings(text: string) {
   const decoded = decodedFully(text)
   if (decoded === undefined) {
@@ -300,6 +301,8 @@ const REASONING_FIELD_KEY = new RegExp(
  * neither the order of the keys nor where they sit is trusted. Text escaped too deeply to read
  * counts as such JSON.
  */
+// TODO(#664): a preview that closes cut JSON with no type in it keeps the reasoning.
+// TODO(#666): a stray bracket and a complete object with such a key withhold the whole string.
 function hasCutReasoningJson(text: string) {
   const read = readings(text)
   const decoded = decodedFully(text)

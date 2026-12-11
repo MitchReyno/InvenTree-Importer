@@ -999,4 +999,13 @@ Impact check for round 3. `hasCutReasoningJson` runs in `toolText` on every stri
 - Medium (over-withholding): a stray bracket anywhere plus a complete object with a `text`-like key withholds the whole string. Third round on the cut-JSON class, so I asked Mitch. **Decision (2026-12-11):** accept it as a cost of judging the string whole, pin it in a test, name it in design.md and the PR, and file a Low known issue after merge.
 - Low: the two reasoning deltas were fixtured as rollout lines, but `rollout/src/policy.rs` at `rust-v0.166.0` never persists `ReasoningContentDelta` or `ReasoningRawContentDelta`. Fixed: they are bare `EventMsg` values in `codexEventDeltas`, and the seeded generator ties each shape to the envelopes its writer uses (a Claude thinking block is no longer wrapped as a rollout line).
 
-Impact check for round 4: `leavesBracketUnclosed` is read only by `hasCutReasoningJson`; `bracketSpans` and `jsonSpans` are unchanged, so where embedded values are found is unchanged. Strictness only adds withheld strings, never kept ones. The fixture rename touched only the raw output tests. Raw output suites pass (155 with the cost test).
+Impact check for round 4: `leavesBracketUnclosed` is read only by `hasCutReasoningJson`; `bracketSpans` and `jsonSpans` are unchanged, so where embedded values are found is unchanged. Strictness only adds withheld strings, never kept ones. The fixture rename touched only the raw output tests. Raw output suites pass (154; the cost case is an assertion in an existing test).
+
+#532 review round 4 (GPT-6.2 Sol, at `fb5e5e78`, leaks only):
+
+- High: sorted, cut reasoning that a preview closes, as in `{"payload":{"text":"…" …}}`, is balanced and invalid and holds no type, so it is kept. Fourth round on the cut-JSON class. The reviewer named the shared rule: punctuation doesn't prove a fragment kept its type.
+- High: `jq -C` colour codes break parsing and the residue pattern, so even a complete reasoning line is kept. The gap predates this change.
+
+**Decision (Mitch, 2026-12-11):** file both and merge. The choices were widening the rule to any reasoning key outside JSON that parsed whole plus stripping colour codes, fixing colour only, or filing both. Filed #664 (preview leak, Medium), #665 (colour codes, Medium) and #666 (round 3's stray-bracket cost, Low), each related to #532, with `TODO(#n)` at their sites.
+
+Open items: #664, #665 and #666.
