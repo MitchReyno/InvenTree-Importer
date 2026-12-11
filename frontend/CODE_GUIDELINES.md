@@ -100,7 +100,7 @@ For frontend behavior changes, run from root:
 
 Use `pnpm install --frozen-lockfile` when verifying dependency reproducibility. Qualify formatting of TSX and styled tagged templates with the owning config; do not change generator byte policies to format component styles.
 
-Tests should exercise visible behavior through roles, labels and realistic interactions. Mock external boundaries without replacing the feature; include cancellation/error cases. Browser/visual checks remain separate from jsdom evidence.
+The [frontend testing guide](TESTING.md) covers the Vitest projects, the test helpers and the rules for writing tests.
 
 Update owning architecture/README with behavior changes and distinguish implementation from proposals. Docs-only edits need link/consistency checks, not repeated runtime tests. Apply the shared Markdown readability rules to frontend documentation.
 

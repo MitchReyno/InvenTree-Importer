@@ -12,7 +12,7 @@ import { supportedCreateBody } from './effects-body.ts'
 import { sentCreateBody } from './effects-sent-body.ts'
 import { reusedRecordsUsable } from './effects-index.ts'
 import { companyMultipart } from '#/execution/company-wire.ts'
-import { fieldsMatch } from './effects-evidence.ts'
+import { fieldsMatch, replyRules } from './effects-evidence.ts'
 import {
   recordSupportedAssessment,
   type SupportedJournalContext,
@@ -20,7 +20,10 @@ import {
 } from './effects-journal.ts'
 import { cataloguePreconditionsComplete } from './effects-preconditions.ts'
 import { performSupportedRequest } from './effects-request.ts'
-import type { EffectsPlan } from './effects-plan.ts'
+import { catalogueEffects, FOURTH_EFFECTS_VERSION, type EffectsPlan } from './effects-plan.ts'
+import { isFourthEffectKind } from './fourth-effects-scope.ts'
+import { applyStockLink, scanBeforeCreate } from './stock-attribution.ts'
+import { applyStockAttachmentEffect } from '#/execution/attachments/stock-attachment-apply.ts'
 import { supportedStates, type SupportedState } from './effects-state.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKey, effectStepKind } from './effects-step.ts'
@@ -61,7 +64,7 @@ export async function applySupportedEffects(
     throw new Error('recovery_scope_mismatch')
   }
   const context: SupportedJournalContext = { pool: deps.pool, runId, plan, health }
-  for (const step of [...plan.effects, ...plan.operations] as EffectStep[]) {
+  for (const step of orderedSteps(plan)) {
     const recovery = selected.find((row) => row.operationKey === effectStepKey(step))
     if (recoveryIds.length && !recovery) {
       continue
@@ -70,6 +73,14 @@ export async function applySupportedEffects(
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
     if ('kind' in step && isStageStep(step)) {
       const next = await applyStageEffect(deps, context, transport, step, recovery, current, states)
+      if (next === 'stop') {
+        break
+      }
+      continue
+    }
+    if ('kind' in step && isFourthEffectKind(step.kind)) {
+      const apply = step.kind === 'link_stock_barcode' ? applyStockLink : applyStockAttachmentEffect
+      const next = await apply(deps, context, transport, step, recovery, current, states)
       if (next === 'stop') {
         break
       }
@@ -104,7 +115,7 @@ export async function applySupportedEffects(
       await inspectKnownEffect(deps, context, transport, step, body, recovery, current, kind)
       continue
     }
-    if (current.certainty === 'confirmed') {
+    if (current.certainty === 'confirmed' || current.conflict) {
       continue
     }
     if (current.certainty === 'unknown' || states.some((state) => state.certainty === 'unknown')) {
@@ -158,6 +169,15 @@ export async function applySupportedEffects(
       )
       continue
     }
+    if (plan.version === FOURTH_EFFECTS_VERSION && !('kind' in step)) {
+      const scanned = await scanBeforeCreate(deps, context, transport, step, recovery)
+      if (scanned === 'stop') {
+        break
+      }
+      if (scanned === 'skip') {
+        continue
+      }
+    }
     await performSupportedRequest(
       deps,
       context,
@@ -195,6 +215,26 @@ export async function applySupportedEffects(
     }
     return result
   })
+}
+
+/**
+ * `/1`–`/3` run their effects, then their stock. `/4` runs the catalogue effects, then each stock
+ * line followed by its own link and attachments, so a line is attributed before the next starts.
+ */
+function orderedSteps(plan: EffectsPlan): EffectStep[] {
+  if (plan.version !== FOURTH_EFFECTS_VERSION) {
+    return [...plan.effects, ...plan.operations]
+  }
+  return [
+    ...catalogueEffects(plan),
+    ...plan.operations.flatMap((operation) => [
+      operation,
+      ...plan.effects.filter(
+        (effect) =>
+          isFourthEffectKind(effect.kind) && effect.partSubjectId === operation.operationKey,
+      ),
+    ]),
+  ]
 }
 
 async function selectedRecoveries(deps: ApplyDependencies, recoveryIds: readonly string[]) {
@@ -238,7 +278,7 @@ async function inspectKnownEffect(
     outcome =
       result.status === 200 &&
       responsePk(responseObject(result.bytes).pk) === remotePk &&
-      fieldsMatch(responseObject(result.bytes), body)
+      fieldsMatch(responseObject(result.bytes), body, replyRules(context.plan.version, kind, true))
         ? 'matches'
         : result.status === 404 || result.status === 200
           ? 'missing_or_changed'

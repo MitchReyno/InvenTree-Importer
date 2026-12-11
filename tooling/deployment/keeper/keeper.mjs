@@ -1,6 +1,7 @@
 // The turn keeper: the only caller that creates or removes turn containers on the VM. Each run is
 // journaled before Docker is asked for anything, and a run leaves the journal only once Docker
 // reports every container of it gone and its removal record is written.
+import { existsSync, readFileSync } from 'node:fs'
 import { chown, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -12,10 +13,14 @@ import {
   HANDSHAKE_LABEL,
   ROUTES,
   RUN_ID,
+  VERSION_ID,
+  CODEX_THREAD_PATHS,
+  codexThreadStore,
   containerNames,
   plainTurn,
   toolTurn,
   toolTurnDirectories,
+  versionPath,
 } from './container-specs.mjs'
 
 /** Bounds on single Docker calls; a create pulls nothing, the runner image is already loaded. */
@@ -59,6 +64,12 @@ export class KeeperError extends Error {
 function entryContainers(entry) {
   const kinds = KINDS.has(entry.kind) ? [entry.kind] : [...KINDS]
   return kinds.flatMap((kind) => Object.values(containerNames(entry.run_id, kind)))
+}
+
+function checkVersionId(versionId) {
+  if (typeof versionId !== 'string' || !VERSION_ID.test(versionId)) {
+    throw new KeeperError('invalid_request')
+  }
 }
 
 function checkStartRequest(request) {
@@ -150,6 +161,8 @@ export class TurnKeeper {
     this.dockerRecovery = undefined
     // The restart that fenced each run, until it is removed: its lost creates need no other.
     this.fencedBy = new Map()
+    // Versions a credential delete has retired: never mounted until released (design decision 7).
+    this.retired = new Set()
   }
 
   /**
@@ -160,6 +173,7 @@ export class TurnKeeper {
   async recover() {
     await this.journal.prepare()
     await mkdir(this.turnsDir, { recursive: true, mode: 0o700 })
+    this.retired = new Set(await this.journal.retirements())
     this.admission = await this.journal.admission()
     this.config = await this.journal.config()
     let entries = []
@@ -222,6 +236,9 @@ export class TurnKeeper {
       // The relay's own installation: the managed one, or a qualification run's.
       guest_dir: request.guest_dir,
       image: request.image,
+      // Resolved here, in the same step as the run's registration, so `retire` sees every run
+      // that will mount a version.
+      version_id: this.resolveDefault(request),
       phase: 'creating',
       ...(request.kind === 'tools' ? { turn_dir: join(this.turnsDir, request.run_id) } : {}),
     }
@@ -249,12 +266,77 @@ export class TurnKeeper {
     return { attach }
   }
 
+  /**
+   * The route's guest default, read from its versions store: the one version this run mounts, or
+   * null for none. A retired, missing or unreadable default mounts nothing, and the turn then
+   * reads as waiting for login.
+   */
+  resolveDefault({ route, guest_dir: guestDir }) {
+    if (route === 'none') {
+      return null
+    }
+    const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+    let chosen
+    try {
+      chosen = JSON.parse(readFileSync(join(guestDir, kind, 'store.json'), 'utf8')).default
+    } catch {
+      return null
+    }
+    const usable =
+      typeof chosen === 'string' &&
+      VERSION_ID.test(chosen) &&
+      !this.retired.has(chosen) &&
+      existsSync(versionPath(guestDir, route, chosen))
+    return usable ? chosen : null
+  }
+
+  /** Refuses a version a run's journal names; otherwise journals its retirement. */
+  async retire(versionId) {
+    checkVersionId(versionId)
+    for (const run of this.runs.values()) {
+      if (run.entry.version_id === versionId) {
+        throw new KeeperError('in_use')
+      }
+    }
+    // Before the write, so a start between here and the write can't resolve to it.
+    this.retired.add(versionId)
+    await this.journal.retire(versionId)
+    return { retired: true }
+  }
+
+  async release(versionId) {
+    checkVersionId(versionId)
+    await this.journal.release(versionId)
+    this.retired.delete(versionId)
+    return { released: true }
+  }
+
+  /**
+   * A Codex sign-in version's home gets the thread store's mount points, and the store its
+   * directories, owned by the guest user, since the turn container is read-only.
+   */
+  async prepareCodexMounts(entry) {
+    if (entry.route !== 'codex' || !entry.version_id) {
+      return
+    }
+    const owned = this.ownsGuestFiles
+    const threads = codexThreadStore(entry.guest_dir)
+    const home = versionPath(entry.guest_dir, 'codex', entry.version_id)
+    for (const path of [...CODEX_THREAD_PATHS, 'sqlite']) {
+      await guestDirectory(join(threads, path), owned)
+    }
+    for (const path of CODEX_THREAD_PATHS) {
+      await guestDirectory(join(home, path), owned)
+    }
+  }
+
   async create(run) {
     const { entry } = run
     if (await this.journal.removed(entry.run_id)) {
       throw new Error('run_already_removed')
     }
     await this.journal.write(entry)
+    await this.prepareCodexMounts(entry)
     const attach =
       entry.kind === 'tools' ? await this.createToolTurn(run) : await this.createPlainTurn(run)
     entry.phase = 'running'
@@ -269,6 +351,7 @@ export class TurnKeeper {
       route: entry.route,
       guestDir: entry.guest_dir,
       image: entry.image,
+      versionId: entry.version_id ?? null,
     })
     await this.launch(run, { role: spec.role, name: spec.name, args: spec.create })
     return spec.attach
@@ -296,6 +379,7 @@ export class TurnKeeper {
       delivery: entry.delivery,
       turnDir: entry.turn_dir,
       seccomp: (await exists(seccompPath)) ? seccompPath : undefined,
+      versionId: entry.version_id ?? null,
     })
     await this.launch(run, { ...spec.egress, image: id })
     await this.launch(run, { ...spec.worker, image: id })

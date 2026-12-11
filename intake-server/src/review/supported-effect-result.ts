@@ -1,5 +1,6 @@
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import type { SupportedState } from '#/execution/effects/effects-state.ts'
+import { linkRecovery, type LinkState } from '#/execution/effects/link-recovery.ts'
 import {
   STAGE_EFFECT_KINDS,
   type StageEffectKind,
@@ -7,34 +8,62 @@ import {
 
 type ResultState = Pick<
   SupportedEffectResultDto,
-  'recovery_action' | 'conflict' | 'manual_inspection'
+  'recovery_action' | 'conflict' | 'manual_inspection' | 'key_owner' | 'attribution_unreadable'
 >
 
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record,
  * resuming one proven not sent, or nothing. A recorded conflict offers nothing; a `/3` effect
- * left unknown with no attributed record can only be inspected in InvenTree.
+ * left unknown with no attributed record can only be inspected in InvenTree. An unknown `/4` link
+ * offers whatever `linkRecovery` decides: a verification, its one resend or a settle.
  */
 export function supportedEffectResultState(
-  state: Pick<SupportedState, 'kind' | 'certainty' | 'remotePks' | 'conflict'>,
+  state: Pick<
+    SupportedState,
+    | 'kind'
+    | 'certainty'
+    | 'remotePks'
+    | 'conflict'
+    | 'keyOwner'
+    | 'attributionUnreadable'
+    | 'verification'
+    | 'operationKey'
+    | 'linkFacts'
+    | 'dependencyUnconfirmed'
+  >,
   run: { inactive: boolean; recoveryRequired: boolean },
+  /** Every effect of the run: a resend is offered only while nothing else is unknown. */
+  states: readonly LinkState[],
 ): ResultState {
   if (state.conflict) {
-    return { recovery_action: null, conflict: state.conflict }
+    return {
+      recovery_action: null,
+      conflict: state.conflict,
+      ...(state.keyOwner ? { key_owner: state.keyOwner } : {}),
+    }
   }
   const unattributedUnknown = state.certainty === 'unknown' && state.remotePks.length === 0
   const inspection =
-    unattributedUnknown && STAGE_EFFECT_KINDS.includes(state.kind as StageEffectKind)
+    unattributedUnknown &&
+    (STAGE_EFFECT_KINDS.includes(state.kind as StageEffectKind) ||
+      state.kind === 'stock_attachment')
       ? { manual_inspection: true as const }
       : {}
+  const unreadable = state.attributionUnreadable ? { attribution_unreadable: true as const } : {}
   if (!run.inactive) {
-    return { recovery_action: null, ...inspection }
+    return { recovery_action: null, ...inspection, ...unreadable }
+  }
+  const link = linkRecovery(state, states)
+  if (link) {
+    return { recovery_action: link }
   }
   if (state.certainty !== 'none' && state.remotePks.length === 1) {
     return { recovery_action: 'verify_effect' }
   }
-  if (state.certainty === 'none' && !run.recoveryRequired) {
-    return { recovery_action: 'resume_effect' }
+  // A `/4` step runs only after its line and link are confirmed, so until then it offers no resume.
+  const resumable = state.certainty === 'none' && !state.dependencyUnconfirmed
+  if (resumable && !run.recoveryRequired) {
+    return { recovery_action: 'resume_effect', ...unreadable }
   }
-  return { recovery_action: null, ...inspection }
+  return { recovery_action: null, ...inspection, ...unreadable }
 }

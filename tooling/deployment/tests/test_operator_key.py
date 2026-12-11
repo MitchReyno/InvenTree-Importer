@@ -13,7 +13,8 @@ import unittest
 BRIDGE = Path(__file__).resolve().parents[1] / "bridge"
 
 # `limactl shell --workdir=/ <vm> [sudo] <command...>` runs the command here. Docker is logged;
-# `inspect` prints the mounts recorded for a container in $CONTAINERS, or fails when it has none.
+# `inspect` prints the mounts recorded for a container in $CONTAINERS, or fails when it has none;
+# `ps --all --filter name=^/<name>$` lists it when it is recorded, as Docker confirms absence.
 FAKE_LIMACTL = r'''#!/bin/sh
 shift 3
 [ "$1" = sudo ] && shift
@@ -23,6 +24,11 @@ if [ "$1" = docker ]; then
     for name; do :; done
     [ -f "$CONTAINERS/$name" ] || exit 1
     cat "$CONTAINERS/$name"
+    exit 0
+  fi
+  if [ "$1" = ps ]; then
+    name=$(printf '%s\n' "$*" | sed -n 's/.*name=^\/\([^$]*\)\$.*/\1/p')
+    [ -f "$CONTAINERS/$name" ] && printf '%s\n' "$name"
     exit 0
   fi
   printf '%s\n' "$*" >> "$DOCKER_LOG"
@@ -281,7 +287,7 @@ class OperatorKey(unittest.TestCase):
         self.assertFalse(self.key_file.exists())
         self.assertFalse(self.guest_key.exists())
 
-    def test_the_claude_catalogue_has_no_network_and_reads_the_store_only(self):
+    def test_the_claude_catalogue_has_no_network_and_reads_the_token_versions_only(self):
         # Its CLI holds the token, so like a turn it reaches only the Anthropic-only egress socket.
         self.docker_log.write_text("")
         result = self.provision("claude")
@@ -292,10 +298,13 @@ class OperatorKey(unittest.TestCase):
         self.assertIn("--network=none", catalog[0])
         self.assertNotIn(" -p ", catalog[0])
         self.assertIn(f"type=bind,src={self.guest}/egress,dst=/run/egress,readonly", catalog[0])
-        self.assertIn(f"type=bind,src={self.guest}/claude-store,dst=/run/claude-store,readonly", catalog[0])
+        self.assertIn(f"type=bind,src={self.guest}/claude-versions,dst=/run/claude-versions,readonly", catalog[0])
+        self.assertNotIn("claude-store", catalog[0])
         self.assertNotIn("/run/operator", catalog[0])
+        # Management checks tokens against the models endpoint, so it too has only the egress socket.
         management = [call for call in runs if "bench-claude-management" in call]
-        self.assertNotIn("/run/egress", management[0])
+        self.assertIn("--network=none", management[0])
+        self.assertIn(f"type=bind,src={self.guest}/egress,dst=/run/egress,readonly", management[0])
 
     def test_only_the_management_containers_receive_the_pairing_identity(self):
         # The status-only endpoint authenticates as the paired guest; the egress services don't.

@@ -2,7 +2,7 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed or its capture time has run out. Capture SHALL NOT change how the turn is read, bounded or settled; a capture failure SHALL only mark the record incomplete.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. Capture work SHALL run after settlement, in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure SHALL only mark the record incomplete.
 
 #### Scenario: No record without a confirmed start or capture time
 
@@ -48,7 +48,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 - **GIVEN** a turn whose output prints `Bearer`, in any letter case, followed by colour codes, escapes or other formatting and then a token not known to the app
 - **WHEN** its raw output record is read
-- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to are replaced by one placeholder, and no `bearer` remains in the record.
+- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to, through to the next whitespace, are replaced by one placeholder, however many layers of JSON escaping the formatting is behind, and no `bearer` remains in the record.
 
 #### Scenario: Secrets and images are redacted
 
@@ -174,7 +174,7 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
+The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. The worker SHALL store and sweep only through one raw output connection opened at startup, when the role, database and server have room for it. If that connection can't be opened, or is lost for any reason, storage and the sweep SHALL stop until the worker restarts. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
 
 #### Scenario: Each settled state stores its record
 
@@ -228,7 +228,7 @@ The runner SHALL store a turn's record in a transaction of its own after that tu
 
 - **GIVEN** a seeded backlog of expired records larger than one run's budget
 - **WHEN** the sweep runs
-- **THEN** each run deletes at most its budget and stops at shutdown, and later runs clear the rest.
+- **THEN** each run deletes at most its budget and stops at shutdown, and later runs clear the rest, unless raw output has stopped for the worker. Reads still treat expired records as unavailable either way.
 
 #### Scenario: Old records are swept
 

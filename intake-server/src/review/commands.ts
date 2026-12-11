@@ -7,6 +7,7 @@ import { publishManualRun } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
+import type { ManualRunDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { idempotent, sha256 } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
@@ -108,11 +109,7 @@ export async function runCommand(
           [selected, selectedAttachments, selectedEffects, selectedAssessments].filter(
             (keys) => keys.length,
           ).length !== 1 ||
-          selectedEffects.some(
-            (key) =>
-              current.supported_effects?.find((effect) => effect.operation_key === key)
-                ?.recovery_action !== 'resume_effect',
-          ) ||
+          selectedEffects.some((key) => !resumableAction(current, key)) ||
           selectedAssessments.some(
             (key) =>
               current.supported_effects?.find((effect) => effect.operation_key === key)
@@ -139,7 +136,7 @@ export async function runCommand(
               runId,
               effectKey,
               config.actorId,
-              'resume_effect',
+              requireResumableAction(current, effectKey),
             ),
           )
         }
@@ -208,4 +205,22 @@ export async function runCommand(
       },
     ),
   )
+}
+
+/** The action a validated `effect_keys` entry selects; the check above already refused others. */
+function requireResumableAction(current: ManualRunDto, key: string) {
+  const action = resumableAction(current, key)
+  if (!action) {
+    fail('create_not_recoverable', 409)
+  }
+  return action
+}
+
+function resumableAction(current: ManualRunDto, key: string) {
+  const action = current.supported_effects?.find(
+    (effect) => effect.operation_key === key,
+  )?.recovery_action
+  const selectable =
+    action === 'resume_effect' || action === 'resend_link' || action === 'settle_without_link'
+  return selectable ? action : null
 }

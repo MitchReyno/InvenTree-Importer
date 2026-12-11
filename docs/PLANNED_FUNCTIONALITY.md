@@ -184,7 +184,7 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
 
 - Change: `write-to-real-inventree`
-- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) is in review.
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) is in progress.
 - Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
 - Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation, which switches on the `/3` effects deployment) before PR-E, and BI-022's archive (its PR-Z) before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
 - OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
@@ -578,6 +578,16 @@ The TypeScript tests are grouped by the environment they need, not by kind. The 
 - Follow-up: moving the local screenshot and masthead proofs into Playwright, and committing their baselines, waits until the new `e2e` check is required; the plan defers it.
 - OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
 
+#### BI-052 — Intake services and repositories
+
+The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged; each PR shows every test still runs with the same outcome, and review reads the diff as a move.
+
+- Change: `intake-services-and-repositories`
+- Status: Planned
+- Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout. Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
+- OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
+
 #### BI-011 — Remove unused legacy code
 
 Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
@@ -587,3 +597,15 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 - Size: Unknown
 - Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work.
 - OpenSpec: [remove-unused-legacy-code](../openspec/changes/remove-unused-legacy-code/)
+
+### Unassessed
+
+#### BI-053 — Module public surfaces
+
+On 2026-12-11, intake-server code imported 175 distinct files from other modules, counting static and dynamic imports. `agents` alone imported `processing` internals in 150 places, and no module declares which of its files others may use. After BI-052 puts each module's data behind its services, this extends the same rule to all code: a module's public surface is its `*.service.ts` files and named type and contract files, other modules import nothing else, and the plan decides where BI-052's channel adapters and shared SQL fragments fit. ESLint `no-restricted-imports`, with a legacy list that can only shrink, enforces it, reusing BI-052's per-module setup. BI-052's design lists it as a follow-up under [Risks and open decisions](../openspec/changes/intake-services-and-repositories/design.md#risks-and-open-decisions).
+
+- Change: `module-public-surfaces`
+- Status: Proposed
+- Size: Unknown — 175 cross-module import targets on 2026-12-11; many clear as BI-052's owner PRs move code behind services.
+- Prerequisites: [BI-052](../openspec/changes/intake-services-and-repositories/) PR-I, not yet satisfied. It finishes moving every module that reaches the database behind services and extends BI-052's per-module ESLint setup to every module, which this item builds on.
+- OpenSpec: [module-public-surfaces](../openspec/changes/module-public-surfaces/)

@@ -73,11 +73,16 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
         package = PACKAGE.read_text(encoding="utf-8")
-        for script in ("test:pg", "test:process:parallel", "test:process:serial"):
+        for script in (
+            "test",
+            "test:pg",
+            "test:process:parallel",
+            "test:process:serial",
+        ):
             with self.subTest(script=script):
                 self.assertIn("INTAKE_TEST_JUNIT", package)
                 self.assertIn(f'"{script}":', package)
-        self.assertEqual(package.count("--test-reporter=junit"), 3)
+        self.assertEqual(package.count("--test-reporter=junit"), 4)
 
     def test_database_shards_are_their_own_actions_group(self) -> None:
         # The Actions list collapses only a workflow ci.yml calls. A call inside
