@@ -6,14 +6,14 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 `vite.config.ts` splits the tests into projects by file name. Each test file is in exactly one project, which CI checks with `tooling/test-placement/vitest-collection.cjs`.
 
-| Project | Files | Environment | Placement guard |
-| --- | --- | --- | --- |
-| `unit` | `src/**/*.test.ts` | Node | Yes |
-| `unit-dom` | `src/**/*.dom.test.ts` | jsdom, with `src/test-setup.ts` | Yes |
-| `component` | `src/**/*.test.tsx` | jsdom, with `src/test-setup.ts` | No |
-| `feature` | `src/**/*.feature.test.tsx` | jsdom, with `src/test-setup.ts` | No |
-| `policy` | `src/**/*.policy.test.ts` | Node | Yes |
-| `scripts` | `scripts/**/*.test.mjs` | Node | No |
+| Project | Files | Except | Environment | Placement guard |
+| --- | --- | --- | --- | --- |
+| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | Node | Yes |
+| `unit-dom` | `src/**/*.dom.test.ts` | – | jsdom, with `src/test-setup.ts` | Yes |
+| `component` | `src/**/*.test.tsx` | `*.feature.test.tsx` | jsdom, with `src/test-setup.ts` | No |
+| `feature` | `src/**/*.feature.test.tsx` | – | jsdom, with `src/test-setup.ts` | No |
+| `policy` | `src/**/*.policy.test.ts` | – | Node | Yes |
+| `scripts` | `scripts/**/*.test.mjs` | – | Node | No |
 
 A test that needs a document but renders no component, such as a hook test or one that reads `location`, is `*.dom.test.ts`. A test of the whole app with its providers is `*.feature.test.tsx`. A test that reads source or a page as text and nothing else is `*.policy.test.ts`, even when its subject also has DOM tests, as the theme's pre-paint script does.
 
@@ -25,7 +25,7 @@ Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
-- `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file.
+- `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.
 
 For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
 

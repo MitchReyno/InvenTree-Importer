@@ -1082,3 +1082,18 @@ Impact check: all three fixes are text. A search of active docs and other change
 ### PR-C adversarial pass before round 4
 
 Round 3's fixes are text only, in `TESTING.md`, the design and another change's notes. Each statement was checked against the code: `vite.config.ts` loads the guard in `unit`, `unit-dom` and `policy` and not in `scripts`; the workflow's timing step runs `test:unit` after `test`. A search for a renamed file with a line number found none left. No code changed since round 3.
+
+### PR-C round 4 (2026-12-11, GPT-6.2 Sol, reviewed `afdc326a`)
+
+1. **The design said policy tests run once** (blocking: a false statement). The timing step reruns them in the Intake job, and the design now says so.
+2. **`frontend/TESTING.md`'s project table left out the exclusions** (blocking: a reader picks the wrong project for a feature file). It now has an "Except" column, and the one-file command says to name the file's own project.
+3. **The design named the built-in restoration options, not the custom runner PR-A built** (blocking: following it would clear stubs an `aroundEach` hook sets). The design and task 1's text now name the runner.
+
+**The loop was not converging.** Rounds 2 to 4 each found new doc drift, so instead of another round of one-at-a-time fixes, a read-only sweep checked every statement in the sections PR-C touches against the code: the placement, speed and command sections of `TESTING.md`, all of `frontend/TESTING.md`, the design's frontend, budgets and CI sections, and task 3. It found five more mismatches, all fixed here:
+- contracts' `test:unit` also runs its contract files;
+- the collection check runs `vitest list` once;
+- `policy` and `scripts` also run alone;
+- `lint.yml`'s line range;
+- the formatting test's repair is history now.
+
+Tasks 3.1 to 3.5 are ticked. From round 5, drift in text PR-C did not write or edit is non-blocking.

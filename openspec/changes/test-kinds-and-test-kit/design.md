@@ -150,16 +150,16 @@ Tests stay colocated, because the frontend guidelines and existing structure put
 - **The kind follows behaviour, not the file extension.**
   - A unit test of a hook or a DOM helper that needs a document but renders no component is `*.dom.test.ts`: still a unit test, run in jsdom.
   - The 10 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`, `masthead-motion.test.ts`) are among them: they use `renderHook` and `document`, even where they run `index.html`'s inline script. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes. `theme` and `masthead-motion` each have one such case.
-  - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`. The feature files get the same treatment: until task 3 adds the suffix, task 1 lists them explicitly in `feature` and excludes them from `component`, so `unit-dom` and `feature` have files in PR-A. `policy` is declared empty until task 3 adds its first files.
+  - Before task 3 renamed them, task 1 listed them explicitly in `unit-dom` and excluded them from `unit`. The feature files got the same treatment: until task 3 added the suffix, task 1 listed them explicitly in `feature` and excluded them from `component`, so `unit-dom` and `feature` had files in PR-A. `policy` was declared empty until task 3 added its first files.
   - Each per-project timing step first checks collection. A project declared empty is skipped with a note; a project that unexpectedly collects nothing fails the step.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
-- **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
+- **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, runs `vitest list --filesOnly --json` once and groups the collected files by project. It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
   - The one-time migration comparisons are separate checks:
     - task 1 compares with the base commit's list;
     - task 3 compares with the base list through its old-to-new path map;
     - task 7 compares its splits through a split map.
   - So later additions and splits pass the permanent gate.
-- **Restoration:** `restoreMocks`, `unstubGlobals` and `unstubEnvs` become true for every project. The three files that leave stubs in place are fixed in the same PR.
+- **Restoration:** every project runs through the custom runner `frontend/scripts/vitest-runner.mjs`, which restores spies, stubbed globals and stubbed environment variables before each test and after its teardown, as [`frontend/TESTING.md`](../../../frontend/TESTING.md#rules) describes. It replaced the planned `restoreMocks`, `unstubGlobals` and `unstubEnvs` options, which would undo a stub an `aroundEach` hook sets before the test runs. The three files that left stubs in place were fixed in PR-A.
 
 ### Placement is enforced at runtime for unit and policy tests, and statically for tiers
 
@@ -237,7 +237,7 @@ Rejected:
 
 - The first PR adds `tooling/test-budgets/report.cjs`. It puts each kind's spread, its budget and the slowest files on the job summary, and keeps every file's and test's time in a `test-speed-*` artifact for each job, the PostgreSQL and process tiers included.
   - **Vitest:** the JSON report's per-file `startTime` and `endTime` span from the first test case's start to the last case's end, in the locked Vitest 5.0.5. They exclude import, collection and setup time. The per-file budget is therefore defined as test execution time, as for `node:test`.
-  - **Collection and setup** are covered by a separate elapsed-time gate per Vitest run, timed from start to finish in CI. `unit` and `unit-dom` each run alone; `component` and `feature` share one run, since apart they lose the overlap that keeps the job near its old length. A project declared empty is skipped with a note.
+  - **Collection and setup** are covered by a separate elapsed-time gate per Vitest run, timed from start to finish in CI. `unit`, `unit-dom`, `policy` and `scripts` each run alone; `component` and `feature` share one run, since apart they lose the overlap that keeps the job near its old length. A project declared empty would be skipped with a note; since task 3, none is.
   - The report's tests include a slow-setup control: a file whose import is slow but whose cases are fast passes its per-file budget but fails its project's elapsed gate.
   - **`node:test`:** JUnit times individual cases only, so a file's import and startup cost is invisible there (`.github/scripts/shard_report.py` sums case times). Per-file budgets for `node:test` are therefore defined as summed case time.
   - **Elapsed time:** a separate gate times the whole `test:unit` run, start to finish, in each `node:test` package, and each Vitest project as above. Import or startup cost spread across files shows up there.
@@ -450,10 +450,10 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
 
 - **Typecheck is not duplicated, and stays as it is.**
   - The Test jobs typecheck when they run.
-  - `lint.yml`'s `typecheck` job runs only for static-only changes, where the Test jobs are skipped (`lint.yml:72–103`).
+  - `lint.yml`'s `typecheck` job runs only for static-only changes, where the Test jobs are skipped (`lint.yml:74–105`).
   - Together they typecheck every selected change once. The change keeps both.
-- **Policy tests:** the source-audit step in that `typecheck` job replaces its three-file list with `pnpm --filter @invimport/intake-server test:policy`. The Test jobs run policy tests as part of `test`. The coverage pattern is unchanged: policy tests run on every selected change, once.
-- **Formatting test repair.** `tooling/tests/formatting.test.mjs` builds a disposable fixture that copies `eslint.config.mjs` without its `tooling/eslint/typed-rules.mjs` import or the TypeScript project inputs the typed rules need (`formatting.test.mjs:20–37`). It fails today, which may be why it runs nowhere in CI. PR-A repairs the fixture and proves `pnpm test:formatting` passes before adding its CI step.
+- **Policy tests:** the source-audit step in that `typecheck` job replaces its three-file list with `pnpm --filter @invimport/intake-server test:policy`. The Test jobs run policy tests as part of `test`. From PR-C, the Intake job's timing step runs the intake server's local unit and policy files a second time, through `test:unit`, to time them for its elapsed gate. Policy tests still run on every selected change: once in a static-only change, twice in the Intake job.
+- **Formatting test repair.** `tooling/tests/formatting.test.mjs` builds a disposable fixture. Before PR-A, the fixture copied `eslint.config.mjs` without its `tooling/eslint/typed-rules.mjs` import or the TypeScript project inputs the typed rules need, so the test failed and ran nowhere in CI. PR-A repaired the fixture, which now copies those inputs, and added its CI step in `Lint / Formatting`.
 - **Tooling tests:** `test:tooling` runs `tooling/tests/*.test.{cjs,mjs}` by glob, and replaces the hand-kept `test:dev` list in the Intake job's "development supervisor policies" step.
   - Tests that need a tool installed later in that job are excluded from the glob by an explicit list in the script, and keep their own steps. Tests that CI already runs in their own step are excluded the same way, so nothing runs twice. Today the list is:
     - `formatting`, which needs `uv` and the locked backend environment. It gets its own step in `Lint / Formatting`, after `setup-uv` and `uv sync --locked`, as `Lint / Backend` does;

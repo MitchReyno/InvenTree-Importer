@@ -81,7 +81,7 @@ Verification rows are numbered in the order of the design's verification table.
     - CI writes JUnit for the fast intake, contracts and media-decoder tiers and Vitest JSON for the frontend, and the report prints to the job summary.
   - Frontend:
     - the exclusive inline Vitest projects from the design, with the 9 DOM-using `*.test.ts` files listed explicitly in `unit-dom` until task 3 renames them;
-    - `restoreMocks`, `unstubGlobals` and `unstubEnvs`, with the three leaking files fixed.
+    - Restoration for every project, with the three leaking files fixed. PR-A delivered it as the custom runner `frontend/scripts/vitest-runner.mjs` rather than the `restoreMocks`, `unstubGlobals` and `unstubEnvs` options.
   - Scripts and CI:
     - `test:policy` in each package and at the root; the static-only source-audit step uses it instead of its three-file list;
     - `test:tooling` by glob, excluding the listed tests that need a missing toolchain, a later-installed tool or already have their own CI step (`formatting`, `openspec-overlap`, `readability`, `unused-code`, `known-issues`), with `test:formatting` given its own step in `Lint / Formatting` after `uv` and the backend environment are provisioned, with a coverage test that every tooling test runs exactly once; `test:dev` and the named scripts kept as local aliases;
@@ -231,15 +231,15 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: a `unit` file that touches the DOM indirectly, through a module side effect, fails in `node`. It becomes `*.dom.test.ts`, and the PR notes say why.
 
-- [ ] 3.1 RED: switch on frontend enforcement and see the check fail. Search `frontend/src` for `mkdtemp` and `writeFile`. Any `unit` file that writes files moves to a project that allows it, with the reason in the PR notes.
+- [x] 3.1 RED: switch on frontend enforcement and see the check fail. Search `frontend/src` for `mkdtemp` and `writeFile`. Any `unit` file that writes files moves to a project that allows it, with the reason in the PR notes.
 
-- [ ] 3.2 GREEN: rename the files, remove the temporary list, run every project.
+- [x] 3.2 GREEN: rename the files, remove the temporary list, run every project.
 
-- [ ] 3.3 Record the Vitest name multisets and collected files at the PR's exact base, then compare the head with them through the old-to-new path map. Re-record if the base moves. The permanent collection check passes.
+- [x] 3.3 Record the Vitest name multisets and collected files at the PR's exact base, then compare the head with them through the old-to-new path map. Re-record if the base moves. The permanent collection check passes.
 
-- [ ] 3.4 Rerun the guard's controls through the real frontend Vitest projects. Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
+- [x] 3.4 Rerun the guard's controls through the real frontend Vitest projects. Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
 
-- [ ] 3.5 Add the elapsed-time gate on each `node:test` package's `test:unit` run that the design's speed budgets describe, deferred from PR-B: time a separate run in each package's CI job and fail it over the gate.
+- [x] 3.5 Add the elapsed-time gate on each `node:test` package's `test:unit` run that the design's speed budgets describe, deferred from PR-B: time a separate run in each package's CI job and fail it over the gate.
 
 - [ ] 3.6 Independent exact-head review; fix and re-review until clean.
 
