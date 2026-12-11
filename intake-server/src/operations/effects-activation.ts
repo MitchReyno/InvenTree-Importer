@@ -330,6 +330,7 @@ export const RUNTIME_PRIVILEGES = {
  */
 async function holdsRuntimeGrants(client: Client, purpose: 'runner' | 'apply' | 'scheduler') {
   if (purpose === 'scheduler') {
+    // TODO(#683): an unmigrated dbos schema needs CREATE on the database for DBOS's first migration, not only on the schema.
     const scheduler = await client.query<{ ok: boolean }>(
       `SELECT CASE WHEN to_regnamespace('dbos') IS NULL
          THEN has_database_privilege(current_database(),'CREATE')
@@ -351,6 +352,7 @@ async function holdsRuntimeGrants(client: Client, purpose: 'runner' | 'apply' | 
     )
     return scheduler.rows[0].ok
   }
+  // TODO(#682): checks qualified public names, so a login whose search_path omits public passes.
   const required = RUNTIME_PRIVILEGES[purpose]
   // A statement provisioning skips until a migration creates its relation is skipped here too.
   const held = await client.query<{ ok: boolean }>(
@@ -587,6 +589,7 @@ async function requireSameGateVolume(
   })
   // Publication renames and links inside the gate, the writer claims it with a `writer/` entry
   // there, and writes each witness in `witnesses/` before its send.
+  // TODO(#681): writability doesn't prove the gate's filesystem allows the hard links publication makes.
   for (const directory of [gate, join(gate, 'witnesses')]) {
     await access(directory, constants.W_OK | constants.X_OK).catch(() => {
       throw new Error('effects_gate_not_writable')
@@ -664,6 +667,7 @@ async function writeConfigs(
       }
       continue
     }
+    // TODO(#679): writes through the pathname resolved in preflight, which a concurrent symlink swap can redirect.
     await publishExclusive(path, bytes).catch(async (error: { code?: string }) => {
       // Leave nothing half done: the other configuration, if written, goes too.
       for (const done of written) {
