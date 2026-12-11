@@ -80,3 +80,16 @@ Five blocking findings and one non-blocking one, all plan precision:
 6. (non-blocking) The rollout section names `contracts:generate`.
 
 **Pre-review impact check.** The position flag is new state in `FrameWalk.value`/`object`, set only on the named children of a recognized frame and never inside `toolOutputKey` subtrees or `EmbeddedScrub`; every reader of `REASONING_FIELDS` (`reasoningKeys`) and `fragmentField` now takes the flag. Searched with `grep -n "reasoningKeys(\|fragmentField(" raw-output-frames.ts`: `object` (gated) and `EmbeddedScrub.value` (its reasoning branch is deleted).
+
+### Round 5 (2026-12-11, gpt-6.2-sol on ec4dfc22)
+
+Five blocking findings and one non-blocking one:
+
+1. The Codex scenario mixed two wire formats: pinned 0.166.0 app-server reasoning items are `{ type, id, summary: string[], content: string[] }`, and `encrypted_content` exists only on raw response items, whose notification is opt-in and not requested. Codex leaves the opaque registry; Claude's positions are named exactly (`message.content[]`, `event.content_block`, `event.delta`).
+2. The real-VM test asserts the final store read redacts a token saved during the turn, but that read sees only the mounted version. Filed as #720 (Medium); task 2.5 drops that assertion with `TODO(#720)` and moves a known canary inside the reasoning text.
+3. The embedded-JSON sentence now names the bounded candidate scan and separates a withheld string from a whole frame refused for budget.
+4. "A long turn keeps its start and end" now uses plain tool output text that no rule shortens.
+5. Task 1.3 lists RED cases and controls separately.
+6. (non-blocking) The proposal says the 256 KiB tool-string limit stays.
+
+**Pre-review impact check.** Removing the Codex registry row: readers are the walker's opaque check (now Claude positions only) and the verification row and task 2.2, both updated; searched `grep -n "encrypted_content" openspec/changes/keep-agent-reasoning-in-raw-output/*.md` and the delta, and each match now says quoted, tool-output or raw-notification. The #720 test change touches only `shared-vm-raw-output-vm.test.ts`, which runs only on real VM turns (capture-agent-raw-output task 7.7), and the fixture's `thinking` text, read by the three tests task 2.5 lists.

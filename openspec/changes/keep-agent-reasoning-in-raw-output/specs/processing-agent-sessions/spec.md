@@ -18,7 +18,7 @@ For each provider turn that starts a CLI and whose settlement finalizes its capt
 
 #### Scenario: A long turn keeps its start and end
 
-- **GIVEN** a Claude VM tool turn, under the tool-session output limits, that prints 3 MiB of stdout in 4,000 lines and then fails
+- **GIVEN** a Claude VM tool turn, under the tool-session output limits, whose stdout is 3 MiB in 4,000 lines of plain tool output text, which no rule shortens, and which then fails
 - **WHEN** its raw output record is read
 - **THEN** stdout holds the turn's first lines up to 64 KiB and its last lines up to 1 MiB, with one marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
 
@@ -72,7 +72,7 @@ For each provider turn that starts a CLI and whose settlement finalizes its capt
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and encrypted reasoning with placeholders, and SHALL keep the provider's readable reasoning as text, wherever it appears. JSON printed inside a stdout string SHALL be parsed, up to four levels deep, its strings redacted the same way and the JSON re-serialized if anything in it changed; JSON nested deeper is redacted as text; a string whose embedded JSON passes the recorder's parse attempts or work budget keeps only its size. Stderr is redacted as text. The app SHALL also keep streamed fragments in the provider's own stream events and any string over 256 KiB only as their size, cut control replies to the fields the recorder reviews, show home directories as `~`, and keep strings with their `\uXXXX` and `\/` escapes undone. Streamed fragments are Claude text, thinking and tool-input deltas, and Codex agent message, plan, reasoning, command output and file change deltas; the completed item carries the whole text. Encrypted reasoning is a Claude thinking block's `signature`, a `redacted_thinking` block's `data`, a `signature_delta` and a Codex reasoning item's `encrypted_content`, where the provider's protocol carries reasoning: a Claude message's content blocks, a stream event's content block and delta, and a Codex item notification's or response's item; each SHALL become a marker giving its size. The same shapes anywhere else, such as a tool result or a tool call's input, are ordinary text. Secrets SHALL be matched by exact value (plain, JSON-escaped and with escapes undone), by the `sk-` pattern (`sk-` followed by 16 or more letters, digits, `_` or `-`, wherever it starts, so a word that happens to contain one is redacted too), and by `Bearer` and JSON Web Token patterns. Base64 data is a run of 2,048 or more base64 or base64url characters with no break in it. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. A kept line that still holds a 10-character piece of a known value outside a key's public prefix, or a credential pattern, in any form the recorder reads SHALL keep only its size. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and encrypted reasoning with placeholders, and SHALL keep the provider's readable reasoning as text, wherever it appears. In stdout, the app SHALL look for JSON printed inside a string with a bounded scan for balanced candidates, parse each candidate up to four levels deep, redact its strings the same way and re-serialize it if anything in it changed; JSON nested deeper is redacted as text. A string whose candidates exceed the scan's restart, attempt or size limits keeps only its size; a frame whose walk exceeds the recorder's work budget keeps only its size as a whole ("A line that can't be inspected safely"). Stderr is redacted as text and not searched for JSON. The app SHALL also keep streamed fragments in the provider's own stream events and any string over 256 KiB only as their size, cut control replies to the fields the recorder reviews, show home directories as `~`, and keep strings with their `\uXXXX` and `\/` escapes undone. Streamed fragments are Claude text, thinking and tool-input deltas, and Codex agent message, plan, reasoning, command output and file change deltas; the completed item carries the whole text. Encrypted reasoning is a Claude thinking block's `signature`, a `redacted_thinking` block's `data` and a `signature_delta`'s `signature`, where Claude's protocol carries reasoning: an `assistant` message's `message.content[]`, and a `stream_event`'s `event.content_block` on `content_block_start` and `event.delta` on `content_block_delta`; each SHALL become a marker giving its size. Codex app-server reasoning items carry no encrypted reasoning; Codex's raw response notifications, which the app does not request, are an unrecognized layout. The same shapes anywhere else, such as a tool result or a tool call's input, are ordinary text. Secrets SHALL be matched by exact value (plain, JSON-escaped and with escapes undone), by the `sk-` pattern (`sk-` followed by 16 or more letters, digits, `_` or `-`, wherever it starts, so a word that happens to contain one is redacted too), and by `Bearer` and JSON Web Token patterns. Base64 data is a run of 2,048 or more base64 or base64url characters with no break in it. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. A kept line that still holds a 10-character piece of a known value outside a key's public prefix, or a credential pattern, in any form the recorder reads SHALL keep only its size. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
 
 #### Scenario: A Bearer word is redacted with everything in its reach
 
@@ -100,9 +100,9 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: Codex reasoning
 
-- **GIVEN** a Codex turn on an API key whose app-server notifications include reasoning items with summary and content parts and encrypted content, and reasoning delta events
+- **GIVEN** a Codex turn on an API key whose app-server item notifications, and the turn notifications that carry those items, include a reasoning item with `summary` and `content` strings, and whose `item/reasoning/summaryTextDelta` and `item/reasoning/textDelta` notifications carry deltas
 - **WHEN** its raw output record is read
-- **THEN** the summary and content text is kept, the encrypted content is replaced by a marker giving its size, each delta is kept only as its size, and each item's type and ID are kept.
+- **THEN** the summary and content text is kept, each delta is kept only as its size, and each item's type and ID are kept.
 
 #### Scenario: Secrets inside reasoning
 
@@ -118,9 +118,9 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: A reasoning-shaped tool result
 
-- **GIVEN** a Codex turn whose MCP tool returns a structured result holding an object with `type` `reasoning` and an `encrypted_content` string, a Claude tool call whose input holds a `redacted_thinking`-shaped object, and provider reasoning items of the same shapes
+- **GIVEN** a Codex turn whose MCP tool returns a structured result holding an object with `type` `reasoning` and an `encrypted_content` string, a Claude tool call whose input holds a `redacted_thinking`-shaped object, and a real Claude `redacted_thinking` block
 - **WHEN** its raw output record is read
-- **THEN** the tool result's and the tool input's strings are kept, and only the provider items' are replaced by a marker giving their size; a `thinking_delta`-shaped object inside a tool result likewise keeps its text.
+- **THEN** the tool result's and the tool input's strings are kept, and only the real block's data is replaced by a marker giving its size; a `thinking_delta`-shaped object inside a tool result likewise keeps its text.
 
 #### Scenario: A quoted Codex rollout
 
