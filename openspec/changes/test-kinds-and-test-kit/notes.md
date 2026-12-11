@@ -868,3 +868,33 @@ Impact check:
 - The six moves keep each file's depth. References in `intake-server/TESTING.md`, `event-kinds.test.ts` and two notes files were rewritten.
 - The PG suite still lists 122 files.
 - Checks passed: placement check, intake typecheck, `lint:tests`, `lint:markdown`, script-collection tests, and the moved fast file with `event-kinds`.
+
+### PR-B round 4 (2026-12-11, GPT-6.2 Sol, reviewed `bcb257cd`)
+
+1. **`decoder-stop-report` was integration**, though its cases start `src/dev/media-main.ts` and `local-dispatcher-main.ts` and assert what they print (blocking).
+2. **Four PG files were functional though no case drives an entry point** (blocking): `drizzle-phase-two`, `drizzle-locks`, `host-decoder` and `history-identity`. They came from the generator's first pass, which round 2's rule did not recheck.
+3. **`media-decoder` had no functional kind** for `decoder-main.test.ts`, which drives the package's own entry point (blocking).
+4. **`design.md` still named the old contracts file** as where the remaining validation cases stay (blocking).
+
+The integration/functional boundary had now come up in three rounds, in both directions, because round 2's and round 3's rule asked for a judgement of each test's subject. It is now mechanical and written in `intake-server/TESTING.md`. A test is functional when the test file itself sends a request to, or starts, one of its package's own entry points: the HTTP app, the session-tool server, the credential process or a `main` program. Otherwise it is integration: seeding through a support fixture, starting another package's program, and requests to a stub or fake do not count.
+
+A script applies the rule in both directions to every intake integration and functional file in the local and PG tiers. It moved the five files above. Two matches are recorded exceptions, because their requests go to a stub or a fake, not the app:
+
+- `processing-http.test.ts` tests the request helper against a raw stub server.
+- `inventory-match-fake.test.ts` fetches the InvenTree fake.
+
+`media-decoder` gains the `functional` kind in `check.cjs`, its guide and the design. `decoder-main.test.ts` moves there. This departs from the design's original two kinds for the package.
+
+**Merge of `main`.** `main` gained three PRs after the move: #601, #649 and #651. They added 11 tests in the old directories, which this branch had to place.
+
+- The design expected this. The merge (`709cc6a0`) carried `main`'s edits to moved files by rename detection, and resolved two import conflicts.
+- `main` had renamed `claude-store-reader` to `claude-token-reader`. The renamed file keeps its moved place, with the move's path edits.
+- The 11 new tests were placed by the rules: three unit, six fast integration, and two PG integration in `execution`. The guard accepts the three unit files, and all 191 tests in the 11 affected fast files pass.
+- Three references `main` added in the old `pg/` shorthand were rewritten.
+
+Impact check:
+
+- The PG suite lists 124 files (122 plus `main`'s two).
+- Checks passed: placement check, intake typecheck, `lint:tests` and `lint:markdown`; `media-decoder` 114 of 114; `decoder-stop-report` 25 of 25.
+- `pnpm test:tooling` passed 592 of 593. The one failure, `turn-keeper.test.cjs` from `main`'s #651, timed out under the suite's load and passed 31 of 31 alone. It is not touched here.
+- The baseline for task 2.4 moves to the merge's base, `740eff30`.

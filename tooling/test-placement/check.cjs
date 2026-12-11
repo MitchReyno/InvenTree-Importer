@@ -68,7 +68,7 @@ const PACKAGES = [
   {
     name: 'media-decoder',
     directory: join(ROOT, 'media-decoder'),
-    kinds: ['unit', 'integration', 'policy'],
+    kinds: ['unit', 'integration', 'functional', 'policy'],
     tiers: ['local'],
     legacyLayout: false,
   },

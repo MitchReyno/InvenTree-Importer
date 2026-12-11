@@ -4,7 +4,7 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 ## Layout and commands
 
-The tests are in `tests/unit/local/` and `tests/integration/local/`, with no area folders. A policy test goes in `tests/policy/local/`; `test`, `test:unit` and `test:policy` all run it.
+The tests are in `tests/unit/local/`, `tests/integration/local/` and `tests/functional/local/`, with no area folders. `functional/local/decoder-main.test.ts` drives the decoder's own entry point through its stdin and stdout protocol. A policy test goes in `tests/policy/local/`; `test`, `test:unit` and `test:policy` all run it.
 
 - `pnpm --filter @invimport/media-decoder test` runs every test. `pnpm test:intake` runs it with the contracts and the intake server's fast tier.
 - `pnpm --filter @invimport/media-decoder test:unit` runs the unit and policy tests alone.

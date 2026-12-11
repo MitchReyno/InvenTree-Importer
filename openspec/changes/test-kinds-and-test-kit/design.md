@@ -126,7 +126,7 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
 
 The same rule applies to `contracts` and `media-decoder`. Each has only the `local` tier and no area folders.
 - **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage, and only `test:unit` leaves them out.
-- **media-decoder:** `tests/unit/local/` and `tests/integration/local/`.
+- **media-decoder:** `tests/unit/local/`, `tests/integration/local/` and `tests/functional/local/`, the last for the test of its own entry point.
 
 Rejected:
 
@@ -272,7 +272,7 @@ Rejected:
   - It becomes one **top-level** test per variant and chunk of seeds, so each chunk gets its own 60 s deadline. Subtests under one parent would still share the parent's deadline, which `intake-server/TESTING.md` describes.
   - Every variant, seed and step count of the `ci` profile still runs, in the same order. Chunk test names carry the variant ID, and the executed tuples are compared with the baseline's. A negative control swaps the two `/6` variants and must fail the comparison.
   - Task 4 verifies it under load: the fast suite runs while PG test files run alongside, repeated five times with no timeout. Each loaded run sets `TEST_PROFILE=ci` and clears every seed override, so it runs the full corpus rather than the `quick` default. Each run's executed tuples are compared with the baseline.
-- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (first in `contracts/tests/validation-schemas.test.ts`), moves to its own file, `contracts/tests/contract/local/validation-equivalence.deep.test.ts`. The other tests in that file stay where they are. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
+- **The contracts equivalence test.** Only its slow case, `validate and validationIssues behave exactly as validators compiled from the inlined schemas` (first in `contracts/tests/validation-schemas.test.ts`), moves to its own file, `contracts/tests/contract/local/validation-equivalence.deep.test.ts`. The other tests stay in that file, now `contracts/tests/contract/local/validation-schemas.test.ts`. The required `Test / Intake contracts and HTTP` job runs the deep file whenever it runs the contracts tests, from the same PR that moves it. The local `test` and `test:unit` scripts leave it out.
   - **Comparing the contracts move.** The base's full contracts result, from its single `test` command, is compared with the union of the head's normal and deep commands.
   - The local delta must be exactly the named equivalence case.
   - Required CI must run that case once, with `--max-opt=1` kept on both commands.

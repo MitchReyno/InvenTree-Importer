@@ -434,7 +434,7 @@
   },
   {
     "from": "intake-server/tests/decoder-stop-report.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "media"
   },
@@ -836,13 +836,13 @@
   },
   {
     "from": "intake-server/tests/pg/drizzle-locks.test.ts",
-    "kind": "functional",
+    "kind": "integration",
     "tier": "pg",
     "area": "media"
   },
   {
     "from": "intake-server/tests/pg/drizzle-phase-two.test.ts",
-    "kind": "functional",
+    "kind": "integration",
     "tier": "pg",
     "area": "execution"
   },
@@ -920,13 +920,13 @@
   },
   {
     "from": "intake-server/tests/pg/history-identity.test.ts",
-    "kind": "functional",
+    "kind": "integration",
     "tier": "pg",
     "area": "operations"
   },
   {
     "from": "intake-server/tests/pg/host-decoder.test.ts",
-    "kind": "functional",
+    "kind": "integration",
     "tier": "pg",
     "area": "media"
   },
@@ -2090,7 +2090,7 @@
   },
   {
     "from": "media-decoder/tests/decoder-main.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local"
   },
   {

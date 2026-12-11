@@ -8,6 +8,8 @@ Commands run from the repository root with the pinned Node and pnpm versions and
 
 A test's path is `tests/<kind>/<tier>/<area>/<name>.test.ts`. The kind says how much is real ([root guide](../TESTING.md#kinds-of-test)); the tier says which runner configuration the file needs; the area is the top-level `src` directory the test covers, such as `agents`, `capture` or `media`. For example, `tests/unit/local/agents/` holds fast unit tests of agent code, and `tests/functional/pg/capture/` holds Capture tests that drive the HTTP app against PostgreSQL.
 
+A test is functional when the test file itself sends a request to one of the server's own entry points, or starts one: the HTTP app, the session-tool server, the credential process or a `src` `main` program. Otherwise it is integration, even when a support fixture starts the app to seed data, and even when it starts another package's program, such as the decoder. A request to a stub or a fake, such as the InvenTree fake, does not count.
+
 | Tier | Script | What it holds |
 | --- | --- | --- |
 | `local` | `test` (the fast tier) | Tests that need no database: unit, policy, integration and functional |
@@ -129,7 +131,7 @@ The deferred-initial-read live regression distinguishes a post-hint snapshot fro
 
 ## Drizzle locking conversion
 
-`tests/functional/pg/media/drizzle-locks.test.ts` exercises production capture and media entrypoints against real PostgreSQL. `pg_blocking_pids` establishes the exact holder/waiter relationship before releasing a competing update. Additional cases prove conditional reads and refused actor/target/context scopes leave a batch unlocked, sorted subject acquisition stops at a held middle row and rollback frees the acquired prefix, and media claims skip held commands without locking joined capture/version rows. A deliberate claim-insert table barrier makes the latter row-lock scope observable before commit. Missing retained blob bytes produce the existing interrupted result; that claim-specific case invokes no decoder. Complete media/process tiers separately qualify the actual immutable decoder. Existing schema-catalog comparison also covers the two capture mappings; exact-bigint and runtime-grant regressions remain part of the full PG tier.
+`tests/integration/pg/media/drizzle-locks.test.ts` exercises production capture and media entrypoints against real PostgreSQL. `pg_blocking_pids` establishes the exact holder/waiter relationship before releasing a competing update. Additional cases prove conditional reads and refused actor/target/context scopes leave a batch unlocked, sorted subject acquisition stops at a held middle row and rollback frees the acquired prefix, and media claims skip held commands without locking joined capture/version rows. A deliberate claim-insert table barrier makes the latter row-lock scope observable before commit. Missing retained blob bytes produce the existing interrupted result; that claim-specific case invokes no decoder. Complete media/process tiers separately qualify the actual immutable decoder. Existing schema-catalog comparison also covers the two capture mappings; exact-bigint and runtime-grant regressions remain part of the full PG tier.
 
 ## Domain CRUD and atomic updates
 
