@@ -94,6 +94,23 @@ The review covered all four changes and found 8 blocking findings and one non-bl
 - Ordering: the outcome row is inserted after the provisional row in the same transaction, and the outcome check is deferred to commit like the answer check, so it sees both.
 - Set and clear: no new stored field; the provisional row's existing `decision` and `part_pk` are the authority the outcome is compared with, set once at insert.
 
+### Round 5 (2026-12-11, gpt-6.2-sol on 92200ab2), final
+
+The review covered all four changes and found 5 blocking findings and two non-blocking ones; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others. Finding 4 is this change's.
+
+- **Finding 4 (blocking): the eligibility rule refused the zero-row read the success scenario needs.** Verified: the spec's "Provisional add stock needs clear stock and levels" said an empty batch-code read can't make an answer eligible, while "A provisional answer starts the lot's work" succeeds when no stock carries the lot's code, which a complete lookup returns as zero rows (`processing/match/search.ts`, the batch-code stock read through `everyRow`). Fixed:
+  - spec: the empty-read sentence is removed from "Provisional add stock needs clear stock and levels", and a new requirement, "Only a complete batch-code lookup clears the lot's code" (separate because strict validation flags requirement text over 500 characters), says a lot with no batch code, or a lookup that wasn't read, failed or couldn't be proved complete, is ineligible, while a lookup proved complete with no stock counts as none carrying the code; its scenarios "No batch code, or a batch-code lookup that failed" and "A complete lookup with no stock" test each side;
+  - design, condition (b): the same distinction, naming the lookup;
+  - task 1's PG tests: refused for no batch code and for a lookup failing in transport or not proved complete; accepted for a complete lookup with zero rows.
+
+**Pre-review impact check.** Line numbers are at 92200ab2, before the fixes.
+
+- Search: `grep -rn -e "batch code" -e "batch-code"` over the four changes (notes excluded) → this change's `design.md:35`, `proposal.md:5`, `specs/processing-match/spec.md:75,77,79,85`; `match-outcome-levels/design.md:63,69`, `proposal.md:5,9,26,27,43,64`, `specs/processing-match/spec.md:17,25,27`; `match-with-examine/design.md:31`, `proposal.md:9`. `design.md:35` and `spec.md:75` were the only eligibility statements; both now carry the rule. `spec.md:77,79,85` are the stock scenarios, unchanged. BI-049's matches are about stock without a batch code (the uncoded stock fact), whose `unknown` already refuses; BI-048's describe advice's stock facts.
+- Readers: only the provisional check reads the batch-code result for eligibility; the question's stock list is unchanged.
+- Set and clear: no stored field changes.
+
+These fixes were not reviewed again: the plan reached its five-round limit with round 5, so they stand as written and each delivery PR's own review checks them against its code.
+
 ## Open items
 
 - PM-4 and PM-7 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).

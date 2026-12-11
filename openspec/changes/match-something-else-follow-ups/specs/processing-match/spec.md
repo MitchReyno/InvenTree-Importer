@@ -42,7 +42,7 @@ Any new search of the lot, including Check again, SHALL end its follow-up, as SH
 
 ### Requirement: Answers to a follow-up's questions after it ends
 
-An answer to a question Examine asked for a follow-up that has ended SHALL reach Examine without changing the lot's Match, while the session attempt that asked it is current. Once that attempt is replaced, the question SHALL close and its answer SHALL be refused; nothing SHALL pass to the new attempt.
+An answer to a question Examine asked for a follow-up that has ended SHALL reach Examine without changing the lot's Match, while the session attempt that asked it is current and the lot is not retired. Once that attempt is replaced, or the lot is split or retired, the question SHALL close and its answer SHALL be refused; nothing SHALL pass to the new attempt, and nothing SHALL be delivered for a retired lot.
 
 #### Scenario: A late answer after Check again
 
@@ -55,6 +55,12 @@ An answer to a question Examine asked for a follow-up that has ended SHALL reach
 - **GIVEN** Examine asked the operator about packet B for its follow-up, and the operator then selects Start fresh for Examine
 - **WHEN** the operator answers that question
 - **THEN** the answer is refused as stale, nothing reaches the new session, and packet B no longer waits for the operator on it
+
+#### Scenario: A late quantity answer after a split
+
+- **GIVEN** Examine asked the operator for packet B's quantity for its follow-up, and the operator then splits packet B while the same Examine session attempt is current
+- **WHEN** the operator answers that question
+- **THEN** the answer is refused as stale, packet B's lots are unchanged by it, and nothing reaches Examine
 
 ### Requirement: Follow-up actions are checked against the lot
 

@@ -99,6 +99,24 @@ The review covered all four changes and found 8 blocking findings and one non-bl
 
 **Review bar for round 5.** Round 5 judges only plan-level matters: contradictions within or between the four changes; ownership of requirements and deltas; dependencies and order; whether each planned approach can meet its spec against current code; and whether the state tables and seeded sequence tests are present. Gaps in how a mechanism works are recorded in the owning task as a requirement and a named test, for its delivery PR's own review, not fixed in the plan.
 
+### Round 5 (2026-12-11, gpt-6.2-sol on 92200ab2), final
+
+The review covered all four changes, under round 5's bar, and found 5 blocking findings and two non-blocking ones. Finding 1 is this change's; 2, 3 and the first non-blocking one are `match-outcome-levels`', 4 is `match-provisional-answers`', 5 and the second non-blocking one are `match-something-else-follow-ups`'; each change's notes record its own. All five blocking findings were fixed as small text changes in commit `docs(match-with-examine): fix plan review round 5 findings`; the non-blocking ones were added to their owning tasks.
+
+- **Finding 1 (blocking): the routing invariant required a notice that routing never sends.** Verified: routing runs only when a question opens (design, "Examine learns of its questions through one routing helper"), but the sequence invariant (design, verification strategy) and the spec's "Examine advises on the match questions it owns" asked for an item on every open Examine-owned question of a `/2` lead, so a question opened under a `/1` lead and still open after Start fresh reseals as `/2` broke it. Fixed by scoping, not by rerouting on a lead change:
+  - design: a new routing bullet says routing never reruns when the lead changes, and a question that opened with no eligible lead gets no notice later and stays operator-only, even after Start fresh;
+  - design, sequence invariant: an open question has an item delivered to the lineage that was eligible when it opened, and none when it opened with no eligible lead;
+  - spec: "Examine advises on the match questions it owns" is scoped to questions opened while the batch's current Examine lead has the second profile, and a new requirement, "A question is told to a lead only when it opens", with the scenario "A question opened before Start fresh", says a later lead is never told and only the operator answers (a separate requirement because strict validation flags requirement text over 500 characters);
+  - tasks: task 2's outcome, its PG test list (a `/1`-lead question without an item after Start fresh) and the task map's acceptance.
+
+**Pre-review impact check.** Line numbers are at 92200ab2, before the fixes.
+
+- Search: `grep -rn -e "eligible lead" -e '/2` lead'` over the four changes (notes excluded) → this change's `design.md:85,93,120,141`, `tasks.md:61,70`, `specs/processing-agent-sessions/spec.md:37`; `match-something-else-follow-ups/design.md:27,29,80,83`, `tasks.md:24,42`, `specs/processing-match/spec.md:75`. `design.md:93,141` and `tasks.md:70` now carry the opening-time rule; `design.md:85` (the definition) and `design.md:120` (the item is sent only to an eligible `/2` lead, at opening) are unchanged; `processing-agent-sessions` `spec.md:37` and `tasks.md:61` test two leads sealed before questions open, so they still hold. BI-051's matches route Something else at answer time, a separate path that already requires an eligible lead then; unchanged.
+- Readers of the notice: `read_match_question` and `match_advice` both require the item delivered to the lead's lineage (design, "The full facts come from an authorised read"; `match_advice` carries its item), so a question without an item can't be read, advised on or (through BI-050) answered by a later lead. That is what makes "only the operator answers it" true.
+- Set and clear: nothing stored changes; `routeQuestion` still writes the item once, at opening.
+
+These fixes were not reviewed again: the plan reached its five-round limit with round 5, so they stand as written and each delivery PR's own review checks them against its code.
+
 ### Combined plan round 1 (b70ca6ac, 10 blocking)
 
 - **Classes:** a gate on a shared preparation and approval helper; no transition contract between answers, Change and Confirm; advice evidence the agent can't reach and too few pins; Research-owned Something else routed to a lead that can't run; follow-up state without an identity; level reads that can't settle levels; new apply writes without contracts; a rollout that broke sealed `/7` sessions; a task split across PRs; additive specs that left BI-022's contracts in force.

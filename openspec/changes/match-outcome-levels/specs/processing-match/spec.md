@@ -4,7 +4,7 @@
 
 ### Requirement: Fillable gaps
 
-Only a missing datasheet, key parameters and Part image SHALL be fillable on an existing Part. A missing manufacturer or supplier Part SHALL be shown in the match question, but SHALL NOT by itself offer fill what's missing. When a decision adds stock to a Part candidate the question showed, the lot names its manufacturer and MPN, or its supplier and SKU, and the Part lacks that manufacturer or supplier Part, the outcome SHALL name it as to be created. Until apply can create it, preparation SHALL plan the lot as before, SHALL NOT block it for that level, and SHALL show the level as not created by this import, as unsupported record changes are shown.
+Only a missing datasheet, key parameters and Part image SHALL be fillable on an existing Part. A missing manufacturer or supplier Part SHALL be shown in the match question, but SHALL NOT by itself offer fill what's missing. When a decision adds stock to a Part candidate the question showed, the level has a company resolved by its InvenTree key and a code, and a complete read within the Part and that company finds no manufacturer or supplier Part with that code, the outcome SHALL name it as to be created. A lot that names the company only by name, with no confirmed key, SHALL leave the level unresolved, not to be created. Until apply can create it, preparation SHALL plan the lot as before, SHALL NOT block it for that level, and SHALL show the level as not created by this import, as unsupported record changes are shown.
 
 #### Scenario: Only a supplier Part missing
 

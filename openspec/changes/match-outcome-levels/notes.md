@@ -129,6 +129,23 @@ The review covered all four changes and found 8 blocking findings and one non-bl
 - Sibling call sites, in `intake-server/src`: `grep -n "blockedPreparation(" review/prepare-selection.ts` → the one blocked return; pass 3's other findings already reach it through `publishValidations`, so level findings take the same path, with no new surface.
 - Set and clear: nothing new is stored. The preparation pin keeps its outcome revision; findings stay on the immutable `manual_match_validation` row as now, read by the blocked command's issues instead of the tree.
 
+### Round 5 (2026-12-11, gpt-6.2-sol on 92200ab2), final
+
+The review covered all four changes and found 5 blocking findings and two non-blocking ones; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others. Findings 2 and 3 and the first non-blocking one are this change's.
+
+- **Finding 2 (blocking): "Fillable gaps" required `create` for a supplier named only by name.** Verified: the spec's "Fillable gaps" asked for `create` whenever the lot names a supplier and SKU the Part lacks, while "Each level settles one company and one code" and its packet-H scenario require `unresolved` for a Mouser label with no confirmed supplier pk. Fixed: "Fillable gaps" now requires a company resolved by its InvenTree key, a code, and a complete read within the Part and that company that finds no row; a company named only by name leaves the level unresolved. The design's fact table row for `create` says the same.
+- **Finding 3 (blocking): PR-Z could archive before the folded level effects merged.** Verified: on the fold path PR-P only records the BI-043 dependency, and PR-Z's row asked only for the other BI-049 bundles and BI-022's archive, while the task map (task 4) and the index (BI-049's prerequisites) require the level effects merged. Fixed: PR-Z's prerequisites now name, for a new version, the delivery PRs PR-P adds, and for a fold, the BI-043 delivery PRs PR-P names.
+- **Non-blocking: the uncoded-stock reread's transport failure.** The read journal turns any unavailable read into a blocking `unavailable` finding (`review/match-gate.ts`, `anyUnavailable`), which would contradict the design's `unknown → unknown` rule. Added to task 2 as a requirement with a named PG regression in `tests/pg/match-validation.test.ts`, kept apart from a failed required level read and keeping the failure receipt.
+
+**Pre-review impact check.** Line numbers are at 92200ab2, before the fixes.
+
+- Search: `grep -rn -e '`create`' -e "to be created"` over the four changes (notes excluded) → this change's `design.md:19,46,53,59,71,75,85,93,134,142,143,156–164,194`, `proposal.md:9,10,43,65`, `specs/processing-match/spec.md:7,33,43,69,75,79,85,97,101,105,117,123`, `tasks.md:25,34,44,56,67,70,71,75`. Only `spec.md:7` and `design.md:53` stated when `create` applies without the resolved-company condition; both now carry it. The others describe display or effects of a `create` level, or (`spec.md:69,79`, `design.md:142,194`) already defer to the one-company rule.
+- Search: `grep -rn -e "BI-043 PR" -e "BI-043 task" -e "BI-043 delivery"` over this change and the index → `design.md:122`, `tasks.md:11,12,26,28,35,37,88`; the index's BI-049 prerequisites (`docs/PLANNED_FUNCTIONALITY.md:149`) were read directly. `tasks.md:12,28` and the index already required the level effects merged before the sync; `tasks.md:37` (PR-Z) now agrees.
+- Readers of the change: BI-050's provisional check reads `unresolved` as a refusal, so a name-only supplier stays non-provisional, as before.
+- Set and clear: no stored field changes.
+
+These fixes were not reviewed again: the plan reached its five-round limit with round 5, so they stand as written and each delivery PR's own review checks them against its code.
+
 ## Open items
 
 - PM-3 and PM-8 await Mitch before PR-A; PM-9 is decided when task 3 starts ([design, Risks and open decisions](design.md#risks-and-open-decisions)).

@@ -28,7 +28,7 @@ A match question SHALL be pinned to the lot's match revision and the candidates 
 
 ### Requirement: Examine advises on the match questions it owns
 
-When a match question opens on a lot whose Match belongs to Examine, and the batch's Examine lead was sealed with the second stage tool profile, the lead SHALL be told of it and MAY record advice: one of the question's options, short reasons and up to two evidence references, each either the lot's delivered evidence or a fact the question stores about a candidate. Advice SHALL NOT answer the question by itself.
+When a match question opens on a lot whose Match belongs to Examine while the batch's current Examine lead is sealed with the second stage tool profile, the lead SHALL be told of it and MAY record advice: one of the question's options, short reasons and up to two evidence references, each either the lot's delivered evidence or a fact the question stores about a candidate. Advice SHALL NOT answer the question by itself.
 
 #### Scenario: A question Research owns gets no advice
 
@@ -41,6 +41,16 @@ When a match question opens on a lot whose Match belongs to Examine, and the bat
 - **GIVEN** a `/7` batch whose Examine lead was sealed with `native-session-stage-tools/1`
 - **WHEN** a question opens on a lot Examine owns
 - **THEN** the lead is not told of it, has no `match_advice` tool, and the question is answered only by the operator
+
+### Requirement: A question is told to a lead only when it opens
+
+A question that opened while the batch had no Examine lead sealed with the second stage tool profile SHALL NOT be told to a later lead, including one Start fresh seals with that profile. Only the operator SHALL answer it.
+
+#### Scenario: A question opened before Start fresh
+
+- **GIVEN** an open question on a lot Examine owns, opened while the batch's Examine lead was sealed with `native-session-stage-tools/1`
+- **WHEN** the operator selects Start fresh for Examine and the new lead is sealed with `native-session-stage-tools/2`
+- **THEN** the new lead is not told of the question, and the question is answered only by the operator
 
 ### Requirement: The lead reads the question it was told of
 

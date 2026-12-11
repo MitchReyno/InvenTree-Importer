@@ -72,7 +72,7 @@ Examine MAY answer a question it owns provisionally with add as new stock of the
 
 ### Requirement: Provisional add stock needs clear stock and levels
 
-Examine SHALL answer add stock, or add stock and fill what's missing, provisionally only when the lot has a batch code that no stock of the Part carries, Match has read all the Part's stock and found none without a batch code, and neither its manufacturer nor its supplier Part is ambiguous, unresolved or unknown. An empty batch-code read, or a partial stock list, SHALL NOT make the answer eligible.
+Examine SHALL answer add stock, or add stock and fill what's missing, provisionally only when the lot has a batch code that no stock of the Part carries, Match has read all the Part's stock and found none without a batch code, and neither its manufacturer nor its supplier Part is ambiguous, unresolved or unknown. A partial stock list SHALL NOT make the answer eligible.
 
 #### Scenario: Stock with the lot's batch code
 
@@ -97,6 +97,22 @@ Examine SHALL answer add stock, or add stock and fill what's missing, provisiona
 - **GIVEN** one exact candidate, and the lot's part numbers leave its manufacturer Part unresolved
 - **WHEN** Examine tries to answer Add as new stock provisionally
 - **THEN** the answer is refused, the advice is kept, and the question stays open
+
+### Requirement: Only a complete batch-code lookup clears the lot's code
+
+A lot with no batch code, or a batch-code lookup that was not read, failed or could not be proved complete, SHALL NOT make a provisional add stock eligible. A batch-code lookup proved complete that finds no stock with the code SHALL count as no stock carrying it.
+
+#### Scenario: No batch code, or a batch-code lookup that failed
+
+- **GIVEN** one exact candidate, and either packet B has no batch code or the lookup of its batch code failed or couldn't be proved complete
+- **WHEN** Examine tries to answer Add as new stock provisionally
+- **THEN** the answer is refused, the advice is kept, and the question stays open
+
+#### Scenario: A complete lookup with no stock
+
+- **GIVEN** one exact candidate, and the complete lookup of packet B's batch code 2407 finds no stock
+- **WHEN** Examine answers Add as new stock provisionally, and the other checks agree
+- **THEN** the answer is accepted
 
 ### Requirement: Questions Examine may not answer
 

@@ -23,7 +23,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
 | 1. Advice contract, storage, tools `/2` and the `match_advice` tool | Behaviour | BI-022 PR-G2c | processing-match: "Examine advises…", "Advice is checked…", "Match questions are pinned"; processing-agent-sessions |
-| 2. Examine told of its questions | Behaviour | 1 | processing-match: "Examine advises…" (told; Research-owned; `/1` lead), "The lead reads the question it was told of", "Match questions are pinned" |
+| 2. Examine told of its questions | Behaviour | 1 | processing-match: "Examine advises…" (told; Research-owned; `/1` lead), "A question is told to a lead only when it opens", "The lead reads the question it was told of", "Match questions are pinned" |
 | 3. "Examine suggests" on the question | UI | 1 | processing-match: "The question shows Examine's advice"; ui-design-system: AI mark |
 | 4. Sequence test: advice | Test | 1, 2 | State-table invariants and "When advice shows" in design |
 | 5. Live VM check of advice | Qualification | 1–4 | Proposal outcome |
@@ -67,9 +67,9 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 ## 2. Examine told of its questions
 
 - PR delivery: PR-A.
-- Outcome: when a question opens on a lot Examine owns, by any path, a `/2` lead gets a `match_question` item and a finished lead wakes for it. Questions Research owns, and `/1` leads, get nothing (PM-2).
+- Outcome: when a question opens on a lot Examine owns, by any path, a `/2` lead gets a `match_question` item and a finished lead wakes for it. Questions Research owns, `/1` leads, and questions that opened with no eligible lead get nothing, even after a later lead is sealed with `/2` (PM-2).
 - Scope: `routeQuestion`, called by every caller of `openMatchQuestion` (`processing/match/settle.ts`, `identity-work.ts`, `commands.ts`), and later by `match-something-else-follow-ups`' reply reopen; `operator_only` written at insert; the `match_question` kind in `SessionInboxItem` and the inbox kind constraint, in task 1's migration; the item as a bounded notice (question ID, pins, `operator_only`, option IDs, candidate pks and clipped names) within `MAX_MATCH_QUESTION_ITEM_BYTES`; the item text that guides the lead to `read_match_question`.
-- Verification: PG tests covering a question opening for a finished lead (woken, one item per question), an amendment's question, a Change question (item marked operator-only), an equivalent search (no new item; the old one still valid), a Research-owned question (no item), a `/1` lead (no item), a replaced question (the item names it as replaced), and a maximum-size valid question (five candidates, every array and label at its contract maximum, in characters that escape to six bytes) whose item goes through the real `agent_session_inbox` insert and whose settlement commits; a fast test that the item builder's worst case is within `MAX_MATCH_QUESTION_ITEM_BYTES` and that bound within the inbox limit.
+- Verification: PG tests covering a question opening for a finished lead (woken, one item per question), an amendment's question, a Change question (item marked operator-only), an equivalent search (no new item; the old one still valid), a Research-owned question (no item), a `/1` lead (no item), a question opened under a `/1` lead that stays without an item after Start fresh reseals the lead as `/2`, a replaced question (the item names it as replaced), and a maximum-size valid question (five candidates, every array and label at its contract maximum, in characters that escape to six bytes) whose item goes through the real `agent_session_inbox` insert and whose settlement commits; a fast test that the item builder's worst case is within `MAX_MATCH_QUESTION_ITEM_BYTES` and that bound within the inbox limit.
 
 - [ ] 2.1 RED: PG tests above.
 - [ ] 2.2 GREEN: `routeQuestion`, `operator_only` and the item.

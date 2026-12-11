@@ -50,7 +50,7 @@ A Part has few manufacturer and supplier rows, so the walk is short. A walk that
 | Fact | When | Effect |
 | --- | --- | --- |
 | `existing(pk)` | One in-scope row with an equal key for the resolved pair | The lot uses it. |
-| `create` | No row with an equal key, in a walk proved complete and in scope | Review shows it as to be created and not created by this import yet; the planned level effects create it. |
+| `create` | A resolved company pk and code, and no row with an equal key in a walk proved complete and in scope (a company named only by name is `unresolved`) | Review shows it as to be created and not created by this import yet; the planned level effects create it. |
 | `n/a` | The lot has no MPN key at all (or no SKU key at all) | Nothing to create. |
 | `unresolved` | The lot has MPN (or SKU) keys, but none resolves a company and code, or they compete | No level read. Shown as not settled, naming why (no company, or competing codes). Pass 3 ignores the level. Provisional answers refuse it. |
 | `ambiguous` | More than one row with an equal key | Blocks provisional answers (once `match-provisional-answers` adds them), and pass 3 always blocks the lot until Match decides it again (below). |

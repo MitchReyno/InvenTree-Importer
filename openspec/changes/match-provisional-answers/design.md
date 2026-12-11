@@ -32,7 +32,7 @@ Complexity is high. The change adds an agent write path to Match decisions and a
 - **(b) The app's own checks agree.**
   - The question has exactly one candidate, and it is a Part.
   - Its match is exact on MPN with the manufacturer.
-  - The lot has a batch code, and no stock item of that Part carries it.
+  - The lot has a batch code, and no stock item of that Part carries it: Match's lookup of that code within the Part (`processing/match/search.ts`, read in full with `everyRow`) completed and returned zero rows. A lot with no batch code, or a lookup that wasn't read, failed or wasn't proved complete, refuses; only a complete lookup with zero rows counts as no stock with the code.
   - The Part's uncoded stock fact is `none` (see `match-outcome-levels`' "Levels and uncoded stock are read completely").
   - Neither the manufacturer nor the supplier level is `ambiguous`, `unresolved` or `unknown` (`unresolved`: the lot's keys don't settle one company and code; see `match-outcome-levels`' "Which company and code a level settles").
   - There is no import-reference hit and no competing lot.

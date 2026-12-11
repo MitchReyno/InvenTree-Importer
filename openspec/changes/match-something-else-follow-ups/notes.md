@@ -91,6 +91,25 @@ The review covered all four changes and found 8 blocking findings and one non-bl
 - Readers of the linked question's state: `matchWork` and the popover read "open now" through the one predicate; the generator's invariant (the lot waits for you exactly when some linked ask is open) uses the same predicate.
 - Set and clear: link rows are still inserted only under the context check; if the delivery PR chooses inheritance, the ordinary-`ask` replacement inserts one under the same checks, and nothing is cleared.
 
+### Round 5 (2026-12-11, gpt-6.2-sol on 92200ab2), final
+
+The review covered all four changes and found 5 blocking findings and two non-blocking ones; see [`match-with-examine`'s notes](../match-with-examine/notes.md#plan-review) for the others. Finding 5 and the second non-blocking one are this change's.
+
+- **Finding 5 (blocking): a late answer was promised after a split or retirement, which Capture refuses.** Verified: the design and "Answers to a follow-up's questions after it ends" promised delivery while the asking attempt is current, including after a split or retirement; a quantity answer edits the lot in Capture before its inbox append (`steppedAnswerPlan`, `processing/session-answers.ts`), and Capture refuses an edit to a retired lot with `lot_retired` (`capture/repository.ts`). Fixed by closing, not by a delivery-only path:
+  - design: a new case, "The lot was split or retired": the retiring transaction sets every open question linked to the lot's follow-ups, open or ended, `superseded`, as `endGroupMembership` does (`processing/lot-groups.ts`), so a later answer is refused with `stale_question` and nothing is delivered; the "still current" case no longer lists split or retirement; the ask-row state table says its question closes then; the PG test list adds the case;
+  - spec: delivery only while the attempt is current and the lot not retired, and a new scenario "A late quantity answer after a split";
+  - task 1: a requirement and a PG regression in `tests/pg/match-follow-up.test.ts`, a quantity answer after a split with the same Examine attempt current, refused with `stale_question`, no Capture edit and no inbox item.
+- **Non-blocking: Start fresh was not a generator event.** Added to task 2: attempt replacement lands between the lead's tool calls, with invariants that neither a stale reply or ask nor a late answer reaches the new attempt, and that no linked ask of a split or retired lot is open.
+
+**Pre-review impact check.** Line numbers are at 92200ab2, before the fixes.
+
+- Search: `grep -rn -e "retire" -e "split"` over this change (notes excluded) → `design.md:37,47,53,59,73,80,102,106`, `proposal.md:17`, `specs/processing-match/spec.md:9,12,29,61`, `tasks.md:45,46,52,65`. `design.md:59` promised delivery after a split or retirement, and the requirement at `spec.md:45` (no match, since it named only the attempt) did by omission; both now close the question. `design.md:37`, `spec.md:61` and `tasks.md:46,52` refuse a reply or ask on a retired lot and still hold; `design.md:53` (`retired` ends the follow-up) is the same transaction that now closes the linked questions; the rest use "split" in other senses.
+- Sibling call sites, in `intake-server/src`: `grep -rn "processing_question SET state"` → `processing/lot-groups.ts:148` only, the precedent the closing follows. `answerSessionQuestion` refuses any non-open question with `stale_question` (`processing/session-answers.ts`), so no new refusal code is needed.
+- Readers of the closed question: the projection's "open now" predicate counts it as closed, so a retired lot no longer waits for you on it; the sequence invariant now checks that no linked ask of a retired lot stays open.
+- Set and clear: the link rows are unchanged and kept as history; only the linked questions' state changes, in the retiring transaction.
+
+These fixes were not reviewed again: the plan reached its five-round limit with round 5, so they stand as written and each delivery PR's own review checks them against its code.
+
 ## Open items
 
 - PM-1 and PM-5 await Mitch before the first delivery PR ([design, Risks and open decisions](design.md#risks-and-open-decisions)).
