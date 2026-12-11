@@ -2304,3 +2304,70 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 327, 114 and 1472, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+
+## 2026-12-11 — PR-D review round 17 (at 77db0f22), with a merge of main
+
+Four blocking findings: three in tests and one in a doc. There were no runtime blockers. The PR also conflicted with `main` again, so this round merges it.
+
+### Merge of main (`ba81cbc3`)
+
+`main` brought:
+
+- #601: Bearer redaction through escape layers, in `raw-output.ts` and `raw-output-redaction.ts`;
+- #649: effects plan 4;
+- #651: guest credential versions, the models-endpoint token check and the turn keeper's mounts.
+
+| File | What `main` wanted | What this PR wanted | What was kept |
+| --- | --- | --- | --- |
+| `shared-vm/coordinator.ts`, the turn greeting's admission | Stop reading the service flags (`providerStatus`, `modelCatalog`, `credentialCommands`) from a turn greeting, with a comment saying each service's own connection decides its support (#651). | Note a guest that offers `deadline_ms` (`deadlinePeers`). | Both. The `DEADLINE_FIELD` check stays beside the raw-output check, and `main`'s comment follows it. |
+
+**Rechecked against what `main` brought:**
+
+- **The guest's turn path.** `guest-turn.ts`, `journal.ts`, `turn-end.ts` and `frames.ts` are unchanged by `main`.
+  - #651 changes where a guest turn reads its Claude token (`native-turn.ts`, now a read-only mount), and drops Codex's `flock` wrapper (`session-adapters.ts`). Neither touches the outcome, the journal entry, the detail record, the final frame or the trailer.
+  - The guest's turn greeting is unchanged. It still offers `deadline_ms` and `raw_output`.
+- **The coordinator.** #651's changes are to service connections (status, catalogue and command peers), plus the turn greeting's service flags, which it no longer reads. The command, probe, `deadline_ms` and trailer paths are unchanged.
+- **Raw output.** #601 changes only how stderr is decoded and redacted in `RawOutputRecorder`. `RawOutputSink.take`, `awaitTrailer` and `trailerSource`, and their timers, are unchanged.
+- **The session runner** is unchanged by `main`. `session-raw-output.ts` only renames the Claude token reader.
+
+So the merge changes neither what the guest sends nor when. `main` added no PG or process test files on the turn, journal or raw-output paths; its new ones cover credentials, the model catalogue, provider status and effects.
+
+### Findings and fixes
+
+1. **The wire tests didn't catch a deadline restarted on receipt.** Two new tests, "a turn whose time left ran out in transit…" and "a probe whose time left ran out in transit…", deliver a packet late: the coordinator reads the greeting, the clock moves 600 ms, and only then is the packet delivered.
+   - **The turn** is sent with 1100 ms, 100 ms more than the report reserve at sending. The guest must wait for no record, and still send its final frame.
+   - **The probe** is sent with 750 ms, 500 ms more than the answer reserve at sending. The guest must not open the record, and must answer from the outcome.
+   - **Mutation:** a guest that counts from receipt (`receivedDeadline(deadlineField, performance.now())`) fails both tests.
+2. **The final-write test could release a callback that hadn't arrived.** `heldFinalWrite` now has a `captured` promise that resolves when the socket confirms the write and the callback is stored. The test awaits it before asserting that `take` hasn't started, and before releasing.
+3. **A budget fixture sent a packet the coordinator can't produce.** The runner sets the capture cutoff 2 s before the turn deadline (`session-runner.ts`, `RAW_OUTPUT_CUTOFF_RESERVE_MS`), so a packet with both fields has `cutoff_ms` = `deadline_ms` − 2000. `vm-hops.ts` now exports `RUNNER_CUTOFF_RESERVE_MS` and `HOST_CAPTURE`, the cutoff that goes with `HOST_BUDGET`.
+   - **The deadline-spent row** is now an uncaptured turn: no cutoff, and no trailer expected. The trailer near a limit is left to the near-cutoff case.
+   - **The cutoff-spent row** now sends a deadline of 2999 ms beside its cutoff of 999 ms.
+   - **Every packet fixture** this PR adds or changes was checked by searching its tests for `cutoff_ms`, `cutoffMs` and `deadline_ms`:
+     - `guestTurn`'s default, the stalled-step tests, and the two finalization tests used a cutoff of 10 s beside a 30 s deadline. They now use `HOST_CAPTURE` (28 s).
+     - The replay test in `shared-vm-raw-output` was the same, and is fixed the same way.
+     - The older-coordinator packets (a cutoff and no deadline) are what a pre-PR coordinator sends, so they stay.
+     - The `nearDeadline` packets are made by the real coordinator, and the test asserts both fields.
+     - Probe packets carry no cutoff.
+4. **The architecture promised an unconditional requeue.** `ARCHITECTURE.md` now says a recovered admission timeout goes back to the queue while startup retries remain. Once they are spent, the turn fails with `agent_admission_timeout`. Searching the design, proposal, spec deltas and runbook found no other unqualified mention.
+
+### Impact check
+
+- **Production code** is unchanged by the fixes. The merge's only resolution is the greeting check above.
+- **`guestTurn`** now takes `null` for an uncaptured turn. `undefined` would trigger the parameter's default, which the first run of the new row showed. It reads no trailer for an uncaptured turn.
+- **`HOST_CAPTURE`** is used only by tests that send a deadline beside a cutoff.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit, which includes the merge:
+
+| Check | Result |
+| --- | --- |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 34, 31, 29 and 17 of each, all passing every time |
+| `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
+| `pnpm test:intake`, two runs | 327 and 114 both times; 1669 of 1670 in the third suite each time (see below) |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+
+Each `pnpm test:intake` run had one failure, in a different case each time, but both in `raw-output-capture`'s "a {finished, failed} Claude VM turn with a stalled final store read" tests, which #651 brought from `main`. The first run failed the finished/timeout case, the second the failed/shutdown case. The finished/timeout case passed alone three times in a row.
+
+These tests reach none of this PR's code. The tree differs from `main` only in `session-runner.ts`, `coordinator.ts`, `guest-turn.ts`, `journal.ts`, `turn-end.ts` and the docs, and the test imports none of them. No open issue covers the failures, so they are reported to the coordinator as a possible known issue already on `main`.

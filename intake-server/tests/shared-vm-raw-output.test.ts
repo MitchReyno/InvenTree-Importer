@@ -41,6 +41,7 @@ import {
   toolWorkerListening,
   wire,
   HOST_BUDGET,
+  HOST_CAPTURE,
 } from './support/vm-hops.ts'
 import { detailClock, publicationBarrier } from './support/detail-clock.ts'
 import { frameLimitFailure } from './support/frame-limit.ts'
@@ -469,7 +470,7 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   // ends by its own I/O.
   const clock = detailClock(t, { trailerTimers: true })
   const root = await guestRoot(t)
-  const command = { ...directCommand(), raw_output: { cutoff_ms: 10_000 } }
+  const command = { ...directCommand(), raw_output: HOST_CAPTURE }
   // Produced together: a line over the frame limit, through the real child and recorder
   // (tests/support/frame-limit.ts), and the record they keep for it.
   const { cause, record } = await frameLimitFailure()

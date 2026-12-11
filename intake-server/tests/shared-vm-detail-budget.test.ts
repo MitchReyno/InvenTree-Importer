@@ -15,6 +15,7 @@ import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import {
   awaitRecordedEnd,
   commandDigest,
+  DETAIL_ANSWER_RESERVE_MS,
   DETAIL_READ_BUDGET_MS,
   DETAIL_REPORT_RESERVE_MS,
   DETAIL_WRITE_BUDGET_MS,
@@ -37,7 +38,9 @@ import {
   guestOptions,
   guestRoot,
   HOST_BUDGET,
+  HOST_CAPTURE,
   pairedGuestSocket,
+  RUNNER_CUTOFF_RESERVE_MS,
 } from './support/vm-hops.ts'
 import { detailClock, ioSettled } from './support/detail-clock.ts'
 import { frameLimitFailure } from './support/frame-limit.ts'
@@ -241,13 +244,16 @@ function directTurn() {
   }
 }
 
-/** A negotiated failed turn through the real plain guest, with its journal I/O replaced. */
+/**
+ * A negotiated failed turn through the real plain guest, with its journal I/O replaced. With a
+ * `cutoffMs` the turn captures and its trailer is read; with `null` it captures nothing.
+ */
 async function guestTurn(
   t: TestContext,
   files: JournalFiles,
   trace: string[],
   budget: Record<string, unknown> = HOST_BUDGET,
-  cutoffMs = 10_000,
+  cutoffMs: number | null = HOST_CAPTURE.cutoff_ms,
   beforeReport?: () => Promise<void>,
 ) {
   const root = await guestRoot(t)
@@ -259,10 +265,14 @@ async function guestTurn(
     journalFiles: files,
   })
   await turn.coordinator.frame()
-  turn.coordinator.send({ ...command, ...budget, raw_output: { cutoff_ms: cutoffMs } })
+  turn.coordinator.send({
+    ...command,
+    ...budget,
+    ...(cutoffMs === null ? {} : { raw_output: { cutoff_ms: cutoffMs } }),
+  })
   await beforeReport?.()
   const final = await turn.coordinator.frame()
-  const trailer = await turn.coordinator.frame()
+  const trailer = cutoffMs === null ? undefined : await turn.coordinator.frame()
   const end = await turn.coordinator.end()
   const entry = join(root, 'sessions', command.lineage, command.attemptId + '-1')
   return { root, command, entry, final, trailer, end, serving }
@@ -273,7 +283,7 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
     const clock = detailClock(t, { trailerTimers: true })
     const { files, trace, finish, reached } = tracedFiles(step)
     // Publication holds at the step; the guest reports only once the clock passes its deadline.
-    const turn = await guestTurn(t, files, trace, HOST_BUDGET, 10_000, async () => {
+    const turn = await guestTurn(t, files, trace, HOST_BUDGET, HOST_CAPTURE.cutoff_ms, async () => {
       await reached
       await clock.armed()
       clock.advance(DETAIL_WRITE_BUDGET_MS - 1)
@@ -333,10 +343,17 @@ test('publication starts before the entry is closed, and a record in time preced
   await probing
 })
 
+// Each packet is one a coordinator sends: an older one sends a cutoff and no deadline, and an
+// upgraded one sends the cutoff `RUNNER_CUTOFF_RESERVE_MS` before the deadline, or no cutoff for
+// a turn that doesn't capture.
 for (const [name, budget, cutoffMs] of [
-  ['an older coordinator sends no deadline', {}, 10_000],
-  ['the deadline is spent', { deadline_ms: DETAIL_REPORT_RESERVE_MS - 1 }, 10_000],
-  ['the capture cutoff is spent', HOST_BUDGET, DETAIL_REPORT_RESERVE_MS - 1],
+  ['an older coordinator sends no deadline', {}, HOST_CAPTURE.cutoff_ms],
+  ['the deadline is spent', { deadline_ms: DETAIL_REPORT_RESERVE_MS - 1 }, null],
+  [
+    'the capture cutoff is spent',
+    { deadline_ms: DETAIL_REPORT_RESERVE_MS - 1 + RUNNER_CUTOFF_RESERVE_MS },
+    DETAIL_REPORT_RESERVE_MS - 1,
+  ],
 ] as const) {
   test(`a guest whose ${name} arms no wait and reports at once`, async (t) => {
     const clock = detailClock(t, { trailerTimers: true })
@@ -344,16 +361,79 @@ for (const [name, budget, cutoffMs] of [
     const turn = await guestTurn(t, files, trace, budget, cutoffMs)
     await reached
     assert.deepEqual(turn.final, finalFrame)
-    assert.deepEqual(turn.trailer, { raw_output: produced.record })
     assert.deepEqual(clock.delays, [])
+    // A turn that captures still delivers its trailer; the trailer's own bounds are #629's.
+    const captures = cutoffMs !== null
+    assert.deepEqual(turn.trailer, captures ? { raw_output: produced.record } : undefined)
+    assert.deepEqual(turn.end, Buffer.alloc(0))
     assert.deepEqual(
       clock.trailerTimers.map(({ origin }) => origin),
-      ['guest take'],
+      captures ? ['guest take'] : [],
     )
     await turn.serving
     await finish()
   })
 }
+
+// The coordinator's packet had headroom when sent, but arrives after transit has spent it: the
+// guest counts from its greeting, so the time spent in transit is gone.
+const IN_TRANSIT_MS = 600
+
+test('a turn whose time left ran out in transit waits for no record and still reports', async (t) => {
+  const clock = detailClock(t)
+  const { files, trace, finish } = tracedFiles()
+  const root = await guestRoot(t)
+  const command = directTurn()
+  const turn = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(traceFinalFrame(turn.socket, trace), {
+    ...guestOptions(root),
+    runNative: failsWithRecord(),
+    journalFiles: files,
+  })
+  await turn.coordinator.frame()
+  // Sent with 500 ms beyond the report reserve, arriving with 100 ms less than the reserve.
+  const sentMs = DETAIL_REPORT_RESERVE_MS + IN_TRANSIT_MS - 100
+  clock.advance(IN_TRANSIT_MS)
+  turn.coordinator.send({ ...command, deadline_ms: sentMs })
+  assert.deepEqual(await turn.coordinator.frame(), finalFrame)
+  assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0))
+  await serving
+  assert.deepEqual(clock.delays, [], 'no wait for the record')
+  await finish()
+})
+
+test('a probe whose time left ran out in transit reads no record and answers from the outcome', async (t) => {
+  const root = await guestRoot(t)
+  const command = directTurn()
+  const directory = join(root, 'sessions', command.lineage)
+  await fs.mkdir(directory, { recursive: true })
+  const entry = join(directory, command.attemptId + '-1')
+  await writeFile(entry, commandDigest(command) + '\nagent_turn_failed\n')
+  await writeFile(
+    entry + '.detail',
+    commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
+  )
+  const clock = detailClock(t)
+  let opened = false
+  const files: JournalFiles = {
+    ...fs,
+    open: async (file, flags, mode) => {
+      opened ||= String(file).endsWith('.detail')
+      return fs.open(file, flags, mode)
+    },
+  }
+  const probe = await pairedGuestSocket(t, root)
+  const probing = serveGuestTurn(probe.socket, { ...guestOptions(root), journalFiles: files })
+  await probe.coordinator.frame()
+  // Sent with room for the answer's reserve and a read, arriving with less than the reserve.
+  const sentMs = DETAIL_ANSWER_RESERVE_MS + IN_TRANSIT_MS - 100
+  clock.advance(IN_TRANSIT_MS)
+  probe.coordinator.send({ inspectTerminal: command, deadline_ms: sentMs })
+  assert.deepEqual(await probe.coordinator.frame(), { terminalOutcome: 'agent_turn_failed' })
+  await probing
+  assert.equal(opened, false, 'the record is never opened')
+  assert.deepEqual(clock.delays, [])
+})
 
 /**
  * Holds the callback of the guest's final-frame write on `socket` until `release`, writing the
@@ -363,6 +443,7 @@ for (const [name, budget, cutoffMs] of [
 function heldFinalWrite<Socket extends TLSSocket>(socket: Socket, trace: string[], fail?: Error) {
   const write = socket.write.bind(socket) as (...args: unknown[]) => boolean
   const seen = deferred()
+  const captured = deferred()
   let release = () => {}
   socket.write = ((...args: unknown[]) => {
     const callback = args.find((arg) => typeof arg === 'function') as
@@ -378,9 +459,16 @@ function heldFinalWrite<Socket extends TLSSocket>(socket: Socket, trace: string[
     }
     return write(args[0], (error?: Error | null) => {
       release = () => callback?.(error)
+      captured.resolve()
     })
   }) as typeof socket.write
-  return { socket, seen: seen.promise, release: () => release() }
+  return {
+    socket,
+    seen: seen.promise,
+    /** Resolves once the socket has confirmed the write, so `release` has a callback to run. */
+    captured: captured.promise,
+    release: () => release(),
+  }
 }
 
 /** Notes in `trace` each start of a raw-output take and each discard. */
@@ -402,7 +490,7 @@ test('capture finalization starts only once the final frame is written', async (
   const { files, trace, finish, reached } = tracedFiles('rename')
   watchSink(t, trace)
   const root = await guestRoot(t)
-  const command = { ...directTurn(), ...HOST_BUDGET, raw_output: { cutoff_ms: 10_000 } }
+  const command = { ...directTurn(), ...HOST_BUDGET, raw_output: HOST_CAPTURE }
   const turn = await pairedGuestSocket(t, root)
   const final = heldFinalWrite(turn.socket, trace)
   const serving = serveGuestTurn(final.socket, {
@@ -421,6 +509,7 @@ test('capture finalization starts only once the final frame is written', async (
   await finish()
   await final.seen
   assert.deepEqual(await turn.coordinator.frame(), finalFrame)
+  await final.captured
   await ioSettled()
   assert.ok(!trace.includes('take'), trace.join(' '))
   final.release()
@@ -438,7 +527,7 @@ test('a final frame whose write fails discards the record and takes none', async
   const { files, trace, finish } = tracedFiles()
   watchSink(t, trace)
   const root = await guestRoot(t)
-  const command = { ...directTurn(), ...HOST_BUDGET, raw_output: { cutoff_ms: 10_000 } }
+  const command = { ...directTurn(), ...HOST_BUDGET, raw_output: HOST_CAPTURE }
   const turn = await pairedGuestSocket(t, root)
   const final = heldFinalWrite(turn.socket, trace, new Error('write refused'))
   const serving = serveGuestTurn(final.socket, {
@@ -509,9 +598,6 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
  * with the record's rename held. Only the clock decides what the guest may spend, so a guest
  * that waits at all arms a detail timer.
  */
-/** The session runner's capture cutoff, this long before the turn's deadline (session-runner.ts:266, 1371). */
-const RUNNER_CUTOFF_RESERVE_MS = 2_000
-
 async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   // The trailer's own timers wait for the clock too, so only real frames decide the trailer.
   const clock = detailClock(t, { trailerTimers: true })

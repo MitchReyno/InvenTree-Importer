@@ -290,6 +290,12 @@ export function guestOptions(root: string) {
  */
 export const HOST_BUDGET = { deadline_ms: 30_000 }
 
+/** The runner sets a turn's capture cutoff this long before its deadline (session-runner.ts, `RAW_OUTPUT_CUTOFF_RESERVE_MS`). */
+export const RUNNER_CUTOFF_RESERVE_MS = 2_000
+
+/** The capture cutoff a coordinator sends beside `HOST_BUDGET`, as the runner sets it. */
+export const HOST_CAPTURE = { cutoff_ms: HOST_BUDGET.deadline_ms - RUNNER_CUTOFF_RESERVE_MS }
+
 export const TIMING = {
   toolWorkerPeerWaitMs: 1500,
   peerWaitMs: 1500,
