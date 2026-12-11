@@ -165,6 +165,10 @@ test('manual HTTP/PG approval selects only A, retains original authority through
     assert.equal(completed.approved_at, approvedAt.toISOString())
     assert.deepEqual(completed.confirmed_stock_ids, ['7101'])
     assert.equal(completed.operations[0].lot_id, capture.a.id)
+    // The run carries its own plan facts, since the workspace lists only unapproved preparations.
+    assert.equal(completed.capability, first.capability)
+    assert.equal(completed.operations[0].part_label, first.effects[0].part_label)
+    assert.equal(completed.operations[0].location_label, first.effects[0].location_label)
     const head = (
       await fixture.db.pool.query('SELECT head FROM ui_stream WHERE id=$1', [
         completed.cursor.stream_id,

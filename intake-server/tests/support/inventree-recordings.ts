@@ -5,8 +5,22 @@ import { readdirSync, readFileSync } from 'node:fs'
 // pinned API schema, for the recording tests.
 
 export interface RecordedStep {
-  request: { method: string; path: string; token: 'reader' | 'writer' | 'invalid'; body?: unknown }
-  response: { status: number; body: unknown }
+  request: {
+    method: string
+    path: string
+    token: 'reader' | 'writer' | 'invalid' | 'none'
+    /** Task 7's media recordings: through the stack's media proxy, or straight to gunicorn. */
+    through?: 'media_proxy' | 'server'
+    body?: unknown
+  }
+  response: {
+    status: number
+    /** Null when the reply isn't JSON; its bytes are then in `bytes_base64`. */
+    body: unknown
+    /** Task 7's media recordings keep the headers a download is judged by. */
+    headers?: Record<string, string>
+    bytes_base64?: string
+  }
 }
 
 export interface RecordedCase extends RecordedStep {
@@ -57,6 +71,12 @@ export function objectBody(step: RecordedStep): Record<string, unknown> {
   const body = step.response.body
   assert.ok(typeof body === 'object' && body !== null && !Array.isArray(body))
   return body as Record<string, unknown>
+}
+
+/** The bytes of a recorded reply that isn't JSON. */
+export function replyBytes(step: RecordedStep): Buffer {
+  assert.equal(typeof step.response.bytes_base64, 'string', 'expected a recorded byte reply')
+  return Buffer.from(step.response.bytes_base64 as string, 'base64')
 }
 
 export function firstRow(step: RecordedStep): Record<string, unknown> {

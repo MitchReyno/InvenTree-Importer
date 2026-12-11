@@ -4,6 +4,7 @@ import { schemas } from '@invimport/contracts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { webAccess } from '#/processing/session-policy.ts'
 import { compatibleSchema } from './compatibility.ts'
+import { applyTarget, type ApplyTargetView } from './apply-target.ts'
 
 export function registerReadiness(
   app: FastifyInstance,
@@ -12,6 +13,8 @@ export function registerReadiness(
   media: boolean,
   /** The configured processing profile, which decides whether sessions have web access. */
   processingProfile: string | undefined,
+  /** The deployment the API was started with; none for a read-only target. */
+  deploymentId?: string,
 ) {
   const configured = bootstrap(config).status === 'configured'
   app.get(
@@ -19,6 +22,7 @@ export function registerReadiness(
     { schema: { response: { 200: schemas.Readiness, 503: schemas.ErrorDto } } },
     async (request, reply) => {
       let ready = false
+      let target: ApplyTargetView | undefined
       try {
         if (pool && configured) {
           const authority = await pool.query(
@@ -26,11 +30,12 @@ export function registerReadiness(
             [config.targetId, config.targetContextId],
           )
           ready = authority.rowCount === 1 && (await compatibleSchema(pool))
+          target = ready ? await applyTarget(pool, deploymentId, config.targetId) : undefined
         }
       } catch {
         /* Readiness never publishes database errors or connection settings. */
       }
-      if (!ready) {
+      if (!ready || !target) {
         return reply.code(503).send({
           code: 'readiness_unavailable',
           message: 'Local application configuration or database version is unavailable.',
@@ -46,7 +51,8 @@ export function registerReadiness(
         web: webAccess(processingProfile),
         media: media ? 'configured' : 'disabled',
         updates: 'websocket-with-polling-fallback',
-        apply: 'separately-supervised-owned-fake-only',
+        apply: 'separately-supervised',
+        apply_target: target.writes,
       })
     },
   )

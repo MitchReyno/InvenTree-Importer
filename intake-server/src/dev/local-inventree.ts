@@ -31,3 +31,30 @@ export async function readLocalInventree(
   }
   return { instanceId, readToken }
 }
+
+/**
+ * The writer and reader tokens designation checks and the runner writes with. Only setup reads
+ * the writer token, and only to put it in the runner's private configuration.
+ */
+export async function readLocalWriter(
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ writerToken: string; readerToken: string }> {
+  const text = await readPrivateFile(join(stateDirectory(env), LOCAL_STATE_FILE))
+  let tokens: { reader?: unknown; writer?: unknown } | null | undefined
+  try {
+    tokens = text === undefined ? undefined : JSON.parse(text).tokens
+  } catch {
+    throw new Error('invalid_local_inventree_state')
+  }
+  const writerToken = tokens?.writer
+  const readerToken = tokens?.reader
+  if (
+    typeof writerToken !== 'string' ||
+    !TOKEN.test(writerToken) ||
+    typeof readerToken !== 'string' ||
+    !TOKEN.test(readerToken)
+  ) {
+    throw new Error('local_inventree_not_ready_run_up')
+  }
+  return { writerToken, readerToken }
+}

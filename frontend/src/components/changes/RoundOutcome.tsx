@@ -11,6 +11,7 @@ import {
 } from '#/components/ui'
 import { Field } from '#/forms'
 import type { ManualRunDto, PartOutputDto } from '@invimport/contracts'
+import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
@@ -27,6 +28,58 @@ interface Props {
     selection?: RunRecoverySelection,
   ) => void
   targetUrl: string | null
+  /** Names where to look after a lost create; the round's own plan decides what is said. */
+  writesTo?: ApprovalTarget
+}
+
+type StockLine = ManualRunDto['operations'][number]
+
+/** Plans before `/4` find a stock create whose reply was lost by its import reference. */
+const IMPORT_REFERENCE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
+  'owned-fake-stock/1',
+  'owned-fake-media/1',
+  'owned-fake-effects/1',
+  'owned-fake-effects/2',
+  'owned-fake-effects/3',
+] as const)
+
+/** `/4` has no import reference to search by, and a run that doesn't name its plan claims none. */
+function checksByImportReference(run: ManualRunDto) {
+  return IMPORT_REFERENCE_PLANS.has(run.capability)
+}
+
+/**
+ * A `/4` stock create whose reply was lost: nothing can find the item (the intake barcode is
+ * linked only after the create), so the operator is told what to look for.
+ */
+function lostCreate(operation: StockLine, writesTo: ApprovalTarget | undefined) {
+  const where =
+    operation.part_label && operation.location_label
+      ? `a stock item of ${operation.part_label} in ${operation.location_label}`
+      : 'a stock item of its Part in its location'
+  return `It isn’t known whether ${operation.lot_label} was added to ${approvalDestination(writesTo)}. Look there for ${where}. It is never created again.`
+}
+
+/** What a stock line whose create may have landed says. */
+function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: ApprovalTarget) {
+  if (checksByImportReference(run)) {
+    return `${operation.lot_label} is being checked by its import reference. It is never created again.`
+  }
+  if (operation.remote_pk) {
+    return `${operation.lot_label}’s result is being checked. It is never created again.`
+  }
+  return lostCreate(operation, writesTo)
+}
+
+/** Why a round needs checking. */
+function recoveryNote(run: ManualRunDto) {
+  if (heldByRefusal(run)) {
+    return 'InvenTree refused a value in this round, so nothing was created for it. The round stays open and holds this batch’s source, so a corrected value cannot be sent yet.'
+  }
+  const checked = checksByImportReference(run)
+    ? 'each record is checked by its import reference first'
+    : 'each line below says how its result is checked'
+  return `Stock may have been created, or the original physical owner may still be active. Nothing is created again; ${checked}.`
 }
 
 const STATES: Record<ManualRunDto['state'], string> = {
@@ -149,7 +202,7 @@ function partStatus(
 }
 
 /** One approval round: what it added, what is being checked, and its own recovery actions. */
-export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
+export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props) {
   const cancellable = ['queued', 'running', 'stopping'].includes(run.state)
   const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
 
@@ -183,18 +236,7 @@ export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
       <Heading>
         Round {run.round_number} · {STATES[run.state]}
       </Heading>
-      {run.state === 'recovery_required' &&
-        (heldByRefusal(run) ? (
-          <Banner tone="warn">
-            InvenTree refused a value in this round, so nothing was created for it. The round stays
-            open and holds this batch’s source, so a corrected value cannot be sent yet.
-          </Banner>
-        ) : (
-          <Banner tone="warn">
-            Stock may have been created, or the original physical owner may still be active. Nothing
-            is created again; each record is checked by its import reference first.
-          </Banner>
-        ))}
+      {run.state === 'recovery_required' && <Banner tone="warn">{recoveryNote(run)}</Banner>}
       {unstarted && (
         <>
           <Paragraph>Approved. Nothing has been sent to InvenTree yet.</Paragraph>
@@ -256,7 +298,7 @@ export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
             ) : refusedStock(run, operation.operation_key) ? (
               'InvenTree refused this stock item, so it was not created.'
             ) : operation.certainty === 'unknown' ? (
-              `${operation.lot_label} is being checked by its import reference. It is never created again.`
+              uncertainStock(run, operation, writesTo)
             ) : (
               'Not added yet'
             )}

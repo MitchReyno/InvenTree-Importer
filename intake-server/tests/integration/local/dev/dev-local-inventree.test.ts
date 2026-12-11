@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readLocalInventree } from '#/dev/local-inventree.ts'
+import { readLocalInventree, readLocalWriter } from '#/dev/local-inventree.ts'
 import { readDevState } from '#/dev/state.ts'
 
 const token = (letter: string) => `inv-${letter.repeat(40)}-20261106`
@@ -48,10 +48,24 @@ test('the local instance and its read token come from private state only', async
     )
     rmSync(join(state, 'inventree-dev.json'))
     writeFileSync(join(state, 'inventree-dev.json'), JSON.stringify(local), { mode: 0o600 })
-    assert.deepEqual(await readLocalInventree({ INTAKE_DEV_STATE: state }), {
-      instanceId: local.instance_id,
-      readToken: local.tokens.reader,
+    const read = await readLocalInventree({ INTAKE_DEV_STATE: state })
+    assert.deepEqual(read, { instanceId: local.instance_id, readToken: local.tokens.reader })
+    // The read path never carries the writer token; only setup's writer read does.
+    assert.equal(JSON.stringify(read).includes(local.tokens.writer), false)
+    assert.deepEqual(await readLocalWriter({ INTAKE_DEV_STATE: state }), {
+      writerToken: local.tokens.writer,
+      readerToken: local.tokens.reader,
     })
+    rmSync(join(state, 'inventree-dev.json'))
+    writeFileSync(
+      join(state, 'inventree-dev.json'),
+      JSON.stringify({ ...local, tokens: { reader: local.tokens.reader } }),
+      { mode: 0o600 },
+    )
+    await assert.rejects(
+      readLocalWriter({ INTAKE_DEV_STATE: state }),
+      /local_inventree_not_ready_run_up/,
+    )
   } finally {
     rmSync(root, { recursive: true })
   }
@@ -89,13 +103,31 @@ test('version 3 app state binds the fixed local target and its instance', async 
     writeFileSync(join(app, 'app.json'), JSON.stringify(state), { mode: 0o600 })
     const loaded = await readDevState(app)
     assert.equal(loaded.version, 3)
+    // A writable local state names its runner's roles, deployment and private config; no token.
+    const writer = {
+      runnerUrl: url('intake_runner'),
+      applyUrl: url('intake_apply'),
+      deploymentId: '00000000-0000-4000-8000-000000000004',
+      runnerConfigPath: join(app, 'retained/runner.json'),
+    }
+    rmSync(join(app, 'app.json'))
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ ...state, writer }), { mode: 0o600 })
+    const writable = await readDevState(app)
+    assert.equal(writable.version === 3 && writable.writer?.deploymentId, writer.deploymentId)
     for (const broken of [
       { ...state, target: { ...state.target, origin: 'https://inventory.example.invalid' } },
       { ...state, instanceId: 'short' },
+      { ...state, writer: { ...writer, runnerConfigPath: join(root, 'elsewhere.json') } },
+      { ...state, writer: { ...writer, deploymentId: 'x' } },
+      { ...state, writer: { ...writer, credential: token('w') } },
+      { ...state, writer: { ...writer, runnerUrl: 'postgresql://intake_runner:x@db.invalid/x' } },
     ]) {
       rmSync(join(app, 'app.json'))
       writeFileSync(join(app, 'app.json'), JSON.stringify(broken), { mode: 0o600 })
-      await assert.rejects(readDevState(app), /invalid_readonly_dev_target|invalid_dev_state/)
+      await assert.rejects(
+        readDevState(app),
+        /invalid_readonly_dev_target|invalid_dev_state|invalid_local_writer_state|owned_dev_database_required/,
+      )
     }
   } finally {
     rmSync(root, { recursive: true })

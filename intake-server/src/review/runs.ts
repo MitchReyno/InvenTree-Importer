@@ -561,6 +561,8 @@ export async function manualRunSnapshot(
       quantity: effect.quantity,
       certainty: operation.certainty,
       remote_pk: operation.remotePk,
+      part_label: effect.part_label,
+      location_label: effect.location_label,
       // From the journal, not the projection: an interrupted dispatch whose create was never sent
       // is recovered by an explicit original-run selection, like an effect's.
       recovery_allowed:
@@ -685,6 +687,7 @@ export async function manualRunSnapshot(
     preparation_id: row.preparation_id,
     round_number: row.round_number,
     approved_at: row.approved_at.toISOString(),
+    capability: preparation.preview.capability,
     revision: row.revision,
     state,
     effect_certainty: effectCertainty,

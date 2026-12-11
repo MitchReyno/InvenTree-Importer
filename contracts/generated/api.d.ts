@@ -16251,6 +16251,9 @@ export interface components {
                 label: string | null;
                 version?: string | null;
                 kind?: "owned_test" | "configured";
+                writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
+                write_label?: string | null;
+                writer_username?: string | null;
                 credential_source?: "environment" | "saved";
                 credential_saved_at?: string | null;
             };
@@ -17078,6 +17081,7 @@ export interface components {
             /** Format: int64 */
             round_number: string;
             approved_at?: string;
+            capability?: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1";
             state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
             part_attachments?: ({
@@ -17179,6 +17183,8 @@ export interface components {
                 certainty: "none" | "confirmed" | "unknown";
                 remote_pk: string | null;
                 recovery_allowed: boolean;
+                part_label?: string;
+                location_label?: string;
             }[];
             cursor: {
                 stream_id: string;
@@ -17212,6 +17218,7 @@ export interface components {
                 /** Format: int64 */
                 round_number: string;
                 approved_at?: string;
+                capability?: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "inventree-effects/1";
                 state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
                 effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
                 part_attachments?: ({
@@ -17313,6 +17320,8 @@ export interface components {
                     certainty: "none" | "confirmed" | "unknown";
                     remote_pk: string | null;
                     recovery_allowed: boolean;
+                    part_label?: string;
+                    location_label?: string;
                 }[];
                 cursor: {
                     stream_id: string;
@@ -36732,7 +36741,8 @@ export interface components {
             /** @constant */
             updates: "websocket-with-polling-fallback";
             /** @constant */
-            apply: "separately-supervised-owned-fake-only";
+            apply: "separately-supervised";
+            apply_target: "owned_test" | "local_inventree" | "designated_server" | "none";
         };
         NativeAgentResult: {
             proposal: {

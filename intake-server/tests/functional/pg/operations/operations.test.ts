@@ -327,6 +327,29 @@ test('readiness is read-only, redacted and refuses incompatible schema or contex
     })
     assert.equal(response.statusCode, 200, response.body)
     assert.equal(response.json().web, 'unavailable')
+    // Started without a deployment, as a read-only target is, approvals write nowhere.
+    assert.equal(response.json().apply, 'separately-supervised')
+    assert.equal(response.json().apply_target, 'none')
+    const ownedApp = createServer(fixture.config)
+    registerReadiness(
+      ownedApp,
+      fixture.api.pool,
+      fixture.config,
+      false,
+      'synthetic-session/1',
+      fixture.config.deploymentId,
+    )
+    try {
+      const owned = await ownedApp.inject({
+        method: 'GET',
+        url: '/api/v1/readiness',
+        headers: { host: new URL(fixture.config.origin).host },
+      })
+      assert.equal(owned.json().apply_target, 'owned_test')
+      assert.equal(owned.body.includes(fixture.fake.origin), false)
+    } finally {
+      await ownedApp.close()
+    }
     // The VM tool profiles, `/3` and the stage profile `/4`, give sessions web access, so
     // Settings › Agents enables the Web research switches.
     for (const profile of ['shared-vm-agent/3', 'shared-vm-agent/4']) {
