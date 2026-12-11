@@ -241,9 +241,9 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 3.5 Add the elapsed-time gate on each `node:test` package's `test:unit` run that the design's speed budgets describe, deferred from PR-B: time a separate run in each package's CI job and fail it over the gate.
 
-- [ ] 3.6 Independent exact-head review; fix and re-review until clean.
+- [x] 3.6 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 3.7 CI green; merge.
+- [x] 3.7 CI green; merge. Merged as `74ca5c06`.
 
 ## 4. Test-kit core and run profiles
 

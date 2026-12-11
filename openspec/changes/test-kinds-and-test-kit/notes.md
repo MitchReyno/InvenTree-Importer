@@ -1108,3 +1108,8 @@ Four blocking doc findings and one non-blocking, all fixed here:
 5. (Non-blocking) Task 1's count of DOM files and the design's "runs nowhere in CI today" for `test:formatting` were stale history, and are corrected.
 
 The loop is not converging on doc wording: rounds 2 to 5 each found new, accurate, small doc drift, and no code or CI fault since round 2. Round 6 is the last. Any doc finding it makes is fixed without another round when the fix is a wording change checked against the code. Only a code, test or CI finding, or a doc error that would make a reader do something wrong in a planned task or ordinary use, gets another round.
+
+### PR-C round 6 (2026-12-11, GPT-6.2 Sol, reviewed `a7a7268a`)
+
+No blocking finding, so the loop ended. One Low finding: the proposal's benchmark, recorded at `1f428c9f`, named the renamed `App.feature.test.tsx`. It now names `App.test.tsx`, and says what the file is called now. Fixed in PR-D's first commit, so PR-C merged at its reviewed head. [#675](https://github.com/MitchReyno/InvenTree-Importer/pull/675) merged as `74ca5c06` on `a7a7268a`, with CI green on that SHA.
+
