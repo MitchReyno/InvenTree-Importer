@@ -13,6 +13,7 @@ import { freePort } from '../../../support/free-port.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { guestGreeting } from '../../../support/vm-hops.ts'
 import { lotSession } from '../../../support/sessions.ts'
+import { ownedResources } from '../../../support/owned-resources.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
@@ -50,16 +51,19 @@ async function settledFrom(
 ): Promise<{ state: string; diagnostic: Record<string, unknown> | undefined }> {
   const { profile, greeting } = ROUTES[route]
   const upgraded = version === 'upgraded'
+  // Released in reverse on every path: the peers, then the runner once it has settled, then the
+  // bridge, PostgreSQL and the directory.
+  const own = ownedResources(t)
   const root = await mkdtemp(join(tmpdir(), 'bench-journal-detail-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   const fixture = await processingFixture({ profileId: profile })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   const port = await freePort()
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
     protectedHosts: [],
   })
-  t.after(() => bridge.close())
+  own(async () => bridge.close())
   const capture = await fixture.seedCapture()
   const { attempt } = await lotSession(fixture, capture, capture.packetA, {
     state: 'queued',
@@ -69,6 +73,7 @@ async function settledFrom(
       settingsRevision: '1',
     },
   })
+  const stop = new AbortController()
   const session = runSessionTurn(
     {
       pool: fixture.runner.pool,
@@ -78,8 +83,18 @@ async function settledFrom(
       drivers: { [profile]: bridge.driver },
     },
     attempt,
-    AbortSignal.timeout(30000),
+    AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
   )
+  // Observed from the start, so a runner that rejects while the test fails is never unhandled.
+  const settled = session.then(
+    () => undefined,
+    () => undefined,
+  )
+  own(async () => {
+    stop.abort()
+    bridge.close()
+    await settled
+  })
   const peer = async () => {
     const socket = connect({
       ...(await pairing(join(root, 'bench-guest'))),
@@ -87,7 +102,9 @@ async function settledFrom(
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    own(async () => {
+      socket.destroy()
+    })
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
     await frames.send({ ...guestGreeting('claude', { legacy: !upgraded }), ...greeting })
@@ -209,5 +226,38 @@ test(
       provider_error: null,
       cause: null,
     })
+  },
+)
+
+test(
+  'a lost-report case that fails before the probe answer still tears down without an unhandled rejection',
+  { timeout: 90000 },
+  async (t) => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    t.after(() => process.off('unhandledRejection', onUnhandled))
+    // The failure lands after the probe is read and before any peer replies, as a failed probe
+    // assertion would. The subtest's teardown runs as soon as it ends.
+    await t.test('the failing case', async (inner) => {
+      await assert.rejects(
+        settledFrom(inner, async ({ peer }) => {
+          const first = await peer()
+          await first.frames.read()
+          await first.frames.send({
+            provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
+          })
+          await first.frames.read()
+          const next = await peer()
+          first.socket.destroy()
+          await next.frames.read()
+          throw new Error('injected_before_reply')
+        }),
+        /injected_before_reply/,
+      )
+    })
+    // A rejection left unobserved would be reported by now.
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(unhandled, [])
   },
 )

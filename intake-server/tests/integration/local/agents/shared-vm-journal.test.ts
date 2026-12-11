@@ -19,6 +19,7 @@ import {
 import { journalEnvelope, type TurnEnd } from '#/agents/shared-vm/turn-end.ts'
 import { detailClock, pollClock, watchingEntry } from '../../../support/detail-clock.ts'
 import { FIXTURES, PACKAGE_ROOT } from '../../../support/paths.ts'
+import { ownedResources } from '../../../support/owned-resources.ts'
 
 // Every test reads records on one controlled clock: a detail read's timer never runs, so a read
 // ends by its own I/O, never by racing a live 200 ms timer. Entry waits keep their own timers.
@@ -356,6 +357,7 @@ test('a failed outcome line leaves the entry for reconciliation, with no record 
 })
 
 test('an entry read while its detail is still being published recovers the outcome alone', async (t) => {
+  const own = ownedResources(t)
   const { path } = await journalRoot(t)
   const hold = gate()
   const reached = gate()
@@ -363,6 +365,7 @@ test('an entry read while its detail is still being published recovers the outco
     envelope: claude,
     files: faulty({ holdDetail: hold.held, reachedDetail: reached.release }),
   })
+  own(() => released(writing, hold.release))
   // The outcome line is complete before the record is started.
   await reached.held
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\nagent_turn_failed\n')
@@ -560,6 +563,7 @@ test('a temporary detail file is never read', async (t) => {
 })
 
 test('an abort while the detail is being written still completes the entry', async (t) => {
+  const own = ownedResources(t)
   const { path } = await journalRoot(t)
   const abort = new AbortController()
   let release = () => {}
@@ -575,6 +579,7 @@ test('an abort while the detail is being written still completes the entry', asy
     envelope: claude,
     files: faulty({ holdDetail, reachedDetail }),
   })
+  own(() => released(writing, release))
   // Abort once the turn is held in its detail write, then release it.
   await reached
   abort.abort()
@@ -641,7 +646,19 @@ function gate() {
   return { held, release }
 }
 
+/**
+ * A test's cleanup for held work: runs each `release` (letting a gate go or ending a probe's
+ * wait), then waits for `work` to settle, so no file handle outlives the test's directory.
+ */
+async function released(work: Promise<unknown>, ...releases: (() => void)[]) {
+  for (const release of releases) {
+    release()
+  }
+  await Promise.allSettled([work])
+}
+
 test('a probe that arrives before the outcome line waits for it, then reads the entry', async (t) => {
+  const own = ownedResources(t)
   const { path } = await journalRoot(t)
   const outcome = gate()
   const reachedOutcome = gate()
@@ -656,6 +673,8 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
       reachedDetail: reachedDetail.release,
     }),
   })
+  const probing = new AbortController()
+  own(() => released(writing, outcome.release, detail.release, () => probing.abort()))
   // The turn has passed its abort check; the entry holds only its digest.
   await reachedOutcome.held
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
@@ -665,10 +684,11 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     files: watched.files,
-    signal: new AbortController().signal,
+    signal: probing.signal,
   }).finally(() => {
     settled = true
   })
+  own(() => released(probe, () => probing.abort()))
   // The probe read the incomplete entry and armed its poll instead of answering.
   await polls.armed(1)
   assert.equal(entry.state.reads, 1)
@@ -734,6 +754,7 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
 })
 
 test('a probe that arrives while the turn still runs reads the entry it completes within the wait', async (t) => {
+  const own = ownedResources(t)
   const { path } = await journalRoot(t)
   const running = gate()
   const finish = gate()
@@ -747,16 +768,19 @@ test('a probe that arrives while the turn still runs reads the entry it complete
     },
     { envelope: claude },
   )
+  const probing = new AbortController()
+  own(() => released(writing, finish.release, () => probing.abort()))
   await running.held
   const entry = watchingEntry(path)
   let settled = false
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     files: entry.files,
-    signal: new AbortController().signal,
+    signal: probing.signal,
   }).finally(() => {
     settled = true
   })
+  own(() => released(probe, () => probing.abort()))
   // The probe read the digest-only entry and armed its poll.
   await polls.armed(1)
   assert.equal(settled, false)

@@ -43,6 +43,7 @@ import {
 } from '../../../support/vm-hops.ts'
 import { detailClock, ioSettled } from '../../../support/detail-clock.ts'
 import { frameLimitFailure } from '../../../support/frame-limit.ts'
+import { ownedResources, type Own } from '../../../support/owned-resources.ts'
 
 const produced = await frameLimitFailure()
 const finalFrame = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
@@ -57,16 +58,49 @@ function failsWithRecord(before?: () => Promise<unknown>): typeof nativeTurn {
   }
 }
 
+/**
+ * Tracks a helper's file operations, so its cleanup can wait out every one still running before
+ * the test's directory is removed.
+ */
+function inFlight() {
+  const running = new Set<Promise<unknown>>()
+  const track = <T>(work: Promise<T>) => {
+    running.add(work)
+    const done = () => running.delete(work)
+    void work.then(done, done)
+    return work
+  }
+  // An operation can start in the turn after another ends, so the set must stay empty a while.
+  const drained = async () => {
+    for (let quiet = 0; quiet < 3;) {
+      if (running.size > 0) {
+        quiet = 0
+        await Promise.allSettled([...running])
+      } else {
+        quiet += 1
+      }
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+  }
+  return { track, drained }
+}
+
 type WriteStep = 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
 
 /**
  * The guest's journal I/O with a shared trace, holding one step of the record's publication
  * until `release`. With `holdEntryClose`, the entry's close waits until publication has opened
- * the record, or two seconds, so the trace shows which came first.
+ * the record, or two seconds, so the trace shows which came first. On every path the test's
+ * cleanup lets the held step go and waits out any file operation still running (`own`).
  */
-function tracedFiles(held?: WriteStep, holdEntryClose = false) {
+function tracedFiles(own: Own, held?: WriteStep, holdEntryClose = false) {
   const trace: string[] = []
   const gate = deferred()
+  const { track, drained } = inFlight()
+  own(async () => {
+    gate.resolve()
+    await drained()
+  })
   const reached = deferred()
   const recordOpened = deferred()
   const published = deferred()
@@ -81,67 +115,80 @@ function tracedFiles(held?: WriteStep, holdEntryClose = false) {
   }
   const files: JournalFiles = {
     ...fs,
-    open: async (file, flags, mode) => {
-      const name = String(file)
-      const temporary = /\.detail\.tmp-[0-9a-f]+$/.test(name)
-      const entry = flags === 'wx' && !name.includes('.detail')
-      const directory = flags === 'r' && !name.includes('.detail') && renamed
-      if (temporary) {
-        trace.push('record_open')
-        recordOpened.resolve()
-        await hold('create')
-      }
-      const handle = await fs.open(file, flags, mode)
-      return Object.assign(Object.create(handle), {
-        writeFile: async (data: string) => {
-          if (temporary) {
-            await hold('write')
-          }
-          return handle.writeFile(data)
-        },
-        sync: async () => {
-          if (temporary) {
-            await hold('sync')
-          }
-          if (directory) {
-            await hold('directory_sync')
-          }
-          await handle.sync()
-          if (entry && ++entrySyncs === 2) {
-            trace.push('outcome_synced')
-          }
-          if (directory) {
-            trace.push('directory_synced')
-            published.resolve()
-          }
-        },
-        close: async () => {
-          if (temporary) {
-            await hold('close')
-          }
-          if (entry && holdEntryClose) {
-            trace.push('entry_close')
-            // A wrong order never opens the record; the fallback is cancelled once it does.
-            let fallback: ReturnType<typeof setTimeout> | undefined
-            await Promise.race([
-              recordOpened.promise,
-              new Promise((resolve) => (fallback = globalThis.setTimeout(resolve, 2000))),
-            ])
-            globalThis.clearTimeout(fallback)
-          }
-          await handle.close()
-          if (entry) {
-            trace.push('entry_closed')
-          }
-        },
-      })
-    },
-    rename: async (from, to) => {
-      await hold('rename')
-      await fs.rename(from, to)
-      renamed = true
-      trace.push('renamed')
-    },
+    open: (file, flags, mode) => track(tracedOpen(file, flags, mode)),
+    rename: (from, to) =>
+      track(
+        (async () => {
+          await hold('rename')
+          await fs.rename(from, to)
+          renamed = true
+          trace.push('renamed')
+        })(),
+      ),
+  }
+  async function tracedOpen(...[file, flags, mode]: Parameters<typeof fs.open>) {
+    const name = String(file)
+    const temporary = /\.detail\.tmp-[0-9a-f]+$/.test(name)
+    const entry = flags === 'wx' && !name.includes('.detail')
+    const directory = flags === 'r' && !name.includes('.detail') && renamed
+    if (temporary) {
+      trace.push('record_open')
+      recordOpened.resolve()
+      await hold('create')
+    }
+    const handle = await fs.open(file, flags, mode)
+    return Object.assign(Object.create(handle), {
+      writeFile: (data: string) =>
+        track(
+          (async () => {
+            if (temporary) {
+              await hold('write')
+            }
+            return handle.writeFile(data)
+          })(),
+        ),
+      sync: () =>
+        track(
+          (async () => {
+            if (temporary) {
+              await hold('sync')
+            }
+            if (directory) {
+              await hold('directory_sync')
+            }
+            await handle.sync()
+            if (entry && ++entrySyncs === 2) {
+              trace.push('outcome_synced')
+            }
+            if (directory) {
+              trace.push('directory_synced')
+              published.resolve()
+            }
+          })(),
+        ),
+      close: () =>
+        track(
+          (async () => {
+            if (temporary) {
+              await hold('close')
+            }
+            if (entry && holdEntryClose) {
+              trace.push('entry_close')
+              // A wrong order never opens the record; the fallback is cancelled once it does.
+              let fallback: ReturnType<typeof setTimeout> | undefined
+              await Promise.race([
+                recordOpened.promise,
+                new Promise((resolve) => (fallback = globalThis.setTimeout(resolve, 2000))),
+              ])
+              globalThis.clearTimeout(fallback)
+            }
+            await handle.close()
+            if (entry) {
+              trace.push('entry_closed')
+            }
+          })(),
+        ),
+    })
   }
   /** Lets the held step go and waits for publication to finish, before the test's cleanup. */
   const finish = async () => {
@@ -213,8 +260,9 @@ async function guestTurn(
 
 for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_sync'] as const) {
   test(`a record whose ${step} stalls waits its budget, then the report and trailer go out`, async (t) => {
+    const own = ownedResources(t)
     const clock = detailClock(t, { trailerTimers: true })
-    const { files, trace, finish, reached } = tracedFiles(step)
+    const { files, trace, finish, reached } = tracedFiles(own, step)
     // Publication holds at the step; the guest reports only once the clock passes its deadline.
     const turn = await guestTurn(t, files, trace, HOST_BUDGET, HOST_CAPTURE.cutoff_ms, async () => {
       await reached
@@ -242,10 +290,11 @@ for (const step of ['create', 'write', 'sync', 'close', 'rename', 'directory_syn
 }
 
 test('publication starts before the entry is closed, and a record in time precedes the report', async (t) => {
+  const own = ownedResources(t)
   // The detail wait can end only by publication finishing, and the rename is let through only
   // once the guest is waiting: no real file operation races a live timer.
   const clock = detailClock(t, { trailerTimers: true })
-  const { files, trace, finish } = tracedFiles('rename', true)
+  const { files, trace, finish } = tracedFiles(own, 'rename', true)
   void clock.armed().then(finish)
   const turn = await guestTurn(t, files, trace)
   await turn.serving
@@ -289,8 +338,9 @@ for (const [name, budget, cutoffMs] of [
   ],
 ] as const) {
   test(`a guest whose ${name} arms no wait and reports at once`, async (t) => {
+    const own = ownedResources(t)
     const clock = detailClock(t, { trailerTimers: true })
-    const { files, trace, finish, reached } = tracedFiles('rename')
+    const { files, trace, finish, reached } = tracedFiles(own, 'rename')
     const turn = await guestTurn(t, files, trace, budget, cutoffMs)
     await reached
     assert.deepEqual(turn.final, finalFrame)
@@ -313,8 +363,9 @@ for (const [name, budget, cutoffMs] of [
 const IN_TRANSIT_MS = 600
 
 test('a turn whose time left ran out in transit waits for no record and still reports', async (t) => {
+  const own = ownedResources(t)
   const clock = detailClock(t)
-  const { files, trace, finish } = tracedFiles()
+  const { files, trace, finish } = tracedFiles(own)
   const root = await guestRoot(t)
   const command = directTurn()
   const turn = await pairedGuestSocket(t, root)
@@ -391,7 +442,11 @@ function heldFinalWrite<Socket extends TLSSocket>(socket: Socket, trace: string[
       return false
     }
     return write(args[0], (error?: Error | null) => {
-      release = () => callback?.(error)
+      // Runs the callback once, whether the test or its cleanup releases it.
+      release = () => {
+        release = () => {}
+        callback?.(error)
+      }
       captured.resolve()
     })
   }) as typeof socket.write
@@ -419,8 +474,9 @@ function watchSink(t: TestContext, trace: string[]) {
 }
 
 test('capture finalization starts only once the final frame is written', async (t) => {
+  const own = ownedResources(t)
   const clock = detailClock(t, { trailerTimers: true })
-  const { files, trace, finish, reached } = tracedFiles('rename')
+  const { files, trace, finish, reached } = tracedFiles(own, 'rename')
   watchSink(t, trace)
   const root = await guestRoot(t)
   const command = { ...directTurn(), ...HOST_BUDGET, raw_output: HOST_CAPTURE }
@@ -430,6 +486,12 @@ test('capture finalization starts only once the final frame is written', async (
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalFiles: files,
+  })
+  // On every path the held write callback runs and the guest finishes before cleanup.
+  own(async () => {
+    final.release()
+    turn.socket.destroy()
+    await serving.catch(() => undefined)
   })
   await turn.coordinator.frame()
   turn.coordinator.send(command)
@@ -456,8 +518,9 @@ test('capture finalization starts only once the final frame is written', async (
 })
 
 test('a final frame whose write fails discards the record and takes none', async (t) => {
+  const own = ownedResources(t)
   detailClock(t, { trailerTimers: true })
-  const { files, trace, finish } = tracedFiles()
+  const { files, trace, finish } = tracedFiles(own)
   watchSink(t, trace)
   const root = await guestRoot(t)
   const command = { ...directTurn(), ...HOST_BUDGET, raw_output: HOST_CAPTURE }
@@ -467,6 +530,10 @@ test('a final frame whose write fails discards the record and takes none', async
     ...guestOptions(root),
     runNative: failsWithRecord(),
     journalFiles: files,
+  })
+  own(async () => {
+    turn.socket.destroy()
+    await serving.catch(() => undefined)
   })
   await turn.coordinator.frame()
   turn.coordinator.send(command)
@@ -481,12 +548,13 @@ test('a final frame whose write fails discards the record and takes none', async
 })
 
 test('a record whose setup throws leaves the report intact and rejects nothing unobserved', async (t) => {
+  const own = ownedResources(t)
   const unhandled: unknown[] = []
   const onUnhandled = (reason: unknown) => unhandled.push(reason)
   process.on('unhandledRejection', onUnhandled)
   t.after(() => process.off('unhandledRejection', onUnhandled))
   const clock = detailClock(t, { trailerTimers: true })
-  const { files, trace } = tracedFiles()
+  const { files, trace } = tracedFiles(own)
   const events: string[] = []
   const write = process.stderr.write.bind(process.stderr)
   process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
@@ -532,11 +600,12 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
  * that waits at all arms a detail timer.
  */
 async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
+  const own = ownedResources(t)
   // The trailer's own timers wait for the clock too, so only real frames decide the trailer.
   const clock = detailClock(t, { trailerTimers: true })
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
-  const { files, finish } = tracedFiles('rename')
+  const { files, finish } = tracedFiles(own, 'rename')
   // A wait the guest arms ends only when the clock passes its deadline.
   void clock.armed().then(() => clock.advance(DETAIL_WRITE_BUDGET_MS))
   const turnMs = 60_000
@@ -639,6 +708,7 @@ test("the fixture greeting is the real guest's", async (t) => {
 })
 
 test("the coordinator sends an opted-in guest its turn's time left, and the record is kept", async (t) => {
+  const own = ownedResources(t)
   const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
   // A fake guest greeting as the real plain guest on the API-key route does shows the field on
@@ -668,6 +738,13 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
     },
   }
   const running = fixture.bridge.driver(coordinatorTurn, context).catch(() => undefined)
+  // On every path both barriers open and the turn settles before the fixture closes.
+  own(async () => {
+    recorded.resolve()
+    gateOpen.resolve()
+    peer.socket.destroy()
+    await running
+  })
   await recording.promise
   clock.advance(1_000)
   recorded.resolve()
@@ -683,7 +760,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   // waiting for the record, so the record is on disk before the report only if it waited.
   // The detail wait can end only by publication finishing, so no real file operation races it.
   const root = await guestRoot(t)
-  const { files, trace, finish } = tracedFiles('rename')
+  const { files, trace, finish } = tracedFiles(own, 'rename')
   void clock.armed().then(finish)
   const serving = serveGuestTurn(traceFinalFrame(await fixture.connectGuest(), trace), {
     ...guestOptions(root),
@@ -731,8 +808,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
 
   // The same entry replayed without the field, as an older coordinator sends it: the outcome
   // alone, with the record never opened.
-  const held = heldRead('open')
-  t.after(held.release)
+  const held = heldRead(own, 'open')
   const replay = await pairedGuestSocket(t, root)
   const replaying = serveGuestTurn(replay.socket, {
     ...guestOptions(root),
@@ -748,6 +824,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
 })
 
 test("a probe after a late lost report is told the turn's time left, and reads no record", async (t) => {
+  const own = ownedResources(t)
   const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
   const root = await guestRoot(t)
@@ -787,8 +864,7 @@ test("a probe after a late lost report is told the turn's time left, and reads n
   // The turn's 100 ms left, not the probe's own 45 s, beside the recorded command.
   assert.deepEqual(probe, { inspectTerminal: command, deadline_ms: 100 })
   // A real guest whose record read would stall: only those 100 ms keep it from reading.
-  const held = heldRead('open')
-  t.after(held.release)
+  const held = heldRead(own, 'open')
   const guest = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(guest.socket, {
     ...guestOptions(root),
@@ -808,45 +884,60 @@ test("a probe after a late lost report is told the turn's time left, and reads n
 
 type ReadStep = 'open' | 'read' | 'close'
 
-/** File operations that hold one step of reading a detail record until `release`. */
-function heldRead(step: ReadStep) {
+/**
+ * File operations that hold one step of reading a detail record until `release`. On every path
+ * the test's cleanup lets the step go and waits out any read or close still running (`own`).
+ */
+function heldRead(own: Own, step: ReadStep) {
   const gate = deferred()
+  const { track, drained } = inFlight()
+  own(async () => {
+    gate.resolve()
+    await drained()
+  })
   const closed = deferred()
   const reached = deferred()
   let opened = false
   const files: JournalFiles = {
     ...fs,
-    open: async (file, flags, mode) => {
-      const record = String(file).endsWith('.detail') && flags === 'r'
-      if (record) {
-        opened = true
-      }
-      if (record && step === 'open') {
-        reached.resolve()
-        await gate.promise
-      }
-      const handle = await fs.open(file, flags, mode)
-      if (!record) {
-        return handle
-      }
-      return Object.assign(Object.create(handle), {
-        read: async (...args: Parameters<typeof handle.read>) => {
-          if (step === 'read') {
-            reached.resolve()
-            await gate.promise
-          }
-          return handle.read(...args)
-        },
-        close: async () => {
-          if (step === 'close') {
-            reached.resolve()
-            await gate.promise
-          }
-          await handle.close()
-          closed.resolve()
-        },
-      })
-    },
+    open: (file, flags, mode) => track(heldOpen(file, flags, mode)),
+  }
+  async function heldOpen(...[file, flags, mode]: Parameters<typeof fs.open>) {
+    const record = String(file).endsWith('.detail') && flags === 'r'
+    if (record) {
+      opened = true
+    }
+    if (record && step === 'open') {
+      reached.resolve()
+      await gate.promise
+    }
+    const handle = await fs.open(file, flags, mode)
+    if (!record) {
+      return handle
+    }
+    return Object.assign(Object.create(handle), {
+      read: (...args: Parameters<typeof handle.read>) =>
+        track(
+          (async () => {
+            if (step === 'read') {
+              reached.resolve()
+              await gate.promise
+            }
+            return handle.read(...args)
+          })(),
+        ),
+      close: () =>
+        track(
+          (async () => {
+            if (step === 'close') {
+              reached.resolve()
+              await gate.promise
+            }
+            await handle.close()
+            closed.resolve()
+          })(),
+        ),
+    })
   }
   return {
     files,
@@ -916,10 +1007,11 @@ function reads(path: string, signal = new AbortController().signal) {
 
 for (const step of ['open', 'read', 'close'] as const) {
   test(`a record whose ${step} stalls gives the outcome alone at the read budget`, async (t) => {
+    const own = ownedResources(t)
     const path = await recordedEntry(t)
     const clock = detailClock(t)
     for (const [name, read] of reads(path)) {
-      const held = heldRead(step)
+      const held = heldRead(own, step)
       const armedBefore = clock.delays.length
       let answered: unknown
       const reading = drops(() => read(held.files)).then((value) => (answered = value))
@@ -940,10 +1032,11 @@ for (const step of ['open', 'read', 'close'] as const) {
 }
 
 test('a read with less than the budget left before its deadline gives up exactly then', async (t) => {
+  const own = ownedResources(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
-  const held = heldRead('read')
+  const held = heldRead(own, 'read')
   let answered: unknown
   const reading = drops(() =>
     journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
@@ -991,12 +1084,13 @@ function readsBy(path: string, readBy: number) {
 }
 
 test('a read that finishes after its deadline, before the overdue timer runs, is dropped as late', async (t) => {
+  const own = ownedResources(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const [name, read] of readsBy(path, clock.now + allowance)) {
     const start = clock.now
-    const held = heldRead('read')
+    const held = heldRead(own, 'read')
     const reading = drops(() => read(held.files))
     await held.reached
     // The I/O wins the race against its timer, which never runs, but returns past the deadline.
@@ -1009,13 +1103,14 @@ test('a read that finishes after its deadline, before the overdue timer runs, is
 })
 
 test('a pause between computing the read deadline and arming its timer only shortens the wait', async (t) => {
+  const own = ownedResources(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const [name, read] of readsBy(path, clock.now + allowance)) {
     const start = clock.now
     const armedBefore = clock.delays.length
-    const held = heldRead('read')
+    const held = heldRead(own, 'read')
     // The clock moves 10 ms just after the read takes its deadline.
     clock.stepAfterNextRead(10)
     const reading = drops(() => read(held.files))
@@ -1032,12 +1127,13 @@ test('a pause between computing the read deadline and arming its timer only shor
 })
 
 test('a pause after the read is checked, before its fields are used, drops it as late', async (t) => {
+  const own = ownedResources(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const [name, read] of readsBy(path, clock.now + allowance)) {
     const start = clock.now
-    const held = heldRead('read')
+    const held = heldRead(own, 'read')
     const reading = drops(() => read(held.files))
     await held.reached
     // `settledBy` reads the clock a millisecond before the deadline and keeps the read; a pause
@@ -1052,12 +1148,13 @@ test('a pause after the read is checked, before its fields are used, drops it as
 })
 
 test('a deadline crossed while the record is being decoded drops it as late', async (t) => {
+  const own = ownedResources(t)
   const path = await recordedEntry(t)
   const clock = detailClock(t)
   const allowance = 120
   for (const name of ['probe', 'replay']) {
     const start = clock.now
-    const held = heldRead('read')
+    const held = heldRead(own, 'read')
     // Decoding the fields takes the clock past the deadline the read itself still met.
     const envelope = {
       ...claude,
@@ -1085,12 +1182,13 @@ test('a deadline crossed while the record is being decoded drops it as late', as
 })
 
 test('a probe aborted while its record read is held answers at once from the outcome', async (t) => {
+  const own = ownedResources(t)
   const path = await recordedEntry(t)
   // No detail timer runs, so only the abort ends the read.
   detailClock(t)
   for (const index of [0, 1]) {
     const aborting = new AbortController()
-    const held = heldRead('read')
+    const held = heldRead(own, 'read')
     const [name, read] = reads(path, aborting.signal)[index]
     const answer = drops(() => read(held.files))
     await held.reached
@@ -1102,6 +1200,7 @@ test('a probe aborted while its record read is held answers at once from the out
 })
 
 test('a late replacement peer answers from the outcome without reading the record', async (t) => {
+  const own = ownedResources(t)
   const root = await guestRoot(t)
   const command = {
     protocol,
@@ -1122,8 +1221,7 @@ test('a late replacement peer answers from the outcome without reading the recor
     commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
   )
   const clock = detailClock(t)
-  const held = heldRead('open')
-  t.after(held.release)
+  const held = heldRead(own, 'open')
   const probe = await pairedGuestSocket(t, root)
   const probing = serveGuestTurn(probe.socket, {
     ...guestOptions(root),

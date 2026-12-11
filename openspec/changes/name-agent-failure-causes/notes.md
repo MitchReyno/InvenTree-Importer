@@ -2561,7 +2561,7 @@ By `TESTING.md`'s rule, each test sits at the lowest kind that can observe its r
 | --- | --- | --- | --- |
 | `unit/local/agents/shared-vm-detail-deadline` | the three deadline and `settledBy` cases | unit, local | values, promises and a held clock only |
 | `unit/local/agents/shared-vm-turn-end-codec` | envelope fields, an outcome-only probe answer, the injected combined-field answer | unit, local | pure decoding |
-| `integration/local/agents/shared-vm-detail-budget` | the 25 remaining cases: publication stalls, no-wait cases, transit, finalization order, setup failure, near-deadline turns, the greeting check, coordinator budgets, the read side | integration, local | the real guest and coordinator over paired TLS sockets, and real journal files |
+| `integration/local/agents/shared-vm-detail-budget` | 32 cases once its loops expand (corrected in round 21): 22 wire cases (publication stalls, no-wait cases, transit, finalization order, setup failure, near-deadline turns, the greeting check, the coordinator's budgets, the late lost report and the late replacement peer) and 10 read-side cases that call the journal (`awaitRecordedEnd`, `recordedEnd`) directly against real files (the held reads, the read budget, late reads, the two pauses, decoding past the deadline, the aborted probe, and a read in time) | integration, local | the wire cases use the real guest and coordinator over paired TLS sockets; the read-side cases need real files in a temporary directory |
 | `integration/local/agents/shared-vm-journal` | 27 cases on the entry and record, the probe wait, and the crash tests | integration, local | real files in a temporary directory; the crash tests and the Node type-stripping test start a short-lived Node child, not a worker |
 | `integration/local/agents/shared-vm-raw-output` | the probe and replay of a capturing turn | integration, local | the real guest over TLS |
 | `integration/local/agents/shared-vm-turn-end` | six cases on the memory kill across worker and guest, the probe wait, the abandoned probe, the resent command, the replayed admission timeout, and the abort's microtask | integration, local | the real guest, tool worker and coordinator in process |
@@ -2588,3 +2588,68 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | `integration/pg/agents/shared-vm-lost-report`, the seven PG and process files, and #629's three, each under `timeout 900` | 106 of 106 (the three lost-report cases now count in their new file) |
 | `pnpm test:intake` | left to CI: the load average stayed between 18 and 39 |
+
+## 2026-12-11 — PR-D review round 21 (at d53945fc)
+
+Three blocking findings: two on test cleanup and one in the docs. There was no runtime problem.
+
+### Findings and fixes
+
+1. **`shared-vm-lost-report` left its runner unobserved.**
+   - `settledFrom` now owns everything through `ownedResources`, released in reverse on every path:
+     - the peers' sockets;
+     - the runner: aborted through its own signal, with the bridge closed, and awaited until it settles;
+     - the bridge;
+     - PostgreSQL;
+     - the directory.
+   - A rejection observer is attached as soon as `runSessionTurn` starts.
+   - **New test:** "a lost-report case that fails before the probe answer still tears down without an unhandled rejection". A subtest throws after the probe is read and before any peer replies, then the test checks that no rejection went unhandled.
+   - **Mutation:** removing the observer and the runner's release fails the file. Node reports an unhandled `research_reap_unconfirmed` from the runner's reap-pending path after the subtest ended.
+2. **Held file handles in `shared-vm-detail-budget`.**
+   - `tracedFiles` and `heldRead` now take the test's `own` and track every file operation they wrap (`inFlight`). On every path, cleanup lets the held step go and waits until no operation is running.
+   - Each test creates `own` first, so its cleanup runs before `guestRoot`'s directory removal (`t.after` runs in registration order).
+   - The explicit `t.after(held.release)` lines are gone, since the helper does this now.
+   - **Injected check:** with an `assert.fail` added while each read step is held, the three held-read cases fail only on that assertion. Node reports no activity after the tests end, and the run finishes.
+3. **Docs.**
+   - The round-20 kind audit now counts `shared-vm-detail-budget`'s 32 cases after its loops expand: 22 wire cases and 10 read-side cases that call the journal directly against real files.
+   - Task 6's verification line and the design now say the inline peer covers the coordinator's settlement of a lost report, while recovery on a real paired VM remains unverified (#531). The PR body says the same.
+
+### Every test in this PR that holds a gate, a callback or a file handle
+
+Search: `deferred()`, `gate()`, `await gate`, `heldRead(`, `tracedFiles(`, `heldFinalWrite(`, `publicationBarrier(`, `watchingEntry(` and `pollClock(` in the test files this PR adds or changes. For each match:
+
+| Test (file) | What it holds | Cleanup on every path |
+| --- | --- | --- |
+| the six stalled-step cases, publication order, the three no-wait cases, the two transit cases, both finalization cases, setup failure, the three near-deadline cases, the dispatch-budget test (`shared-vm-detail-budget`) | a publication step (`tracedFiles`) | `own`: release, then drain every file operation |
+| the held-read, read-budget, late-read, pause, decode, aborted-probe, late-replacement and dispatch-replay cases (`shared-vm-detail-budget`) | a record's open, read or close (`heldRead`) | `own`: release, then drain |
+| "capture finalization starts only once the final frame is written" | the final frame's write callback (`heldFinalWrite`) | `own`: release the callback once (now idempotent), destroy the socket, await the guest |
+| "a final frame whose write fails…" | a refused write | `own`: destroy the socket, await the guest |
+| the dispatch-budget test | `recordChild` and the send gate | `own`: open both, destroy the peer, await the turn |
+| "an entry read while its detail is still being published…", "an abort while the detail is being written…" (`shared-vm-journal`) | the record's create | `own`: release, await the write |
+| "a probe that arrives before the outcome line…", "a probe that arrives while the turn still runs…" (`shared-vm-journal`) | the outcome line, the record or the turn, and a probe's poll | `own`: abort the probe and await it, then release and await the write |
+| the crash tests (`shared-vm-journal`) | a writer child at its step | `killedAt` kills it and reaps it in `finally` (round 16) |
+| `shared-vm-lost-report` | the runner, the bridge and the inline peers | `own`, as in finding 1 |
+| "a probe waits for an entry…" (`shared-vm-turn-end`) | a guest probe's poll (`pollClock`) | holds no file handle; the paired socket's close ends the poll |
+| the raw-output probe test (`publicationBarrier`), and the turn-end and journal probes (`watchingEntry`) | nothing: they only observe | none needed |
+
+Two tests in `shared-vm-turn-end` hold `deferred()` gates around the tool worker ("the tool worker takes one connection…", "a supervisor that disconnects mid-turn…"). Both are `main`'s, unchanged here.
+
+### Impact check
+
+- **Production code** is unchanged.
+- **Cleanup order.** `ownedResources` releases in reverse. In the journal probe tests, the probe's release aborts it before the write's release, so no wait depends on a later release.
+- **The final-write callback** can now be released twice (by the test, then by cleanup) and runs once.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| `unit/local/agents/shared-vm-detail-deadline`, under the placement guard | 3 of 3 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 32, 31, 29 and 17 of each, all passing every time |
+| `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `policy/local/agents/session-failures` and `raw-output-capture` | 68 of 68 |
+| `pnpm lint:tests` and `intake-server`'s `test:unit` | placement ok; 616 of 616 |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| `integration/pg/agents/shared-vm-lost-report`, the seven PG and process files, and #629's three, each under `timeout 900` | 108 of 108 (the new teardown test and its subtest count two) |
+| `pnpm test:intake` | left to CI, as the machine stays loaded |
