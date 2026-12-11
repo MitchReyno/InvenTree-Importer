@@ -160,6 +160,6 @@ On a pull request, CI also lists the issues it would close (GitHub's closing ref
 - the pull request changes only docs, plans or comments, by the same rules that select CI's test jobs in `.github/scripts/ci_paths.py`. A skill's `SKILL.md` counts as code, since it selects the skill mirror check;
 - a `TODO(#n)` for an issue it closes is still in the tree.
 
-The check runs again when the PR title or body is edited, which reruns the whole CI workflow. It does nothing on pushes to `main`. A manual link added from the PR sidebar triggers no workflow, so it is checked only on the next push or edit; rerun CI after adding one.
+It runs in its own workflow, `closing-references.yml` (the **Closing references** check), on every push to the PR and again when its title or body is edited; an edit reruns nothing else. A manual link added from the PR sidebar triggers no workflow, so it is checked only on the next push or edit; rerun the **Closing references** check after adding one.
 
-`main` is the default branch, so `Fixes #n` on the merge commit closes the issue. The workflow's `issues: read` permission is what lets CI read the list, and the `Changed paths` job's `pull-requests: read` lets it read the closing references.
+`main` is the default branch, so `Fixes #n` on the merge commit closes the issue. The workflow's `issues: read` permission is what lets CI read the list, and `closing-references.yml`'s `pull-requests: read` lets it read the closing references.
