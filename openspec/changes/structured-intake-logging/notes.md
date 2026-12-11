@@ -245,3 +245,26 @@ Six Important findings and one Minor; no Critical. All held against the code. Si
 - **Logging policy.** The raw-output capture keeps its own policy, and the launcher uses the logging policy, so both halves of Rule 1 use the same credential context.
 - **`failureRun` evidence.** `rg -n "failing = " intake-server/src` must list every hand-coded run flag when tasks 3 and 4 start. Each one is checked for whether an idle pass can reach its reset.
 - **PR-B touching `session-worker-main.ts`.** PR-C rebases on PR-B, and only three call lines overlap.
+
+## 2026-12-11T17:05+11:00 — Review round 8 (GPT-6.2 Sol, at ebb8a48a4)
+
+Six Important findings and one Minor; no Critical. All held against the code and all were fixed. Three of them replace a patched mechanism with a simpler one, so the class can't recur.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | Dev media and processing workers read credential URLs from the dev state file, not `*_URL` variables, so a password quoted alone was never registered. | Registered when the state file is loaded (`dev/state.ts:123–139`), each password on its own. Tested with the password alone. |
+| 2 | The plugin marks upgrades by `request.ws`, not the header, and an upgrade to an ordinary route gets a wire 101 before `noHandle` closes it. | **Simplified:** the wire decides. `ws` emits `headers` just before writing 101; seen means status 101 (`closed_by_server` for `noHandle`), not seen means `upgrade_refused`. Upgrade mode follows the plugin's marker. |
+| 3 | The round 7 deadline ended a partly written line with a newline, emitting a broken record. | **Simplified:** a started line is always finished, however long the reader stalls. No deadline, no fragment. Tested with a reader paused for several seconds. |
+| 4 | Another request settling during backoff satisfied "attempted at least one and failed none", and scan failures were mixed with settle failures. | **Simplified:** two runs. Scan recovers on any good scan. Settle remembers the failed request IDs and recovers only when each has settled or been superseded. `match_sweep_failed` has no reader beyond its emitter (`rg` over the repository), so splitting it is safe. |
+| 5 | Moving to `IntakeError` gives code-less classes such as `ProjectionAborted` no `code`. | `code` is abstract, so TypeScript enforces it. Code-less classes get a stable code. A test throws each class and checks the logged code. |
+| 6 | Retention ran only at launch, so a clean stop left eleven runs. | Retention also runs at a clean stop, after `ended_at` is written. Tested. |
+| 7 (Minor) | `partialEnding` isn't a safe cut point for lines over 1 MiB. | **Simplified:** such lines are discarded whole and replaced by a fixed marker. |
+
+**Convergence.** Rule 2 (upgrade classification) has now had a finding in four rounds, and Rule 1 in every round. Round 8's fixes replace each patched mechanism with one that removes the case rather than adds to it: the wire's own `headers` event, a write that never stops partway, per-request recovery evidence, and discarding over-long lines. If round 9 still finds new cases in the same rules, the loop is reported to Mitch as not converging.
+
+### Impact check of the round 8 fixes
+
+- **Endless write wait.** Readers: the launcher's pipe reader, the relay and deployment logging all read continuously. The VM relay's stall handling doesn't depend on guest write timing.
+- **`headers` signal.** Only the live route has a WebSocket handler. The 403 refusal goes through the reply before any handshake, so it keeps its status.
+- **Abstract `code`.** Every class gets a code; the 32 classes are listed in task 1's migration, and `startupFailureCode` reads its own mapping, not `code`.
+- **Retention at stop.** It runs after children are drained (`tooling/dev.cjs:689–715`), so no file of the stopping run is still open.

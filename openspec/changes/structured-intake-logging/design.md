@@ -64,13 +64,14 @@ Rule 1 has three parts.
 | Session capability | When the worker mints it, and when the tool server parses a `Bearer` header, before its lookup (`agents/tools/server.ts:257`) |
 | Provider keys | When the model-catalogue and credential code read them |
 | The apply runner's credentials | When the runner's private JSON config is parsed (`review/runner-config.ts:34–63, 114–139`: three database URLs and an inventory credential), and when the apply child receives its IPC input, before it opens its database (`execution/worker-main.ts:28–36`) |
+| Development worker credentials | When the dev state file is loaded (`dev/state.ts:123–139`): its media, processing and scheduler URLs, with each URL's password registered on its own, before the media and processing workers open them (`dev/media-main.ts:9–15`, `dev/processing-main.ts:9–28`) |
 | Generated or mounted database passwords | When generated or read, before the statement that uses them: the agent-writer password (`dev/agent-writer.ts:88`) and the deployment API password (`operations/deployment-provision.ts:12`) |
 
 Each migration task searches its directories for credential sources (`rg -n "password|randomBytes|randomUUID\(\)|/run/secrets|readFile.*(token|key|secret)"`) and records every match and its registration point in `notes.md`. A source the search misses, in a form no rule matches, is the rule's residual risk.
 
 **The launcher too.** `pnpm dev` imports the same redactor (as it already imports `src/dev/pg-identity.ts` through tsx). It registers every credential it reads from the env file or passes to a child, and redacts every child line before printing or saving it.
 
-- **Whole lines only.** The launcher's line writer today flushes a partial line once it passes 8,192 characters (`tooling/dev/log-format.cjs:338–357`), which would hand the redactor half a credential. Full error records make long lines ordinary. The writer instead holds a line up to `MAX_CHILD_LINE_BYTES` (1 MiB). A longer line is cut and marked, and the cut keeps no partial credential: the redactor's `partialEnding` rule cuts before the last unbroken token. The rest of the line is discarded through its newline.
+- **Whole lines only.** The launcher's line writer today flushes a partial line once it passes 8,192 characters (`tooling/dev/log-format.cjs:338–357`), which would hand the redactor half a credential. Full error records make long lines ordinary. The writer instead holds a line up to `MAX_CHILD_LINE_BYTES` (1 MiB). A longer line is discarded whole and replaced by one fixed marker, `[dev] line over 1 MiB discarded (N bytes)`, so no cut can split a credential. The server's own records are capped well below this; only raw library output can reach it.
 - **JSON lines as values, fixed text kept.** A line that parses as a JSON object is redacted value by value and reserialized, so it stays valid JSON (redacting serialized text can unescape `\u0001` into a raw control character). Keys and the envelope's fixed values (`event`, `level`, `role`, `time`) are not redacted. A line exactly matching a known interface line (the ready markers and prose the launcher already waits for, from `tooling/dev/profile.cjs` and `dev.cjs`) passes unchanged. Any other line is redacted as text. The same policy applies to the terminal and to saved files. Lines no service controls, such as Hono's raw prints (#631), DBOS output and Node warnings, are therefore redacted for every credential the launcher knows and every credential form, before they reach a saved file.
 
 The redactor's matching engine is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). The raw-output capture keeps its own policy unchanged. Logging gets a separate policy: known values and credential forms only. It does not remove long base64 runs, and after `Bearer` or `Token` it removes the token-shaped run that follows (across escaped separators, per the #534 fix), not the capture policy's fixed 64-character reach. Unknown credentials are recognised by context, not by token shape alone, because a word like `authentication` fits the token alphabet:
@@ -92,14 +93,17 @@ Every request that reaches Fastify's `onRequest` gets a once-only recorder. The 
 - the request's abort;
 - the live route's accepted upgrade.
 
-One classifier decides the record. Upgrade mode is entered by what happens, not by what the route declares: a request carrying `Upgrade: websocket` that `@fastify/websocket` hijacks. The plugin does that on any route and calls its `noHandle` when the route has no WebSocket handler (`@fastify/websocket/index.js:201–222, 254–256`). The MCP tool server hijacks every reply but its requests carry no upgrade, and it answers ordinary HTTP (`agents/tools/server.ts:250–264, 305–319`), so for it the response's `finish`, `error` and `close` stay in charge. Once Fastify hijacks a reply for an upgrade, the response's own `close` no longer decides anything, because `@fastify/websocket` attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
+One classifier decides the record. Upgrade mode uses the plugin's own marker, not a header or a route declaration: `@fastify/websocket` marks a request that arrived through Node's `upgrade` event and exposes it as `request.ws`, and hijacks on that marker (`@fastify/websocket/index.js:112–124, 145–151, 201–207`). That covers any `Upgrade` value (`h2c` too) and any route; the plugin calls `noHandle` when the route has no WebSocket handler (`index.js:216–222, 254–256`). The MCP tool server hijacks every reply but its requests never carry the marker, and it answers ordinary HTTP (`agents/tools/server.ts:250–264, 305–319`), so for it the response's `finish`, `error` and `close` stay in charge. Once Fastify hijacks a reply for an upgrade, the response's own `close` no longer decides anything, because `@fastify/websocket` attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
 
 - `request_completed`, with the response's status;
 - `request_aborted`, when the response closed before finishing;
 - `request_completed` with status 101, for an accepted upgrade;
 - `request_completed` with no status and `upgrade_refused: true`, when a hijacked upgrade's socket closes without being accepted. `ws` writes such a refusal (a malformed key, for example) straight to the socket (`ws/lib/websocket-server.js:546–561`), so neither the response nor the live handler sees it.
 
-For an upgrade, only the live handler's accept signal or the socket's `close` decides: accepted gives 101, and a close without acceptance gives `upgrade_refused`. That covers a malformed handshake and an upgrade to a route with no WebSocket handler alike.
+For an upgrade, the wire decides. The `ws` server emits `headers` just before it writes the 101 (`ws/lib/websocket-server.js:391–396`), and the recorder listens for it:
+
+- `headers` seen, then the socket closes: status 101, plus `closed_by_server: true` when the app closed it with no WebSocket handler (`noHandle`).
+- No `headers` before the socket closes: `upgrade_refused: true` with no status. This covers a malformed key, a non-WebSocket `Upgrade` value, and a 403 written by the app's own refusal (which keeps status 403, because the app's refusal goes through the reply).
 
 Later endings are ignored. Fastify's own request log lines are switched off entirely: every `LogController` method writes nothing, including `serviceUnavailable` (`fastify/lib/log-controller.js:157–165`). The recorder therefore has no competitor.
 
@@ -120,7 +124,7 @@ After each run it checks the invariant at `debug` level: exactly one terminal re
 
 The launcher saves logs under `<state>/dev-logs`. It creates the root (`0700`) if missing, then compares `realpath(root)` with `realpath(repository)`. If the root is the repository or inside it, by any route including a symlinked ancestor of `INTAKE_DEV_STATE`, saving is refused with one warning. `stateDirectory()` resolves only lexically (`dev/pg-identity.ts:48–51`), so the check uses real paths. Run directories are created inside the verified root with `mkdtemp`.
 
-Retention touches only entries that:
+Retention runs twice: at launcher start, and at a clean stop just after the run's `owner` record gets its `ended_at`. It touches only entries that:
 
 - match the run-name pattern;
 - are directories, not symlinks (`lstat`);
@@ -213,7 +217,7 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 
 The leading error and every cause's identity always survive. Every hop that frames lines (the VM relay and the launcher) holds a JSON line whole up to that bound.
 
-**Writing a whole line.** A single `fs.writeSync` to a pipe can write only part of a long line: a Node 24 probe in review round 7 wrote 65,536 of 123,033 bytes with no error. `log.ts` therefore loops until every byte of the line, newline included, is written. On `EAGAIN` it waits briefly (`Atomics.wait`, 5 ms) and retries, up to `MAX_WRITE_WAIT_MS` (2,000 ms) per line. If the line still isn't complete, it ends it with a newline and the next record carries `incomplete_writes`. A record is never interleaved with another, because writes are synchronous and one process writes one line at a time. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
+**Writing a whole line.** A single `fs.writeSync` to a pipe can write only part of a long line: a Node 24 probe in review round 7 wrote 65,536 of 123,033 bytes with no error. `log.ts` therefore loops until every byte of the line, newline included, is written. On `EAGAIN` it waits (`Atomics.wait`, 5 ms) and retries for as long as it takes: once a line has started it is always finished, so no reader ever sees a fragment, and interface markers are always written whole. A reader that stops reading therefore blocks the writing process, just as a blocked terminal does today; that is accepted, since the readers are the launcher, the relay and the deployment's log collector, all of which read continuously. A record is never interleaved with another, because writes are synchronous and one process writes one line at a time. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
 
 Redaction is not this function's job; Rule 1 applies it to the whole line.
 
@@ -232,7 +236,7 @@ Redaction is not this function's job; Rule 1 applies it to the whole line.
 
 **Choice.**
 
-- **One base class.** `src/errors/intake-error.ts` defines `IntakeError extends Error`, with a `code` and optional declared `context` fields (such as `batch_id` and `lot_id`). Every error class in `intake-server/src` extends it; there are 32 today, each `extends Error`. Each keeps its constructor, so its throwers and `instanceof` checks are unchanged. A test fails on any `extends Error` left in `src`.
+- **One base class.** `src/errors/intake-error.ts` defines `IntakeError extends Error`, with a `code` and optional declared `context` fields (such as `batch_id` and `lot_id`). Every error class in `intake-server/src` extends it; there are 32 today, each `extends Error`. `code` is an abstract property, so TypeScript refuses a subclass that doesn't declare one. A class that has none today gets a stable code named after it (`ProjectionAborted` gets `projection_aborted`, and its `reason` becomes a context field). Each keeps its constructor, so its throwers and `instanceof` checks are unchanged. A test fails on any `extends Error` left in `src`, and a test throws one real instance of each class and checks the logged `code`.
 - **Wrap where no caller still decides on the raw error.** A module wraps a foreign error (library, database, runtime) in its own `IntakeError` subclass, with `{ cause }`, where the error crosses its boundary. The new error names what the module was doing. A caller up the chain may decide on the raw code, as `session-runner.ts:1476–1486` does for the `55P03` from `requireTurnOwned`'s `FOR SHARE NOWAIT` (`agents/session/slots.ts:274–287`). There the callee throws a typed error instead (such as `SlotLockBusy`, with the raw error as its cause), and the caller checks that type. Before wrapping in a function, each task searches that function's callers for raw-code and foreign-type checks and records the result. Today's raw-code decisions include:
   - `ENOENT` in `media/blob-store.ts`, `media/*-main.ts`, `media/local-launcher.ts` and `dev/pg-identity.ts:59`;
   - `ESRCH` in `agents/child.ts:302`;
@@ -312,7 +316,12 @@ The tool-call catch keeps `session_tool_failed` and gains the error record.
 
 ### Absorbed failures: a failure-run helper and a catch audit
 
-**Choice.** `failureRun(log, { failed, recovered })` writes the `failed` event once when a run of failures starts and `recovered` once when it ends. Its state is one in-memory boolean per loop, as `processing/match/sweep.ts` hand-codes today. `succeeded()` is called only on evidence that the failed kind of work has now succeeded, never on an idle pass. Match's sweep resolves every second even when failed requests are waiting out their backoff (`processing/match/settle.ts:716–745, 777–800`). Its settle step therefore reports how many settlements it attempted, and the sweep calls `succeeded()` only after a pass that attempted at least one and failed none.
+**Choice.** `failureRun(log, { failed, recovered })` writes the `failed` event once when a run of failures starts and `recovered` once when it ends. Its state is one in-memory boolean per loop, as `processing/match/sweep.ts` hand-codes today. `succeeded()` is called only on evidence that the failed kind of work has now succeeded, never on an idle pass. Match's sweep resolves every second even when failed requests are waiting out their backoff (`processing/match/settle.ts:716–745, 777–800`). So the sweep keeps two runs, one per kind of work:
+
+- **Scan** (`match_scan_failed` / `match_scan_recovered`): the drift scan and pending-list query. Any later pass where both succeed recovers it, even with an empty queue.
+- **Settle** (`match_settle_failed` / `match_settle_recovered`): it remembers the IDs of the requests whose settlement failed. It recovers once every one of them has left that set by settling successfully or by being superseded. The recovery record counts each.
+
+Another request settling while a failed one waits out its backoff is not recovery.
 
 Every place in `intake-server/src` that catches a failure is classified. That covers `.catch(` handlers, `settled()` escapes, language `catch` blocks and `'error'` listeners. Each is one of:
 

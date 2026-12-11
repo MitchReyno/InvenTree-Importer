@@ -140,7 +140,7 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 - **GIVEN** an upgrade the app refuses with 403, an upgrade the WebSocket library refuses for a malformed key, an upgrade to an ordinary route with no WebSocket handler, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
 - **WHEN** each ends
-- **THEN** the 403 has `request_completed` with status 403, the library's refusal and the unhandled upgrade each have `request_completed` with `upgrade_refused: true` and no status, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
+- **THEN** the 403 has `request_completed` with status 403, the library's refusal has `request_completed` with `upgrade_refused: true` and no status, the unhandled upgrade has status 101 with `closed_by_server: true`, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
 
 #### Scenario: Refused while draining
 
@@ -192,15 +192,15 @@ A process that absorbs a failure in its own work and carries on, by retrying, sk
 
 #### Scenario: A retry loop
 
-- **GIVEN** the Match sweep's search fails three passes in a row with a connection error, then succeeds
+- **GIVEN** the Match sweep's drift scan fails three passes in a row with a connection error, then succeeds
 - **WHEN** the passes run
-- **THEN** one `match_sweep_failed` `warn` record carries the error record, and one `match_sweep_recovered` `info` record follows the success
+- **THEN** one `match_scan_failed` `warn` record carries the error record, and one `match_scan_recovered` `info` record follows the success
 
-#### Scenario: Idle passes are not recovery
+#### Scenario: Other work settling is not recovery
 
-- **GIVEN** a failed Match search waiting out its backoff while the sweep's passes resolve with nothing to settle
-- **WHEN** the retry later fails again, then succeeds
-- **THEN** no `match_sweep_recovered` is written until the successful retry, and no second `match_sweep_failed` is written for the failed retry
+- **GIVEN** a Match request whose settlement failed and is waiting out its backoff
+- **WHEN** idle passes run and another request settles, then the failed request's retry fails, then it settles
+- **THEN** one `match_settle_failed` is written, no `match_settle_recovered` appears until the failed request settles, and none is written twice
 
 #### Scenario: A release write fails during a VM turn
 
