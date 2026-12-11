@@ -1611,3 +1611,114 @@ test('the leak check finds no line before its slicer lets it run', async () => {
     String.prototype.indexOf = indexOf
   }
 })
+
+test('padding escaped more than once past the reach of Bearer does not end its span', async () => {
+  const rec = recorder({ secrets: [] })
+  const tokens = ['V', 'W', 'X', 'Y', 'Z'].map((letter) => letter.repeat(30))
+  const quotedTwice = JSON.stringify(
+    JSON.stringify(`Authorization: Bearer${'\t'.repeat(40)}${tokens[0]}, kept`),
+  )
+  line(rec, toolResult(quotedTwice))
+  err(rec, `Bearer${'\\\\t'.repeat(40)}${tokens[1]} kept\n`)
+  // The reach counts unescaped characters, so the padding must outrun 64 of them.
+  err(rec, `Bearer${'\\\\\\\\n'.repeat(70)}${tokens[2]} kept\n`)
+  err(rec, `Bearer${'\\\\u0009'.repeat(70)}${tokens[3]} kept\n`)
+  err(rec, `Bearer ${'\\\\u001b[0m'.repeat(10)}${tokens[4]} kept\n`)
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  const text = record.stdout.text + record.stderr.text
+  for (const letter of ['V', 'W', 'X', 'Y', 'Z']) {
+    assert.ok(!text.includes(letter.repeat(8)), letter)
+  }
+  assert.ok(record.stdout.text.includes('kept'))
+  assert.equal(record.stderr.text.match(/kept/g)?.length, 4)
+})
+
+test('a unicode-escaped control sequence quoted again keeps its final letter', async () => {
+  const token = 'H'.repeat(30)
+  // `ESC [ 6 n` written as `\uXXXX` escapes, then quoted: undoing the unicode first leaves `\n`,
+  // which reads as an escaped newline unless the quoting is undone in its own order.
+  const sequence = JSON.stringify('\\u001b\\u005b\\u0036\\u006e').slice(1, -1)
+  const text = `prefix Bearer${' '.repeat(65)}${sequence}${token} diagnostic tail`
+  for (const route of ['stdout', 'stderr', 'early stderr'] as const) {
+    const rec = recorder({ secrets: [] })
+    if (route === 'stdout') {
+      line(rec, toolResult(text))
+    } else if (route === 'stderr') {
+      err(rec, `${text}\n`)
+    } else {
+      // The early end cuts only the last token, so the bearer token must go on its own.
+      err(rec, text)
+      rec.endedEarly()
+    }
+    const record = (await finish(rec)) as RawOutputCaptureDto
+    assert.ok(!(record.stdout.text + record.stderr.text).includes('H'.repeat(8)), route)
+    assert.ok((record.stdout.text + record.stderr.text).includes('diagnostic'), route)
+  }
+})
+
+test('a control sequence ending in a backslash does not end a Bearer span', async () => {
+  // Read as quoting, the final `\` pairs with the token's first letter and cuts the sequence short.
+  const token = 'tJ'.repeat(15)
+  for (const sequence of ['\u001b[0\\', JSON.stringify('\u001b[0\\').slice(1, -1)]) {
+    const text = `prefix Bearer${' '.repeat(65)}${sequence}${token} diagnostic tail`
+    for (const route of ['stdout', 'stderr', 'early stderr'] as const) {
+      const rec = recorder({ secrets: [] })
+      if (route === 'stdout') {
+        line(rec, toolResult(text))
+      } else if (route === 'stderr') {
+        err(rec, `${text}\n`)
+      } else {
+        err(rec, text)
+        rec.endedEarly()
+      }
+      const record = (await finish(rec)) as RawOutputCaptureDto
+      const kept = record.stdout.text + record.stderr.text
+      assert.ok(!kept.includes('tJtJtJtJ'), `${route}, ${JSON.stringify(sequence)}`)
+      assert.ok(kept.includes('diagnostic'), `${route}, ${JSON.stringify(sequence)}`)
+    }
+  }
+})
+
+test('a token that reads as an escape after a backslash-final sequence is redacted whole', async () => {
+  const csi = '\u001b[0\\'
+  const token = 'u00e9DemoOpaqueValue876541'
+  const variants = {
+    raw: `${csi}${token}`,
+    'quoted once': JSON.stringify(`${csi}${token}`).slice(1, -1),
+    // Padding quoted twice before a sequence and token quoted not at all.
+    'mixed depth': `\\\\t${csi}${token}`,
+  }
+  for (const [name, tailText] of Object.entries(variants)) {
+    const text = `prefix Bearer${' '.repeat(65)}${tailText}, diagnostic tail`
+    for (const route of ['stdout', 'stderr', 'early stderr'] as const) {
+      const rec = recorder({ secrets: [] })
+      if (route === 'stdout') {
+        line(rec, toolResult(text))
+      } else if (route === 'stderr') {
+        err(rec, `${text}\n`)
+      } else {
+        err(rec, text)
+        rec.endedEarly()
+      }
+      const record = (await finish(rec)) as RawOutputCaptureDto
+      const kept = record.stdout.text + record.stderr.text
+      assert.ok(!kept.includes('Opaque'), `${route}, ${name}`)
+      assert.ok(kept.includes('diagnostic'), `${route}, ${name}`)
+    }
+  }
+})
+
+test('a colour code escaped as unicode and quoted again does not end a Bearer span', async () => {
+  const rec = recorder({ secrets: [] })
+  const token = 'G'.repeat(30)
+  // `\u001b[0m` quoted once more: undoing the unicode escapes first leaves a backslash
+  // before both the escape character and its bracket.
+  const colour = JSON.stringify('\\u001b\\u005b0m').slice(1, -1)
+  const text = `prefix Bearer${' '.repeat(65)}${colour}${token}, kept`
+  line(rec, toolResult(text))
+  err(rec, `${text}\n`)
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!(record.stdout.text + record.stderr.text).includes('G'.repeat(8)))
+  assert.ok(record.stdout.text.includes('kept'))
+  assert.ok(record.stderr.text.includes('kept'))
+})

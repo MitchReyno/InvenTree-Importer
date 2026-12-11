@@ -13,7 +13,9 @@ import {
 } from './raw-output-frames.ts'
 import {
   decodedFully,
+  decodedWithStarts,
   Redactor,
+  startOf,
   tooDeeplyEscaped,
   type KnownSecret,
 } from './raw-output-redaction.ts'
@@ -775,28 +777,30 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   private stderrText() {
-    // Decoded first, so the cut and redaction read the one form the record keeps.
+    // Decoded first, so the cut reads the one form the record keeps.
     const raw = Buffer.concat(this.stderr).toString('utf8')
-    const decoded = decodedFully(raw)
-    if (decoded === undefined) {
+    const kept = decodedWithStarts(raw)
+    if (kept === undefined) {
       this.incomplete = true
       return { text: tooDeeplyEscaped(raw), omitted: utf8Bytes(raw) }
     }
-    let text = decoded
     // Charged once for the suffix scan and once for redaction, before either runs.
-    if (!this.budget.charge(Math.min(2 * utf8Bytes(text), STEP_MAX_BYTES))) {
+    if (!this.budget.charge(Math.min(2 * utf8Bytes(kept.text), STEP_MAX_BYTES))) {
       this.incomplete = true
-      return { text: '', omitted: utf8Bytes(text) }
+      return { text: '', omitted: utf8Bytes(kept.text) }
     }
+    // The cut falls between kept characters, so the raw text before it decodes to the kept text
+    // before it; redaction is given that raw text, as written.
+    let written = raw
     let cut = ''
     if (this.early) {
-      const start = this.redactor.cutStart(text)
-      if (start < text.length) {
-        cut = `[raw-output: cut: ${utf8Bytes(text.slice(start))} bytes]`
-        text = text.slice(0, start)
+      const start = this.redactor.cutStart(raw, kept)
+      if (start < kept.text.length) {
+        cut = `[raw-output: cut: ${utf8Bytes(kept.text.slice(start))} bytes]`
+        written = raw.slice(0, startOf(kept, start))
       }
     }
-    const redacted = this.redactor.redact(text) + cut
+    const redacted = this.redactor.redact(written) + cut
     const total = utf8Bytes(redacted)
     if (total <= RAW_OUTPUT_LIMITS.stderrBytes) {
       return { text: redacted, omitted: 0 }
