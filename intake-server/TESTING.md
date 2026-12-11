@@ -8,7 +8,7 @@ Commands run from the repository root with the pinned Node and pnpm versions and
 
 A test's path is `tests/<kind>/<tier>/<area>/<name>.test.ts`. The kind says how much is real ([root guide](../TESTING.md#kinds-of-test)); the tier says which runner configuration the file needs; the area is the top-level `src` directory the test covers, such as `agents`, `capture` or `media`. For example, `tests/unit/local/agents/` holds fast unit tests of agent code, and `tests/functional/pg/capture/` holds Capture tests that drive the HTTP app against PostgreSQL.
 
-A test is functional when the test file itself sends a request to one of the server's own entry points, or starts one: the HTTP app, the session-tool server, the credential process or a `src` `main` program. Otherwise it is integration, even when a support fixture starts the app to seed data, and even when it starts another package's program, such as the decoder. A request to a stub or a fake, such as the InvenTree fake, does not count.
+A test is functional when the test file itself sends a request to one of the server's own entry points, or starts one, directly or by calling production code that starts it, such as `startApply`: the HTTP app, the session-tool server, the credential process or a `src` `main` program. Otherwise it is integration, even when a support fixture starts the app to seed data, and even when it starts another package's program, such as the decoder. A request to a stub or a fake, such as the InvenTree fake, does not count.
 
 | Tier | Script | What it holds |
 | --- | --- | --- |

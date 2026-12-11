@@ -80,7 +80,7 @@ None yet.
   - **Rejected:** none.
   - **Pre-review impact check:**
     - The comment phase: readers are `post-restore` (accepts bare and `repaired`, refuses `provisioned`), `provision` and `check` (refuse or report bare, finalize `repaired`), and restore, which writes only the bare form on a fresh destination. A database never restored has no comment and is unaffected. `COMMENT ON DATABASE` is transactional, so a refused `provision` leaves the `repaired` form. Searched `grep -n 'comment' design.md tasks.md specs/*/spec.md`: the restore record paragraph, the post-restore checks, task 6 and the `operations-backup-restore` delta; the delta's bare form is what restore writes and is unchanged.
-    - `access_login_cannot_login` applies to managed entries only, so hand-managed logins, the wrappers' hand-managed entries and the `intake_api` creation path are unaffected. Searched `grep -rn NOLOGIN intake-server/tests intake-server/src/dev scripts`: apart from the marker, only `tests/integration/pg/execution/executor.test.ts:564` creates a NOLOGIN role, through the `grantExecutor` wrapper; task 7 now has it created with LOGIN when it moves to sets.
+    - `access_login_cannot_login` applies to managed entries only, so hand-managed logins, the wrappers' hand-managed entries and the `intake_api` creation path are unaffected. Searched `grep -rn NOLOGIN intake-server/tests intake-server/src/dev scripts`: apart from the marker, only `tests/functional/pg/execution/executor.test.ts:564` creates a NOLOGIN role, through the `grantExecutor` wrapper; task 7 now has it created with LOGIN when it moves to sets.
     - `check` gaining the hand-managed checks makes it exit nonzero in more cases, each one `provision` would refuse.
 
 ## Open items

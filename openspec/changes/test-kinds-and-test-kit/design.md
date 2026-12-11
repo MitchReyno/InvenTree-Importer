@@ -525,6 +525,11 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.
 - **End-to-end stack startup in CI is unproven.** Journey 1 proves it first.
+- **Deferred limit: no elapsed-time gate on the `node:test` packages' `test:unit` yet.**
+  - PR-B enforces their per-file unit budget, as summed case time, but no CI step times a whole `test:unit` run. Import or startup cost spread across files is therefore unchecked for the intake server, contracts and media decoder.
+  - CI runs `test`, not `test:unit`, so the gate needs a separate timed run of `test:unit` in each package's job. That is out of proportion for a pull request that moves files and changes no test's speed.
+  - Deferring it adds no new gap: these packages had no elapsed gate before.
+  - Task 3 builds it beside the frontend's enforced budgets (3.5).
 - **Deferred limit: the screenshot proofs stay outside CI.**
   - Their baseline stays gitignored, which the proposal lists as a problem.
   - Fixing it means Playwright screenshot assertions in a required job, which depends on Mitch's decision to make `e2e` required.

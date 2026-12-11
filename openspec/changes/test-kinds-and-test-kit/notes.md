@@ -918,3 +918,16 @@ No finding in the merge resolution, the classification or the test inventory. Th
 3. `media-decoder/TESTING.md` called an empty `integration` directory populated. It now separates what the package holds from where a new test would go.
 
 Sibling search: `git grep` for the old tier directories in active files found one more, `explicit-agent-turn-state/proposal.md`, now naming the new layout. The rest are this change's own description of the old layout and a completed task. The `contracts` guide had the same mistake as finding 3, naming empty `unit` and `policy` directories as populated, and is fixed the same way. Every kind and tier the intake guide names holds tests.
+
+### PR-B round 7 (2026-12-11, GPT-6.2 Sol, reviewed `c2481c5d`)
+
+1. **`executor.test.ts` was integration**, though it calls `startApply`, which forks `src/execution/worker-main.ts` (blocking).
+   - The rule script matched only a literal `main.ts`, so it now also counts production functions that start one of the package's `main` programs. A search of `src` for `fork`, `spawn` and `execFile` of a `main` found four:
+     - `startApply`;
+     - `reserveLocalDecoder`, through `electOwner`;
+     - `startCredentialProcess`, already counted;
+     - `launchDecoder`, which starts the decoder package's program and so does not count.
+   - Rerun over every file, the script moved `executor.test.ts` and `decoder-admission.test.ts` to functional in their tiers. `intake-server/TESTING.md`'s rule now says that starting an entry point through production code counts.
+2. **Low: the design's elapsed-time gate on the `node:test` packages' `test:unit` runs is unbuilt.** This is a limit of the plan, not a defect in merged code. It is deferred under the design's "Risks and open decisions", owned by new task 3.5 and listed in the PR body.
+
+Impact check: both moves keep their depth. Two `provision-grants-once` docs that named `executor.test.ts` were rewritten. The placement check passes, and the tier map still holds 164 PG, process and serial files.

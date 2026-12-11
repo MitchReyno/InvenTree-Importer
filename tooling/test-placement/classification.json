@@ -428,7 +428,7 @@
   },
   {
     "from": "intake-server/tests/decoder-admission.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "media"
   },
@@ -878,7 +878,7 @@
   },
   {
     "from": "intake-server/tests/pg/executor.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "execution"
   },

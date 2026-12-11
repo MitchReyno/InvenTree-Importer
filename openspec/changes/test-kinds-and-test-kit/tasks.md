@@ -213,6 +213,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The feature files listed in the design renamed `*.feature.test.tsx`.
   - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. The source-only part of `ProcessingProof` is split out as policy. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
   - The temporary `unit-dom` and `feature` lists removed.
+  - The elapsed-time gate on each `node:test` package's `test:unit` run, deferred from PR-B (3.5).
 
 - Prerequisites: task 1.
 
@@ -238,9 +239,11 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 3.4 Rerun the guard's controls through the real frontend Vitest projects. Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
 
-- [ ] 3.5 Independent exact-head review; fix and re-review until clean.
+- [ ] 3.5 Add the elapsed-time gate on each `node:test` package's `test:unit` run that the design's speed budgets describe, deferred from PR-B: time a separate run in each package's CI job and fail it over the gate.
 
-- [ ] 3.6 CI green; merge.
+- [ ] 3.6 Independent exact-head review; fix and re-review until clean.
+
+- [ ] 3.7 CI green; merge.
 
 ## 4. Test-kit core and run profiles
 

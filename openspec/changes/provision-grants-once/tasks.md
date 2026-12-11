@@ -265,7 +265,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - Fixtures: `tests/support/processing.ts`, `manual.ts`, `manual-process.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`, and `tests/qualification/media-load.ts`.
   - Tests that call `grant*` directly (listed in the design's [fixtures](design.md#test-fixtures-use-production-kinds) section and found with `grep -rn "grant[A-Z]" tests`): drop the hand-written `grantMedia`/`grantManual` patches the widened API kind now covers, and move deliberate narrow roles onto sets.
   - `scripts/dev-services.cjs` requests `foundation` for `intake_dev_app` as `intake_dev_migrator`. `scripts/capture-setup.cjs` requests `foundation` and `capture` on its transaction client. Neither gains a wider kind.
-  - `tests/integration/pg/execution/executor.test.ts:564` creates its apply role NOLOGIN; when it moves to sets it creates it with LOGIN, since managed entries refuse `access_login_cannot_login`.
+  - `tests/functional/pg/execution/executor.test.ts:564` creates its apply role NOLOGIN; when it moves to sets it creates it with LOGIN, since managed entries refuse `access_login_cannot_login`.
   - Remove every `*/grants.ts` wrapper. Replace the snapshot comparison with the matrix-versus-catalogue and effective-access tests from task 2, keeping the classification test.
 - Prerequisites: tasks 4-6 merged.
 - Acceptance: the design's fixture and cost rows, and the two scripts' rows.
