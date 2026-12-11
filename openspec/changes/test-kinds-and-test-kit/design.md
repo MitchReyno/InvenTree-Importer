@@ -42,7 +42,7 @@ Repository facts the design relies on:
 
 A test's **kind** says how much of the system it makes real. Its **environment** says what it needs to run. The two are separate, because today's directories conflate them.
 
-| Kind | What is real | What may be faked | Typical size | Example today |
+| Kind | What is real | What may be faked | Typical size | Example before the move |
 | --- | --- | --- | --- | --- |
 | Unit | One module or function, in memory; may read fixture files | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
 | Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of ms | `components/ui/Dialog.test.tsx` |

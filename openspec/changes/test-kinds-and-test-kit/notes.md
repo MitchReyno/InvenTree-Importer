@@ -931,3 +931,19 @@ Sibling search: `git grep` for the old tier directories in active files found on
 2. **Low: the design's elapsed-time gate on the `node:test` packages' `test:unit` runs is unbuilt.** This is a limit of the plan, not a defect in merged code. It is deferred under the design's "Risks and open decisions", owned by new task 3.5 and listed in the PR body.
 
 Impact check: both moves keep their depth. Two `provision-grants-once` docs that named `executor.test.ts` were rewritten. The placement check passes, and the tier map still holds 164 PG, process and serial files.
+
+### PR-B round 8 (2026-12-11, GPT-6.2 Sol, reviewed `569dbe53`)
+
+1. **`agents.test.ts` and `held-capacity.test.ts` reach the app through `capture.edit`**, a helper on the fixture's return value that posts to the batch-edit route (blocking under the written rule). Both are now `functional/pg/agents/`.
+2. **`shared-vm-credential-command.test.ts` and `shared-vm-provider-status.test.ts` start the credential process's production listeners and send them requests** (blocking under the written rule). Both are now `functional/local/agents/`.
+3. **The design's kinds table labelled its examples as current** (blocking). The column is now "Example before the move", which is what it shows.
+
+**Decision: the integration/functional boundary within a tier is no longer blocking.** Rounds 1 to 8 found a new case of it every round. Each fix was right, and each round read the rule more broadly: helpers on a fixture's return value, then production listeners started inside a test. Three things make the class non-blocking under the tooling bar:
+
+- The two kinds differ only in their directory. Within a tier they share the same runner, script and CI job. The guard and the enforced budget act only on `unit` and `policy`, and no file has moved into or out of those.
+- No file has changed tier in any round. Every PG and process multiset is compared against the base.
+- The design already lists classification errors as an expected risk.
+
+From round 9, a test the reviewer would place in the other of these two kinds within its tier is Low. After the merge, the findings go into one Low known issue for a classification audit, with the list. Anything that moves a file between tiers, into or out of `unit` or `policy`, or breaks a written rule's runtime effect stays blocking.
+
+Impact check: the four moves keep their depth. The placement check passes. None of the four is in `allow.json`.

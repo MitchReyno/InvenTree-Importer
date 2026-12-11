@@ -698,7 +698,7 @@
   },
   {
     "from": "intake-server/tests/pg/agents.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -914,7 +914,7 @@
   },
   {
     "from": "intake-server/tests/pg/held-capacity.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1886,7 +1886,7 @@
   },
   {
     "from": "intake-server/tests/shared-vm-credential-command.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "agents"
   },
@@ -1952,7 +1952,7 @@
   },
   {
     "from": "intake-server/tests/shared-vm-provider-status.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "agents"
   },
