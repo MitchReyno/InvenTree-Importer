@@ -18,7 +18,8 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
     processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
-    processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
+    processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor,
+    agent_vm_drain_fence,agent_session_parked,agent_session_drain_turn TO ${role};
     -- A group's inbox appends lock its lineage row, which FOR UPDATE needs an UPDATE privilege
     -- for; the row itself is immutable. A lot's part in a group ends without its attempt ending.
     GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
@@ -45,6 +46,8 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- Ungrouping withdraws a group's pending instruction items from stage sessions.
       GRANT INSERT ON agent_session_inbox_withdrawal TO ${role};
       GRANT INSERT, DELETE ON agent_batch_pause TO ${role};
+      -- A drain start's API sets the fence; nothing clears it.
+      GRANT INSERT ON agent_vm_drain_fence TO ${role};
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,
         web_public_pages,web_prefer_datasheets,receipts_pruned_through,research_lots_per_session,
@@ -91,7 +94,13 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- Each provider's model list as this worker reads it.
       GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};
       -- Raw output records: stored and swept by key and age, their text never read back.
-      GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};`,
+      GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};
+      -- The drain: a drain start sets the fence, the first switched start stamps it, and the claim,
+      -- settlement and parking pass park a /3 attempt, and a claim under the fence withholds its
+      -- turn's inbox. None is ever deleted.
+      GRANT INSERT, UPDATE(completed_at) ON agent_vm_drain_fence TO ${role};
+      GRANT INSERT ON agent_session_parked TO ${role};
+      GRANT INSERT ON agent_session_drain_turn TO ${role};`,
     )
   }
   await pool.query(`GRANT SELECT ON processing_profile,processing_input,processing_job,processing_attempt,
@@ -160,7 +169,8 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
       processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
-      processing_proposal_match,processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
+      processing_proposal_match,processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor,
+      agent_vm_drain_fence,agent_session_parked,agent_session_drain_turn TO ${role};
     -- The lot-group claim seals a group, its lineage and memberships; a lot leaves a group by its
     -- membership, and a requeued lot waits unclaimed again.
     GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};

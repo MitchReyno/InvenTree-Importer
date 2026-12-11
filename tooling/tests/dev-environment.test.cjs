@@ -48,6 +48,7 @@ test('the switches load from the file, and retired names still load so the launc
     INTAKE_VM_RUNNER_IMAGE: 'bench-intake-runner:personal-test',
     INTAKE_VM_KEEP_RUNNING: 'false',
     INTAKE_VM_MANAGED: 'true',
+    INTAKE_VM_AGENT_DRAIN: 'true',
     INTAKE_TARGET_PROFILE: 'local-inventree',
     INTAKE_PROCESSING_PROFILE: 'native-agent/2',
     INTAKE_PERSONAL_MANAGEMENT: '1',
@@ -227,4 +228,15 @@ test('standalone API child receives runtime settings but no setup/provider or un
     assert.equal(child[key], undefined, key)
   }
   assert.equal(inherited.OPENAI_API_KEY, 'synthetic-provider-never-runtime')
+})
+
+test('dev:intake passes the drain setting to its API child', () => {
+  const env = apiEnvironment({ INTAKE_VM_AGENT_DRAIN: 'true', PATH: '/controlled/bin' })
+  const child = JSON.parse(
+    execFileSync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.env))'], {
+      env,
+      encoding: 'utf8',
+    }),
+  )
+  assert.equal(child.INTAKE_VM_AGENT_DRAIN, 'true')
 })

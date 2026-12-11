@@ -21,12 +21,15 @@ const { launch, stop, stopInOrder, startupGroup, failureCode } = require('./dev/
 const { developmentEnvironment } = require('./dev/environment.cjs')
 const {
   agentChildEnvironment,
+  apiChildEnvironment,
   apiTargetEnv,
   applyRunnerConfigPath,
   startsApplyRunner,
   developmentNeedsDocker,
   startSupervision,
   supervisedEnv,
+  recoverOnlyEnv,
+  withoutDrain,
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
@@ -200,7 +203,9 @@ async function main() {
     throw new Error('pinned_node_24_required')
   }
   const reapAgents = process.argv.includes('--reap-agents')
-  const settings = await developmentEnvironment(repository)
+  const loaded = await developmentEnvironment(repository)
+  // Dropped before the settings are resolved, so its checks can't refuse the recover-only launch.
+  const settings = reapAgents ? withoutDrain(loaded) : loaded
   // The same state directory rule as the database identity; it holds the default VM pairing.
   const { stateDirectory: developmentStateDirectory } = await import(
     pathToFileURL(join(intake, 'src/dev/pg-identity.ts')).href
@@ -457,7 +462,7 @@ async function main() {
         applicationArgs(worker.entry),
         {
           cwd: intake,
-          env: supervisedEnv(env, scope, { ...agentEnv, INTAKE_AGENT_RECOVER_ONLY: '1' }),
+          env: recoverOnlyEnv(env, scope, agentEnv),
         },
         () => false,
       )
@@ -514,17 +519,15 @@ async function main() {
       await child(
         'api',
         'src/main.ts',
-        {
-          INTAKE_ORIGIN: publicOrigin,
-          INTAKE_DEV_LISTEN_PORT: String(apiPort),
-          INTAKE_DATABASE_URL: state.apiUrl,
-          ...targetEnv,
-          INTAKE_PROCESSING_PROFILE: profile,
-          // Lets the connection status name the owned test target.
-          INTAKE_TARGET_PROFILE: target.kind,
-          INTAKE_SECRETS_DIR: secretsDir,
-          ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
-        },
+        apiChildEnvironment({
+          resolved,
+          publicOrigin,
+          apiPort,
+          state,
+          targetEnv,
+          targetKind: target.kind,
+          secretsDir,
+        }),
         (text) => text.includes('"web_ready"'),
       ).ready()
       if (startsApplyRunner(state, resolved.readOnly)) {

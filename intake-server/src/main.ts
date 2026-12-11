@@ -15,7 +15,9 @@ import { compatibleSchema } from './operations/compatibility.ts'
 import { readHistoryId } from './operations/history-identity.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.ts'
-import { catalogueCreationSwitch, devConfig, processingConfig } from './config.ts'
+import { catalogueCreationSwitch, cutoverPhase, devConfig, processingConfig } from './config.ts'
+import { VM_AGENT_DRAIN_ENABLED } from './agents/drain-build.ts'
+import { enterDrain, refuseFenceWithoutDrain, requireDrainComplete } from './agents/vm-drain.ts'
 import { webAccess } from './processing/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -109,6 +111,12 @@ function startupFailureCode(error: unknown) {
     'secret_file_invalid',
     'invalid_secrets_directory',
     'secret_store_in_use',
+    'vm_agent_drain_disabled',
+    'invalid_vm_agent_drain',
+    'unsupported_vm_agent_drain',
+    'vm_agent_drain_database_required',
+    'vm_agent_drain_incomplete',
+    'vm_agent_drain_fence_unsupported',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message
@@ -175,6 +183,19 @@ async function main(log: EventLog) {
 
   let server: ReturnType<typeof createServer> | undefined
   try {
+    // Before anything is opened: the drain setting on a build without the drain refuses.
+    const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
+    if (phase && !db) {
+      throw new Error('vm_agent_drain_database_required')
+    }
+    // Read-only refusals before either store is opened or claimed: a build without the drain
+    // must leave an actor whose fence is set exactly as it found it.
+    if (db && !(await compatibleSchema(db.pool))) {
+      throw new Error('database_version_quarantined')
+    }
+    if (db) {
+      await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
+    }
     // A saved replacement other users could reach refuses startup, with or without a database.
     const readOrigin = process.env.INTAKE_READ_ORIGIN
     // Opened component by component, nothing followed unchecked; every later step uses its path.
@@ -184,8 +205,11 @@ async function main(log: EventLog) {
     releaseStore = await claimStore(secretsDir)
     const saved = await loadSavedCredential(secretsDir, readTargetBinding(config, readOrigin))
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
-    if (db && !(await compatibleSchema(db.pool))) {
-      throw new Error('database_version_quarantined')
+    // Before any route: a drain start fences the actor, a switched start admits only after it.
+    if (db && phase === 'drain') {
+      await enterDrain(db.pool, config.actorId, 'api')
+    } else if (db && phase === 'switched') {
+      await requireDrainComplete(db.pool, config.actorId)
     }
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined
