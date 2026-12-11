@@ -1784,3 +1784,37 @@ Five blocking findings and one Low, under the capped bar. All six are in the PR'
 - **The `processingJob` default `can_cancel`.** Callers, found by searching for `processingJob(`: the contracts tests, and `ProcessingSessionRows`, which builds its jobs by hand. All pass.
 - **The `processingSnapshot` subject check.** Every caller passes a read that holds the job's lot, or passes no jobs.
 - **`captureSnapshot`'s note time.** Its readers are the useBatchRecords and BatchReload fixtures, which use the default time, and the parity test. All pass.
+
+### PR-E round 7 (2026-12-12, GPT-6.2 Sol, reviewed `3282d4aeb`)
+
+Four blocking findings and one Low; all are fixed here. Two of the four repeat round 6's classes, so I changed the design instead of patching single cases:
+
+- **Processing step consistency (#3, #4).** Rounds 6 and 7 each found a field the step's post-`change` check left out. The rule they share: a Processing read is what the server builds from the Capture read in the same transaction. One function, `processingProblem(read, capture)`, now works the read out again, and both `processingSnapshot` and every step that takes a Capture read run it. It checks:
+  - the batch, revision and cursor;
+  - each job's subject;
+  - that nothing can be cancelled on an archived batch.
+
+  The step adds checks that need the previous read:
+  - a newly queued job needs an event;
+  - the Capture revision cannot fall, or rise without an event.
+
+  Removing each check failed its test.
+- **The fake's end-of-test guarantee (#1).** Rounds 6 and 7 each found a refused reply that escaped the check. The rule: every request is accounted for when the test finishes. The fake now tracks every request from `fetch` until its reply is checked. One still in flight fails the check unless the test calls `abandon()`. A request the app aborts rejects with the signal's reason, as a browser does, and leaves the set. Removing the in-flight count, or the abort race, failed their tests.
+- **#2, update-required.** `updateRequired()` builds the server's own refusal (`refuseOutdatedClient`, `markUpdateRequired`): 409, `update_required`, `refresh`, the mark `1`, on a write. The fake refuses a checked reply that pairs the mark and the code any other way. Four cases cover it, and removing the check failed all four.
+- **Low, the #522 fixture.** It now sets `can_cancel`: false on the failed attempt, true on the running one.
+
+### PR-E adversarial pass before round 8
+
+- **A test that leaves a live poll running at the end.** No current caller of `fakeIntake` exists outside its own tests. Task 7's migrations must resolve or `abandon()` such requests, and the failure names the request.
+- **A request aborted before `fetch` is called.** `throwIfAborted` rejects at once, and nothing is added to the in-flight set.
+- **Abort after the reply.** The race has already settled, so the listener is harmless.
+- **`processingProblem` on a read with `paused` or `pipeline`.** Neither is checked; both come from other tables.
+- **A Processing step with no `capture`.** It still gets the new-job event rule. A test that never serves Capture keeps working.
+- **`updateRequired()` on a Processing POST.** It passes, as `processing/routes.ts` marks those too.
+
+### PR-E impact check before round 8
+
+- **`processingProblem` is new and exported.** Its readers are `processingSnapshot`, `nextProcessing` and the builder test.
+- **`nextProcessing` callers** (from a search for `nextProcessing(`): the contracts tests and `ProcessingSessionRows`'s `startedFresh`. The latter adds no job and takes no Capture read. Both pass.
+- **The fake's `fetch` wrapper and `check`.** The only consumer is `fake-intake.test.ts`, with 32 passing.
+- **`fail(...)` callers.** Unchanged.

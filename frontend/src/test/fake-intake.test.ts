@@ -1,4 +1,4 @@
-import { HISTORY_HEADER } from '@invimport/contracts'
+import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
 import {
   bootstrapReply,
@@ -7,10 +7,11 @@ import {
   TEST_IDS,
 } from '@invimport/contracts/testing'
 import { expect, test, vi } from 'vitest'
-import { fail, fakeIntake, networkFailure, raw } from './fake-intake'
+import { fail, fakeIntake, networkFailure, raw, updateRequired } from './fake-intake'
 
 const origin = 'http://intake.test'
 const csrf = 'c'.repeat(64)
+const EDIT = `${origin}/api/v1/batches/${TEST_IDS.batch}/edits`
 
 test('a routed read reaches the real client, with its path parameters recorded', async () => {
   const intake = fakeIntake()
@@ -186,21 +187,90 @@ test('a handler sees the headers the client sent', async () => {
   expect(sent).toEqual(['h-1'])
 })
 
-test('a checked error carries the headers given, but never replaces the server history', async () => {
-  const intake = fakeIntake({ check: 'manual' })
-  intake.on('GET /api/v1/batches/{id}', () =>
-    fail(409, 'update_required', 'none', 'Reload.', { 'x-intake-update-required': '1' }),
-  )
-  intake.on('GET /api/v1/batches', () =>
-    fail(409, 'update_required', 'none', 'Reload.', { [HISTORY_HEADER]: 'other' }),
-  )
+const editBody = {
+  method: 'POST',
+  body: JSON.stringify({ expected_revision: '1', change: { kind: 'settings', title: 'Renamed' } }),
+}
 
-  const refused = await intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`)
-  expect(refused.headers.get('x-intake-update-required')).toBe('1')
+test('an update-required refusal goes out as the server sends it, and never replaces its history', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () => updateRequired())
+
+  const refused = await intake.fetch(EDIT, editBody)
+  expect(refused.status).toBe(409)
+  expect(refused.headers.get(UPDATE_REQUIRED_HEADER)).toBe('1')
   expect(refused.headers.get(HISTORY_HEADER)).toBe(TEST_IDS.history)
+  await expect(refused.json()).resolves.toMatchObject({
+    code: 'update_required',
+    recovery: 'refresh',
+  })
   intake.check()
-  await intake.fetch(`${origin}/api/v1/batches`).catch(() => undefined)
+
+  intake.on('POST /api/v1/batches/{id}/edits', () =>
+    fail(409, 'update_required', 'refresh', 'Reload.', { [HISTORY_HEADER]: 'other' }),
+  )
+  await intake.fetch(EDIT, editBody).catch(() => undefined)
   expect(() => intake.check()).toThrow(/invalid reply: .*header x-intake-history/)
+})
+
+test.each([
+  [
+    'a mark on another refusal',
+    'POST',
+    () => fail(500, 'access_denied', 'none', 'No.', { [UPDATE_REQUIRED_HEADER]: '1' }),
+  ],
+  ['the refusal without its mark', 'POST', () => fail(409, 'update_required', 'refresh')],
+  [
+    'the refusal with the wrong recovery',
+    'POST',
+    () => fail(409, 'update_required', 'none', 'Reload.', { [UPDATE_REQUIRED_HEADER]: '1' }),
+  ],
+  ['the refusal on a read', 'GET', () => updateRequired()],
+] as const)(
+  'an update-required reply the server would not send fails the check: %s',
+  async (_, method, reply) => {
+    const intake = fakeIntake({ check: 'manual' })
+    if (method === 'GET') {
+      intake.on('GET /api/v1/batches/{id}', reply)
+      await intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`).catch(() => undefined)
+    } else {
+      intake.on('POST /api/v1/batches/{id}/edits', reply)
+      await intake.fetch(EDIT, editBody).catch(() => undefined)
+    }
+    expect(() => intake.check()).toThrow(/update_required needs updateRequired\(\) on a write/)
+  },
+)
+
+test('a request still in flight fails the check unless the test abandons it', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+
+  let answer: (value: never) => void = () => undefined
+
+  intake.on('GET /api/v1/batches/{id}', () => new Promise((resolve) => (answer = resolve)))
+
+  const first = intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`).catch(() => undefined)
+  await vi.waitFor(() => expect(intake.requests).toHaveLength(1))
+  expect(() => intake.check()).toThrow(/still in flight: #1 GET \/api\/v1\/batches\//)
+  intake.abandon()
+  intake.check()
+
+  // A reply checked after the check had passed would otherwise go unseen.
+  answer(undefined as never)
+  await first
+  expect(() => intake.check()).toThrow(/handler returned undefined/)
+})
+
+test('a request the app aborts rejects as a browser fetch does, and is no longer in flight', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () => new Promise(() => undefined))
+  const controller = new AbortController()
+
+  const pending = intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`, {
+    signal: controller.signal,
+  })
+  controller.abort()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  intake.check()
 })
 
 test('a checked reply goes out under the success status its route declares, and no other', async () => {

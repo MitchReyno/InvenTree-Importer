@@ -44,16 +44,44 @@ export function processingSnapshot(
     cursor: capture.cursor,
     ...overrides,
   })
-  checkSubjects(read.jobs, capture)
+  refuseImpossible(read, capture)
   return read
 }
 
-/** A job with a subject works on one of the batch's lots or Parts (`processing_job.subject_id`). */
-function checkSubjects(jobs: ProcessingJobDto[], capture: CaptureSnapshotDto) {
+/**
+ * Why `read` is not the Processing read the server builds from `capture`, or undefined. The server
+ * reads both in one transaction (`processingSnapshot`, `processing/read.ts`): the batch, revision and
+ * cursor are Capture's, a job's subject is one of its lots or Parts, and nothing on an archived batch
+ * can be cancelled (`canCancelProcessingAttempt`, `processing/state.ts`).
+ */
+export function processingProblem(
+  read: ProcessingSnapshotDto,
+  capture: CaptureSnapshotDto,
+): string | undefined {
+  if (
+    read.batch_id !== capture.id ||
+    read.capture_revision !== capture.revision ||
+    read.cursor.stream_id !== capture.cursor.stream_id ||
+    read.cursor.sequence !== capture.cursor.sequence
+  ) {
+    return "batch, revision and cursor are not the Capture read's"
+  }
   const subjects = new Set([...capture.lots, ...capture.parts].map((subject) => subject.id))
-  const stranger = jobs.find((job) => job.subject_id !== null && !subjects.has(job.subject_id))
+  const stranger = read.jobs.find((job) => job.subject_id !== null && !subjects.has(job.subject_id))
   if (stranger) {
-    throw new Error(`ProcessingSnapshot refuses the built value: job ${stranger.id} subject`)
+    return `job ${stranger.id} subject is not in the batch`
+  }
+  const cancellable = read.jobs.find((job) => job.can_cancel)
+  if (capture.archived && cancellable) {
+    return `job ${cancellable.id} can be cancelled on an archived batch`
+  }
+  return undefined
+}
+
+function refuseImpossible(read: ProcessingSnapshotDto, capture: CaptureSnapshotDto) {
+  const problem = processingProblem(read, capture)
+  if (problem) {
+    throw new Error(`ProcessingSnapshot refuses the built value: ${problem}`)
   }
 }
 
@@ -71,7 +99,7 @@ export interface ProcessingStep {
   /**
    * The Capture read after the same step, when it edits Capture too: an answer applies its Capture
    * edit and publishes `processing_changed` in one transaction (`processing/answers.ts`). Its cursor
-   * must be the step's, and the Processing read takes its revision.
+   * must be the step's, its revision cannot fall, and the read must pass `processingProblem` with it.
    */
   capture?: CaptureSnapshotDto
 }
@@ -97,7 +125,9 @@ export function nextProcessing(
     step.capture &&
     (step.capture.id !== before.batch_id ||
       step.capture.cursor.stream_id !== cursor.stream_id ||
-      step.capture.cursor.sequence !== cursor.sequence)
+      step.capture.cursor.sequence !== cursor.sequence ||
+      BigInt(step.capture.revision) < BigInt(before.capture_revision) ||
+      (step.events === 0 && step.capture.revision !== before.capture_revision))
   ) {
     throw new Error('processing_step_capture: the Capture read is not this batch after this step')
   }
@@ -122,9 +152,14 @@ export function nextProcessing(
       'processing_step_owns_revisions: set job revisions and the cursor through the step',
     )
   }
+  // Queueing a job publishes `processing_changed` (`processing/commands.ts`).
+  const queued = after.jobs.find((job) => !steppedJobs.has(job.id))
+  if (queued && step.events === 0) {
+    throw new Error(`processing_step_events: job ${queued.id} was queued without an event`)
+  }
   const read = checked('ProcessingSnapshot', after)
   if (step.capture) {
-    checkSubjects(read.jobs, step.capture)
+    refuseImpossible(read, step.capture)
   }
   return read
 }

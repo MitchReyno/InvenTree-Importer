@@ -78,6 +78,8 @@ function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): P
     input_sha256: 'a'.repeat(64),
     attempt_number: '3',
     qualification: 'native_unverified',
+    // A failed attempt cannot be cancelled (`canCancelProcessingAttempt`, `processing/state.ts`).
+    can_cancel: false,
     session_state: 'failed',
     earlier_sessions: 2,
     start_fresh,
@@ -688,6 +690,7 @@ function startedFresh(attemptId: string): ProcessingSnapshotDto {
       earlier_sessions: 3,
       state: 'running' as const,
       session_state: 'running' as const,
+      can_cancel: true,
       start_fresh: { allowed: false, reason: 'session_not_replaceable' as const },
     })),
   }))

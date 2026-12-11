@@ -17,6 +17,7 @@ import {
   nextCapture,
   nextProcessing,
   processingJob,
+  processingProblem,
   processingSnapshot,
   sessionAttempt,
   successStatus,
@@ -244,6 +245,49 @@ test('a Processing step that edits Capture takes the Capture read after the same
         capture_revision: lots.revision,
       })),
     /processing_step_owns_revisions/,
+  )
+})
+
+test('a Processing step refuses a queue with no event, a Capture read that rewinds, and cancellation once archived', () => {
+  const lots = twoLots()
+  const empty = processingSnapshot(lots)
+  // An unchanged read with no events is the valid control.
+  assert.doesNotThrow(() => nextProcessing(empty, { events: 0 }))
+  assert.throws(
+    () => nextProcessing(empty, { events: 0 }, (read) => ({ ...read, jobs: [processingJob()] })),
+    /processing_step_events: job .* queued without an event/,
+  )
+
+  const processing = processingSnapshot(lots, { jobs: [processingJob()] })
+  // Right batch and cursor, but a revision older than the read it follows.
+  const rewound = { ...nextCapture(lots, { events: 1 }), revision: '1' }
+  assert.throws(
+    () => nextProcessing(processing, { events: 1, capture: rewound }),
+    /processing_step_capture/,
+  )
+  // A revision that rose with no event; the Capture builder refuses to make one, so it is built by hand.
+  const risen = { ...lots, revision: String(BigInt(lots.revision) + 1n) }
+  assert.throws(
+    () => nextProcessing(processing, { events: 0, capture: risen }),
+    /processing_step_capture/,
+  )
+  const archived = nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
+    ...read,
+    archived: true,
+  }))
+  assert.throws(
+    () => nextProcessing(processing, { events: 1, capture: archived }),
+    /can be cancelled on an archived batch/,
+  )
+  assert.doesNotThrow(() =>
+    nextProcessing(processing, { events: 1, capture: archived }, (read) => ({
+      ...read,
+      jobs: read.jobs.map((job) => ({ ...job, can_cancel: false })),
+    })),
+  )
+  assert.equal(
+    processingProblem(processingSnapshot(lots), archived),
+    "batch, revision and cursor are not the Capture read's",
   )
 })
 

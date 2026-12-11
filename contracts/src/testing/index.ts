@@ -13,6 +13,7 @@ export {
 export {
   nextProcessing,
   processingJob,
+  processingProblem,
   processingSnapshot,
   type ProcessingStep,
 } from './processing.ts'

@@ -1,4 +1,9 @@
-import { HISTORY_HEADER, validationIssues, type BootstrapDto } from '@invimport/contracts'
+import {
+  HISTORY_HEADER,
+  UPDATE_REQUIRED_HEADER,
+  validationIssues,
+  type BootstrapDto,
+} from '@invimport/contracts'
 import {
   bootstrapProblem,
   bootstrapReply,
@@ -65,6 +70,41 @@ export function fail(
     raw: false,
     headers,
   }
+}
+
+/**
+ * The server's refusal of a write from an outdated client: 409 `update_required`, recovery
+ * `refresh`, marked with `x-intake-update-required` (`refuseOutdatedClient` and
+ * `markUpdateRequired`, `intake-server/src/api/client-level.ts`).
+ */
+export function updateRequired(): Reply {
+  return fail(
+    409,
+    'update_required',
+    'refresh',
+    'This page is out of date. Reload it before saving changes.',
+    { [UPDATE_REQUIRED_HEADER]: '1' },
+  )
+}
+
+/**
+ * Why a checked reply's update-required mark is one the server would not send, or undefined. The
+ * server marks every `update_required` refusal, and only those, which only writes can get.
+ */
+function updateRequiredProblem(method: string, reply: Reply, extra: Record<string, string>) {
+  const mark = Object.entries(extra).find(([name]) => name.toLowerCase() === UPDATE_REQUIRED_HEADER)
+  const body = reply.body as { code?: string; recovery?: string } | undefined
+  const refused = body?.code === 'update_required'
+  if (!mark && !refused) {
+    return undefined
+  }
+  const shaped =
+    mark?.[1] === '1' &&
+    refused &&
+    reply.status === 409 &&
+    body?.recovery === 'refresh' &&
+    !['GET', 'HEAD'].includes(method)
+  return shaped ? undefined : 'update_required needs updateRequired() on a write'
 }
 
 /**
@@ -198,7 +238,15 @@ export interface FakeIntake {
   readonly requests: readonly FakeRequest[]
   /** Each raw reply sent, as `METHOD template status`. */
   readonly raws: readonly string[]
-  /** Throws, listing every problem and raw reply, when a request went unrouted or broke a contract. */
+  /**
+   * Accepts every request now in flight as one the test leaves unanswered on purpose, such as a
+   * reconnect still waiting when the test ends; the check stops counting them.
+   */
+  abandon(): void
+  /**
+   * Throws, listing every problem and raw reply, when a request went unrouted, broke a contract or
+   * is still in flight and not abandoned.
+   */
   check(): void
 }
 
@@ -223,6 +271,9 @@ export function fakeIntake(
   const requests: FakeRequest[] = []
   const raws: string[] = []
   const problems: string[] = []
+  const inFlight = new Set<string>()
+  const abandoned = new Set<string>()
+  let sent = 0
 
   const routeOf = (method: string, path: string) =>
     routes.find((each) => each.method === method && each.pattern.test(path))
@@ -310,7 +361,7 @@ export function fakeIntake(
       .map((issue) => `${issue.path || '/'} (${issue.rule})`)
       .join(', ')
 
-  const fakeFetch: typeof fetch = async (input, init) => {
+  const serve = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     // The server that receives the request answers it, whatever happens after this point.
     const { history } = generation
     const url = new URL(input instanceof Request ? input.url : String(input))
@@ -355,6 +406,10 @@ export function fakeIntake(
     const owned = Object.keys(extra).find((name) => OWNED_HEADERS.has(name.toLowerCase()))
     if (owned) {
       refuse(`header ${owned} is the server's own`)
+    }
+    const marked = reply.raw ? undefined : updateRequiredProblem(method, reply, extra)
+    if (marked) {
+      refuse(marked)
     }
 
     if (reply.raw) {
@@ -401,6 +456,24 @@ export function fakeIntake(
     })
   }
 
+  // A request counts as in flight from `fetch` until its reply is checked, or until the app aborts
+  // it, which rejects as a browser's fetch does.
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    signal?.throwIfAborted()
+    const url = input instanceof Request ? input.url : String(input)
+    const key = `#${++sent} ${(init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()} ${new URL(url).pathname}`
+    inFlight.add(key)
+    const aborted = new Promise<never>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+    try {
+      return await Promise.race([serve(input, init), aborted])
+    } finally {
+      inFlight.delete(key)
+    }
+  }
+
   const intake: FakeIntake = {
     fetch: fakeFetch,
     on(route, handler) {
@@ -422,10 +495,15 @@ export function fakeIntake(
     },
     requests,
     raws,
+    abandon() {
+      inFlight.forEach((key) => abandoned.add(key))
+    },
     check() {
-      if (problems.length > 0) {
+      const open = [...inFlight].filter((key) => !abandoned.has(key))
+      const all = [...problems, ...open.map((key) => `still in flight: ${key}`)]
+      if (all.length > 0) {
         const listed = raws.length > 0 ? `\nraw replies: ${raws.join('; ')}` : ''
-        throw new Error(`fake intake problems:\n${problems.join('\n')}${listed}`)
+        throw new Error(`fake intake problems:\n${all.join('\n')}${listed}`)
       }
     },
   }
