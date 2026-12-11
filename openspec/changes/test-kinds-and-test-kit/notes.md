@@ -1097,3 +1097,14 @@ Round 3's fixes are text only, in `TESTING.md`, the design and another change's 
 - the formatting test's repair is history now.
 
 Tasks 3.1 to 3.5 are ticked. From round 5, drift in text PR-C did not write or edit is non-blocking.
+
+### PR-C round 5 (2026-12-11, GPT-6.2 Sol, reviewed `6addcb1f`)
+
+Four blocking doc findings and one non-blocking, all fixed here:
+1. The design's CI section treated static-only selection as workflow-wide. It is per package group, and the section now says when the intake server's policy tests run once, twice or not at all.
+2. `TESTING.md`'s timing note now leaves out the deep contract file, which only `test:deep` runs.
+3. The design's adverse-wire example said the test delays `Response.clone()`. It defers the first clone's `.json()` read, and the design now says so, because task 7 must keep that race.
+4. The design and task 3 grouped `masthead-motion` with the `renderHook` tests. It builds a root with `document` instead.
+5. (Non-blocking) Task 1's count of DOM files and the design's "runs nowhere in CI today" for `test:formatting` were stale history, and are corrected.
+
+The loop is not converging on doc wording: rounds 2 to 5 each found new, accurate, small doc drift, and no code or CI fault since round 2. Round 6 is the last. Any doc finding it makes is fixed without another round when the fix is a wording change checked against the code. Only a code, test or CI finding, or a doc error that would make a reader do something wrong in a planned task or ordinary use, gets another round.

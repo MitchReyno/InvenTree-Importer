@@ -149,7 +149,7 @@ Tests stay colocated, because the frontend guidelines and existing structure put
 
 - **The kind follows behaviour, not the file extension.**
   - A unit test of a hook or a DOM helper that needs a document but renders no component is `*.dom.test.ts`: still a unit test, run in jsdom.
-  - The 10 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`, `masthead-motion.test.ts`) are among them: they use `renderHook` and `document`, even where they run `index.html`'s inline script. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes. `theme` and `masthead-motion` each have one such case.
+  - The 10 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`, `masthead-motion.test.ts`) are among them: `theme` and `masthead-style` use `renderHook` and `document`, even where they run `index.html`'s inline script, and `masthead-motion` passes a `document.createElement` root to its controller. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes. `theme` and `masthead-motion` each have one such case.
   - Before task 3 renamed them, task 1 listed them explicitly in `unit-dom` and excluded them from `unit`. The feature files got the same treatment: until task 3 added the suffix, task 1 listed them explicitly in `feature` and excluded them from `component`, so `unit-dom` and `feature` had files in PR-A. `policy` was declared empty until task 3 added its first files.
   - Each per-project timing step first checks collection. A project declared empty is skipped with a note; a project that unexpectedly collects nothing fails the step.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
@@ -318,7 +318,7 @@ The frontend's fake server stays at the injection seam:
 
 - **`frontend/src/test/fake-intake.ts`** is a fake transport, a function with the same shape as `fetch`. It routes requests by method and path and validates every request body and reply with the contracts validators. It fails the test on any unrouted request.
 - **The no-database phase** answers with the real bootstrap and health replies and 404 for routes the server does not register, as `intake-server/src/main.ts` does (#456).
-- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.feature.test.tsx` ("a superseded malformed bootstrap landing after a newer generation does not latch update-required") returns HTTP 200 with an invalid history UUID and delays one `Response.clone()`. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
+- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.feature.test.tsx` ("a superseded malformed bootstrap landing after a newer generation does not latch update-required") returns HTTP 200 with an invalid history UUID, and defers the `.json()` read of the first clone (the app's own inspection) while the client's decoder reads a second, untouched clone. On the fake transport, task 7 keeps that race with a `raw(...)` reply. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
 - **App-level tests** install it in place of `globalThis.fetch`; component tests pass it to `ApiClientsProvider` clients.
 
 **Parity vectors** replace hand-copied server rules:
@@ -450,9 +450,9 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
 
 - **Typecheck is not duplicated, and stays as it is.**
   - The Test jobs typecheck when they run.
-  - `lint.yml`'s `typecheck` job runs only for static-only changes, where the Test jobs are skipped (`lint.yml:74–105`).
+  - `lint.yml`'s `typecheck` job runs for a package group whose change is static only, where that group's Test job is skipped (`lint.yml:74–105`). Selection is per group: one change can select the Frontend Test job and the Intake typecheck at once.
   - Together they typecheck every selected change once. The change keeps both.
-- **Policy tests:** the source-audit step in that `typecheck` job replaces its three-file list with `pnpm --filter @invimport/intake-server test:policy`. The Test jobs run policy tests as part of `test`. From PR-C, the Intake job's timing step runs the intake server's local unit and policy files a second time, through `test:unit`, to time them for its elapsed gate. Policy tests still run on every selected change: once in a static-only change, twice in the Intake job.
+- **Policy tests:** the source-audit step in that `typecheck` job replaces its three-file list with `pnpm --filter @invimport/intake-server test:policy`. The Test jobs run policy tests as part of `test`. From PR-C, the Intake job's timing step runs the intake server's local unit and policy files a second time, through `test:unit`, to time them for its elapsed gate. So the intake server's policy tests run once when the Intake group's change is static only, twice when the Intake Test job runs, and not at all when the Intake group is not selected.
 - **Formatting test repair.** `tooling/tests/formatting.test.mjs` builds a disposable fixture. Before PR-A, the fixture copied `eslint.config.mjs` without its `tooling/eslint/typed-rules.mjs` import or the TypeScript project inputs the typed rules need, so the test failed and ran nowhere in CI. PR-A repaired the fixture, which now copies those inputs, and added its CI step in `Lint / Formatting`.
 - **Tooling tests:** `test:tooling` runs `tooling/tests/*.test.{cjs,mjs}` by glob, and replaces the hand-kept `test:dev` list in the Intake job's "development supervisor policies" step.
   - Tests that need a tool installed later in that job are excluded from the glob by an explicit list in the script, and keep their own steps. Tests that CI already runs in their own step are excluded the same way, so nothing runs twice. Today the list is:
@@ -461,7 +461,7 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
     - `readability` and `unused-code` (lint job);
     - `known-issues` (Changed paths).
   - A tooling test checks that every file in `tooling/tests/` is run by exactly one of `test:tooling` or a listed script.
-  - This puts `test:formatting`, which runs nowhere in CI today, into CI.
+  - This put `test:formatting`, which had run nowhere in CI, into CI in PR-A.
   - `test:dev` and the other named scripts stay as local aliases.
 - **Path selection.** `ci_paths.py` gains rules, each with cases in its unit tests (`.github/scripts/test_*.py`), and the rules feed the reusable workflows' inputs as the existing ones do:
   - `test-kit/` selects every TypeScript test job;

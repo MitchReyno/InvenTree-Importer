@@ -80,7 +80,7 @@ Verification rows are numbered in the order of the design's verification table.
     - `tooling/test-budgets/report.cjs` and an empty `allow.json`;
     - CI writes JUnit for the fast intake, contracts and media-decoder tiers and Vitest JSON for the frontend, and the report prints to the job summary.
   - Frontend:
-    - the exclusive inline Vitest projects from the design, with the 9 DOM-using `*.test.ts` files listed explicitly in `unit-dom` until task 3 renames them;
+    - the exclusive inline Vitest projects from the design, with the 10 DOM-using `*.test.ts` files listed explicitly in `unit-dom` until task 3 renames them;
     - Restoration for every project, with the three leaking files fixed. PR-A delivered it as the custom runner `frontend/scripts/vitest-runner.mjs` rather than the `restoreMocks`, `unstubGlobals` and `unstubEnvs` options.
   - Scripts and CI:
     - `test:policy` in each package and at the root; the static-only source-audit step uses it instead of its three-file list;
@@ -211,7 +211,7 @@ Verification rows are numbered in the order of the design's verification table.
 - Scope and approach:
   - The 10 DOM-using `*.test.ts` files reviewed one by one: each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
   - The feature files listed in the design renamed `*.feature.test.tsx`.
-  - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. `ProcessingProof` moves whole to `*.dom.test.ts`: both of its cases drive `window.history`, so it has no source-only part to split. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
+  - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. `ProcessingProof` moves whole to `*.dom.test.ts`: both of its cases drive `window.history`, so it has no source-only part to split. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` or build a root with `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
   - The temporary `unit-dom` and `feature` lists removed.
   - The elapsed-time gate on each `node:test` package's `test:unit` run, deferred from PR-B (3.5).
 
