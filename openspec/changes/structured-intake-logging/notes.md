@@ -439,3 +439,19 @@ Found while fixing 4: the `sk-` key shape matched inside words (`disk-0123…`).
 - Settle outcome: the sweep's `leave` takes `settled` or `superseded` as before.
 
 Rerun after the fixes: the seven fast files (101 passed), the operations secret-scan test with the restart, and four sweep tests against the test server, all passed.
+
+### Adversarial pass on the round 1 fixes (done by hand, while round 2 ran)
+
+Mitch asked that this pass is always done by the author, not a subagent; both earlier passes were. Tried against each fix:
+
+- **Credential check answers:** a `content-type: application/json` answer whose body is not JSON. Found: `JSON.parse`'s message quotes the start of the body (`"<html>bad "...`), so body text reached `credential_probe_failed`, against round 1's "no body text is logged". The parse failure is now `ProbeAnswerUnusable('probe_answer_not_json', {status})` without the parser's error. The test adds this answer and checks no `<html>` reaches the record; it fails with the parser's error kept. The catalogue is not affected: `strictJson` throws a fixed `invalid_json` before parsing.
+- **Redactor on the original text:** a span can end on a backslash and leave half an escape in the redacted string. The logger serialises the string again, so the record stays valid JSON. The URL-password pattern on JSON-escaped text refuses `"` and matches nothing; the unescaped view finds it.
+- **Escaped forms:** four layers grow a value with many backslashes about sixteenfold; registered values are short credentials.
+- **`web_ready`:** `writeMarker` writes the same fd with `writeWhole`, as `writeResult` did; `webAccess` returns only `available` or `unavailable`.
+- **Renderer gate:** every server envelope carries `role`; a line from a child that is not ours keeps its legacy rendering.
+- **Settle outcome:** an `unavailable` settlement leaves the pending set too, so counting it as settled is right; only `discarded` is superseded.
+- **Restart in the operations test:** the web process restarts on the same port after `stopWeb` waits for exit.
+
+### Review bar change (decision by Mitch)
+
+From review round 3 on, edge-case redaction findings are non-blocking: each is filed as a `known-issue` GitHub issue with a priority, not fixed in the loop. Only a token or key reaching a log line on an ordinary path, as written in a common error, still blocks. Round 2 was already running under the earlier bar, so its redaction edge cases are sorted the same way when it returns.

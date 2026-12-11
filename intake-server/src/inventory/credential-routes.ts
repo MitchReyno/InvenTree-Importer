@@ -113,7 +113,13 @@ async function requirePartList(response: Response) {
     })
   }
   const bytes = await readBoundedBody(response.body, MAX_CHECK_BODY_BYTES, CHECK_BODY_DEADLINE_MS)
-  const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  let body: unknown
+  try {
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    // The parser's message quotes the start of the body, so it is not kept as the cause.
+    throw new ProbeAnswerUnusable('probe_answer_not_json', { context: { status: 200 } })
+  }
   const results = Array.isArray(body) ? body : (body as { results?: unknown } | null)?.results
   if (!Array.isArray(results) || !results.every(isPart)) {
     throw new ProbeAnswerUnusable('probe_answer_not_part_list', {

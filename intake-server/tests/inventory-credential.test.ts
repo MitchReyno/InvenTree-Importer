@@ -748,6 +748,15 @@ test('an unusable check answer logs why, by status or shape, and still answers 5
       { status: 502, json: false, body: true },
     ],
     [
+      'labelled JSON but not JSON',
+      () =>
+        new Response('<html>not a list</html>', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      { status: 200 },
+    ],
+    [
       'JSON of the wrong shape',
       () =>
         new Response('{"detail":"not a list"}', {
@@ -770,6 +779,7 @@ test('an unusable check answer logs why, by status or shape, and still answers 5
     assert.equal(failed.length, 1, label)
     assert.deepEqual((failed[0]!.error as ErrorRecord).context, context, label)
     assert.equal(JSON.stringify(failed[0]).includes('not a list'), false, label)
+    assert.equal(JSON.stringify(failed[0]).includes('<html>'), false, label)
   }
 })
 
