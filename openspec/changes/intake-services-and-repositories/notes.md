@@ -297,3 +297,5 @@ These two fixes change wording only and were not reviewed by a further round.
 ### Strict services decision record (2026-12-11, GPT-6.2 Sol, reviewed `11670550`)
 
 Three blocking findings, all fixed: the design still called the rule Mitch's to confirm and kept the read-only alternative open (design and Task 1); the fragment rule said its imports were the only cross-module repository imports, leaving out the shared `db` repositories; and the owner PR gate allowed only carry-overs in a migrated owner's files, though the design also keeps joined writes there under legacy entries until the written table's owner moves. The last was already in the merged plan.
+
+A second round on `ce30cc62` found one blocking finding: the gate's first clause still tied joined writes to the consumer's PR. It now uses the design's wording, joined reads by the consumer's PR and joined writes by the written table owner's PR.
