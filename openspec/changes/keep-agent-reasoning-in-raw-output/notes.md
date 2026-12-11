@@ -113,3 +113,11 @@ Five blocking findings and two non-blocking ones:
 **Convergence, again.** Round 6 found fixture-premise and wording slips again (1, 2, 4, 5), despite the matrix. Raised with Mitch before round 7.
 
 **Bar narrowed (Mitch, 2026-12-11).** From round 7, a plan finding blocks only when it is a design, scope or safety problem: the plan would ship a secret, credential or unbounded record on an ordinary path, lose a turn's outcome, break an older guest, coordinator or stored row, or leave a task unable to deliver its requirement by any reasonable test. A fixture that may not force its outcome, or a sentence slightly broader or narrower than the code, is non-blocking: it goes on the delivery PR's checklist (tasks 1.8 and 2.8), where each RED test must fail first, which catches a weak fixture.
+
+### Round 7 (2026-12-11, gpt-6.2-sol on 9d1e0e6e, narrowed bar)
+
+No blocking findings. Three non-blocking items:
+
+1. (High) Task 1.2's example supplied `runNative`, which bypasses the tool worker. Fixed in the plan: task 1.2 now runs a real worker with `toolWorkerListening` and `isolatedToolTurnAt`.
+2. (Medium, PR-A checklist) `jsonStringBytes` counts the two enclosing quotes; the contract limits are on the escaped payload. Make the subtraction explicit and test an older guest's exact 64 KiB NUL stderr through trailer receipt and the stored-row read.
+3. (Medium, PR-A checklist) The trailer receiver checks the deadline before validation but not after it, so a record whose check ends just past the cutoff can be kept. Add a controlled-clock case and either check again after validation or narrow the spec wording.

@@ -526,7 +526,7 @@ The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drag
 Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
 
 - Change: `keep-agent-reasoning-in-raw-output`
-- Status: Proposed — plan being written.
+- Status: Planned — PR-A (budgets) next.
 - Size: M — mostly deleting the reasoning search while keeping secret redaction as it is, plus one stored-bytes measure shared by the recorder, the contract and storage, in two PRs.
 - Prerequisites: BI-029 (`capture-agent-raw-output`, merged with retention on in #704, satisfied).
 - OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/keep-agent-reasoning-in-raw-output/)
