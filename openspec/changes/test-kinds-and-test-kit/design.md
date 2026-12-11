@@ -317,7 +317,7 @@ The frontend's fake server stays at the injection seam:
 
 - **`frontend/src/test/fake-intake.ts`** is a fake transport, a function with the same shape as `fetch`. It routes requests by method and path and validates every request body and reply with the contracts validators. It fails the test on any unrouted request.
 - **The no-database phase** answers with the real bootstrap and health replies and 404 for routes the server does not register, as `intake-server/src/main.ts` does (#456).
-- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.feature.test.tsx:3026–3047` returns HTTP 200 with an invalid history UUID and delays one `Response.clone()`. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
+- **Adverse wire cases.** Validation is on by default. A test that deliberately sends a reply the contract forbids, to exercise the app's own validation, uses a narrowly scoped `raw(...)` reply on one route. For example, `App.feature.test.tsx` ("a superseded malformed bootstrap landing after a newer generation does not latch update-required") returns HTTP 200 with an invalid history UUID and delays one `Response.clone()`. Such a test asserts that the malformed body reached the real client boundary, and the fake lists every raw reply in its failure output.
 - **App-level tests** install it in place of `globalThis.fetch`; component tests pass it to `ApiClientsProvider` clients.
 
 **Parity vectors** replace hand-copied server rules:
@@ -377,7 +377,7 @@ For `App.feature.test.tsx` specifically:
     - the draft survives;
     - the Capture read after adoption is a fresh read;
     - the live socket in use was opened after adoption.
-  - **Clean cold boot** (`App.feature.test.tsx:3225–3308`). This is the normal configured no-database path:
+  - **Clean cold boot** (`App.feature.test.tsx`, "bringing the database online under no-database allows same-history CSRF refresh on restart while keeping writes latched"). This is the normal configured no-database path:
     - The app starts with no database and no Capture. The server still issues a CSRF token for the configured bootstrap, but registers no live route (`api/server.ts:97–104,183–185`, `main.ts:168–182`).
     - The frontend still attempts the live socket from the bootstrap's scope (`App.tsx:423–440`, `LiveUpdates.tsx:42–65`), so the fake refuses that upgrade, as the server does.
     - The database then comes online and the app adopts it automatically.

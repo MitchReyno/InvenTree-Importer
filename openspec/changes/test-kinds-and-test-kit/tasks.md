@@ -209,9 +209,9 @@ Verification rows are numbered in the order of the design's verification table.
 - Outcome: feature, policy and DOM-unit files carry their suffixes, each file is in exactly one project without the temporary list, and the check and the unit and component budgets are enforced.
 
 - Scope and approach:
-  - The 9 DOM-using `*.test.ts` files reviewed one by one: each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
+  - The 10 DOM-using `*.test.ts` files reviewed one by one: each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
   - The feature files listed in the design renamed `*.feature.test.tsx`.
-  - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. The source-only part of `ProcessingProof` is split out as policy. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
+  - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. `ProcessingProof` moves whole to `*.dom.test.ts`: both of its cases drive `window.history`, so it has no source-only part to split. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
   - The temporary `unit-dom` and `feature` lists removed.
   - The elapsed-time gate on each `node:test` package's `test:unit` run, deferred from PR-B (3.5).
 

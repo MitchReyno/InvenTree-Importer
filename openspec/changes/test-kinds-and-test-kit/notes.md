@@ -1030,3 +1030,11 @@ The "declared empty" mechanism in `vitest-projects.cjs` and the design stays: it
 - Every test passed, but the frontend speed report failed: `RecordsStage.test.tsx` took 16.9 s against the 15.9 s component budget (15.4 s on #652's run). It sits at the line, and task 7 splits it, so it is allowed under #671 with the other three.
 - Elapsed gates are set from this run: twice each measured time, rounded up. The `frontend` unit and unit-dom gates also took #652's run into account, and use the larger time. The `policy` run's 1.4 s is mostly Vitest start-up, so enforced gates get a 10 s floor. The three `test:unit` gates and the frontend `unit`, `unit-dom` and `policy` gates are enforced; `scripts` and the component-and-feature run report only. Replaying this run's reports against the new budgets passes both jobs.
 
+### PR-C round 1 (2026-12-11, GPT-6.2 Sol, reviewed `3bceca44`)
+
+1. **Task 3 still said nine files and a `ProcessingProof` split** (blocking: a false statement in the active plan). It now says ten files, and that `ProcessingProof` moves whole.
+2. **Two design references to `App.feature.test.tsx` kept stale line numbers** (blocking: they pointed at other tests). The numbers were already stale at the base. Both now name their test instead.
+3. **The new policy guard probe writes to a fixed `/tmp` path** (non-blocking, Low). It copies the sibling unit probes' target; under the guard-removal mutation the file would be left behind. Filed as #684 for all the probes.
+
+Impact check: the fixes change only plan text. A search of `design.md`, `tasks.md` and `proposal.md` for `test.tsx:` and `test.ts:` line references to renamed files found no other.
+
