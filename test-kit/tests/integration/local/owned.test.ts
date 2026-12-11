@@ -11,6 +11,7 @@ function sleeper(t: TestContext) {
     detached: true,
     stdio: 'ignore',
   })
+  // TODO(#732): this rejects on a failed spawn too, so teardown reports that error a second time.
   const exited = once(child, 'exit')
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {

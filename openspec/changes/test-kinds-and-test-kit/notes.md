@@ -63,7 +63,7 @@ Known issues left in merged PR-A code, all Low:
 
 Known issues PR-D leaves open. Filed by PR-D:
 
-- #721 (Low) and #722 (Low): defects on `main` that `deep` finds.
+- #721 (Low) and #722 (Medium): defects on `main` that `deep` finds.
 - #723 (Low): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
 - #726 (Low): unowned turns and teardowns outside #425's file list.
 - #727 (Low): a filtered groups-continuation run records how many cases started, not which.
@@ -74,7 +74,7 @@ Known issues PR-D leaves open. Filed by PR-D:
 Earlier issues where PR-D added a new case or symptom:
 
 - #664 (Medium): `deep` found its second case, seed 437.
-- #513 (Medium): `child-differential`'s `failedSpawn` probe under heavy load.
+- #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real ordering under heavy load.
 - #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
 
 PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
