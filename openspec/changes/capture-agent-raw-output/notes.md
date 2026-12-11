@@ -1068,3 +1068,9 @@ PR-F review round 7 (GPT-6.2 Sol, at `3c733f4bf`): one P3, fixed, and one filed.
 
 1. P3, fixed: the guide said the worker opens one connection more than before, which is its maximum but not what it holds. With retention on it holds every pool full from startup: the coordinator role's four plus raw output's one, the writer's four when configured, and the scheduler's four (thirteen, or nine without the writer). The guide now gives those counts and says the startup check doesn't reserve room for the API.
 2. Filed as #688 (Medium): a backup's `SHARE` lock on every table makes a store or sweep that overlaps it fail its lock wait. Store and sweep failures release the connection as broken, so raw output stops until restart. Turns are unaffected, and the guide already says to restart after `raw_output_disabled`. Marked `TODO(#688)` where the connection is released.
+
+PR-F review round 8 (GPT-6.2 Sol, at `ee8bef21f`): two P3, fixed, and one filed.
+
+1. P3: round 4's rewording put an opening line too long for the head among the lines left out, but it goes to the tail and is kept whole when it fits there (the 40 KiB opening-frame regression in `raw-output.test.ts`). The requirement now says a line that doesn't fit the head is offered to the tail. A repeat of round 4's case: I described the head without reading `keep` through to `buildTail`.
+2. P3: the guide sized only `max_connections`. The startup check also counts the database's `CONNECTION LIMIT`, and the server's reserved slots. The guide now names both limits.
+3. Filed as #690 (High by the register's definitions, though visual only): a failed session's page shows two Raw output buttons in debug mode, a PR-D defect. Marked `TODO(#690)` in `SessionPageHeader.tsx`.
