@@ -1,3 +1,4 @@
+import { notParked } from '#/agents/vm-drain.ts'
 import {
   and,
   asc,
@@ -144,6 +145,7 @@ export async function claimSessionSlot(
           eq(agentSessions.sessionState, 'queued'),
           // A cancelled attempt never runs, so it holds no place in the queue.
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
+          notParked(agentSessions.attemptId),
           isNull(agentSlots.slotIndex),
           lead
             ? and(isNull(processingJobs.subjectId), older)

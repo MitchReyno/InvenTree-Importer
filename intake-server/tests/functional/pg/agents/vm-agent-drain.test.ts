@@ -559,14 +559,18 @@ test('the switched start refuses retained /3 work with no fence ever set, and ad
   })
   assert.equal(await turn(queued.attempt, quietTurn), 'finished')
   await fixture.db.pool.query(
-    `INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at,turn,turn_child)
-     VALUES($1,1,$2,now(),2,'host')`,
+    // The turn's claim made the actor's slot rows; one is held again.
+    `UPDATE agent_slot SET attempt_id=$2,claimed_at=now(),turn=2,turn_child='host'
+     WHERE actor_id=$1 AND slot_index=0`,
     [fixture.identity.actor, queued.attempt],
   )
   await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
     message: 'vm_agent_drain_incomplete',
   })
-  await fixture.db.pool.query('DELETE FROM agent_slot WHERE actor_id=$1', [fixture.identity.actor])
+  await fixture.db.pool.query(
+    'UPDATE agent_slot SET attempt_id=NULL,claimed_at=NULL,turn=NULL,turn_child=NULL WHERE actor_id=$1',
+    [fixture.identity.actor],
+  )
   await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
   // No fence was set, so there is nothing to stamp.
   assert.equal(await stampDrainCompleted(fixture.db.pool, fixture.config.actorId), false)

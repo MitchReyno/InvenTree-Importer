@@ -27,7 +27,7 @@ import { parkStrandedAttempts, requireDrainComplete, setDrainFence } from '#/age
  * Seeded event sequences over a draining `shared-vm-agent/3` actor. `VM_DRAIN_SEQUENCE_SEEDS`
  * widens the search and `VM_DRAIN_SEQUENCE_FIRST_SEED` starts it later.
  */
-const SEEDS = Number(process.env.VM_DRAIN_SEQUENCE_SEEDS ?? 4)
+const SEEDS = Number(process.env.VM_DRAIN_SEQUENCE_SEEDS ?? 8)
 const FIRST_SEED = Number(process.env.VM_DRAIN_SEQUENCE_FIRST_SEED ?? 1)
 const STEPS = 30
 const VM3 = 'shared-vm-agent/3'
@@ -54,6 +54,15 @@ function recordingScheduler(enqueued: string[]) {
       enqueued.push(attemptId)
     },
   } as unknown as DBOSClient
+}
+
+/** A session a worker would claim and run: queued, not parked, its attempt still live. */
+function claimable(row: SessionRow) {
+  return (
+    row.session_state === 'queued' &&
+    !row.parked &&
+    !['cancelled', 'superseded'].includes(row.attempt_state)
+  )
 }
 
 interface SessionRow {
@@ -133,11 +142,7 @@ async function sequence(t: TestContext, seed: number) {
     }
     fenced = true
     for (const row of await vm3Sessions(fixture)) {
-      const claimable =
-        row.session_state === 'queued' &&
-        !row.parked &&
-        !['cancelled', 'superseded'].includes(row.attempt_state)
-      atFence.set(row.attempt_id, { claimable, turnCount: BigInt(row.turn_count) })
+      atFence.set(row.attempt_id, { claimable: claimable(row), turnCount: BigInt(row.turn_count) })
     }
   }
 
@@ -179,8 +184,8 @@ async function sequence(t: TestContext, seed: number) {
   const reviewEvents: Record<string, () => Promise<string>> = {
     chat: async () => {
       const lineage = random.pick(await lineages())
-      await chatTo(lineage)
-      return `chat ${lineage.slice(0, 8)}`
+      // Review refuses chat to an archived batch, as the route does.
+      return `chat ${lineage.slice(0, 8)} ${await refused(() => chatTo(lineage))}`
     },
     edit: async () => {
       const current = await snapshot()
@@ -409,10 +414,23 @@ async function sequence(t: TestContext, seed: number) {
     },
   }
 
+  let inboxItems = 0
   async function check() {
     if (violations.length) {
       fail(violations.join('; '))
     }
+    // No inbox item is ever lost: a drained session's items stay for the switched profile.
+    const items = Number(
+      (
+        await fixture.db.pool.query<{ n: string }>(
+          'SELECT count(*)::text AS n FROM agent_session_inbox',
+        )
+      ).rows[0].n,
+    )
+    if (items < inboxItems) {
+      fail(`inbox items fell from ${inboxItems} to ${items}`)
+    }
+    inboxItems = items
     const fence = await fixture.db.pool.query('SELECT 1 FROM agent_vm_drain_fence')
     if (fenced && fence.rowCount !== 1) {
       fail('the fence was cleared')
@@ -439,7 +457,7 @@ async function sequence(t: TestContext, seed: number) {
       if (!seen) {
         fail(`attempt ${row.attempt_id} was created after the fence`)
       }
-      const claimableNow = row.session_state === 'queued' && !row.parked
+      const claimableNow = claimable(row)
       const ranSince = turnCount > seen!.turnCount
       if (claimableNow && !(seen!.claimable && !ranSince)) {
         fail(`attempt ${row.attempt_id} was requeued or resumed after the fence`)

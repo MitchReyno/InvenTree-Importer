@@ -156,6 +156,19 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, lab
   return value
 }
 
+/** Fails with the child's output when `promise` doesn't settle in time. */
+async function within<T>(promise: Promise<T>, label: string, child: Child): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label}\n${child.output()}`)), 60_000)
+  })
+  try {
+    return await Promise.race([promise, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** A paired guest connection, retried until the worker's bridge listens. */
 async function guestPeer(t: TestContext, root: string, port: number) {
   const deadline = Date.now() + 60_000
@@ -183,6 +196,7 @@ async function guestPeer(t: TestContext, root: string, port: number) {
 
 /** A `/3` actor with a provider on, a pairing root for its worker and two batches. */
 async function vm3World(t: TestContext) {
+  // Short, as `stale-slots.test.ts` keeps it: the pairing socket path sits in it.
   const root = await mkdtemp('/tmp/vm-drain-')
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
@@ -265,6 +279,10 @@ test(
       state: 'queued',
       profile: VM3_PROFILE,
     })
+    // Requeued after an earlier turn, so the resume sweep, not a command workflow, runs it.
+    await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+      retained.attempt,
+    ])
     await setBatchPause(fixture.api.pool, fixture.config, pausedBatch.batch.id, true)
     const drain = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'true' }
 
@@ -276,7 +294,7 @@ test(
     const worker = startWorker(own, fixture, root, port, drain, true)
     const guest = await guestPeer(t, root, port)
     // The retained turn runs: the drain finishes it.
-    const command = await guest.read()
+    const command = await within(guest.read(), 'retained turn sent', worker)
     assert.equal(command.attemptId, retained.attempt)
     await submitSessionInbox(fixture.api.pool, {
       binding: fixture.config,
@@ -287,7 +305,7 @@ test(
       payload: { text: 'Sent while the turn runs.' },
     })
     await guest.send({ provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' } })
-    await guest.read()
+    await within(guest.read(), 'provider acknowledged', worker)
     await guest.send({ done: true })
     await until(
       async () => (await sessionOf(fixture, retained.attempt)).session_state,

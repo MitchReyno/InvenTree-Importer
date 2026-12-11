@@ -1,3 +1,4 @@
+import { notParked } from '#/agents/vm-drain.ts'
 import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
 import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -192,6 +193,8 @@ export async function wakePendingSessions(
           scope,
           eq(agentSessions.sessionState, 'queued'),
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
+          // A parked attempt never runs again.
+          notParked(agentSessions.attemptId),
           // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
           // A lot group takes one while any of its lots is not held.
           attemptNotHeld(db),

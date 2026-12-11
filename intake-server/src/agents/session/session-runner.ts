@@ -50,6 +50,7 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import type { EventKind } from '#/live/topics.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { commands } from '#/db/schema.ts'
+import { drainFenced, parkSession, sessionParked, type ParkReason } from '#/agents/vm-drain.ts'
 import {
   processingAttempts,
   processingInputs,
@@ -613,9 +614,12 @@ export async function queueSessionResume(client: PoolClient, given: string) {
         attemptId: agentSessions.attemptId,
         state: agentSessions.sessionState,
         batchId: processingAttempts.batchId,
+        profileId: processingAttempts.profileId,
+        actorId: commands.actorId,
       })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
       .where(eq(agentSessions.sessionLineageId, lineageId))
       .orderBy(sql`${processingAttempts.number} DESC`)
       .limit(1),
@@ -627,6 +631,10 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   // The batch row orders this against an ungroup that withdraws the only pending item: with the
   // share lock held, a session with nothing left to deliver isn't woken.
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
+  // A drained profile's session is not resumed; its items stay pending.
+  if (await drainFenced(client, session.actorId, session.profileId)) {
+    return undefined
+  }
   if (!(await resumeOwed(client, session.attemptId, lineageId, group))) {
     return undefined
   }
@@ -970,6 +978,7 @@ export async function runSessionTurn(
             targetId: commands.targetId,
             targetContextId: commands.targetContextId,
             archived: captureBatches.archived,
+            profileId: processingAttempts.profileId,
           })
           .from(agentSessions)
           .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
@@ -1003,9 +1012,25 @@ export async function runSessionTurn(
           .where(eq(captureBatches.id, row.batchId))
           .for('share'),
       )
+      // Parked for the upgrade: never claimed again, whatever changes.
+      if (await sessionParked(client, attemptId)) {
+        return 'parked' as const
+      }
+      // Under the drain, work that can't run now is parked instead of waiting for a later wake.
+      const fenced =
+        row.attemptState !== 'superseded' &&
+        row.attemptState !== 'cancelled' &&
+        (await drainFenced(client, config.actorId, row.profileId))
+
+      const park = async (reason: ParkReason) => {
+        await parkSession(client, attemptId, reason)
+        await publish(client, row.batchId, 'session_changed')
+        return 'parked' as const
+      }
+
       if (batch[0].archived) {
         // Archived work does not run; it stays queued and is not woken while archived.
-        return 'archived' as const
+        return fenced ? park('archived') : ('archived' as const)
       }
       // A paused batch's sessions stay queued, their inbox kept, until Resume.
       const paused = await executeDatabaseQuery(
@@ -1015,7 +1040,7 @@ export async function runSessionTurn(
           .where(eq(agentBatchPauses.batchId, row.batchId)),
       )
       if (paused.length) {
-        return 'paused' as const
+        return fenced ? park('paused') : ('paused' as const)
       }
       const manifest = decodeSessionInput(row.inputBytes, row.inputDigest)
       // No worker runs `shared-vm-agent/2` any more, so whichever worker finds one of its
@@ -1109,7 +1134,7 @@ export async function runSessionTurn(
         if (gate.repaired) {
           await publish(client, row.batchId, 'processing_changed')
         }
-        return 'waiting' as const
+        return fenced && gate.block === 'inventory' ? park('inventory_gate') : ('waiting' as const)
       }
       // A resume with nothing left to do goes back to the state its last turn left it in.
       if (await resumeWithdrawn(client, { ...row, attemptId }, group)) {
@@ -1221,7 +1246,12 @@ export async function runSessionTurn(
   if (isIdleClaim(claimed)) {
     return claimed[1]
   }
-  if (claimed === 'archived' || claimed === 'paused' || claimed === 'waiting') {
+  if (
+    claimed === 'archived' ||
+    claimed === 'paused' ||
+    claimed === 'waiting' ||
+    claimed === 'parked'
+  ) {
     return 'queued' as const
   }
   const current = claimed
@@ -1619,13 +1649,22 @@ export async function runSessionTurn(
         (current.group
           ? await groupLive(client, attemptId)
           : locked.job.current_attempt_id === locked.attempt.id)
+      // Under the drain, a turn put back is parked: it never runs on this profile again.
+      const fenced = await drainFenced(client, config.actorId, current.manifest.profile_id)
       // An attempt cancelled since the driver gave up settles as a cancellation instead.
       if (unstarted && live) {
-        return { state: await requeueUnstartedTurn(client, current, attemptId), stores: false }
+        const state = await requeueUnstartedTurn(client, current, attemptId)
+        if (fenced && state === 'queued') {
+          await parkSession(client, attemptId, 'unstarted')
+        }
+        return { state, stores: false }
       }
       const startupTimeouts = sessionNow[0].startupTimeouts
       if (startupTimeout && live && startupTimeouts < MAX_STARTUP_RETRIES) {
         const state = await requeueStartupTimeout(client, current, attemptId, startupTimeouts + 1)
+        if (fenced && state === 'queued') {
+          await parkSession(client, attemptId, 'startup_timeout')
+        }
         return { state, stores: true }
       }
       // Cancelled since the CLI timed out: the cancellation is the outcome, not the timeout.
@@ -1661,11 +1700,12 @@ export async function runSessionTurn(
         const pending = current.group
           ? await groupPendingInbox(client, current.group)
           : await pendingSessionInbox(client, current.jobId)
-        if (pending > 0) {
+        // Under the drain unread items stay pending and an owed continuation unspent.
+        if (pending > 0 && !fenced) {
           next = 'queued'
         } else if (await openQuestionsOf(client, attemptId, current.jobId)) {
           next = 'waiting_input'
-        } else if (live && (await turnOwed(client, attemptId, current.group))) {
+        } else if (!fenced && live && (await turnOwed(client, attemptId, current.group))) {
           // A mode this turn acknowledged unlocks work the session hasn't done: it continues
           // once, in the new mode, with no further message.
           next = 'queued'

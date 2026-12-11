@@ -15,6 +15,7 @@ import type { ProcessingConfig } from './attempts.ts'
 import { processingJobs } from './schema.ts'
 import { ProcessingError } from './model.ts'
 import { createSessionAttempt } from './session-attempts.ts'
+import { drainFenced } from '#/agents/vm-drain.ts'
 import { configuredInputVersion } from './stage-policy.ts'
 import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.ts'
@@ -171,6 +172,10 @@ export async function triggerExamine(
           notified.push(version.version_id)
         }
       } else {
+        // A drained profile forms no new lead; the batch waits for the switched profile.
+        if (await drainFenced(client, config.actorId, profileId)) {
+          return
+        }
         // No provider resolves: the lead session waits until the operator turns one on. The
         // read that decided is the one the attempt seals.
         const settings =

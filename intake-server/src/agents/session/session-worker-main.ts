@@ -22,7 +22,18 @@ import {
   relax,
   restoreIdleExpiry,
 } from '#/db/database.ts'
-import { devConfig, processingConfig } from '#/config.ts'
+import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
+import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
+import {
+  DRAINED_PROFILE,
+  drainFenceSet,
+  drainProgressReporter,
+  enterDrain,
+  parkStrandedAttempts,
+  requireDrainComplete,
+  stampDrainCompleted,
+} from '#/agents/vm-drain.ts'
 import { compatibleSchema } from '#/operations/compatibility.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { BlobStore } from '#/media/blob-store.ts'
@@ -143,8 +154,26 @@ function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
   }
 }
 
+/** While the actor's fence is set: parks stranded `/3` attempts and reports the drain's progress. */
+async function drainPass(
+  pool: Pool,
+  config: ProcessingConfig,
+  report: ReturnType<typeof drainProgressReporter>,
+) {
+  try {
+    if (await drainFenceSet(pool, config.actorId)) {
+      await parkStrandedAttempts(pool, config)
+      await report()
+    }
+  } catch {
+    process.stderr.write(`${JSON.stringify({ event: 'vm_agent_drain_pass_retrying' })}\n`)
+  }
+}
+
 /** Explicit supervised process for the session profiles. The web process never launches it. */
 async function main() {
+  // First: the drain setting on a build without the drain refuses before anything opens.
+  const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
   const config = processingConfig(devConfig(process.env), process.env)
   if (!config.profileId || !isSessionProfile(config.profileId) || !config.channelSecret) {
     throw new Error('session_agent_configuration_required')
@@ -208,6 +237,9 @@ async function main() {
       throw new Error('database_version_quarantined')
     }
     const lock = await lockAgentSupervisor(db.pool, config)
+    if (phase === 'drain') {
+      await enterDrain(db.pool, config.actorId, 'worker')
+    }
     owner = lock.owner
     owner.on('error', () => {
       ownerLost = true
@@ -275,6 +307,11 @@ async function main() {
     await schedulerReachable(schedulerUrl)
     // This process now owns the actor, so no other worker can be running these turns.
     await interruptRunningSessions(db.pool, config, lock.fence)
+    // A switched start admits only once no `/3` work is left; crash-left turns are settled above.
+    if (phase === 'switched') {
+      await requireDrainComplete(db.pool, config.actorId)
+      await stampDrainCompleted(db.pool, config.actorId)
+    }
     const store = process.env.INTAKE_BLOB_ROOT
       ? await BlobStore.initialize(
           process.env.INTAKE_BLOB_ROOT,
@@ -482,6 +519,7 @@ async function main() {
         })
     }
 
+    const reportDrain = drainProgressReporter(db.pool, config.actorId)
     while (!shutdown.signal.aborted) {
       if (writer) {
         // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
@@ -501,6 +539,9 @@ async function main() {
       await deliverMissingInstructions(db.pool, config).catch(() => {
         process.stderr.write(`${JSON.stringify({ event: 'instruction_relay_retrying' })}\n`)
       })
+      if (config.profileId === DRAINED_PROFILE) {
+        await drainPass(db.pool, config, reportDrain)
+      }
       await wakePendingSessions(db.pool, config, scheduler)
       // Starts any read that is due and returns; reads run beside the pass, one per provider.
       catalogPass()
@@ -654,6 +695,10 @@ main().catch((error: unknown) => {
     'database_version_quarantined',
     'agent_supervisor_lock_lost',
     'agent_supervisor_writes_in_flight',
+    'vm_agent_drain_disabled',
+    'invalid_vm_agent_drain',
+    'unsupported_vm_agent_drain',
+    'vm_agent_drain_incomplete',
   ]
   let code =
     error instanceof Error && safeCodes.includes(error.message)

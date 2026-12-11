@@ -21,6 +21,7 @@ const { launch, stop, stopInOrder, startupGroup, failureCode } = require('./dev/
 const { developmentEnvironment } = require('./dev/environment.cjs')
 const {
   agentChildEnvironment,
+  apiChildEnvironment,
   apiTargetEnv,
   startsApplyRunner,
   developmentNeedsDocker,
@@ -509,17 +510,15 @@ async function main() {
       await child(
         'api',
         'src/main.ts',
-        {
-          INTAKE_ORIGIN: publicOrigin,
-          INTAKE_DEV_LISTEN_PORT: String(apiPort),
-          INTAKE_DATABASE_URL: state.apiUrl,
-          ...targetEnv,
-          INTAKE_PROCESSING_PROFILE: profile,
-          // Lets the connection status name the owned test target.
-          INTAKE_TARGET_PROFILE: target.kind,
-          INTAKE_SECRETS_DIR: secretsDir,
-          ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
-        },
+        apiChildEnvironment({
+          resolved,
+          publicOrigin,
+          apiPort,
+          state,
+          targetEnv,
+          targetKind: target.kind,
+          secretsDir,
+        }),
         (text) => text.includes('"web_ready"'),
       ).ready()
       if (startsApplyRunner(state, resolved.readOnly)) {
