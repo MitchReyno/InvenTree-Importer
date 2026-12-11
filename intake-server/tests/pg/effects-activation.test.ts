@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { copyFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, rename, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { canonical } from '@invimport/contracts/json'
@@ -35,9 +35,14 @@ function activationInput(
   }
 }
 
-const activate = (fixture: Fixture, overrides: Partial<EffectsActivationInput> = {}) =>
+const activate = (
+  fixture: Fixture,
+  overrides: Partial<EffectsActivationInput> = {},
+  beforePublish?: () => Promise<void>,
+) =>
   activateEffectsDeployment(fixture.db.pool, activationInput(fixture, overrides), {
     enabled: true,
+    ...(beforePublish ? { beforePublish } : {}),
   })
 
 /** Everything the command may change: deployments, the fence, the switch, the gate and the configurations. */
@@ -51,6 +56,7 @@ async function activationState(fixture: Fixture) {
     retirements: await rows('SELECT * FROM executor_run_retirement ORDER BY run_id'),
     claims: await rows('SELECT * FROM executor_target_claim ORDER BY target_id'),
     gate: (await readdir(fixture.gateRoot)).sort(),
+    witnesses: (await readdir(join(fixture.gateRoot, 'witnesses'))).sort(),
     activation: await file(join(fixture.gateRoot, 'activation.json')),
     runner: await file(fixture.runnerConfigPath),
     stageRunner: await file(join(fixture.root, OUTPUTS.stage)),
@@ -387,6 +393,83 @@ test(
       assert.equal(result.outcome, 'activated')
       assert.equal(result.cutoverId, fenced.cutovers[0].id)
       assert.equal(result.deploymentId, fenced.cutovers[0].deployment_id)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'output destinations inside the gate or aliasing each other, and an existing output the runner would refuse, are refused before the fence',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const before = await activationState(fixture)
+      // The writer would read a file in witnesses/ as a corrupt witness and refuse to apply.
+      assert.equal(
+        await refusalCode(
+          activate(fixture, {
+            stageRunnerConfigPath: join(fixture.gateRoot, 'witnesses', OUTPUTS.stage),
+          }),
+        ),
+        'effects_runner_configuration_path_refused',
+      )
+      const alias = join(fixture.root, 'alias')
+      await symlink(fixture.root, alias)
+      assert.equal(
+        await refusalCode(
+          activate(fixture, { verifyRunnerConfigPath: join(alias, OUTPUTS.stage) }),
+        ),
+        'effects_runner_configuration_path_refused',
+        'two spellings of one file',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+
+      // The right bytes, but a mode the runner refuses to read.
+      const verifyPath = join(fixture.root, OUTPUTS.verify)
+      await writeFile(verifyPath, JSON.stringify({ ...fixture.runnerConfig, verifyOnly: true }), {
+        mode: 0o644,
+      })
+      const loose = await activationState(fixture)
+      assert.equal(
+        await refusalCode(activate(fixture)),
+        'private_manual_runner_configuration_required',
+      )
+      assert.deepEqual(await activationState(fixture), loose)
+      assert.equal(loose.cutovers.length, 0, 'no fence')
+      assert.equal(loose.switches.length, 0, 'no switch')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a gate disabled after the checks stays disabled: publication refuses a changed predecessor',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const path = join(fixture.gateRoot, 'activation.json')
+      let disabled = ''
+      const code = await refusalCode(
+        activate(fixture, {}, async () => {
+          const current = JSON.parse(await readFile(path, 'utf8'))
+          disabled = canonical({ ...current, enabled: false })
+          await writeFile(`${path}.next`, disabled, { mode: 0o600 })
+          await rename(`${path}.next`, path)
+        }),
+      )
+      assert.equal(code, 'effects_gate_activation_changed')
+      assert.equal(await readFile(path, 'utf8'), disabled, 'the disable stands')
+      const state = await activationState(fixture)
+      assert.deepEqual(state.gate, ['activation.json', 'witnesses'], 'nothing left aside')
+      assert.equal(state.stageRunner, null)
+      assert.equal(state.verifyRunner, null)
+      assert.equal(state.switches.length, 1, 'the recorded switch is forward-only')
     } finally {
       await fixture.dispose()
     }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, realpath } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { link, open, readFile, realpath, rename, unlink } from 'node:fs/promises'
+import { basename, dirname, join, sep } from 'node:path'
 import type { Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { requireGateWitnesses } from '#/execution/cutover-bind.ts'
@@ -16,12 +16,7 @@ import {
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import {
-  type Activation,
-  ExternalGate,
-  publishExclusive,
-  replaceDurably,
-} from '#/execution/ownership.ts'
+import { type Activation, ExternalGate, publishExclusive } from '#/execution/ownership.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
@@ -52,6 +47,12 @@ export interface EffectsActivation {
   deploymentId: string
   cutoverId: string
   retiredRunIds: string[]
+}
+
+export interface EffectsActivationOptions {
+  enabled: boolean
+  /** For tests: runs after the switch, just before the activation is published. */
+  beforePublish?: () => Promise<void>
 }
 
 interface DeploymentRow {
@@ -92,27 +93,32 @@ const EARLIER_EFFECTS_CAPABILITIES: readonly string[] = [
 export async function activateEffectsDeployment(
   pool: Pool,
   input: EffectsActivationInput,
-  options: { enabled: boolean },
+  options: EffectsActivationOptions,
 ): Promise<EffectsActivation> {
   if (!options.enabled) {
     throw new Error('effects_activation_disabled')
   }
   const earlier = await readRunnerConfig(input.runnerConfigPath)
   requireEarlierRunner(earlier)
-  requireDistinctPaths(input)
+  const outputs = await resolveOutputs(input, earlier.gateRoot)
   const deployment = await earlierDeployment(pool, earlier)
   const stage = await stageDeployment(pool, input, deployment)
   await requireSameInventory(pool, input, deployment, stage)
   const activation = stageActivation(deployment, stage)
   await requireSameGateVolume(pool, earlier.gateRoot, deployment, activation)
   const configs = runnerConfigs(earlier, stage)
-  const pendingConfigs = await configsToWrite(input, configs)
+  const pendingConfigs = await configsToWrite(outputs, configs)
 
   if (!stage.fenced) {
     await fence(pool, deployment, stage, input.actorId)
   }
   const switched = await switchManualEffectsDeployment(pool, { cutoverId: stage.cutoverId })
-  const replaced = await replaceActivation(earlier.gateRoot, activation)
+  await options.beforePublish?.()
+  const replaced = await publishActivation(
+    earlier.gateRoot,
+    earlierActivation(deployment),
+    activation,
+  )
   for (const [path, bytes] of pendingConfigs) {
     await publishExclusive(path, bytes)
   }
@@ -138,12 +144,35 @@ function requireEarlierRunner(earlier: ManualRunnerConfig) {
   }
 }
 
-/** The command reads one configuration and writes two others; it never overwrites its input. */
-function requireDistinctPaths(input: EffectsActivationInput) {
-  const paths = [input.runnerConfigPath, input.stageRunnerConfigPath, input.verifyRunnerConfigPath]
-  if (new Set(paths.map((path) => resolve(path))).size !== paths.length) {
-    throw new Error('effects_activation_paths_refused')
+/**
+ * Where the two configurations go, resolved through their existing parent directories, before
+ * anything changes. Each is a distinct file outside the gate, since the writer reads every file in
+ * `witnesses/` as a witness, and neither is the configuration the command reads.
+ */
+async function resolveOutputs(input: EffectsActivationInput, gateRoot: string) {
+  const refused = new Error('effects_runner_configuration_path_refused')
+
+  const resolveFile = async (path: string) => {
+    const parent = await realpath(dirname(path)).catch(() => null)
+    if (!parent) {
+      throw refused
+    }
+    return join(parent, basename(path))
   }
+
+  const stage = await resolveFile(input.stageRunnerConfigPath)
+  const verify = await resolveFile(input.verifyRunnerConfigPath)
+  const runner = await realpath(input.runnerConfigPath)
+  const gate = await realpath(gateRoot).catch(() => null)
+
+  const insideGate = (path: string) =>
+    gate !== null && (path === gate || path.startsWith(gate + sep))
+
+  const distinct = new Set([stage, verify, runner]).size === 3
+  if (!distinct || insideGate(stage) || insideGate(verify)) {
+    throw refused
+  }
+  return { stage, verify }
 }
 
 /** The runner's own deployment row, which its configuration must describe exactly. */
@@ -241,6 +270,21 @@ async function requireSameInventory(
   }
 }
 
+/** The earlier deployment's own enabled activation, as provisioning wrote it. */
+function earlierActivation(deployment: DeploymentRow): Activation {
+  return {
+    enabled: true,
+    deploymentId: deployment.id,
+    epoch: deployment.epoch,
+    targetId: deployment.target_id,
+    contextId: deployment.context_id,
+    origin: deployment.origin,
+    continuity: deployment.continuity,
+    build: deployment.build,
+    capability: deployment.capability,
+  }
+}
+
 function stageActivation(deployment: DeploymentRow, stage: StageDeployment): Activation {
   return {
     enabled: true,
@@ -280,18 +324,7 @@ async function requireSameGateVolume(
     throw mismatch
   }
   const current = await new ExternalGate(gateRoot).activation().catch(() => null)
-  const earlierActivation: Activation = {
-    enabled: true,
-    deploymentId: deployment.id,
-    epoch: deployment.epoch,
-    targetId: deployment.target_id,
-    contextId: deployment.context_id,
-    origin: deployment.origin,
-    continuity: deployment.continuity,
-    build: deployment.build,
-    capability: deployment.capability,
-  }
-  const expected = [canonical(earlierActivation), canonical(activation)]
+  const expected = [canonical(earlierActivation(deployment)), canonical(activation)]
   if (!current || !expected.includes(canonical(current))) {
     throw mismatch
   }
@@ -320,23 +353,33 @@ function runnerConfigs(earlier: ManualRunnerConfig, stage: StageDeployment) {
  * rerun finds it unchanged and an operator's other file is never replaced.
  */
 async function configsToWrite(
-  input: EffectsActivationInput,
+  outputs: { stage: string; verify: string },
   configs: ReturnType<typeof runnerConfigs>,
 ) {
   const pending: [string, string][] = []
   for (const [path, config] of [
-    [input.stageRunnerConfigPath, configs.stage],
-    [input.verifyRunnerConfigPath, configs.verify],
+    [outputs.stage, configs.stage],
+    [outputs.verify, configs.verify],
   ] as const) {
-    const existing = await readFile(path, 'utf8').catch((error: { code?: string }) => {
-      if (error.code === 'ENOENT') {
-        return null
-      }
-      throw error
-    })
-    if (existing === null) {
+    const present = await open(path, 'r').then(
+      async (file) => {
+        await file.close()
+        return true
+      },
+      (error: { code?: string }) => {
+        if (error.code === 'ENOENT') {
+          return false
+        }
+        throw error
+      },
+    )
+    if (!present) {
       pending.push([path, JSON.stringify(config)])
-    } else if (canonical(strictJson(existing)) !== canonical(config)) {
+      continue
+    }
+    // Read as the runner reads it, mode and owner included, so a file it would refuse is refused now.
+    const existing = await readRunnerConfig(path)
+    if (canonical(existing) !== canonical(config)) {
       throw new Error('effects_runner_configuration_conflict')
     }
   }
@@ -375,15 +418,46 @@ async function fence(
 }
 
 /**
- * Replaces the earlier activation with the `/3` one in the same gate directory, whole, so the
- * gate always holds one of the two. Returns whether it changed anything.
+ * Replaces the earlier activation with the `/3` one in the same gate directory, but only the exact
+ * enabled earlier activation: an operator who disables or changes the gate meanwhile keeps their
+ * file. There is no gate lock to take, so the predecessor is first moved aside by rename and
+ * checked there, and the `/3` activation is linked into place, which fails if anything was written
+ * at the path in between. The gate holds no activation for that moment, and writers refuse it.
+ * Returns whether it changed anything; the `/3` activation already in place is a rerun.
  */
-async function replaceActivation(gateRoot: string, activation: Activation) {
+async function publishActivation(gateRoot: string, predecessor: Activation, next: Activation) {
   const path = join(gateRoot, 'activation.json')
-  const bytes = canonical(activation)
-  if ((await readFile(path, 'utf8')) === bytes) {
+  const changed = new Error('effects_gate_activation_changed')
+  const nextBytes = canonical(next)
+  if (sameActivation(await readFile(path, 'utf8'), next)) {
     return false
   }
-  await replaceDurably(path, bytes)
+  const aside = join(gateRoot, `.${randomUUID()}.previous`)
+  await rename(path, aside)
+  if (!sameActivation(await readFile(aside, 'utf8'), predecessor)) {
+    // Put it back unless someone has written the path since; theirs then stands.
+    await link(aside, path).catch(() => undefined)
+    await unlink(aside)
+    throw changed
+  }
+  try {
+    await publishExclusive(path, nextBytes)
+  } catch (error) {
+    await link(aside, path).catch(() => undefined)
+    await unlink(aside)
+    if ((error as { code?: string }).code === 'EEXIST') {
+      throw changed
+    }
+    throw error
+  }
+  await unlink(aside)
   return true
+}
+
+function sameActivation(bytes: string, expected: Activation) {
+  try {
+    return canonical(strictJson(bytes)) === canonical(expected)
+  } catch {
+    return false
+  }
 }
