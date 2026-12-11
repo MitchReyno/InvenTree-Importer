@@ -1,4 +1,4 @@
-import { MAX_MATCH_KEYS } from '@invimport/contracts'
+import { MAX_MATCH_KEYS, isDraftReference } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ExamineIdentityV1Dto,
@@ -276,6 +276,11 @@ export function operatorLot(lot: Lot) {
  * manufacturer's MPN and the supplier's SKU, with the companies they chose. A name with no
  * manufacturer may be the MPN, but alone it isn't a strong key.
  */
+function draftManufacturerName(snapshot: CaptureSnapshotDto, draftId: string) {
+  const draft = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)
+  return draft?.kind === 'manufacturer' ? draft.value.name : undefined
+}
+
 export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
   const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
   if (!part || part.choice.mode !== 'create') {
@@ -289,12 +294,18 @@ export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDt
   const keys: MatchKeyDto[] = []
   const mpn = keyText(spec.manufacturer?.mpn)
   if (spec.manufacturer && mpn) {
-    const manufacturer = keyText(companyName(spec.manufacturer.company.observation_id))
+    const company = spec.manufacturer.company
+    // A new manufacturer is matched by its drafted name; it has no PK yet.
+    const manufacturer = keyText(
+      isDraftReference(company)
+        ? draftManufacturerName(snapshot, company.draft_id)
+        : companyName(company.observation_id),
+    )
     keys.push({
       kind: 'mpn',
       mpn,
       ...(manufacturer ? { manufacturer } : {}),
-      manufacturer_pk: spec.manufacturer.company.pk,
+      ...(isDraftReference(company) ? {} : { manufacturer_pk: company.pk }),
     })
   }
   const sku = keyText(spec.supplier?.sku)

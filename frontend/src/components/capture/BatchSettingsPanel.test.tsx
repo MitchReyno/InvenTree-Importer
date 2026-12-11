@@ -589,6 +589,36 @@ test('a refused logo is reported and a replacement file can be chosen', async ()
   expect(dirty).toHaveBeenLastCalledWith(false)
 })
 
+test('a supplier refused for a manufacturer draft’s name says which draft and what to do', async () => {
+  const drafted: CaptureSnapshotDto = {
+    ...batch,
+    catalogue_drafts: [
+      {
+        draft_id: '60000000-0000-4000-8000-000000000006',
+        kind: 'manufacturer',
+        value: { name: 'Northbay Crystal' },
+        version: '1',
+        actor_id: batch.actor_id,
+        created_at: '2026-12-11T00:00:00.000Z',
+      },
+    ],
+  }
+  const { user, panel } = setup({ initial: drafted })
+  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
+  await user.type(supplier, 'Northbay Crystal')
+  await user.click(await screen.findByRole('option', { name: 'New supplier “Northbay Crystal”' }))
+  await settle()
+  await act(async () => saves[0].reject(new IntakeRequestError(422, 'company_draft_name_taken')))
+  await settle()
+  const status = within(panel).getByText(/^Batch settings: Not saved/)
+  expect(status).toHaveTextContent(
+    'Northbay Crystal is already a new manufacturer in Review, and InvenTree keeps one company per name. Use one company for both, or rename this supplier.',
+  )
+  await user.clear(within(panel).getByLabelText('Supplier name'))
+  await user.type(within(panel).getByLabelText('Supplier name'), 'Northbay Supply')
+  expect(within(panel).queryByText(/already a new manufacturer/)).not.toBeInTheDocument()
+})
+
 test('an unconfirmed logo upload says so until the same upload is retried', async () => {
   const uploadLogo = vi
     .fn()

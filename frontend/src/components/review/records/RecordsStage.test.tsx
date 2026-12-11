@@ -737,6 +737,7 @@ describe('RecordsStage', () => {
           { template_pk: '201', category_mapping: ref(907, 'category_parameter') },
         ],
         drop_parameters: [],
+        base: ref(901, 'category'),
       },
     })
 
@@ -752,6 +753,7 @@ describe('RecordsStage', () => {
         reference: ref(902, 'category'),
         parameter_mappings: [],
         drop_parameters: ['201'],
+        base: ref(901, 'category'),
       },
     })
   })
@@ -1019,7 +1021,7 @@ describe('RecordsStage', () => {
       decision: {
         code: 'company_proposed_new',
         detail:
-          'Creating a manufacturer is not supported yet. Use an existing company or pick another.',
+          'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another.',
       },
       proposed: {
         role: 'manufacturer',
@@ -1050,7 +1052,7 @@ describe('RecordsStage', () => {
     await open(user, /^Companies/, 'VSY')
     const detail = screen.getByRole('region', { name: 'VSY' })
     expect(detail).toHaveTextContent('Proposed because: The reel label reads VSY')
-    expect(detail).toHaveTextContent('Creating a new manufacturer is not supported yet.')
+    expect(detail).toHaveTextContent('This deployment can’t create manufacturers')
     expect(detail).toHaveTextContent(
       'Sets the manufacturer of Carbon film resistor to the chosen company, with part number R-10.',
     )
@@ -1082,7 +1084,7 @@ describe('RecordsStage', () => {
                 {
                   field: 'category',
                   value: 'Thin-film resistors',
-                  why: 'Creating a category is not supported yet; choose an existing category.',
+                  why: 'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
                   reason: 'The packet says thin film',
                 },
               ],
@@ -1105,7 +1107,7 @@ describe('RecordsStage', () => {
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
     const category = within(detail).getByRole('row', { name: 'Category as saved' })
     expect(category).toHaveTextContent(
-      'Proposed Thin-film resistors: Creating a category is not supported yet; choose an existing category. Proposed because: The packet says thin film',
+      'Proposed Thin-film resistors: This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet. Proposed because: The packet says thin film',
     )
     // The category editor offers the existing categories.
     expect(within(detail).getByLabelText('Move to category')).toBeInTheDocument()
@@ -2348,7 +2350,7 @@ describe('RecordsStage with saves that move the revision', () => {
 })
 
 describe('CompanyDecision', () => {
-  it('offers the likely existing match with its reason and states creation is not supported', async () => {
+  it('offers the likely existing match with its reason and says why it can’t create one', async () => {
     const user = userEvent.setup()
     const useExisting = vi.fn()
     render(
@@ -2358,12 +2360,14 @@ describe('CompanyDecision', () => {
         likely={{ label: 'Global Connector Technology', reason: 'GCT is its trading name.' }}
         scope="Applies to USB-C socket, used by 1 lot."
         onUseLikely={useExisting}
+        note="This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another."
       />,
     )
     const decision = screen.getByRole('region', { name: 'Proposed new manufacturer: GCT' })
     expect(decision).toHaveTextContent('Needs a decision')
     expect(decision).toHaveTextContent('GCT is its trading name.')
-    expect(decision).toHaveTextContent('Creating a new manufacturer is not supported yet.')
+    expect(decision).toHaveTextContent('This deployment can’t create manufacturers')
+    expect(within(decision).queryByRole('button', { name: /^Create GCT/ })).toBeNull()
     expect(decision).toHaveTextContent('Applies to USB-C socket, used by 1 lot.')
     await user.click(
       within(decision).getByRole('button', { name: 'Use Global Connector Technology' }),

@@ -7,8 +7,9 @@ import {
   EvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
-import { InventoryModel, InventoryPartSpec, InventoryMapping, mappedReference } from './effects.ts'
+import { InventoryModel, InventoryMapping, mappedReference } from './effects.ts'
 import {
+  CatalogueDraftChange,
   ConfirmFillChange,
   ConfirmLocationChange,
   RecordChange,
@@ -31,6 +32,12 @@ import {
   selection,
 } from './capture-primitives.ts'
 import {
+  CaptureCatalogueDraftRecord,
+  CapturePartSpec,
+  MAX_CATALOGUE_DRAFTS,
+  captureCatalogueSchemas,
+} from './capture-catalogue.ts'
+import {
   CaptureLotStockEdit,
   CaptureStockDefaultsEdit,
   CaptureStockDetails,
@@ -48,12 +55,13 @@ export { CaptureRef }
 export { tagKey, CAPTURE_NOTE_MAX_CHARACTERS } from './capture-primitives.ts'
 export * from './capture-location.ts'
 export * from './capture-stock.ts'
+export * from './capture-catalogue.ts'
 
 export const CaptureQuantity = inheritable(Quantity)
 export const CaptureLocation = inheritable(CaptureRef)
 export const CapturePartChoice = Type.Union([
   ...selection(CaptureRef).anyOf,
-  object({ mode: Type.Literal('create'), spec: InventoryPartSpec }),
+  object({ mode: Type.Literal('create'), spec: CapturePartSpec }),
 ])
 export const CaptureDefaults = object({ quantity: CaptureQuantity, location: CaptureLocation })
 export const CaptureContext = object({
@@ -142,6 +150,7 @@ export const CaptureEdit = object({
     object({ kind: Type.Literal('note'), subject_id: Type.Union([Id, Type.Null()]), text: note }),
     CaptureBatchSettingsChange,
     RecordChange,
+    ...CatalogueDraftChange.anyOf,
     StartPartChange,
     ConfirmFillChange,
     ConfirmLocationChange,
@@ -265,6 +274,10 @@ export const CaptureSnapshot = object({
   settings_intent: Type.Optional(CaptureSettingsIntentRecord),
   setting_notes: Type.Optional(Type.Array(CaptureSettingNoteRecord, { maxItems: 2 })),
   reference_drafts: Type.Optional(Type.Array(CaptureReferenceDraftRecord, { maxItems: 16 })),
+  /** Active catalogue drafts in draft-identity order; omitted when the batch has none. */
+  catalogue_drafts: Type.Optional(
+    Type.Array(CaptureCatalogueDraftRecord, { maxItems: MAX_CATALOGUE_DRAFTS }),
+  ),
   /** App-level defaults this batch could not copy at creation; absent when every one was copied. */
   creation_notices: Type.Optional(Type.Array(CaptureCreationNotice, { maxItems: 2 })),
   parts: Type.Array(
@@ -332,6 +345,7 @@ export type InboxListDto = Static<typeof InboxList>
 export const captureSchemas = {
   ...captureIntentSchemas,
   ...captureStockSchemas,
+  ...captureCatalogueSchemas,
   CaptureListQuery,
   InboxWorkflow,
   InboxList,

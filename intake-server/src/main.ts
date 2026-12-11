@@ -14,7 +14,7 @@ import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
 import { compatibleSchema } from './operations/compatibility.ts'
 import { readHistoryId } from './operations/history-identity.ts'
 import { registerReadiness } from './operations/readiness.ts'
-import { devConfig, processingConfig } from './config.ts'
+import { catalogueCreationSwitch, devConfig, processingConfig } from './config.ts'
 import { webAccess } from './processing/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -30,7 +30,7 @@ import { registerMediaRoutes } from './media/routes.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
-import { stageEffectsDeployed } from './review/authority.ts'
+import { catalogueDraftsDeployed, stageEffectsDeployed } from './review/authority.ts'
 import { registerAttention } from './attention/routes.ts'
 import { attentionReader } from './attention/reader.ts'
 import { registerRecords } from './records/routes.ts'
@@ -116,6 +116,8 @@ function bindReadOnlyTarget(
 
 async function main() {
   const config = devConfig(process.env)
+  // Checked at startup, so the switch outside the owned test fake refuses to start.
+  const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   // The web role's six connections, its whole limit: two for HTTP, one for live projections and,
   // below, one for status fences, so neither a stalled projection nor a fence waits behind the
   // other's work; then one for credential command replies and one holding their in-flight locks.
@@ -263,6 +265,7 @@ async function main() {
       }
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
         stageEffects: stageEffectsDeployed(manualConfig),
+        catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
       })
       registerAttention(
         server,
