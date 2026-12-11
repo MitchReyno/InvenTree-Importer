@@ -14,7 +14,8 @@ const { createScriptResolver, scriptSpecifiers } = require('./script-resolver.cj
 const SCRIPT_SOURCE = /\.(?:[cm]?[jt]sx?)$/
 const PYTHON_SOURCE = /\.py$/
 const SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json']
-const PYTHON_FROM = /^\s*from\s+(\.+[\w.]*|[\w.]+)\s+import\s+\(?([^)#\n]*)/gm
+// `from x import a, b` on one line, or a parenthesised list across several.
+const PYTHON_FROM = /^\s*from\s+(\.+[\w.]*|[\w.]+)\s+import\s+(\([^)]*\)|[^#\n]*)/gm
 const PYTHON_IMPORT = /^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gm
 
 /** Workspace packages by name, read from each tracked `package.json`. */
@@ -177,7 +178,8 @@ function pythonImports(path, text, context) {
   for (const match of text.matchAll(PYTHON_FROM)) {
     const from = match[1]
     add(from)
-    for (const name of match[2].split(',')) {
+    const list = match[2].replace(/#[^\n]*/g, '').replace(/[()]/g, '')
+    for (const name of list.split(',')) {
       const imported = name.trim().split(/\s+as\s+/)[0]
       if (/^\w+$/.test(imported)) {
         add(from.endsWith('.') ? `${from}${imported}` : `${from}.${imported}`)

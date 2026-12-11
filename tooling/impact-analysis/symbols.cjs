@@ -3,6 +3,8 @@
 // Names a change touches, found with line patterns rather than a parser. They seed the reference
 // search, so a missed name costs a search, never a false exemption.
 
+const { scriptSurface } = require('./script-surface.cjs')
+
 const SCRIPT = /\.[cm]?[jt]sx?$/
 const PYTHON = /\.py$/
 
@@ -83,100 +85,33 @@ function enclosingDeclarations(lines, index, language) {
   return names
 }
 
-function exportListNames(list) {
-  return list
-    .split(',')
-    .map((item) => item.trim().replace(/^type\s+/, ''))
-    .filter(Boolean)
-    .map((item) =>
-      item
-        .split(/\s+as\s+/)
-        .pop()
-        .trim(),
-    )
-    .filter((name) => /^[A-Za-z_$][\w$]*$/.test(name) && name !== 'default')
-}
-
-/** Local names that a module exports under another name: `export { a as b }`, `{ b: a }`. */
-function exportAliases(text, language) {
-  const aliases = new Map()
-  if (language !== 'script') {
-    return aliases
-  }
-  const add = (local, exported) => {
-    if (local !== exported && /^[A-Za-z_$][\w$]*$/.test(local)) {
-      aliases.set(local, [...(aliases.get(local) ?? []), exported])
-    }
-  }
-  for (const match of text.matchAll(/\bexport\s+(?:type\s+)?\{([^}]*)\}/g)) {
-    for (const item of match[1].split(',')) {
-      const [local, exported] = item
-        .trim()
-        .replace(/^type\s+/, '')
-        .split(/\s+as\s+/)
-      if (exported) {
-        add(local.trim(), exported.trim())
-      }
-    }
-  }
-  for (const match of text.matchAll(/\bmodule\.exports\s*=\s*\{([^}]*)\}/g)) {
-    for (const item of match[1].split(',')) {
-      const [exported, local] = item.split(':').map((part) => part.trim())
-      if (local) {
-        add(local, exported)
-      }
-    }
-  }
-  return aliases
-}
-
-/** Names a module makes available to other files. */
-function exportedNames(text, language) {
+function pythonSurface(text) {
   const names = new Set()
-  if (language === 'python') {
-    for (const line of text.split('\n')) {
-      if (indentation(line) > 0) {
-        continue
-      }
-      const name = declarationName(line, language)
-      if (name && !name.startsWith('_')) {
-        names.add(name)
-      }
-    }
-    return names
-  }
-  if (language !== 'script') {
-    return names
-  }
-  const exportDeclaration = SCRIPT_DECLARATIONS[0]
   for (const line of text.split('\n')) {
-    const match = exportDeclaration.exec(line)
-    if (match) {
-      names.add(match[1])
+    if (indentation(line) > 0) {
+      continue
+    }
+    const name = declarationName(line, 'python')
+    if (name && !name.startsWith('_')) {
+      names.add(name)
     }
   }
-  for (const match of text.matchAll(/\bexport\s+(?:type\s+)?\{([^}]*)\}/g)) {
-    exportListNames(match[1]).forEach((name) => names.add(name))
-  }
-  for (const match of text.matchAll(/\bmodule\.exports\s*=\s*\{([^}]*)\}/g)) {
-    exportListNames(match[1].replace(/:\s*[^,]+/g, '')).forEach((name) => names.add(name))
-  }
-  for (const match of text.matchAll(/\bexport\s+(?:type\s+)?\*\s+as\s+([A-Za-z_$][\w$]*)/g)) {
-    names.add(match[1])
-  }
-  for (const match of text.matchAll(/\b(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) {
-    names.add(match[1])
-  }
-  return names
+  return { names, aliases: new Map(), stars: new Set() }
 }
 
-/** Modules a file re-exports whole with `export * from`, whose names it cannot list. */
-function starReExports(text, language) {
-  if (language !== 'script' || text === null) {
-    return new Set()
+const EMPTY_SURFACE = { names: new Set(), aliases: new Map(), stars: new Set() }
+
+/** What a module makes available to other files; scripts are read from the compiler's syntax. */
+function surfaceOf(path, text, language) {
+  if (text === null || !language) {
+    return EMPTY_SURFACE
   }
-  const sources = [...text.matchAll(/\bexport\s+(?:type\s+)?\*\s+from\s*(['"])([^'"]+)\1/g)]
-  return new Set(sources.map((match) => match[2]))
+  return language === 'python' ? pythonSurface(text) : scriptSurface(path, text)
+}
+
+/** Names a module makes available to other files, `default` included. */
+function exportedNames(text, language, path = 'module.ts') {
+  return surfaceOf(path, text, language).names
 }
 
 function changedLineIndexes(hunks, side, lineCount) {
@@ -223,9 +158,9 @@ function changedSymbols(path, oldText, newText, hunks) {
   const touched = new Set()
   collectTouched(oldText, hunks, 'old', language, touched)
   collectTouched(newText, hunks, 'new', language, touched)
-  const before = oldText === null ? new Set() : exportedNames(oldText, language)
-  const after = newText === null ? new Set() : exportedNames(newText, language)
-  const exported = new Set([...before, ...after])
+  const before = surfaceOf(path, oldText, language)
+  const after = surfaceOf(path, newText, language)
+  const exported = new Set([...before.names, ...after.names])
   const fileLocal = new Set(
     [oldText, newText]
       .filter((text) => text !== null)
@@ -235,8 +170,8 @@ function changedSymbols(path, oldText, newText, hunks) {
   // Unexported top-level names and function locals cannot be used elsewhere; methods can, and a
   // name exported under an alias is used by its alias.
   const reachable = new Set([...touched].filter((name) => !fileLocal.has(name)))
-  for (const text of [oldText, newText].filter((value) => value !== null)) {
-    for (const [local, aliases] of exportAliases(text, language)) {
+  for (const surface of [before, after]) {
+    for (const [local, aliases] of surface.aliases) {
       if (touched.has(local)) {
         aliases.forEach((alias) => reachable.add(alias))
       }
@@ -246,15 +181,12 @@ function changedSymbols(path, oldText, newText, hunks) {
     language,
     touched: [...touched].sort(),
     reachable: [...reachable].sort(),
-    removedExports: [...before].filter((name) => !after.has(name)).sort(),
-    addedExports: [...after].filter((name) => !before.has(name)).sort(),
-    removedReExports: [...starReExports(oldText, language)]
-      .filter((source) => !starReExports(newText, language).has(source))
-      .sort(),
+    removedExports: [...before.names].filter((name) => !after.names.has(name)).sort(),
+    addedExports: [...after.names].filter((name) => !before.names.has(name)).sort(),
+    removedReExports: [...before.stars].filter((source) => !after.stars.has(source)).sort(),
   }
 }
 
-/** Names declared where no other file can reach them: top level, or local to a function. */
 function localNames(text, language) {
   const names = []
   for (const line of text.split('\n')) {

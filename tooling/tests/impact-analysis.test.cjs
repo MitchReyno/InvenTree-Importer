@@ -76,6 +76,7 @@ const BASE_FILES = {
   'py/pkg/__init__.py': '',
   'py/pkg/rates.py': 'RATE = 2\n\n\ndef rate():\n    return RATE\n',
   'py/pkg/use.py': 'from pkg.rates import rate\nfrom . import rates\n',
+  'py/pkg/registry.py': 'from . import (\n    rates,  # the rate table\n    use,\n)\n',
 }
 
 test('leaf files are recognised, and instructions never are', () => {
@@ -147,6 +148,55 @@ test('exports are read from ESM, CommonJS and Python modules', () => {
   const python =
     'def run():\n    def inner():\n        pass\n\nclass Job:\n    pass\n_private = 1\nLIMIT = 3\n'
   assert.deepEqual([...exportedNames(python, 'python')].sort(), ['Job', 'LIMIT', 'run'])
+})
+
+// Each row: a module before and after, and the public names that must be reported as removed
+// and added. Together they cover every export form the surface reads.
+const EXPORT_TRANSITIONS = [
+  [
+    'default to named',
+    'export default function App() {}\n',
+    'export function App() {}\n',
+    ['default'],
+    ['App'],
+  ],
+  [
+    'rename under default',
+    'export default function App() {}\n',
+    'export default function Shell() {}\n',
+    [],
+    [],
+  ],
+  ['default expression', 'export default 1\n', 'export const one = 1\n', ['default'], ['one']],
+  ['named declaration', 'export const a = 1, b = 2\n', 'export const a = 1\n', ['b'], []],
+  ['destructured', 'export const { a, b: [c] } = x\n', 'export const { a } = x\n', ['c'], []],
+  ['class and type', 'export class A {}\nexport type T = 1\n', 'export class A {}\n', ['T'], []],
+  [
+    'list with alias',
+    'const a = 1\nexport { a as b }\n',
+    'const a = 1\nexport { a }\n',
+    ['b'],
+    ['a'],
+  ],
+  ['inline type', "export { type V, w } from './x'\n", "export { w } from './x'\n", ['V'], []],
+  ['namespace re-export', "export * as tools from './t'\n", '', ['tools'], []],
+  ['CommonJS object', 'module.exports = { a, b: c }\n', 'module.exports = { a }\n', ['b'], []],
+  ['CommonJS property', 'exports.a = 1\nmodule.exports.b = 2\n', 'exports.a = 1\n', ['b'], []],
+  [
+    'CommonJS whole value',
+    'module.exports = run\n',
+    'module.exports = { run }\n',
+    ['default'],
+    ['run'],
+  ],
+]
+
+test('the export surface reports every removed and added public name', () => {
+  for (const [name, before, after, removed, added] of EXPORT_TRANSITIONS) {
+    const symbols = changedSymbols('m.ts', before, after, null)
+    assert.deepEqual(symbols.removedExports, removed, `${name}: removed`)
+    assert.deepEqual(symbols.addedExports, added, `${name}: added`)
+  }
 })
 
 test('removed exports include inline type exports and whole-module re-exports', () => {
@@ -412,7 +462,7 @@ test('the report lists importers, references, docs, tests and removed exports', 
   assert.match(report, /- `price`: \d+ lines in \d+ files\n {2}- app\/src\/cart\.ts:1/)
   assert.match(report, /docs\/guide\.md:3/)
   assert.match(report, /Tests that reach it:\n- app\/tests\/cart\.test\.ts/)
-  assert.match(report, /Direct importers \(1\):\n- py\/pkg\/use\.py/)
+  assert.match(report, /Direct importers \(2\):\n- py\/pkg\/registry\.py\n- py\/pkg\/use\.py/)
   assert.match(report, /## Before you acknowledge/)
   const json = JSON.parse(impact(['report', '--json']))
   assert.deepEqual(
@@ -427,11 +477,12 @@ test('script imports resolve as the compiler does, ignoring comments and strings
     'web/tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '~/*': ['./src/*'] } } }),
     'web/src/shared.ts': 'export const shared = 1\n',
     'web/src/multi.ts': "import {\n  shared,\n} from '~/shared'\n\nexport const multi = shared\n",
+    'web/src/barrel.ts': "export * as everything from './shared'\n",
     'web/src/quoted.ts':
       "// import { shared } from './shared'\nexport const code = \"import { shared } from './shared'\"\n",
   })
   const importers = impact(['importers', 'web/src/shared.ts'])
-  assert.match(importers, /Direct \(1\):\n {2}web\/src\/multi\.ts\n/)
+  assert.match(importers, /Direct \(2\):\n {2}web\/src\/barrel\.ts\n {2}web\/src\/multi\.ts\n/)
   assert.doesNotMatch(importers, /quoted/)
 })
 

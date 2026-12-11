@@ -20,10 +20,28 @@ function compiler() {
   return typescript
 }
 
+/** Specifiers of `export * as name from` statements, which the preprocessor does not report. */
+function namespaceReExports(text) {
+  const ts = compiler()
+  const file = ts.createSourceFile('module.ts', text, ts.ScriptTarget.Latest, false)
+  return file.statements
+    .filter(
+      (statement) =>
+        ts.isExportDeclaration(statement) &&
+        statement.exportClause &&
+        ts.isNamespaceExport(statement.exportClause) &&
+        statement.moduleSpecifier,
+    )
+    .map((statement) => statement.moduleSpecifier.text)
+}
+
 /** Every module specifier in a source file, including `vi.mock` and `jest.mock` targets. */
 function scriptSpecifiers(text) {
   const info = compiler().preProcessFile(text, true, true)
   const specifiers = info.importedFiles.map((file) => file.fileName)
+  if (/\bexport\s*\*\s*as\b/.test(text)) {
+    specifiers.push(...namespaceReExports(text))
+  }
   for (const match of text.matchAll(MOCK_SPECIFIER)) {
     specifiers.push(match[2])
   }
@@ -128,4 +146,4 @@ function createScriptResolver(paths, readText) {
   return { resolve }
 }
 
-module.exports = { createScriptResolver, scriptSpecifiers }
+module.exports = { compiler, createScriptResolver, scriptSpecifiers }
