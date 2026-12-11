@@ -1241,6 +1241,87 @@ With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree co
 
 None. One finding in merged code is out of scope: without the fence, a worker's slot order and queued scan still count other profiles' queued sessions, so a retained `/1` lead can hold a `/3` or `/4` worker's turns until it runs. This is reported for the known-issue register.
 
+### Review round 5 (Codex, on `16f92af2`)
+
+Three blocking findings and one Low, all fixed here. Codex confirmed round 4's fixes and found nothing wrong in the merge of `main`.
+
+1. **Blocking: a newer lead could be starved behind the wake scan's limit.** During the drain the resume sweep (`wakePendingSessions`) read its 50 oldest queued sessions by time, but the slot claim puts Examine leads first. With one slot, 50 or more older `/3` lot sessions that each defer to the lead (`claimSessionSlot`) filled the scan, so the lead was never woken and nothing ran. The claim's order now lives in one place, `claimOrder` (`agents/session/slots.ts`): leads first, then `queued_since`, then `attempt_id`. The claim's "ahead" set is `queuedAhead`, a row comparison on that key. The sweep's candidates are `wakeCandidates` (`agents/session/session-execution.ts`), which reads in `claimOrder` while the fence is set. Regression (PG): one slot, 52 older `/3` lot sessions, then a newer lead from a real photo and trigger whose command workflow ran and ended with the lead `queued`; the real sweep enqueues the lead first, and running the enqueued workflows finishes it and completes the drain.
+2. **Blocking: the restart process test never showed the drain was incomplete at shutdown.** It created the second attempt after the worker stopped. Both attempts are now queued before any fence. An admin transaction holds the second batch for update, so the drain worker claims and finishes the first attempt and then waits on that lock for the second (`pg_blocking_pids`). The test stops the worker there and checks that the second attempt is `queued` and unparked, was never claimed under the fence, that no `vm_agent_drain_complete` line was written, and that `requireDrainComplete` refuses. A worker restarted with the setting off then claims that same attempt under the fence, runs it with chat sent to the first session, and completes the drain with the first session's chat still pending.
+3. **Blocking: the sequence test's operator actions came only between workflows.** Evidence upload with the trigger (for a batch with a lead and for one without), Start, replacement and archive are now in the same `operatorEvents` table as the Review events, and `inject` draws from it at the claim, before and after each tool call, and at the send. Traced over seeds 1–8, 17 evidence events and 15 Start, replacement or archive events landed inside a turn, 9 of them evidence for a lead that sent it a notice. Focused case (PG): evidence uploaded during a drained lead's turn (the trigger sends it a notice) is still pending after the turn settles `finished`, no `/3` attempt is created, and the sweep wakes nothing.
+4. **Low: scripted turns could not be aborted.** `ScriptedScheduler` (`tests/support/session-scheduler.ts`) runs each workflow through `ownedTask`, passing its signal to `runSessionTurn` and `executeSessionCommand`. It needs an owner only to run workflows; the sweep-only callers record enqueues without one. The drain fixture's direct turns use `ownedTask` too.
+
+#### The two rules behind the repeated findings
+
+- **A. A bounded wake scan must include the work that can block the claims it wakes.** Rounds 4 and 5 each found one case of this. The scan and the claim now share one ordering (`claimOrder`), and the scan's filters are a superset of the claim's ahead filters (it also reads slotted sessions and Inventory, and its `attemptNotHeld` is the wider form). So every woken session's ahead set is a prefix of the scan, whatever the limit. The sequence test checks the rule directly: after each fenced sweep, with a scan limit of 3 so it binds in most sequences, every session the sweep woke has its `queuedAhead` inside `wakeCandidates`. Reverting the scan to age order fails the PG regression and seed 10 ("woken main/images/16 mhz crystal#0001 waits on 1 session(s) the scan didn't read").
+- **B. A test must drive the transition its scenario names, not only reach its end state.** Rounds 1, 2, 4 and 5 each found a test that seeded the state the transition should produce. The audit below was redone against that rule.
+
+#### Design decisions
+
+- The scan uses `claimOrder` only while the fence is set; without it, it stays oldest first, as merged. The same starvation without the fence is merged behaviour and is reported below rather than changed here.
+- `WAKE_SCAN_LIMIT` (50) stays the default; `wakeCandidates` and `wakePendingSessions` take the limit as a parameter, so the sequence test can bind it.
+- The merge of `main` turned raw-output retention on, so the worker now opens its pools in full: the DBOS system pools use the scheduler role's whole limit, and the turn pool plus the raw-output connection use the runner role's. A test's `DBOSClient` on the scheduler role then hung in `getWorkflow`, and runner-pool reads failed with "too many connections for role". The process tests now read `dbos.workflow_status` and the inbox through the fixture's admin pool.
+- The barrier turns off its own session's idle-in-transaction limit. The pool's 10-second limit ended its transaction during a slow run, so the retained claim ran and the stop interrupted it (the first final-tree run failed this way; holding the stop 12 seconds fails without the setting and passes with it). Its release destroys the connection rather than sending `ROLLBACK`, which could hang when a test failed before releasing it.
+- The wait for the restarted worker's first turn is 180 seconds: the stopped worker left that attempt's resume workflow pending, and the sweep counts it as live until its wake bucket moves on.
+
+#### Impact check before round 6
+
+- **Readers of the claim order:** `queuedAhead` is called by `claimSessionSlot` and by the sequence test's scan check. `claimOrder` is read by `queuedAhead` and `wakeCandidates`. `wakeCandidates` is called by `wakePendingSessions` and the sequence test. `wakePendingSessions` is called by the worker's resume sweep (`session-worker-main.ts`) and by PG tests that run the sweep by hand, none of them under the fence, so their order is unchanged. The claim's ahead set is unchanged in meaning: the same filters, with the old `(lead, queued_since, attempt_id)` comparison written as one row comparison.
+- **Sibling search:** `grep -rln "queuedSince\|queued_since" src` for every reader that orders queued sessions: `slots.ts` (the claim) and `session-execution.ts` (the scan) now share `claimOrder`; `session-runner.ts` only sets it when a session is queued; `grants.ts` grants the column; `schema.ts` declares it. `retainedVmWork` and `parkStrandedAttempts` count or list sessions without a limit, so order cannot hide work from them.
+- **What moved:** the scan's paused and scope filters are inline in `wakeCandidates`, unchanged in meaning. The fence read happens before the query, as in round 4.
+- **Set and cleared:** no new stored state.
+
+#### Adversarial pass on the fixes
+
+- **The fence is set between the scan's fence read and its query:** that pass reads oldest first, and the next reads in claim order. A starved lead waits one pass at most.
+- **Two leads, or a lead and lot sessions with equal `queued_since`:** `attempt_id` breaks ties in both the claim and the scan, so they agree. `queued_since` is `NOT NULL` with millisecond precision, so the ISO value in `queuedAhead` compares exactly.
+- **A woken session whose ahead set includes a slotted or held session:** the claim excludes those, so they never count against it; the scan's superset reads them but that only spends scan slots, and the sequence check found no case where it hid a blocker.
+- **`ScriptedScheduler` without an owner asked to run:** throws `scripted_run_unowned`, so a test cannot leave an unowned turn running past its fixture.
+- **Process restart test, worker stopped while blocked:** the stop sends SIGTERM and, after 45 seconds, SIGKILL; the barrier is released after the stop, so the blocked claim's transaction is gone before the restart. Two mutations confirm the test fails when the worker writes no fence, and when a restarted worker honours the setting rather than the stored fence.
+
+#### Test audit, redone against rule B
+
+Each row of the round-4 audit was checked for whether its test drives the transition the scenario names. Rows not listed drive it as the round-4 table says.
+
+| Row | Transition named | Finding | Action |
+| --- | --- | --- | --- |
+| Worker first fences before its first claim | Drain incomplete at shutdown, then the same attempt drained on restart | The second attempt was created after shutdown | Rewritten (finding 2) |
+| Evidence during a running turn | Evidence uploaded mid-turn stays pending | The upload happened only between turns in the sequence | Focused PG case and sequence events (finding 3) |
+| Newer lead behind the scan limit | Sweep wakes the lead | Not covered | New PG regression (finding 1) |
+| Pass ordered against Resume | Resume commits while the pass waits | A competing transaction runs `setBatchPause`'s statements (`agents/pause.ts`): lock the batch, delete the pause row | Kept: the real Resume can't be held mid-transaction |
+| Duplicate claim's park seen; running session never waited on; stale claim writes no mark | A claim or tool call racing the one under test | Competing transactions stand in for the racer | Kept, same reason; the claim under test is real |
+| Paused batch and gated Inventory parked | Claim parks them | Real claim and `setBatchPause`; the Inventory is a seeded queued lot | Kept: the seeded state is one the gate produces |
+| Stamp once | Stamp written once | `stampDrainCompleted` called directly in PG | Kept: the process switched-worker test drives the real stamp |
+| Switched API and worker admit once done | Admission after completion | Completion is set by hand before "starts once done" | Kept: the transition tested is admission; completion is driven by the drain tests |
+| Drain launch, restart with setting off | Retained turn drained | Retained resume seeded with `turn_count=1`, as a settle with unread items leaves it (cited); its ended workflow is real | Kept |
+
+#### Mutations on the final tree
+
+Each was restored from a backup copy and checked with `git status`.
+
+| Rule or path | Mutation | Result |
+| --- | --- | --- |
+| A: scan in claim order | `wakeCandidates` reads oldest first under the fence | PG lead-starvation regression fails; sequence fails seed 10 |
+| Restart: worker fences before its first claim | Worker's `enterDrain` not awaited or called | Restart process test fails at the fence check |
+| Restart: the stored fence, not the setting, governs | `inboxWithheld` false when `INTAKE_VM_AGENT_DRAIN=false` | Restart process test fails at the retained attempt's fenced-claim check |
+| Mid-turn evidence stays pending | Settle requeues on unread items under the fence | Evidence focused case fails (`queued`, not `finished`) |
+
+The six sequence mutations of round 4 were not rerun: the generator now draws more events from the same seeds, but each invariant's mutation is unchanged, and seeds 1–40 pass on the final tree.
+
+#### Checks on the round-5 fix commit
+
+With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree committed here:
+
+- `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tests`, `pnpm format:check`, `pnpm lint:markdown`, `pnpm test:known-issues`, `git diff --check`: passed.
+- `pnpm test:intake` (fast suite), run alone: 2,122 passed. `pnpm test:tooling`: 639 passed.
+- PG, individually: `vm-agent-drain` (29), `session-slots` (6), `session-continuation-groups` (16), `examine-trigger` (7), `examine-lead` (1), `session-tools` (22), `stable-identity` (17), `session-questions` (18), `lot-groups` (43), `session-replacement` (4), `startup-timeouts` (8), `turn-capacity` (4), `send-gate-sequence` (6), and the other callers of `wakePendingSessions` or `claimSessionSlot`: `session-continuation` (16), `session-failures` (13), `identify` (24), `match` (45), `records-proposed` (7), `stage-outputs` (44), `step-instructions` (13): passed.
+- Sequence: seeds 1–8, then a search over seeds 9–40: passed.
+- Process: `tests/system/process/agents/vm-agent-drain.test.ts`, twice: 7 passed each time. The PG, sequence, fast and tooling runs above ran before the barrier's idle-limit line was added to this process test; that line touches no other file.
+- Not run locally: the full PG and process tiers, left to CI.
+
+#### Deferred limits
+
+None. Out of scope, in merged code: without the fence, the wake scan still reads its 50 oldest queued sessions, so a newer lead behind more than 50 older lot sessions that defer to it is never woken. It is the same rule as finding 1 and round 4's other-profiles finding, and is reported for the known-issue register with that one.
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.

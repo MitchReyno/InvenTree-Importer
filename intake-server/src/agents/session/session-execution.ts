@@ -1,5 +1,6 @@
 import { DRAINED_PROFILE, drainFenceSet, notParked } from '#/agents/vm-drain.ts'
 import { workerRunsColumn } from './worker-profiles.ts'
+import { claimOrder } from './slots.ts'
 import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
 import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -101,6 +102,7 @@ export async function wakePendingSessions(
   pool: Pool,
   config: ProcessingConfig,
   scheduler: DBOSClient,
+  limit = WAKE_SCAN_LIMIT,
 ) {
   const db = queryDatabase(pool)
   // A paused batch's sessions are neither resumed nor woken until Resume.
@@ -174,43 +176,7 @@ export async function wakePendingSessions(
   for (const lineageId of [...lineages].sort()) {
     await transaction(pool, (client) => queueSessionResume(client, lineageId))
   }
-  // During the drain, as the slot order does: work this worker can't claim fills no row below.
-  const drainOnly =
-    config.profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
-      ? workerRunsColumn(config.profileId, processingAttempts.profileId)
-      : undefined
-  const queued = await executeDatabaseQuery(
-    db
-      .select({
-        attemptId: agentSessions.attemptId,
-        lineageId: agentSessions.sessionLineageId,
-        turnCount: agentSessions.turnCount,
-        workflowId: commands.workflowId,
-      })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(
-        and(
-          eq(captureBatches.archived, false),
-          notPaused,
-          scope,
-          eq(agentSessions.sessionState, 'queued'),
-          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          // A parked attempt never runs again.
-          notParked(agentSessions.attemptId),
-          drainOnly,
-          // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
-          // A lot group takes one while any of its lots is not held.
-          attemptNotHeld(db),
-        ),
-      )
-      // Oldest first, the same order slot claims use, so workflows do not wait on newer ones.
-      .orderBy(asc(agentSessions.queuedSince), asc(agentSessions.attemptId))
-      .limit(50),
-  )
+  const queued = await wakeCandidates(pool, config, limit)
   let woken = 0
   for (const session of queued) {
     // A first turn not yet delivered or still waiting belongs to its command workflow.
@@ -251,6 +217,64 @@ export async function wakePendingSessions(
     woken += 1
   }
   return woken
+}
+
+/** How many queued sessions one sweep reads. */
+export const WAKE_SCAN_LIMIT = 50
+
+/**
+ * The queued sessions a sweep considers waking, in the order slot claims start them. During the
+ * drain it reads them in `claimOrder` among work this worker can claim, so no claim it wakes waits
+ * on a session past the limit; otherwise oldest first.
+ */
+export async function wakeCandidates(
+  pool: Pool,
+  config: ProcessingConfig,
+  limit = WAKE_SCAN_LIMIT,
+) {
+  const db = queryDatabase(pool)
+  const drain = config.profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
+  return executeDatabaseQuery(
+    db
+      .select({
+        attemptId: agentSessions.attemptId,
+        lineageId: agentSessions.sessionLineageId,
+        turnCount: agentSessions.turnCount,
+        workflowId: commands.workflowId,
+      })
+      .from(agentSessions)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
+      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
+      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
+      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
+      .where(
+        and(
+          eq(captureBatches.archived, false),
+          // A paused batch's sessions are not woken until Resume.
+          notExists(
+            db
+              .select({ batchId: agentBatchPauses.batchId })
+              .from(agentBatchPauses)
+              .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
+          ),
+          eq(commands.actorId, config.actorId),
+          eq(commands.targetId, config.targetId),
+          eq(commands.targetContextId, config.targetContextId),
+          eq(agentSessions.sessionState, 'queued'),
+          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
+          // A parked attempt never runs again.
+          notParked(agentSessions.attemptId),
+          drain ? workerRunsColumn(config.profileId, processingAttempts.profileId) : undefined,
+          // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
+          // A lot group takes one while any of its lots is not held.
+          attemptNotHeld(db),
+        ),
+      )
+      .orderBy(
+        ...(drain ? claimOrder() : [asc(agentSessions.queuedSince), asc(agentSessions.attemptId)]),
+      )
+      .limit(limit),
+  )
 }
 
 /**

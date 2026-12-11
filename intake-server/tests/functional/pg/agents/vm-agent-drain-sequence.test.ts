@@ -10,7 +10,11 @@ import { promptedInbox } from '../../../support/opening-prompt.ts'
 import { closeWithin, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
-import { SESSION_RESUME_WORKFLOW, wakePendingSessions } from '#/agents/session/session-execution.ts'
+import {
+  SESSION_RESUME_WORKFLOW,
+  wakeCandidates,
+  wakePendingSessions,
+} from '#/agents/session/session-execution.ts'
 import {
   ScriptedScheduler,
   steppedClock,
@@ -27,6 +31,8 @@ import { replaceSession } from '#/processing/session-replacement.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
+import { ownedResources } from '@invimport/test-kit/owned'
+import { queuedAhead } from '#/agents/session/slots.ts'
 import { parkStrandedAttempts, requireDrainComplete, setDrainFence } from '#/agents/vm-drain.ts'
 
 /**
@@ -40,6 +46,8 @@ const SEEDS = Number(process.env.VM_DRAIN_SEQUENCE_SEEDS ?? 8)
 const FIRST_SEED = Number(process.env.VM_DRAIN_SEQUENCE_FIRST_SEED ?? 1)
 const TRACE = process.env.VM_DRAIN_SEQUENCE_TRACE === '1'
 const STEPS = 30
+// A scan this small reaches its limit in most sequences, so the scan rule below is exercised.
+const SCAN_LIMIT = 3
 const VM3 = 'shared-vm-agent/3'
 
 /** mulberry32: a small seeded generator, so a failing sequence replays from its seed. */
@@ -142,11 +150,13 @@ type TurnMode = 'run' | 'unstarted' | 'timeout' | 'cancelled_confirmed' | 'cance
 
 async function sequence(t: TestContext, seed: number) {
   const random = generator(seed)
+  // Registered first, so scheduled turns are aborted and joined before the fixture goes.
+  const own = ownedResources(t)
   const world = await formedBatch(t, { profileId: VM3 })
   const { fixture, batchId } = world
   const other = await fixture.seedCapture()
   const log: string[] = []
-  const scheduled = new ScriptedScheduler()
+  const scheduled = new ScriptedScheduler(own)
   const scheduler = scheduled.client()
   const clock = steppedClock(t)
 
@@ -262,7 +272,7 @@ async function sequence(t: TestContext, seed: number) {
     return inOrder(named, (row) => row.name)
   }
 
-  /** Review mutations, which may land at the claim, between tool calls or between turns. */
+  /** Review mutations. */
   const reviewEvents: Record<string, () => Promise<string>> = {
     chat: async () => {
       const lineage = random.pick(await lineages())
@@ -303,12 +313,84 @@ async function sequence(t: TestContext, seed: number) {
     },
   }
 
+  /**
+   * Every operator action: Review's, plus evidence and its trigger, Start, replacement and
+   * archiving. Any of them may land at a claim, between a turn's tool calls or between turns.
+   */
+  const operatorEvents: Record<string, () => Promise<string>> = {
+    ...reviewEvents,
+    evidenceLead: async () => {
+      await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
+      const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+      return `evidence for the lead: ${swept.notified.length} notices`
+    },
+    evidenceNoLead: async () => {
+      await photoWithNote(fixture, other.batch.id, 'Tray', 'Resistor 10k')
+      const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+      return `evidence without a lead: ${swept.created.length} created`
+    },
+    start: async () => {
+      const current = await snapshot()
+      const lot = random.pick(liveLots(current))
+      const code = await refused(() =>
+        startProcessing(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+          schema_version: 'bench-intake-processing/1',
+          expected_capture_revision: current.revision,
+          subject_ids: [lot.id],
+          stages: [random.pick(['research', 'images'] as const)],
+        }),
+      )
+      if (fenced && code !== 'vm_agent_draining') {
+        fail(`Start under the fence: ${code}`)
+      }
+      return `start ${code}`
+    },
+    replace: async () => {
+      const sessions = await vm3Sessions()
+      const candidates = sessions.filter((row) =>
+        ['failed', 'cancelled', 'interrupted', 'resume_unavailable'].includes(row.session_state),
+      )
+      if (!candidates.length) {
+        return 'replace: none'
+      }
+      const row = random.pick(candidates)
+      const current = await snapshot()
+      const job = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [row.job_id],
+      )
+      const code = await refused(() =>
+        replaceSession(fixture.api.pool, fixture.config, row.batch_id, row.job_id, randomUUID(), {
+          expected_capture_revision: current.revision,
+          expected_revision: job.rows[0].revision,
+          attempt_id: row.attempt_id,
+        }),
+      )
+      if (fenced && code !== 'vm_agent_draining') {
+        fail(`replacement under the fence: ${code}`)
+      }
+      return `replace ${code}`
+    },
+    archive: async () => {
+      // Rare: an archived batch ends the sequence's main subject.
+      if (random.next() >= 0.15) {
+        return 'archive: skipped'
+      }
+      const current = await snapshot()
+      const result = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: current.revision,
+        change: { kind: 'batch', archived: true },
+      })
+      return `archive ${result.status}`
+    },
+  }
+
   async function inject(gap: string) {
     if (random.next() >= 0.25) {
       return
     }
-    const name = random.pick(Object.keys(reviewEvents))
-    log.push(`  [${gap}] ${await reviewEvents[name]()}`)
+    const name = random.pick(Object.keys(operatorEvents))
+    log.push(`  [${gap}] ${await operatorEvents[name]()}`)
   }
 
   async function cancel(attemptId: string) {
@@ -460,6 +542,30 @@ async function sequence(t: TestContext, seed: number) {
     return `${kind} ${await nameOf(row)} ${mode}${claimedAfterFence ? ' (after the fence)' : ''}: ${outcome}`
   }
 
+  /**
+   * The scan rule: a bounded wake scan includes the work that can block the claims it wakes. Each
+   * session the sweep woke may wait only on sessions the same scan read.
+   */
+  async function checkScanCovers(wokenNow: ScheduledWorkflow[]) {
+    const read = new Set(
+      (await wakeCandidates(fixture.runner.pool, fixture.config, SCAN_LIMIT)).map(
+        (row) => row.attemptId,
+      ),
+    )
+    for (const workflow of wokenNow) {
+      const attemptId = ScriptedScheduler.attemptOf(workflow)
+      const ahead = await transaction(fixture.runner.pool, (client) =>
+        queuedAhead(client, fixture.config, attemptId),
+      )
+      const unread = ahead.filter((id) => !read.has(id))
+      if (unread.length) {
+        violations.push(
+          `woken ${await nameOf(await sessionRow(attemptId))} waits on ${unread.length} session(s) the scan didn't read`,
+        )
+      }
+    }
+  }
+
   /** The worker's dispatch: commands for queued attempts, delivered to the scheduler. */
   async function dispatch() {
     const sent = await dispatchProcessingCommands(fixture.runner.pool, scheduler, fixture.config)
@@ -467,59 +573,7 @@ async function sequence(t: TestContext, seed: number) {
   }
 
   const events: Record<string, () => Promise<string>> = {
-    ...reviewEvents,
-    evidenceLead: async () => {
-      await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-      const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
-      return `evidence for the lead: ${swept.notified.length} notices`
-    },
-    evidenceNoLead: async () => {
-      await photoWithNote(fixture, other.batch.id, 'Tray', 'Resistor 10k')
-      const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
-      return `evidence without a lead: ${swept.created.length} created`
-    },
-    start: async () => {
-      const current = await snapshot()
-      const lot = random.pick(liveLots(current))
-      const code = await refused(() =>
-        startProcessing(fixture.api.pool, fixture.config, batchId, randomUUID(), {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: current.revision,
-          subject_ids: [lot.id],
-          stages: [random.pick(['research', 'images'] as const)],
-        }),
-      )
-      if (fenced && code !== 'vm_agent_draining') {
-        fail(`Start under the fence: ${code}`)
-      }
-      return `start ${code}`
-    },
-    replace: async () => {
-      const sessions = await vm3Sessions()
-      const candidates = sessions.filter((row) =>
-        ['failed', 'cancelled', 'interrupted', 'resume_unavailable'].includes(row.session_state),
-      )
-      if (!candidates.length) {
-        return 'replace: none'
-      }
-      const row = random.pick(candidates)
-      const current = await snapshot()
-      const job = await fixture.db.pool.query<{ revision: string }>(
-        'SELECT revision::text FROM processing_job WHERE id=$1',
-        [row.job_id],
-      )
-      const code = await refused(() =>
-        replaceSession(fixture.api.pool, fixture.config, row.batch_id, row.job_id, randomUUID(), {
-          expected_capture_revision: current.revision,
-          expected_revision: job.rows[0].revision,
-          attempt_id: row.attempt_id,
-        }),
-      )
-      if (fenced && code !== 'vm_agent_draining') {
-        fail(`replacement under the fence: ${code}`)
-      }
-      return `replace ${code}`
-    },
+    ...operatorEvents,
     dispatch,
     turn: async () => {
       const ready = await scheduledInOrder()
@@ -550,7 +604,16 @@ async function sequence(t: TestContext, seed: number) {
     },
     sweep: async () => {
       const parked = fenced ? await parkStrandedAttempts(fixture.runner.pool, fixture.config) : []
-      const woken = await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+      const before = new Set(scheduled.enqueued())
+      const woken = await wakePendingSessions(
+        fixture.runner.pool,
+        fixture.config,
+        scheduler,
+        SCAN_LIMIT,
+      )
+      if (fenced) {
+        await checkScanCovers(scheduled.enqueued().filter((workflow) => !before.has(workflow)))
+      }
       return `sweep: ${woken} woken, ${parked.length} parked`
     },
     restart: async () => {
@@ -559,18 +622,6 @@ async function sequence(t: TestContext, seed: number) {
         await setFence('worker')
       }
       return `restart drain=${drain}`
-    },
-    archive: async () => {
-      // Rare: an archived batch ends the sequence's main subject.
-      if (random.next() >= 0.15) {
-        return 'archive: skipped'
-      }
-      const current = await snapshot()
-      const result = await fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: current.revision,
-        change: { kind: 'batch', archived: true },
-      })
-      return `archive ${result.status}`
     },
   }
 

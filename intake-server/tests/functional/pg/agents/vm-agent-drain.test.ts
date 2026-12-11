@@ -8,6 +8,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { processingFixture } from '../../../support/processing.ts'
 import { leadSession, lotSession, seedPhoto } from '../../../support/sessions.ts'
 import { ScriptedScheduler } from '../../../support/session-scheduler.ts'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { formedBatch } from '../../../support/lot-pipeline.ts'
 import { promptedInbox } from '../../../support/opening-prompt.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
@@ -54,6 +55,8 @@ const VM3_PROFILE = {
 
 /** A `/3` actor with a provider on, and the runner's dependencies with a scripted `/3` driver. */
 async function drainFixture(t: TestContext, { concurrency = 8 } = {}) {
+  // Registered first, so turns are aborted and joined before the server and database go.
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: VM3 })
   await saveAgentSettings(
     fixture.api.pool,
@@ -86,8 +89,8 @@ async function drainFixture(t: TestContext, { concurrency = 8 } = {}) {
     drivers: { [VM3]: driver },
   })
   const turn = (attemptId: string, driver: SessionDriver) =>
-    runSessionTurn(deps(driver), attemptId, new AbortController().signal)
-  return { fixture, turn, deps }
+    ownedTask(own, (signal) => runSessionTurn(deps(driver), attemptId, signal))
+  return { fixture, turn, deps, own, scheduler: () => new ScriptedScheduler(own) }
 }
 
 type DrainTurn = Awaited<ReturnType<typeof drainFixture>>['turn']
@@ -146,6 +149,18 @@ function chat(fixture: Fixture, lineageId: string, text = 'Check the back label.
 
 function pending(fixture: Fixture, lineageId: string) {
   return transaction(fixture.runner.pool, (client) => pendingSessionInbox(client, lineageId))
+}
+
+/** The batch's Examine lead attempt and its job. */
+async function leadOf(fixture: Fixture, batchId: string) {
+  const rows = await fixture.db.pool.query<{ attempt: string; job: string }>(
+    `SELECT a.id AS attempt, a.job_id AS job FROM processing_attempt a
+     JOIN processing_job j ON j.id=a.job_id
+     WHERE j.batch_id=$1 AND j.subject_id IS NULL AND j.stage='examine'`,
+    [batchId],
+  )
+  assert.equal(rows.rowCount, 1)
+  return rows.rows[0]
 }
 
 /** A driver that runs a turn and ends it without touching the inbox. */
@@ -404,7 +419,7 @@ test('without the fence, chat to a finished /3 session queues its resume as toda
 })
 
 test('a retained queued /3 attempt drains: its turn runs and settles finished with items left pending', async (t) => {
-  const { fixture, deps } = await drainFixture(t)
+  const { fixture, deps, scheduler } = await drainFixture(t)
   const capture = await fixture.seedCapture()
   // Started before the drain, its command not yet run.
   const started = (await startProcessing(
@@ -427,7 +442,7 @@ test('a retained queued /3 attempt drains: its turn runs and settles finished wi
     )
   ).rows[0].job_id
   await fence(fixture)
-  const scheduled = new ScriptedScheduler()
+  const scheduled = scheduler()
   assert.equal(
     await dispatchProcessingCommands(fixture.runner.pool, scheduled.client(), fixture.config),
     1,
@@ -711,8 +726,8 @@ test('without the fence a paused batch’s attempt stays queued and unparked, as
 })
 
 test('a paused batch’s command workflow ends with its attempt queued; the drain parks it and completes without unpausing', async (t) => {
-  const { fixture, deps } = await drainFixture(t)
-  const scheduled = new ScriptedScheduler()
+  const { fixture, deps, scheduler: scripted } = await drainFixture(t)
+  const scheduled = scripted()
   const scheduler = scheduled.client()
   const pausedBatch = await fixture.seedCapture()
   const archivedBatch = await fixture.seedCapture()
@@ -786,7 +801,7 @@ test('a paused batch’s command workflow ends with its attempt queued; the drai
 })
 
 test('during the drain, queued work of a profile this worker can’t run holds no place in the slot order or the wake scan', async (t) => {
-  const { fixture, deps } = await drainFixture(t, { concurrency: 1 })
+  const { fixture, deps, scheduler } = await drainFixture(t, { concurrency: 1 })
   const capture = await fixture.seedCapture()
   const vm1 = { ...VM3_PROFILE, id: 'shared-vm-agent/1' as const }
   // Left by a launch with VM tools off: a `/1` lead, which goes first in the slot order, and more
@@ -810,7 +825,7 @@ test('during the drain, queued work of a profile this worker can’t run holds n
     retained.attempt,
   ])
   await enterDrain(fixture.runner.pool, fixture.config.actorId, 'worker')
-  const scheduled = new ScriptedScheduler()
+  const scheduled = scheduler()
   assert.equal(
     await wakePendingSessions(fixture.runner.pool, fixture.config, scheduled.client()),
     1,
@@ -822,6 +837,111 @@ test('during the drain, queued work of a profile this worker can’t run holds n
   assert.equal((await session(fixture, retained.attempt)).session_state, 'finished')
   assert.equal((await session(fixture, lead.attempt)).session_state, 'queued')
   // The completion check counts `/3` work only, so the `/1` lead doesn't hold the drain.
+  await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
+})
+
+test('during the drain, a newer lead whose command workflow ended is woken ahead of more older lot sessions than one scan reads', async (t) => {
+  const { fixture, deps, scheduler } = await drainFixture(t, { concurrency: 1 })
+  // More `/3` lot sessions than one scan reads, each requeued after an earlier turn, all queued
+  // before the lead. One job per lot and stage, so 13 batches of two lots in two stages.
+  const lots: string[] = []
+  for (let index = 0; index < 13; index++) {
+    const batch = await fixture.seedCapture()
+    for (const packet of [batch.packetA, batch.packetB]) {
+      for (const stage of ['research', 'images'] as const) {
+        const queued = await lotSession(fixture, batch, packet, {
+          state: 'queued',
+          profile: VM3_PROFILE,
+          stage,
+        })
+        lots.push(queued.attempt)
+      }
+    }
+  }
+  await fixture.db.pool.query(
+    'UPDATE agent_session SET turn_count=1 WHERE attempt_id = ANY($1::uuid[])',
+    [lots],
+  )
+  // The lead, from real evidence, its command workflow run while its batch is paused, so it
+  // ends with the lead still queued; then Resume.
+  const capture = await fixture.seedCapture()
+  await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
+  assert.equal(
+    (await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })).created.length,
+    1,
+  )
+  const lead = await leadOf(fixture, capture.batch.id)
+  await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
+  const scheduled = scheduler()
+  const client = scheduled.client()
+  assert.equal(await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config), 1)
+  const [command] = scheduled.enqueued()
+  assert.equal(await scheduled.run(command, deps(quietTurn)), 'queued')
+  assert.equal(command.status, 'SUCCESS')
+  await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, false)
+
+  await enterDrain(fixture.runner.pool, fixture.config.actorId, 'worker')
+  // Every lot claim waits for the lead, so the scan must reach it.
+  await wakePendingSessions(fixture.runner.pool, fixture.config, client)
+  const woken = scheduled.enqueued().map((workflow) => ScriptedScheduler.attemptOf(workflow))
+  assert.equal(woken[0], lead.attempt)
+  // The lead takes the one slot, then the lots run in the order the sweeps wake them.
+  for (let round = 0; round < 3; round++) {
+    for (const workflow of scheduled.enqueued()) {
+      assert.equal(await scheduled.run(workflow, deps(quietTurn)), 'finished')
+    }
+    await wakePendingSessions(fixture.runner.pool, fixture.config, client)
+  }
+  assert.equal((await session(fixture, lead.attempt)).session_state, 'finished')
+  await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
+})
+
+test('evidence uploaded while a drained lead’s turn runs stays pending after it settles, and queues no /3 turn', async (t) => {
+  const { fixture, deps, scheduler } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
+  const trigger = () => triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  assert.equal((await trigger()).created.length, 1)
+  const lead = await leadOf(fixture, capture.batch.id)
+  // The lead's first turn, run by its command workflow, sees chat arrive and settles queued.
+  const scheduled = scheduler()
+  const client = scheduled.client()
+  assert.equal(await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config), 1)
+  const firstTurn: SessionDriver = async (provider, context) => {
+    await quietTurn(provider, context)
+    await chat(fixture, lead.job)
+  }
+  assert.equal(await scheduled.run(scheduled.enqueued()[0], deps(firstTurn)), 'queued')
+
+  await fence(fixture)
+  const attempts = await vm3Attempts(fixture)
+  await wakePendingSessions(fixture.runner.pool, fixture.config, client)
+  const [resume] = scheduled.enqueued()
+  assert.equal(ScriptedScheduler.attemptOf(resume), lead.attempt)
+  // The operator adds a photo while the lead's turn runs; the trigger notifies the lead.
+  let notice: string | undefined
+  const midTurn: SessionDriver = async (provider, context) => {
+    await quietTurn(provider, context)
+    const back = await seedPhoto(
+      fixture,
+      capture.batch.id,
+      { width: 768, height: 512 },
+      'Tape back',
+    )
+    assert.deepEqual(await trigger(), { created: [], notified: [back.version], failed: [] })
+    notice = back.version
+  }
+  assert.equal(await scheduled.run(resume, deps(midTurn)), 'finished')
+  const item = await fixture.db.pool.query<{ seq: string }>(
+    `SELECT seq::text FROM agent_session_inbox
+     WHERE session_lineage_id=$1 AND kind='evidence' AND payload->>'version_id'=$2`,
+    [lead.job, notice],
+  )
+  assert.equal(item.rowCount, 1)
+  assert.ok(BigInt(item.rows[0].seq) > BigInt(await ackedSeq(fixture, lead.job)))
+  assert.equal((await session(fixture, lead.attempt)).session_state, 'finished')
+  assert.equal(await vm3Attempts(fixture), attempts)
+  assert.deepEqual(await sweep(fixture), [])
   await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
 })
 
@@ -1116,7 +1236,7 @@ test('a cancelled attempt whose reap is unconfirmed keeps the drain incomplete u
 })
 
 test('the switched start refuses retained /3 work with no fence ever set, and admits once the drain completes', async (t) => {
-  const { fixture, turn, deps } = await drainFixture(t)
+  const { fixture, turn, deps, own } = await drainFixture(t)
   const capture = await fixture.seedCapture()
   const queued = await lotSession(fixture, capture, capture.packetA, {
     state: 'queued',
@@ -1140,7 +1260,7 @@ test('the switched start refuses retained /3 work with no fence ever set, and ad
     drivers: { [vm1.id]: cancelledUnreaped(fixture, earlier.job) },
   }
   await assert.rejects(
-    runSessionTurn(vm1Worker, earlier.attempt, new AbortController().signal),
+    ownedTask(own, (signal) => runSessionTurn(vm1Worker, earlier.attempt, signal)),
     ResearchReapPendingError,
   )
   assert.deepEqual(await retainedVmWork(fixture.db.pool, fixture.config.actorId), {

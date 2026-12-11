@@ -1,5 +1,6 @@
 import type { TestContext } from 'node:test'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
+import { ownedTask, type Own } from '@invimport/test-kit/owned'
 import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.ts'
 import {
   executeSessionCommand,
@@ -28,9 +29,15 @@ export interface ScheduledWorkflow {
  * - Only `run` executes a workflow, as the worker's registered `intakeCommand` and
  *   `sessionResume` do (`src/agents/session/session-worker-main.ts`): `PENDING` while it runs,
  *   then `SUCCESS`, or `ERROR` if it throws. Statuses are retained, as DBOS retains them.
+ *
+ * Each run is owned by the test (`ownedTask`), so a test that fails mid-turn aborts and joins it
+ * before its fixture's pools go.
  */
 export class ScriptedScheduler {
   readonly workflows: ScheduledWorkflow[] = []
+
+  /** `own` is needed only to run workflows; a scheduler that only records them needs none. */
+  constructor(private readonly own?: Own) {}
 
   client() {
     return {
@@ -82,13 +89,16 @@ export class ScriptedScheduler {
   }
 
   async run(workflow: ScheduledWorkflow, deps: SessionRunnerDeps) {
+    if (!this.own) {
+      throw new Error('scripted_run_unowned')
+    }
     workflow.status = 'PENDING'
-    const signal = new AbortController().signal
     try {
-      const outcome =
+      const outcome = await ownedTask(this.own, (signal) =>
         workflow.workflowName === SESSION_RESUME_WORKFLOW
-          ? await runSessionTurn(deps, ScriptedScheduler.attemptOf(workflow), signal)
-          : await executeSessionCommand(deps, workflow.workflowID, workflow.input[0], signal)
+          ? runSessionTurn(deps, ScriptedScheduler.attemptOf(workflow), signal)
+          : executeSessionCommand(deps, workflow.workflowID, workflow.input[0], signal),
+      )
       workflow.status = 'SUCCESS'
       return outcome
     } catch (error) {

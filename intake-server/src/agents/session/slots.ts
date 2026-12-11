@@ -1,18 +1,6 @@
 import { drainFenced, notParked } from '#/agents/vm-drain.ts'
 import { workerRunsColumn } from './worker-profiles.ts'
-import {
-  and,
-  asc,
-  eq,
-  isNotNull,
-  isNull,
-  lt,
-  ne,
-  notExists,
-  notInArray,
-  or,
-  sql,
-} from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
@@ -100,12 +88,55 @@ export async function claimSessionSlot(
   if (free <= 0) {
     return false
   }
+  if ((await queuedAhead(client, config, attemptId)).length >= free) {
+    return false
+  }
+  const slots = await executeDatabaseQuery(
+    db
+      .select({ slotIndex: agentSlots.slotIndex })
+      .from(agentSlots)
+      .where(and(eq(agentSlots.actorId, config.actorId), isNull(agentSlots.attemptId)))
+      .orderBy(asc(agentSlots.slotIndex))
+      .limit(1)
+      .for('update', { skipLocked: true }),
+  )
+  if (!slots.length) {
+    return false
+  }
+  await executeDatabaseQuery(
+    db
+      .update(agentSlots)
+      .set({ attemptId, claimedAt: new Date() })
+      .where(
+        and(eq(agentSlots.actorId, config.actorId), eq(agentSlots.slotIndex, slots[0].slotIndex)),
+      ),
+  )
+  return true
+}
+
+/**
+ * The order queued sessions take slots in: Examine leads (no subject) first, as they form the lots
+ * the rest work on, then oldest first. The query joins `processing_job` for the session's job.
+ */
+export function claimOrder() {
+  return [
+    sql`${processingJobs.subjectId} IS NOT NULL`,
+    sql`${agentSessions.queuedSince}`,
+    sql`${agentSessions.attemptId}`,
+  ]
+}
+
+/**
+ * The queued sessions without a slot that a claim of `attemptId` lets go first: those before it
+ * in `claimOrder` that could take a slot now.
+ */
+export async function queuedAhead(client: PoolClient, config: ProcessingConfig, attemptId: string) {
+  const db = queryDatabase(client)
   const mine = await executeDatabaseQuery(
     db
       .select({
         queuedAt: agentSessions.queuedSince,
         subjectId: processingJobs.subjectId,
-        stage: processingJobs.stage,
       })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
@@ -116,17 +147,11 @@ export async function claimSessionSlot(
   const drainOnly = (await drainFenced(client, config.actorId, config.profileId ?? ''))
     ? workerRunsColumn(config.profileId, processingAttempts.profileId)
     : undefined
-  const queuedAt = mine[0]?.queuedAt ?? sql`now()`
-  // Examine lead sessions (no subject) go before per-lot sessions, whose lots they form.
-  const lead = mine[0] !== undefined && mine[0].subjectId === null
-  const older = or(
-    lt(agentSessions.queuedSince, queuedAt),
-    and(eq(agentSessions.queuedSince, queuedAt), lt(agentSessions.attemptId, attemptId)),
-  )
-  // Older queued sessions without a slot go first, so sessions start in queue order.
+  const lot = mine[0] === undefined || mine[0].subjectId !== null
+  const queuedAt = mine[0] ? sql`${mine[0].queuedAt.toISOString()}::timestamptz` : sql`now()`
   const ahead = await executeDatabaseQuery(
     db
-      .select({ count: sql<number>`count(*)::int` })
+      .select({ attemptId: agentSessions.attemptId })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
       .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
@@ -153,9 +178,7 @@ export async function claimSessionSlot(
           notParked(agentSessions.attemptId),
           drainOnly,
           isNull(agentSlots.slotIndex),
-          lead
-            ? and(isNull(processingJobs.subjectId), older)
-            : or(isNull(processingJobs.subjectId), older),
+          sql`(${sql.join(claimOrder(), sql`, `)}) < (${lot}::boolean, ${queuedAt}, ${attemptId}::uuid)`,
           // A queued Inventory may be waiting at its gate without a slot, so no session queues
           // behind one: Research and Images it waits for, nor another lot's ready Inventory.
           ne(processingJobs.stage, 'inventory'),
@@ -165,30 +188,7 @@ export async function claimSessionSlot(
         ),
       ),
   )
-  if (ahead[0].count >= free) {
-    return false
-  }
-  const slots = await executeDatabaseQuery(
-    db
-      .select({ slotIndex: agentSlots.slotIndex })
-      .from(agentSlots)
-      .where(and(eq(agentSlots.actorId, config.actorId), isNull(agentSlots.attemptId)))
-      .orderBy(asc(agentSlots.slotIndex))
-      .limit(1)
-      .for('update', { skipLocked: true }),
-  )
-  if (!slots.length) {
-    return false
-  }
-  await executeDatabaseQuery(
-    db
-      .update(agentSlots)
-      .set({ attemptId, claimedAt: new Date() })
-      .where(
-        and(eq(agentSlots.actorId, config.actorId), eq(agentSlots.slotIndex, slots[0].slotIndex)),
-      ),
-  )
-  return true
+  return ahead.map((row) => row.attemptId)
 }
 
 /** Only settlement or a confirmed reap frees a slot, and its turn's record goes with it. */

@@ -17,12 +17,12 @@ import { singleProvider } from '../../../support/agent-settings.ts'
 import { lotSession } from '../../../support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { startProcessing } from '#/processing/commands.ts'
 import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { transaction } from '#/db/database.ts'
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -160,10 +160,15 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, lab
 }
 
 /** Fails with the child's output when `promise` doesn't settle in time. */
-async function within<T>(promise: Promise<T>, label: string, child: Child): Promise<T> {
+async function within<T>(
+  promise: Promise<T>,
+  label: string,
+  child: Child,
+  ms = 60_000,
+): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label}\n${child.output()}`)), 60_000)
+    timer = setTimeout(() => reject(new Error(`${label}\n${child.output()}`)), ms)
   })
   try {
     return await Promise.race([promise, late])
@@ -267,6 +272,48 @@ async function claimedUnderFence(fixture: Fixture, attemptId: string) {
     [attemptId],
   )
   return rows.rowCount === 1
+}
+
+/**
+ * A workflow's status in DBOS's own table (`dbos.workflow_status`, which `DBOSClient.getWorkflow`
+ * reads), read as the admin: the worker keeps every connection its scheduler role allows.
+ */
+async function workflowStatus(fixture: Fixture, workflowId: string) {
+  const rows = await fixture.db.pool.query<{ status: string }>(
+    'SELECT status FROM dbos.workflow_status WHERE workflow_uuid=$1',
+    [workflowId],
+  )
+  return rows.rows[0]?.status
+}
+
+/** Holds a batch's row, so a claim of one of its sessions waits at its batch lock. */
+async function holdBatch(own: Own, fixture: Fixture, batchId: string) {
+  const holder = await fixture.db.pool.connect()
+  holder.on('error', () => {})
+  let open = true
+  // Destroying the connection ends its transaction without a round trip that could hang.
+  const release = async () => {
+    if (open) {
+      open = false
+      holder.release(true)
+    }
+  }
+  own(release)
+  // Held for as long as the test needs: the pool's idle-in-transaction limit would end it at 10 s.
+  await holder.query('SET idle_in_transaction_session_timeout = 0')
+  await holder.query('BEGIN')
+  await holder.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR UPDATE', [batchId])
+  const pid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid
+  return { pid, release }
+}
+
+/** How many backends wait on `pid`'s locks. */
+async function waitingOn(fixture: Fixture, pid: number) {
+  const rows = await fixture.db.pool.query<{ count: string }>(
+    'SELECT count(*)::text AS count FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+    [pid],
+  )
+  return Number(rows.rows[0].count)
 }
 
 function webReady(child: Child) {
@@ -435,13 +482,8 @@ test(
       (text) => text.includes('session supervisor ready'),
       'first worker ready',
     )
-    const scheduler = await DBOSClient.create({
-      systemDatabaseUrl: fixture.scheduler.url,
-      systemDatabasePoolSize: 1,
-    })
-    own(() => scheduler.destroy())
     await until(
-      async () => (await scheduler.getWorkflow(`processing:${stranded.attempt}`))?.status,
+      async () => workflowStatus(fixture, `processing:${stranded.attempt}`),
       (status) => status === 'SUCCESS',
       'paused command workflow ended',
     )
@@ -495,7 +537,7 @@ test(
       (text) => text.includes('"vm_agent_drain_complete"'),
       'drain complete reported',
     )
-    const pending = await transaction(fixture.runner.pool, (client) =>
+    const pending = await transaction(fixture.db.pool, (client) =>
       pendingSessionInbox(client, retained.job),
     )
     assert.equal(pending, 1)
@@ -524,18 +566,27 @@ test(
 )
 
 test(
-  'a drain worker started first fences an unfenced actor before its first claim; restarted with the setting off it still drains',
-  { timeout: 300_000 },
+  'a drain worker started first fences an unfenced actor before its first claim; stopped with work retained, restarted with the setting off it drains that work',
+  { timeout: 420_000 },
   async (t) => {
     const { root, own, fixture, port } = await vm3World(t)
     const capture = await fixture.seedCapture()
+    const other = await fixture.seedCapture()
+    // Both queued before the drain, each requeued after an earlier turn, so the resume sweep
+    // runs them.
     const first = await lotSession(fixture, capture, capture.packetA, {
       state: 'queued',
       profile: VM3_PROFILE,
     })
-    // Requeued after an earlier turn, so the resume sweep, not a command workflow, runs it.
     await requeuedAfterTurn(fixture, first.attempt)
+    const retained = await lotSession(fixture, other, other.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    await requeuedAfterTurn(fixture, retained.attempt)
     assert.deepEqual(await fenceRows(fixture), [])
+    // The barrier: the second claim waits at its batch's lock until the worker has stopped.
+    const barrier = await holdBatch(own, fixture, other.batch.id)
     const drain = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'true' }
 
     const worker = startWorker(own, fixture, root, port, drain, true)
@@ -553,18 +604,32 @@ test(
       (state) => state === 'finished',
       'first turn settled',
     )
-    await worker.stop()
+    await until(
+      async () => waitingOn(fixture, barrier.pid),
+      (count) => count > 0,
+      'claim waits',
+    )
 
-    // Work still retained when the worker comes back with the setting off.
-    const retained = await lotSession(fixture, capture, capture.packetB, {
-      state: 'queued',
-      profile: VM3_PROFILE,
+    // Stopped mid-drain: the second attempt is still queued, unparked, and the drain incomplete.
+    await worker.stop()
+    await barrier.release()
+    assert.doesNotMatch(worker.output(), /"vm_agent_drain_complete"/)
+    assert.deepEqual(await sessionOf(fixture, retained.attempt), {
+      session_state: 'queued',
+      parked: null,
     })
-    await requeuedAfterTurn(fixture, retained.attempt)
+    assert.equal(await claimedUnderFence(fixture, retained.attempt), false)
+    await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
+      message: 'vm_agent_drain_incomplete',
+    })
+
+    // Restarted with the setting off: the fence still drains, and that same attempt runs.
     const off = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'false' }
     const restarted = startWorker(own, fixture, root, port, off, true)
     const again = await guestPeer(t, root, port)
-    const resent = await within(again.read(), 'retained turn sent', restarted)
+    // The stopped worker left that attempt's resume workflow pending, which the sweep counts as
+    // live until its one-minute wake bucket has moved on twice (`wakePendingSessions`).
+    const resent = await within(again.read(), 'retained turn sent', restarted, 180_000)
     assert.equal(resent.attemptId, retained.attempt)
     assert.equal(await claimedUnderFence(fixture, retained.attempt), true)
     await submitSessionInbox(fixture.api.pool, {
@@ -586,11 +651,12 @@ test(
     // Several supervisor passes: the chat queued no turn, and the fence is the worker's still.
     await delay(3_000)
     assert.equal((await sessionOf(fixture, first.attempt)).session_state, 'finished')
-    const pending = await transaction(fixture.runner.pool, (client) =>
+    const pending = await transaction(fixture.db.pool, (client) =>
       pendingSessionInbox(client, first.job),
     )
     assert.equal(pending, 1)
     assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
+    await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
     await restarted.stop()
   },
 )
