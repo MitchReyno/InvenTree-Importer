@@ -141,4 +141,18 @@ Five blocking findings, all narrow edge cases. All fixed:
 4. Command-line arguments such as `pg_dump`'s `--exclude-table-data=public.…` are not classified as SQL.
 5. PR-I's policy-test additions and retirements are listed, product tests stay exactly equal, and the shrink tool's tests stay until PR-Z.
 
-Round 5 is the planned cap for plan review. The rounds went from 8, 8 and 8 blockers to 6 and then 5 narrower ones, and round 5 found no critical issue. Round 5's fixes have not been reviewed by a further round.
+The rounds went from 8, 8 and 8 blockers to 6 and then 5 narrower ones. After round 5, Mitch asked for review rounds to continue until one finds no blocking issue.
+
+### Round 6 (2026-12-11, GPT-6.2 Sol, reviewed `83587f44`, option B bar)
+
+Four blocking findings, all fixed:
+
+1. Fragment producers include private functions and module-scope constants (`VIEW_REFERENCED`), identified by fragment fingerprint, not name or file. A private producer that gains a consumer in another module becomes an export of its owner's repository. A fixture covers the media sweep and requeue split.
+2. ESLint cannot allow a namespace import while refusing named ones (checked by the reviewer with the installed plugin). ESLint leaves `db/database.ts` out of that rule, and the policy test checks its single namespace import.
+3. BI-033's migration-ledger read goes through an `operations` ledger function, with the path for each landing order spelled out; no exemption.
+4. PR-I's policy-case additions and retirements are in the design's canonical test-preservation rule, and its acceptance says every retained negative fixture still fails.
+
+Impact check before round 7:
+- Readers of the edge identity: the fragments section, `entries-shrink.cjs` and Task 1.2.3 and 1.7. Task 1.2.3 now inventories private and constant producers; 1.7's fixtures already cover moved consumers and left-behind copies.
+- The ESLint exception's readers: the ESLint list and the policy test's fixtures; both name the namespace case.
+- Test preservation: the design's rule, the owner gates and Task 9 now say the same thing.

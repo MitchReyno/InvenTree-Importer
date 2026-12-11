@@ -110,11 +110,11 @@ Some functions return a piece of SQL that another module splices into its own st
 
 So a fragment producer stays a fragment:
 
-- It lives in its owner's repository.
-- The map's `fragments` entries list each producer and every consumer repository allowed to import it.
+- It lives in its owner's repository. A producer may be an exported function, a private function or a module-scope constant, such as `VIEW_REFERENCED` in `media/figure-renders.ts`. A private producer that gains a consumer in another module becomes an export of its owner's repository, unchanged.
+- The map's `fragments` entries list each producer and every consumer allowed to splice it.
 - A consumer repository may import a listed producer from another module's repository. This is the only import of another module's repository that the rules allow.
 
-Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers. An edge's identity is the producer's module and exported function name, and the consuming statement's fingerprint, raw or Drizzle, direct or through another producer. A consumer at module scope, such as `REQUEUE_CANDIDATES` in `media/figure-renders.ts`, is a statement like any other. File paths and the enclosing function are recorded but are not part of the identity, so extracting a consuming statement into a repository function, in the same module or another, keeps its edge. The ownership check holds imports to the listed edges. The `fragments` list is complete after PR-A: a later PR may remove an edge or relocate one, but a new consumer is a new edge and fails. Whether an assembled statement is unchanged is covered by the tests and review, as [behaviour neutrality](#behaviour-neutrality-rests-on-tests-and-review) describes.
+Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers. An edge's identity is the producer's owner and the fingerprint of the fragment it returns or holds, and the consuming statement's fingerprint, raw or Drizzle, direct or through another producer. A consumer at module scope, such as `REQUEUE_CANDIDATES` in `media/figure-renders.ts`, is a statement like any other. File paths and the enclosing function are recorded but are not part of the identity, so extracting a consuming statement into a repository function, in the same module or another, keeps its edge. The same holds for a producer: its fingerprint, not its name, file or export, identifies it. For example, if `processing` keeps `processing_figure_render`, the media sweep's `DELETE … USING` moves to a processing repository while `REQUEUE_CANDIDATES` stays in media. Both keep their edges to `VIEW_REFERENCED`, which becomes an export of the media repository. A fixture covers this split, and a copy of `VIEW_REFERENCED` left in the processing repository fails as a new producer. The ownership check holds imports to the listed edges. The `fragments` list is complete after PR-A: a later PR may remove an edge or relocate one, but a new consumer is a new edge and fails. Whether an assembled statement is unchanged is covered by the tests and review, as [behaviour neutrality](#behaviour-neutrality-rests-on-tests-and-review) describes.
 
 ### Statements on tables whose owner moves later
 
@@ -200,7 +200,7 @@ Reviewers check the gaps; the test documents them in its header.
 
 - Files matching `src/**/*.repository.ts` may not import `transaction` from `#/db/database.ts`, anything from `#/db/authority.ts` apart from its types, any `*.service.ts` file, or any `routes.ts`.
 - For each migrated module, files outside it may not import its `*.repository.ts` files, apart from `db`'s repositories and listed fragment producers.
-- Within a migrated module, only `*.repository.ts` files may import table values from its own `schema.ts`. The one exception is `db/database.ts`, which imports every `schema.ts` as a namespace to register the tables with Drizzle and owns the `transaction` helper; it runs no queries on them. A fixture checks that the exception covers that file's namespace imports only.
+- Within a migrated module, only `*.repository.ts` files may import table values from its own `schema.ts`. The one exception is `db/database.ts`, which imports `./schema.ts` as a namespace (`import * as schema`) to register the tables with Drizzle, and owns the `transaction` helper; it runs no queries on them. `@typescript-eslint/no-restricted-imports` cannot allow a namespace import while refusing named ones, so ESLint leaves that one file out of this rule. The policy test checks it instead: that file may import from `./schema.ts` only as that namespace. Side-by-side fixtures check that the namespace import passes and a named table import there fails.
 - Imports of **another** module's table values are left to the policy test until PR-I. Their allowances come from `joined` entries and from legacy statements that stay in place between owner PRs, such as the media worker's claim importing `captureBatches` after PR-D and before PR-E. ESLint cannot follow per-statement allowances. PR-I, with the legacy list gone, adds that rule to ESLint using the `joined` entries' files.
 - Flat config replaces a rule's options rather than merging them, so the config builds one rule entry per module.
 
@@ -278,7 +278,10 @@ Each owner PR shows that the same tests ran with the same results, using the evi
 - **Collected files.** Every test file collected on the base maps to a file collected on the head, through the PR's rename map, and no file is collected twice or dropped.
 - **Sequence tests.** For each seeded sequence harness in a moved or edited test file, the executed case tuples under `TEST_PROFILE=ci` equal the base, as BI-041's kit records them.
 
-PR-A is the exception: its expected difference is the new policy test and the new tooling tests, which its body lists by name.
+Two PRs have expected differences, which their bodies list by name; everything else, including every other case and collected file, must be equal:
+
+- **PR-A** adds the new policy test and tooling tests.
+- **PR-I** adds the policy case for a reintroduced `legacy` key and retires the policy cases that exercise legacy rules (relocation, counts, stale legacy entries). Every retained negative case must still fail as designed. `entries-shrink.cjs`'s tooling tests stay until PR-Z.
 
 BI-041's rule that every SQL seam has a real integration test is met by the existing PG tests that call the services. No test per repository function is added. Where a moved statement has no test that reaches it, the PR's notes list it.
 
@@ -323,7 +326,10 @@ There are no runtime effects, migrations or deployment steps.
 - **Rollout.** PRs merge in the order above. Each can be reverted on its own until a later PR builds on its services.
 - **In-flight work.** From PR-A on, new SQL goes in the owner's `*.repository.ts`. Each owner PR's body maps every old function to its new file and name, so other branches can follow on their next merge from `main`. Owner PRs should merge on the day they are green.
 - **BI-041.** No delivery PR starts before BI-041's PR-B and PR-D merge. PR-D to PR-I of this change wait for BI-041's PR-F. If BI-041's plan changes those PRs, this plan's prerequisites are updated to match.
-- **BI-033.** No path is exempted for it. Its privilege and ownership commands, and its catalogue reads, fall under the command-level rules, so it needs no entries whichever change lands second. Only a command that matches neither rule and names a mapped relation would need an entry, which in-flight code cannot add; such a command would be reviewed as a design change to either plan.
+- **BI-033.** No path is exempted for it. Its privilege and ownership commands, and its catalogue reads, fall under the command-level rules. Its one data read is the migration ledger, `schema_migration`, which it reads after taking the migration lock (`provision-grants-once` tasks), as `operations/compatibility.ts`'s `compatibleSchema()` does today. `operations` owns that table, and BI-033's code sits in `operations` too, so no exemption is needed. The read goes through an `operations` ledger function on the caller's already-locked connection:
+  - **BI-033 merges before PR-A.** The read is generated into the legacy list, and PR-B moves it into `operations/schema-migration.repository.ts`.
+  - **BI-033 merges between PR-A and PR-B.** It puts the read in `operations/schema-migration.repository.ts` itself, as the rule for new SQL says, and PR-B builds on that file.
+  - **BI-033 merges after PR-B.** It calls the ledger function PR-B created.
 
 ## Risks and open decisions
 
