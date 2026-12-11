@@ -466,7 +466,20 @@ test(
       await bind(fixture)
       const before = await activationState(fixture)
       let blocked: unknown
-      await activate(fixture).catch((error: unknown) => {
+      // At the fence boundary: both configurations are there as the runner reads them, the fence isn't.
+      let atFence: { configs: string[]; cutovers: number } | undefined
+      const beforeFence = async () => {
+        const names = Object.keys(await runnerConfigFiles(fixture.root))
+        for (const name of names) {
+          await readRunnerConfig(join(fixture.root, name))
+        }
+        const cutovers = await fixture.db.pool.query('SELECT 1 FROM executor_effects_cutover')
+        atFence = { configs: names, cutovers: cutovers.rows.length }
+      }
+      await activateEffectsDeployment(fixture.db.pool, activationInput(fixture), {
+        enabled: true,
+        beforeFence,
+      }).catch((error: unknown) => {
         blocked = error
       })
       assert.ok(blocked instanceof CutoverBlockedError, String(blocked))
@@ -478,13 +491,17 @@ test(
       assert.equal(fenced.cutovers.length, 1, 'the fence stays, so no earlier approval races it')
       assert.equal(fenced.deployments.length, before.deployments.length + 1)
       assert.deepEqual(
-        Object.keys(fenced.configs),
-        [
-          `runner-effects-3-${fenced.cutovers[0].deployment_id}.json`,
-          `runner-verify-${fenced.cutovers[0].deployment_id}.json`,
-        ],
-        'the configurations are written before the fence',
+        atFence,
+        {
+          configs: [
+            `runner-effects-3-${fenced.cutovers[0].deployment_id}.json`,
+            `runner-verify-${fenced.cutovers[0].deployment_id}.json`,
+          ],
+          cutovers: 0,
+        },
+        'the configurations are written, readable, before the fence',
       )
+      assert.deepEqual(Object.keys(fenced.configs), atFence.configs, 'and stay after it')
       assert.deepEqual(
         { ...fenced, cutovers: before.cutovers, deployments: before.deployments, configs: {} },
         before,
@@ -860,14 +877,30 @@ test(
       await settledRun(fixture)
       const path = join(fixture.gateRoot, 'activation.json')
       const earlierBytes = await readFile(path, 'utf8')
-      const fault = async () => {
-        throw Object.assign(new Error('injected_io_fault'), { code: 'EIO' })
+      const calls: string[][] = []
+      const fault = () => Object.assign(new Error('injected_io_fault'), { code: 'EIO' })
+      const publish = async (to: string) => {
+        calls.push(['publish', to])
+        throw fault()
+      }
+      const restore = async (from: string, to: string) => {
+        calls.push(['link', from, to])
+        throw Object.assign(new Error('restore_fault'), { code: 'EIO' })
       }
       assert.equal(
-        await refusalCode(
-          activate(fixture, {}, undefined, undefined, { publish: fault, link: fault }),
-        ),
+        await refusalCode(activate(fixture, {}, undefined, undefined, { publish, link: restore })),
         'injected_io_fault',
+      )
+      const stageId = (
+        await fixture.db.pool.query('SELECT deployment_id FROM executor_effects_cutover')
+      ).rows[0].deployment_id as string
+      assert.deepEqual(
+        calls,
+        [
+          ['publish', path],
+          ['link', join(fixture.gateRoot, `.activation-${stageId}.previous`), path],
+        ],
+        'publication is tried, then the predecessor is restored from the aside',
       )
       const names = await readdir(fixture.gateRoot)
       assert.ok(!names.includes('activation.json'), 'nothing was linked')
@@ -1290,6 +1323,47 @@ test(
       url.username = name
       url.password = password
       const config = join(fixture.root, 'runner-rotated-scheduler.json')
+      await writeFile(
+        config,
+        JSON.stringify({ ...fixture.runnerConfig, schedulerDatabaseUrl: url.toString() }),
+        { mode: 0o600 },
+      )
+      const before = await activationState(fixture)
+      assert.equal(
+        await refusalCode(activate(fixture, { runnerConfigPath: config })),
+        'effects_runner_role_mismatch',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+      await noFence(fixture)
+    } finally {
+      await fixture.db.pool
+        .query(`DROP OWNED BY ${name}; DROP ROLE IF EXISTS ${name}`)
+        .catch(() => undefined)
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a scheduler login with USAGE alone on an empty DBOS schema, which it could not migrate, is refused before the fence',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const name = `intake_${randomUUID().replaceAll('-', '')}`
+    try {
+      await settledRun(fixture)
+      const pool = fixture.db.pool
+      // Precreated by an operator, or left by an interrupted first start, without DBOS's tables.
+      const password = randomUUID()
+      await pool.query(
+        `DROP SCHEMA IF EXISTS dbos CASCADE; CREATE SCHEMA dbos;
+         CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+         GRANT USAGE ON SCHEMA dbos TO ${name}`,
+      )
+      const url = new URL(fixture.db.url)
+      url.username = name
+      url.password = password
+      const config = join(fixture.root, 'runner-empty-dbos.json')
       await writeFile(
         config,
         JSON.stringify({ ...fixture.runnerConfig, schedulerDatabaseUrl: url.toString() }),

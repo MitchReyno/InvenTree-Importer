@@ -831,6 +831,33 @@ Two blocking findings and one non-blocking finding, all fixed.
 
 Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files (pg effects-activation and dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 92 of 92. The fast suite wasn't rerun: the only shared-code change exports an existing constant.
 
+### Review round 10 (`a9467747`, 2026-12-11)
+
+**Stopping decision (Claude's, relayed by the coordinator).** Preflight completeness against operator misconfiguration is open-ended. After this round, one confirmation round is scoped to these fixes. Any further preflight gap becomes a Low known issue: task 11 runs the real command end to end, which is where the remaining provisioning shapes meet the real runtime.
+
+**Fixed:**
+
+1. **An empty or half-migrated `dbos` schema passed.** If DBOS 5.4.0 finds no version table (`dbos.dbos_migrations`, read by `getCurrentSysDBVersion` in `sysdb_migrations/migration_runner.js`), it migrates the schema from the start and creates its tables. With the schema present but that table missing, the scheduler login now needs CREATE on the schema. Regression: an empty precreated `dbos` schema with a USAGE-only scheduler login is refused before the fence.
+3. **The blocked-switch test didn't establish that the configurations precede the fence.** A test-only `beforeFence` hook now runs once the configurations are written, just before the fence. The test reads both there through the runner's own reader and sees no cutover row, then checks they remain after the blocked switch.
+4. **The dual-failure test didn't prove the restore was tried.** Publication and restore now have separate fault spies. The test asserts publication is tried first, on `activation.json`, and then the restore links the deployment's aside back to `activation.json`. It passed on the existing code: it proves the behaviour rather than finding a defect.
+
+**Deferred** (a Low known issue to register at merge, with the others above):
+
+- **#2: a runtime login whose role or connection `search_path` omits `public`.** Preflight looks relations up as `public.*`, but the runners use unqualified names, so such a login passes and then fails at the first unqualified query. The fix is to check on the probe sessions that unqualified runtime names resolve to the `public` relations, or to set the search path explicitly in both.
+- **A `dbos` schema whose version table is behind the pinned DBOS.** DBOS would run the remaining migrations, which may need CREATE. Preflight doesn't compare the version with the required migration count. This falls under the stopping decision above.
+
+**RED.** The blocked-switch test failed because the hook never ran (`atFence` undefined). The empty-schema test failed with "the activation was not refused".
+
+**Impact check.**
+
+- **Code changed.** Only `operations/effects-activation.ts`, in two places:
+  - one more clause in the scheduler's existing-schema branch;
+  - a test-only hook, called once per invocation between the configuration writes and the fence and absent in production.
+- **Siblings.** Searched with `grep -rn "beforeFence\|dbos_migrations" src`: the hook is used only in the module, and the table name only in the scheduler check.
+- **Ordering.** The configuration writes and the fence keep their order; the hook sits between them. The scheduler check still runs on the probe session, before any write.
+
+Checks: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The covering PG and process files passed 93 of 93. The fast suite wasn't rerun: no shared code changed.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).

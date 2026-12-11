@@ -59,6 +59,8 @@ export interface EffectsActivation {
 
 export interface EffectsActivationOptions {
   enabled: boolean
+  /** For tests: runs once the configurations are written, just before the fence. */
+  beforeFence?: () => Promise<void>
   /** For tests: runs after the fence, just before the switch. */
   beforeSwitch?: () => Promise<void>
   /** For tests: runs after the switch, just before the activation is published. */
@@ -148,6 +150,7 @@ async function activateHolding(
   // First of the changes: a directory the writes would fail in fails here, before any fence.
   const written = await writeConfigs(outputs, runnerConfigs(earlier, stage))
 
+  await options.beforeFence?.()
   if (!stage.fenced) {
     await fence(pool, deployment, stage, input.actorId).catch(async (error: unknown) => {
       // Named for a deployment that now never exists; a rerun provisions another.
@@ -319,7 +322,9 @@ export const RUNTIME_PRIVILEGES = {
 /**
  * Whether the login holds its purpose's runtime grants. The scheduler's DBOS system schema is
  * created by its first start, which needs CREATE on the database. Once it exists, every start
- * reads and updates its tables (`workflow_status` among them), so the login needs what DBOS's own
+ * reads and updates its tables (`workflow_status` among them). A schema without DBOS's version table
+ * (`dbos_migrations`), precreated empty or left by an interrupted first start, is migrated from the
+ * start, which needs CREATE on it. Otherwise the login needs what DBOS's own
  * `getDbosSchemaPermissionsSql` grants a non-owner: USAGE on the schema, read and write on every
  * table, its sequences and its functions.
  */
@@ -329,6 +334,8 @@ async function holdsRuntimeGrants(client: Client, purpose: 'runner' | 'apply' | 
       `SELECT CASE WHEN to_regnamespace('dbos') IS NULL
          THEN has_database_privilege(current_database(),'CREATE')
          ELSE has_schema_privilege('dbos','USAGE')
+           -- Without its version table DBOS migrates the schema from the start, creating tables.
+           AND (to_regclass('dbos.dbos_migrations') IS NOT NULL OR has_schema_privilege('dbos','CREATE'))
            AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace=to_regnamespace('dbos')
              AND c.relkind IN ('r','p') AND NOT (has_table_privilege(c.oid,'SELECT')
                AND has_table_privilege(c.oid,'INSERT') AND has_table_privilege(c.oid,'UPDATE')
