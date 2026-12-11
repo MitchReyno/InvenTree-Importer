@@ -138,13 +138,12 @@ async function requirePartList(response: Response) {
   }
 }
 
-/** Write-only replacement of the InvenTree read token. No response or error carries a token. */
-
 /** An unexpected failure replacing the read token; the original error is its cause. */
 class CredentialChangeFailed extends IntakeError {
   readonly code = 'credential_change_failed'
 }
 
+/** Write-only replacement of the InvenTree read token. No response or error carries a token. */
 export function registerInventoryCredential(
   app: FastifyInstance,
   routes: InventoryCredentialRoutes,

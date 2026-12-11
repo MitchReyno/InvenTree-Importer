@@ -48,13 +48,12 @@ function safeError(error: unknown, request: FastifyRequest, reply: FastifyReply)
   })
 }
 
-/** Operator review routes share the manual scope's setup guard; no target writes happen here. */
-
 /** An unexpected failure inside Operator Review's routes; the original error is its cause. */
 class OperatorReviewFailed extends IntakeError {
   readonly code = 'operator_review_failed'
 }
 
+/** Operator review routes share the manual scope's setup guard; no target writes happen here. */
 export function registerOperatorReview(
   app: FastifyInstance,
   pool: Pool,

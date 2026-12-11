@@ -74,6 +74,7 @@ function buildFields(event: EventCode, fields: Record<string, unknown>) {
   const built: LogRecord = {}
   let dropped = 0
   for (const [key, value] of Object.entries(fields)) {
+    // TODO(#725): an explicit `error: undefined` (a caught `throw undefined`) is dropped here.
     if (value === undefined) {
       continue
     }

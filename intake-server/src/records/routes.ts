@@ -28,13 +28,12 @@ function resolveMappedRecords(
   return selected
 }
 
-/** A read model only: edits go through the capture edit route. */
-
 /** An unexpected failure reading a batch's records; the original error is its cause. */
 class RecordsReadFailed extends IntakeError {
   readonly code = 'records_read_failed'
 }
 
+/** A read model only: edits go through the capture edit route. */
 export function registerRecords(
   app: FastifyInstance,
   config: DevConfig,

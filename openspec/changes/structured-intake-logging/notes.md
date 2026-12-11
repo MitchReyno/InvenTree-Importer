@@ -374,7 +374,7 @@ rg -n "\.catch\(|catch \(|catch \{|settled\(|on\('error'" src/main.ts src/config
 | Propagated | `main.ts` startup catch and last-resort handler; `config.ts:125`; `review/runner.ts:229`; `inventory/credential-store.ts` (13 sites); `inventory/transport.ts:443`, `:449`; `processing/match/settle.ts` loop and backoff; `processing/match/identity-work.ts:773` | The startup catch keeps its error as `WebStartupRefused`'s cause; `config.ts:125` and `runner.ts:229` now keep theirs. |
 | Converted to a typed result | `records/existing.ts:117`, `header/connection.ts:79`, `capture/catalogue.ts:265`, `inventory/match-reads.ts:398`, `:406`, `:454`, `:501`, `:525`, `review/part-attachments.ts:264`, `processing/match/search.ts:291`, `:669` | None. They run on every read, and their callers report the outcome. See the open item below. |
 | Deliberate refusal | `api/server.ts:63`, `:74`; `live/routes.ts:225`; `records/reader.ts:152`; `header/connection.ts:50`, `:121`; `inventory/credential-store.ts` (9 sites); `inventory/transport.ts:1029`; `capture/repository.ts:492`, `:1050`, `:1059`, `:1372`; `capture/stock-details.ts:94`; `capture/operator-commands.ts:302`; `review/part-attachments.ts:76`; `review/media-material.ts:142`; `review/model.ts:514`; `processing/match/settle.ts:397`, `:454` | None. |
-| Cleanup | `main.ts` teardown pair; `live/projection-gate.ts:125`; `live/routes.ts:240`; `header/connection.ts:65`; `inventory/credential-store.ts:634`, `:640`, `:664`; `inventory/credential-routes.ts` two body cancels; `inventory/match-reads.ts:376`; `records/existing.ts:60`; `review/match-gate.ts:241` | A one-line comment where one was missing. |
+| Cleanup | `main.ts` teardown pair; `live/projection-gate.ts:125`; `live/routes.ts` socket error listener (cleanup only: `@fastify/websocket` logs the error as a `framework_error`); `header/connection.ts:65`; `inventory/credential-store.ts:634`, `:640`, `:664`; `inventory/credential-routes.ts` two body cancels; `inventory/match-reads.ts:376`; `records/existing.ts:60`; `review/match-gate.ts:241` | A one-line comment where one was missing. |
 
 Open items from the audit, left for follow-up:
 
@@ -626,3 +626,12 @@ Adversarial pass (by hand): documentation and one comment only; `departedRequest
 Non-blocking, fixed (test only): three class-code fixtures used codes their constructors don't admit, cast with `as never`. They now use admitted codes (`research_source_unavailable`, `designation_target_unknown`, `timeout`).
 
 Adversarial pass (by hand): documentation, plus three test fixture values; typecheck now holds without the casts, and the class-code test passes.
+
+## 2026-12-11 — PR-A review round 13 (GPT-6.2 Sol, at 14b87861c, narrowed bar): 2 blocking, both comments
+
+1. **Minor: the live socket's error comment said the close writes the record.** The upgrade's `request_completed` (101) is already written, and `@fastify/websocket` logs a socket error itself as a `framework_error`; the listener only cleans up. The comment and the catch audit's cleanup row now say so.
+2. **Minor: new error classes separated comments from their declarations.** Round 9's script placed each class before the first `export function`, under that function's comment, in `attention/`, `records/`, `operator-review/` and `inventory/credential-routes.ts`; round 1's `CaptureFailed` sat between `CaptureError`'s comment and the class. Each comment is back on its declaration, and `errors/foreign.ts` loses a stale batch-only comment. A search of every `IntakeError` class this change touches for a comment directly above another comment found no other case.
+
+Non-blocking, left: `log.write` drops an explicit `error: undefined` (a caught `throw undefined`) before serializing it. No path in this change throws `undefined`; filed as [#725](https://github.com/MitchReyno/InvenTree-Importer/issues/725) (Low), marked `TODO(#725)`.
+
+Adversarial pass (by hand): comments and notes only; no code paths changed.

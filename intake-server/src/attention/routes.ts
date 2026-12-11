@@ -8,13 +8,12 @@ import { fail } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext } from '#/errors/foreign.ts'
 
-/** A read model only: it never grants command authority. */
-
 /** An unexpected failure reading a batch's attention; the original error is its cause. */
 class AttentionReadFailed extends IntakeError {
   readonly code = 'attention_read_failed'
 }
 
+/** A read model only: it never grants command authority. */
 export function registerAttention(
   app: FastifyInstance,
   config: DevConfig,

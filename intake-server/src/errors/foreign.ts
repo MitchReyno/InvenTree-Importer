@@ -16,7 +16,6 @@ export function wrapForeign(error: unknown, wrap: (cause: unknown) => IntakeErro
   return wrap(error)
 }
 
-/** The `batch_id` a route's `:id` names, as context for a wrapped error. */
 /** What each route's `:id` names, by the path segment before it. */
 const ID_NAMES: Readonly<Record<string, string>> = {
   batches: 'batch_id',
