@@ -1083,3 +1083,10 @@ PR-F review round 9 (GPT-6.2 Sol, at `a08188c59`): one P3 and one Low, fixed.
 PR-F review round 10 (GPT-6.2 Sol, at `e0984277b`): one P3, fixed. The redaction scenarios didn't say they apply only on routes that keep text; a Codex subscription turn keeps totals only. The redaction requirement now says so once, and the Codex reasoning scenario names an API-key turn. Task 7.7's Codex check reads text only on an API-key route.
 
 PR-F review round 11 (GPT-6.2 Sol, at `d8205a767`): one P3 and one Low, fixed. The same class as round 10: the capture scenarios asserted markers without restricting them to routes that keep text, and two said the record "ends with" a marker, where a later discard marker can follow. The capture requirement now says text and markers appear only on routes that keep text, and those scenarios say the record "holds" the marker. Task 7.7 now checks a Codex subscription row as withheld instead of searching text it doesn't have. Class search: every other scenario asserting text (a failed VM tool turn, provider message text, raw output out of logs) is on a Claude subscription or API-key route, so the class is closed.
+
+PR-F review round 12 (GPT-6.2 Sol, at `170e849ab`): one P3, fixed, and one filed.
+
+1. P3: the capture requirement promised a marker for every refusal; refused stderr is counted only (`stderrChunk`). It now says so.
+2. Filed as #701 (High): the dialog's pane says "Nothing was printed" for a withheld turn that printed output, a PR-D defect. Marked `TODO(#701)` in `RawOutputDialog.tsx`.
+
+Rounds 5 to 12 have each found one or two new places where the synced spec's capture and redaction text (written and reviewed in PR-A to PR-E, synced here) says slightly more or less than the recorder does. Each is a P3 with no runtime effect. Raised with Mitch whether to stop the loop here.
