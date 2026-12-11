@@ -310,6 +310,7 @@ async function boundedClient<T>(
       }
     } else {
       client.removeListener('error', onError)
+      // TODO(#688): an ordinary statement error, such as a lock wait behind a backup, loses it too.
       client.release(broken)
     }
   }
