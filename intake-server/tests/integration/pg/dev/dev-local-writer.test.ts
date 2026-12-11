@@ -377,3 +377,42 @@ test('a setup refuses while another holds the namespace past the wait', async ()
     }
   })
 })
+
+test('a lock that could not be released leaves with its connection, not in the pool', async () => {
+  await withLocalState(async ({ db, root, state }) => {
+    const released: unknown[] = []
+    let lockTaken = false
+    // Only the lock's connection, the first one taken, fails its unlock; all else is the pool's.
+    const failing = {
+      query: db.pool.query.bind(db.pool),
+      connect: async () => {
+        const client = await db.pool.connect()
+        if (lockTaken) {
+          return client
+        }
+        lockTaken = true
+        const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>
+        const release = client.release.bind(client)
+        return Object.assign(client, {
+          query: (text: string, values?: unknown[]) =>
+            text.includes('pg_advisory_unlock')
+              ? Promise.reject(new Error('connection lost'))
+              : query(text, values),
+          release: (error?: Error | boolean) => {
+            released.push(error)
+            release(error)
+          },
+        })
+      },
+    } as unknown as typeof db.pool
+    const store = stateStore(state)
+    const input = { ...INPUT, send: localStack().send }
+    await startLocalWriter(failing, root, state.databaseName, input, store)
+    assert.equal(released.length, 1)
+    assert.ok(released[0] instanceof Error)
+    // Had the connection gone back to the pool, it would still hold the lock.
+    await startLocalWriter(db.pool, root, state.databaseName, input, store, {
+      lockTimeoutMs: 1000,
+    })
+  })
+})

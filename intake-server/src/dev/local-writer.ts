@@ -197,6 +197,7 @@ export async function startLocalWriter(
 ) {
   const client = await pool.connect()
   const key = `local-writer:${databaseName}`
+  let unreleased: Error | undefined
   try {
     await client.query(`SET lock_timeout = ${Math.trunc(lockTimeoutMs)}`)
     try {
@@ -214,10 +215,17 @@ export async function startLocalWriter(
         await store.save(writable)
       }
     } finally {
-      await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
+      // A lock that can't be released goes with its connection, which ends its session.
+      await client
+        .query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
+        .catch((error: unknown) => {
+          unreleased = error instanceof Error ? error : new Error('advisory_unlock_failed')
+        })
     }
   } finally {
-    await client.query('RESET lock_timeout').catch(() => undefined)
-    client.release()
+    if (!unreleased) {
+      await client.query('RESET lock_timeout').catch(() => undefined)
+    }
+    client.release(unreleased)
   }
 }

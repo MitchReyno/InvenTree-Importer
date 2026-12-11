@@ -441,3 +441,7 @@ Every round-1 fix held. Findings, all fixed:
 
 **Impact check:** `startLocalWriter` is setup's only writer path (searched `ensureLocalWriter(` in `src`: `startLocalWriter` only). The lock is taken on setup's own pool, so every setup of a namespace locks in the same database. The re-read refuses (`local_dev_state_changed`) if app.json no longer names the same v3 namespace. The lock is released before the pooled client is returned, and `lock_timeout` is reset. The lock covers only the writer step; the rest of setup is unchanged by this change.
 
+### Round 3 (PR-F, reviewed head `a1c44128`), 2026-12-11T15:00+11:00
+
+Clean. One optional minor, fixed in its own commit: if `pg_advisory_unlock` failed, `startLocalWriter` returned the connection to the pool still holding the namespace's lock. It now releases it with the error, so the pool closes it and the session's lock goes with it, and the start does not fail for it. RED on `a1c44128`'s writer: the new test ("a lock that could not be released leaves with its connection, not in the pool") hung until the run's time limit; it passes in under a second with the fix. Impact check: the unlock is the only query whose failure now changes what is released; `RESET lock_timeout` is skipped for a connection being closed.
+
