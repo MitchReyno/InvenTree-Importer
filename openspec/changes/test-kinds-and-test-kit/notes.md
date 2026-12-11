@@ -1038,3 +1038,11 @@ The "declared empty" mechanism in `vitest-projects.cjs` and the design stays: it
 
 Impact check: the fixes change only plan text. A search of `design.md`, `tasks.md` and `proposal.md` for `test.tsx:` and `test.ts:` line references to renamed files found no other.
 
+### PR-C CI on `3bceca44`: file budgets flake on a slow runner
+
+- Every test passed, but the speed report failed again. This runner was about 1.5× slower across the board: the median file took 1.53× its time on #652's run, and the component-and-feature run took 362 s against 276 s. `ProcessingWorkspace.test.tsx` took 19.2 s (12.3 s on #652) and `ProcessingProof.dom.test.ts` 3.4 s (1.9 s).
+- This is the second run in a row where a fixed budget failed a file that was slow only because the runner was. That is the same class twice, so the fix targets the rule rather than adding files to the allow list. File budgets now scale per package by the run's speed: the median of its files over 50 ms against the reference median from #652's run, never below 1, and only with at least 20 such files. Elapsed gates stay fixed, so a slowdown across every file still fails a gate.
+- Replaying the three CI runs (#652, `0f99c142`, `3bceca44`) through the new report passes every job; the slow run's frontend factor is 1.35. The scaling's tests cover a uniform slowdown, a file slow beyond it, a fast run, too few files and unscaled gates. Forcing the factor to 1 fails them.
+- `ProcessingProof.dom.test.ts` stays near its budget even scaled (3.38 s against 3.51 s), so it joins #671.
+- Impact check: the factor feeds only the per-file check in `evaluate`. Per-test feature budgets and elapsed gates read their budgets directly, and are unchanged. `markdown` shows the factors. The tooling tests that build budgets without `runSpeed` get no scaling, as before.
+

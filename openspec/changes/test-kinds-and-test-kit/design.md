@@ -245,6 +245,7 @@ Rejected:
 - Budgets are then set at twice the measured 95th percentile per kind. From the move PRs onward, unit and component files over budget fail CI.
 - From task 7 onward, feature tests are also held to a fixed budget in seconds per test. It is set from task 1's measurement and written in `frontend/TESTING.md`, independent of each test's own timeout, because Vitest's JSON report gives durations but not effective timeouts. The report fails a feature test over budget even when Vitest passed it.
 - Other kinds report only, because their duration depends on the machine and on shared services.
+- File budgets scale with the run's speed, per package: the median of the files over 50 ms against a reference run's, never below 1, and only with at least 20 such files. PR-C found that CI runners differ by about 1.5× across every file, which a fixed budget cannot absorb. Elapsed gates stay fixed, so a slowdown across every file is still caught.
 - Known exceptions sit in `tooling/test-budgets/allow.json`, each with an issue number, so slow tests are visible instead of silent.
 
 **Run profiles.** Sequence and property tests read counts from the kit, keyed by test and profile:

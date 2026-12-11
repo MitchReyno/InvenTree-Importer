@@ -373,3 +373,60 @@ test('every allow entry names a file that exists and the issue that tracks it', 
     assert.ok(Number.isInteger(entry.issue) && entry.issue > 0, entry.file)
   }
 })
+
+function timedFiles(pkg, count, seconds) {
+  return Array.from({ length: count }, (_, index) => ({
+    file: `${pkg}/src/f${index}.test.tsx`,
+    package: pkg,
+    kind: 'component',
+    seconds,
+    tests: [],
+  }))
+}
+
+const SCALED_BUDGETS = {
+  ...NO_BUDGETS,
+  perFileSeconds: { component: 10 },
+  elapsedSeconds: { 'frontend component and feature': 100 },
+  enforced: ['file:frontend:component', 'elapsed:frontend component and feature'],
+  runSpeed: { minimumFileSeconds: 0.05, minimumFiles: 20, referenceMedianSeconds: { frontend: 1 } },
+}
+
+test('a run slower across the board scales file budgets, but a file slow beyond that still fails', () => {
+  const slowRun = timedFiles('frontend', 25, 1.5)
+  const withinScaled = { ...slowRun[0], file: 'frontend/src/near.test.tsx', seconds: 14 }
+  const beyondScaled = { ...slowRun[0], file: 'frontend/src/far.test.tsx', seconds: 16 }
+
+  const result = evaluate([...slowRun, withinScaled, beyondScaled], {}, SCALED_BUDGETS, [])
+  assert.equal(result.runSpeed.frontend, 1.5)
+  assert.deepEqual(result.violations, [
+    "frontend/src/far.test.tsx: 16.00 s over the component budget of 10 s × 1.50 for this run's speed",
+  ])
+})
+
+test('a fast run never tightens a budget, and a package with few timed files is not scaled', () => {
+  const at = { ...timedFiles('frontend', 1, 0)[0], file: 'frontend/src/at.test.tsx', seconds: 9.9 }
+  const fastRun = evaluate([...timedFiles('frontend', 25, 0.5), at], {}, SCALED_BUDGETS, [])
+  assert.equal(fastRun.runSpeed.frontend, 1)
+  assert.deepEqual(fastRun.violations, [])
+
+  const over = { ...at, file: 'frontend/src/over.test.tsx', seconds: 11 }
+  const fewFiles = evaluate([...timedFiles('frontend', 18, 3), over], {}, SCALED_BUDGETS, [])
+  assert.equal(fewFiles.runSpeed.frontend, undefined)
+  assert.deepEqual(fewFiles.violations, [
+    'frontend/src/over.test.tsx: 11.00 s over the component budget of 10 s',
+  ])
+})
+
+test('an elapsed gate is not scaled by the run speed', () => {
+  const result = evaluate(
+    timedFiles('frontend', 25, 2),
+    { 'frontend component and feature': 150 },
+    SCALED_BUDGETS,
+    [],
+  )
+  assert.equal(result.runSpeed.frontend, 2)
+  assert.deepEqual(result.violations, [
+    'frontend component and feature: 150.00 s elapsed over its gate of 100 s',
+  ])
+})
