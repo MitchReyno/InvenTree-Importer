@@ -142,11 +142,11 @@ The wake sweep SHALL NOT queue an `interrupted` session whose last three settled
 - **WHEN** the operator sends it another message
 - **THEN** the inbox takes the message, the sweep still doesn't queue the session, and the continuation still says to start a fresh session
 
-#### Scenario: Start fresh reads what the crashed turns left
+#### Scenario: Start fresh keeps what the crashed turns left
 
 - **GIVEN** that session
 - **WHEN** the operator starts a fresh session
-- **THEN** the fresh session's first turn reads every message the crashed turns left unread, and it can crash three more times before it stops waking
+- **THEN** every message the crashed turns left unread is kept and given to the fresh session to read, and it can crash three more times before it stops waking
 
 #### Scenario: A finished turn ends the run
 

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import {
   continuationAdvice,
   CRASHED_TURN_LIMIT,
+  READ_LEVEL,
   READ_LEVEL_HEADER,
   type CaptureSnapshotDto,
   type AgentSessionListDto,
@@ -17,7 +18,11 @@ import { formedBatch, settleClear, type Fixture } from '../support/lot-pipeline.
 import { clientLevel } from '../support/client-level.ts'
 import { PLAN_READ } from '../support/landing.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
+import { checkSessionFixture } from '../support/session-fixtures.ts'
+import { forHeaderReadLevel } from '#/api/read-level.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
+import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
@@ -63,7 +68,7 @@ async function researchMembers(fixture: Fixture, batchId: string) {
 }
 
 /** How a group's turn ends: the synthetic agent's own turn (finished or asking), or a crash. */
-type GroupOutcome = 'idle' | 'interrupted' | 'failed' | 'queued'
+type GroupOutcome = 'idle' | 'interrupted' | 'failed' | 'queued' | 'resume_unavailable'
 
 type GroupCase = {
   outcome: GroupOutcome
@@ -131,6 +136,10 @@ function groupEnding(
       return async () => {
         throw new NativeSessionError('agent_input_invalid')
       }
+    case 'resume_unavailable':
+      return async () => {
+        throw new SessionResumeUnavailable()
+      }
     case 'queued':
       return async (turn, context) => {
         await syntheticSessionDriver(turn, context)
@@ -172,6 +181,7 @@ async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCa
     interrupted: ['interrupted'],
     failed: ['failed'],
     queued: ['queued'],
+    resume_unavailable: ['resume_unavailable'],
   }[facts.outcome]
   assert.ok(expected.includes(settled), `the group's turn settled ${settled}`)
   for (const position of facts.edited) {
@@ -1003,4 +1013,85 @@ test('a Match-held lot of a crash-limited group reads Waiting on Match from ever
     continuationAdvice(snapshot.jobs.find((job) => job.id === held.job_id)!.continuation!),
     continuationAdvice(withoutStanding as SessionContinuationDto),
   )
+})
+
+/** The reads a browser makes of a group's session, captured as the frontend's fixtures read them. */
+async function captureReads(
+  fixture: Fixture,
+  batchId: string,
+  attemptId: string,
+  viewJob: string,
+  extra: Record<string, string> = {},
+) {
+  const read = async (path: string) => {
+    const response = await fixture.http(path)
+    assert.equal(response.status, 200, `${path}: ${JSON.stringify(response.value)}`)
+    return response.value
+  }
+  const capture = (await read(`/batches/${batchId}`)) as CaptureSnapshotDto
+  const header = await headerWork(
+    fixture.db.pool,
+    fixture.config as unknown as HeaderReadConfig,
+    batchId,
+  )
+  return {
+    ids: { batch: batchId, attempt: attemptId, view: viewJob, ...extra },
+    // The batch's lots, as Processing labels them.
+    batch: {
+      id: capture.id,
+      archived: capture.archived,
+      lots: capture.lots.map((lot) => ({
+        id: lot.id,
+        label: lot.label,
+        part_subject_id: lot.part_subject_id ?? null,
+      })),
+      parts: [],
+    },
+    processing: await read(`/batches/${batchId}/processing`),
+    list: await read(`/agent-sessions?batch_id=${batchId}`),
+    history: await read(
+      `/batches/${batchId}/processing/${viewJob}/history?attempt_id=${attemptId}`,
+    ),
+    header: forHeaderReadLevel({ [READ_LEVEL_HEADER]: String(READ_LEVEL) }, header),
+  }
+}
+
+// The frontend's interrupted-session fixtures, each built through the runner and the real routes,
+// and checked against what is stored (`UPDATE_SESSION_FIXTURES=1` writes them instead).
+for (const name of ['interrupted', 'resume_unavailable'] as const) {
+  test(`the frontend's ${name} group fixture is what the server reads`, async (t) => {
+    const { batch, members, attemptId } = await arrangeGroup(t, {
+      ...LIVE,
+      outcome: name,
+      held: [],
+      viewer: 0,
+    })
+    await checkSessionFixture(
+      `group-${name}`,
+      await captureReads(batch.fixture, batch.batchId, attemptId, members[0].job_id),
+    )
+  })
+}
+
+test("the frontend's crash-limited group fixtures are what the server reads", async (t) => {
+  for (const held of [false, true]) {
+    const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+      ...LIVE,
+      outcome: 'interrupted',
+      held: held ? [2] : [],
+      viewer: 0,
+    })
+    await crashGroupToLimit(batch, runner, attemptId, members[1].job_id)
+    const view = held ? members[2] : members[0]
+    await checkSessionFixture(
+      held ? 'group-crash-limited-held' : 'group-crash-limited',
+      await captureReads(
+        batch.fixture,
+        batch.batchId,
+        attemptId,
+        view.job_id,
+        held ? { held: members[2].job_id } : {},
+      ),
+    )
+  }
 })

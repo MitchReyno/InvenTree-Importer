@@ -1,5 +1,6 @@
 import { test } from 'node:test'
-import type { ConnectionStatusDto } from '@invimport/contracts'
+import type { ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
@@ -171,22 +172,6 @@ test('header work leaves Match work and parked jobs out for a build that reads l
           steps: [{ stage: 'research', state: 'waiting_for_user' }],
           steps_complete: false,
         },
-        // A crash-limited job, marked as the header builds it (`CRASH_LIMITED`).
-        {
-          kind: 'processing',
-          id: '00000000-0000-4000-8000-000000000023',
-          batch_id: batch,
-          attempt_id: '00000000-0000-4000-8000-000000000021',
-          stage: 'research',
-          state: 'interrupted',
-          input_current: true,
-          occupies_lane: false,
-          blocked_code: null,
-          resume_unavailable: true,
-          steps: [{ stage: 'research', state: 'interrupted' }],
-          steps_complete: false,
-          [CRASH_LIMITED]: true,
-        },
       ],
       active_sessions: [],
       paused_batches: [],
@@ -224,23 +209,8 @@ test('header work leaves Match work and parked jobs out for a build that reads l
     assert.equal(current.work[0].parked, true)
     assert.deepEqual(current.match_batches, [batch])
     assert.ok(current.batch_steps[0].match_work)
-    // Level 2 and later read the crash-limited job's flag; its state is as retained.
-    for (const level of ['2', '3']) {
-      const crashed = (await read(level)).work[1]
-      assert.deepEqual(
-        [crashed.state, crashed.steps[0].state, crashed.resume_unavailable],
-        ['interrupted', 'interrupted', true],
-        level,
-      )
-    }
     for (const level of ['1', undefined]) {
       const old = await read(level)
-      // Without the flag, it reads failed by its own state and steps; nothing else of it changes.
-      assert.deepEqual(
-        [old.work[1].state, old.work[1].steps[0].state, 'resume_unavailable' in old.work[1]],
-        ['failed', 'failed', false],
-        String(level),
-      )
       assert.equal('parked' in old.work[0], false, String(level))
       assert.equal('match_batches' in old, false, String(level))
       assert.equal('match_work' in old.batch_steps[0], false, String(level))
@@ -395,6 +365,90 @@ test('root reachability is negotiated for clients with closed schemas', async ()
       assert.equal(observed.root_responded, format === '2' ? true : undefined)
       assert.equal(observed.failure_code, 'timeout')
     }
+  } finally {
+    await app.close()
+  }
+})
+
+test('a crash-limited job in a captured header read reads failed to builds below read level 2', async () => {
+  // The header read the PG test captured for a crash-limited group (`group-crash-limited.json`),
+  // whose counts, batch summary and items come from one state; its crash-limited items marked as
+  // the header marks them when it builds them.
+  const captured = JSON.parse(
+    await readFile(
+      new URL(
+        '../../frontend/src/test/fixtures/sessions/group-crash-limited.json',
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  ) as {
+    ids: { batch: string; attempt: string }
+    header: HeaderWorkDto
+    processing: { jobs: { id: string; continuation?: { stopped?: string } }[] }
+  }
+  const crashed = new Set(
+    captured.processing.jobs
+      .filter((job) => job.continuation?.stopped === 'crashed')
+      .map((job) => job.id),
+  )
+  const work = captured.header.work.map((item) =>
+    item.kind === 'processing' && crashed.has(item.id) ? { ...item, [CRASH_LIMITED]: true } : item,
+  )
+  assert.ok(
+    work.some((item) => CRASH_LIMITED in item),
+    'the capture has a crash-limited item',
+  )
+  const app = createServer(config)
+  const asked: (string | undefined)[] = []
+  registerHeader(
+    app,
+    config,
+    reader(async () => {
+      throw new Error('not read')
+    }),
+    async (batchId) => {
+      asked.push(batchId)
+      return {
+        ...captured.header,
+        actor_id: config.actorId,
+        target_id: config.targetId,
+        target_context_id: config.targetContextId,
+        work,
+      }
+    },
+  )
+  try {
+    const read = async (level?: string) =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/api/v1/header-work?batch_id=${captured.ids.batch}`,
+          headers: { host: '127.0.0.1:4333', ...(level ? { 'x-intake-read-level': level } : {}) },
+        })
+      ).json() as HeaderWorkDto
+    for (const level of ['2', '3']) {
+      for (const item of (await read(level)).work.filter((entry) => crashed.has(entry.id))) {
+        // Level 2 and later read the flag; the state is as retained.
+        assert.equal(item.state, 'interrupted', level)
+        assert.equal(item.kind === 'processing' && item.resume_unavailable, true, level)
+      }
+    }
+    for (const level of ['1', undefined]) {
+      const old = await read(level)
+      const items = old.work.filter((entry) => crashed.has(entry.id))
+      assert.equal(items.length, crashed.size, String(level))
+      for (const item of items) {
+        assert.deepEqual(
+          [item.state, item.steps.map((step) => step.state), 'resume_unavailable' in item],
+          ['failed', ['failed'], false],
+          String(level),
+        )
+      }
+      // Its counts are the captured state's own: the crash-limited jobs count as failed.
+      assert.equal(old.batch_steps?.[0]?.steps.research.failed, crashed.size, String(level))
+    }
+    assert.ok(asked.every((batchId) => batchId === captured.ids.batch))
   } finally {
     await app.close()
   }

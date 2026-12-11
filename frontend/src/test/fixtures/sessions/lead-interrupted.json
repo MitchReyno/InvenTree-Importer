@@ -1,0 +1,116 @@
+{
+  "ids": {
+    "batch": "00000000-0000-4000-8000-000000000001",
+    "attempt": "00000000-0000-4000-8000-000000000002",
+    "view": "00000000-0000-4000-8000-000000000003"
+  },
+  "processing": {
+    "runner_status": "fixture_only",
+    "batch_id": "00000000-0000-4000-8000-000000000001",
+    "capture_revision": "4",
+    "jobs": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "subject_id": null,
+        "stage": "examine",
+        "revision": "6",
+        "state": "interrupted",
+        "attempt_id": "00000000-0000-4000-8000-000000000002",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+        "attempt_number": "1",
+        "qualification": "fixture_only",
+        "can_cancel": true,
+        "session_state": "interrupted",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "earlier_sessions": 0,
+        "start_fresh": {
+          "allowed": true
+        },
+        "proposals": [],
+        "questions": []
+      }
+    ],
+    "cursor": {
+      "stream_id": "00000000-0000-4000-8000-000000000004",
+      "sequence": "11"
+    }
+  },
+  "list": {
+    "sessions": [
+      {
+        "attempt_id": "00000000-0000-4000-8000-000000000002",
+        "failure": {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "category": "interrupted",
+          "summary": "The provider CLI stopped before the turn finished.",
+          "recovery": "The session is queued to continue.",
+          "details_available": true,
+          "failed_at": "2026-12-01T09:00:02.000Z",
+          "cause": {
+            "code": "agent_process_failed",
+            "provider": null
+          }
+        },
+        "batch_id": "00000000-0000-4000-8000-000000000001",
+        "job_id": "00000000-0000-4000-8000-000000000003",
+        "subject_id": null,
+        "stage": "examine",
+        "state": "interrupted",
+        "latest_on_job": true,
+        "attempt_number": 1,
+        "selection": null,
+        "settings_revision": null,
+        "queued_at": "2026-12-01T09:00:00.000Z",
+        "started_at": null,
+        "finished_at": "2026-12-01T09:00:04.000Z",
+        "state_since": "2026-12-01T09:00:03.000Z",
+        "native_session_id": null,
+        "actual_model": null,
+        "progress": "settled",
+        "occupies_lane": false,
+        "session_state": "interrupted",
+        "continuation": {
+          "action": "queued",
+          "needs": []
+        },
+        "latest_status": null,
+        "archived": false,
+        "runs_on": "fixture",
+        "web": null,
+        "start_fresh": {
+          "allowed": true
+        },
+        "earlier_attempts": [],
+        "earlier_attempt_count": 0
+      }
+    ],
+    "filter": "all",
+    "counts": {
+      "needs_attention": 1,
+      "working": 0,
+      "waiting": 0,
+      "queued": 0,
+      "all": 1
+    },
+    "totals": {
+      "slots_in_use": 0,
+      "queued": 0,
+      "waiting": 0
+    },
+    "batches": [
+      {
+        "batch_id": "00000000-0000-4000-8000-000000000001",
+        "archived": false,
+        "sessions": 1,
+        "matching": 1,
+        "first_started_at": "2026-12-01T09:00:01.000Z"
+      }
+    ],
+    "paused_batch_ids": [],
+    "next_before": null,
+    "sessions_supported": true
+  }
+}

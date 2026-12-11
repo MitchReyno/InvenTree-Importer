@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   validate,
@@ -9,10 +9,7 @@ import {
 } from '@invimport/contracts'
 import { WORK_STATE } from '#/components/ui'
 import { lotStepWord, lotSteps, stepSummary } from '#/processing/lot-steps'
-import { groupLots, listedSessions, lotStatus, retainedJobsSource } from '#/processing/source'
-import { sessionList, sessionRow } from '#/test/agent-sessions'
-import { AgentSessionTable } from '#/components/agents/AgentSessionTable'
-import { SessionRowItem } from './SessionRowItem'
+import { lotStatus, retainedJobsSource } from '#/processing/source'
 import { serverContinuation } from '#/test/continuation'
 import { H, at, attemptHeader, history } from '#/test/session-history'
 import { LotStatusPill } from './LotStatusPill'
@@ -32,18 +29,9 @@ const jobB = '30000000-0000-4000-8000-0000000000b3'
 const EXPECTED = {
   interrupted: { state: 'waiting_for_you', word: 'Interrupted', waiting: 2, failed: 0 },
   resume_unavailable: { state: 'failed', word: 'Failed', waiting: 0, failed: 2 },
-  // Still `interrupted`, but past the crash limit: only Start fresh continues it.
-  crash_limited: { state: 'failed', word: 'Failed', waiting: 0, failed: 2 },
 } as const
 
 type Pair = keyof typeof EXPECTED
-
-/** The session state each case's reads carry. */
-const SESSION_STATE: Record<Pair, SessionStateDto> = {
-  interrupted: 'interrupted',
-  resume_unavailable: 'resume_unavailable',
-  crash_limited: 'interrupted',
-}
 
 const batch = {
   id: H.batch,
@@ -56,15 +44,12 @@ const batch = {
 } as unknown as CaptureSnapshotDto
 
 /** How each lot's job continues the group's session; both lots are active and unheld. */
-function continuation(pair: Pair) {
-  return pair === 'crash_limited'
-    ? { action: 'fresh' as const, needs: [], stopped: 'crashed' as const, lot_group: true as const }
-    : serverContinuation({ sessionState: SESSION_STATE[pair], attemptState: 'interrupted' })
+function continuation(sessionState: SessionStateDto) {
+  return serverContinuation({ sessionState, attemptState: 'interrupted' })
 }
 
 /** Two lots in one group session, as `selectedJobs` reads them: both on the group's attempt. */
-function snapshot(pair: Pair): ProcessingSnapshotDto {
-  const sessionState = SESSION_STATE[pair]
+function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
   const job = (id: string, lot: string) => ({
     id,
     subject_id: lot,
@@ -72,7 +57,7 @@ function snapshot(pair: Pair): ProcessingSnapshotDto {
     revision: '2',
     state: 'interrupted' as const,
     session_state: sessionState,
-    continuation: continuation(pair),
+    continuation: continuation(sessionState),
     attempt_id: H.attempt,
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
@@ -93,52 +78,30 @@ function snapshot(pair: Pair): ProcessingSnapshotDto {
 }
 
 /** A group lot as the session reads give it, each with its own job. */
-function groupLot(lot: string, pair: Pair = 'interrupted'): SessionGroupLotDto {
+function groupLot(lot: string, sessionState: SessionStateDto = 'interrupted'): SessionGroupLotDto {
   return {
     job_id: lot === lotB ? jobB : H.job,
     lot_id: lot,
     state: 'interrupted',
     membership: 'active',
     held: false,
-    continuation: continuation(pair),
+    continuation: continuation(sessionState),
   }
 }
 
-function session(pair: Pair) {
+function session(sessionState: SessionStateDto) {
   const read = history([], {
     attempts: [
       attemptHeader({
         state: 'interrupted',
-        session_state: SESSION_STATE[pair],
-        continuation: continuation(pair),
+        session_state: sessionState,
         queued_at: at(1),
-        lots: [groupLot(H.lot, pair), groupLot(lotB, pair)],
+        lots: [groupLot(H.lot, sessionState), groupLot(lotB, sessionState)],
       }),
     ],
   })
   validate('SessionHistory', read)
   return read.session
-}
-
-/**
- * The Agents list's row for the group, as the server gives it (`sessions.ts`): keyed to its first
- * lot's job, with the group's attempt, batch and subject, that job's continuation and its lots.
- * An interrupted session can always start fresh, as its continuation (no refusal) says.
- */
-function groupRow(pair: Pair) {
-  const row = sessionRow({
-    attempt_id: H.attempt,
-    batch_id: H.batch,
-    job_id: H.job,
-    subject_id: H.lot,
-    state: 'interrupted',
-    session_state: SESSION_STATE[pair],
-    continuation: continuation(pair),
-    start_fresh: { allowed: true },
-    lots: [groupLot(H.lot, pair), groupLot(lotB, pair)],
-  })
-  validate('AgentSessionList', sessionList({ sessions: [row] }))
-  return row
 }
 
 describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session is %s', (pair) => {
@@ -189,16 +152,9 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
       new Set([H.lot, lotB]),
     ).sessions[0].lots!.map((lot) => lot.status)
     const fromHistory = [groupLot(H.lot, pair), groupLot(lotB, pair)].map((lot) =>
-      lotStatus(lot, SESSION_STATE[pair]),
+      lotStatus(lot, pair),
     )
-    // The Agents list's row, with its real group lots, as Processing's session rows read it.
-    const fromList = listedSessions(
-      [groupRow(pair)],
-      new Map(batch.lots.map((lot) => [lot.id, lot.label])),
-      new Set([H.lot, lotB]),
-    )[0].lots!.map((lot) => lot.status)
-    expect(fromList).toHaveLength(2)
-    for (const status of [...fromSnapshot, ...fromHistory, ...fromList]) {
+    for (const status of [...fromSnapshot, ...fromHistory]) {
       const pill = render(<LotStatusPill status={status} paused={false} />)
       expect(pill.container).toHaveTextContent(expected.word)
       expect(pill.container).not.toHaveTextContent(
@@ -208,52 +164,15 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
     }
   })
 
-  it('reads the same on its session row, in the Agents table and in the Examine lead summary', () => {
-    const subjects = new Map(batch.lots.map((lot) => [lot.id, lot.label]))
-    const rowFromSnapshot = retainedJobsSource(read, subjects, new Set([H.lot, lotB])).sessions[0]
-    const listRow = groupRow(pair)
-    const rowFromList = listedSessions([listRow], subjects, new Set([H.lot, lotB]))[0]
-    for (const row of [rowFromSnapshot, rowFromList]) {
-      const item = render(<SessionRowItem session={row} paused={false} onOpen={vi.fn()} />)
-      expect(item.container.querySelector(`#session-${row.jobId}-state`)).toHaveTextContent(
-        expected.word,
-      )
-      item.unmount()
-    }
-    const table = render(
-      <AgentSessionTable caption="Batch" names={{ title: 'Batch', subjects }} rows={[listRow]} />,
-    )
-    // The row's own State cell, beside its lots' pills.
-    expect(within(table.getAllByRole('row')[1]).getAllByRole('cell')[1]).toHaveTextContent(
-      WORK_STATE[expected.state].word,
-    )
-    table.unmount()
-    // The batch's lead, with the continuation the server gives a lead: never `lot_group`.
-    const lead = {
-      ...read.jobs[0],
-      id: 'a0000000-0000-4000-8000-0000000000e1',
-      stage: 'examine' as const,
-      subject_id: null,
-      continuation:
-        pair === 'crash_limited'
-          ? { action: 'fresh' as const, needs: [], stopped: 'crashed' as const }
-          : serverContinuation({ sessionState: SESSION_STATE[pair], attemptState: 'interrupted' }),
-    }
-    expect(stepSummary('examine', [], [lead]).state).toBe(expected.state)
-  })
-
   it("never overrides a held or departed lot's own pill", () => {
     const held = render(
-      <LotStatusPill
-        status={lotStatus({ ...groupLot(H.lot), held: true }, SESSION_STATE[pair])}
-        paused={false}
-      />,
+      <LotStatusPill status={lotStatus({ ...groupLot(H.lot), held: true }, pair)} paused={false} />,
     )
     expect(held.container).toHaveTextContent('Waiting on Match')
     held.unmount()
     const left = render(
       <LotStatusPill
-        status={lotStatus({ ...groupLot(H.lot), membership: 'released' }, SESSION_STATE[pair])}
+        status={lotStatus({ ...groupLot(H.lot), membership: 'released' }, pair)}
         paused={false}
       />,
     )
@@ -294,76 +213,4 @@ it('a lot Match holds reads Waiting on Match from the Processing read and the hi
     />,
   )
   expect(screen.getByText(/Match holds this lot/)).toBeVisible()
-})
-
-it('a lot Match holds in a crash-limited group reads Waiting on Match from the snapshot, the list and the history', () => {
-  // As the server gives them (the PG test "a Match-held lot of a crash-limited group reads Waiting
-  // on Match from every view" checks each): Start fresh on each lot, refused for the lot Match
-  // holds, whose standing sits beside it; the unheld lot can start fresh.
-  const peerStop = {
-    action: 'fresh' as const,
-    needs: [],
-    stopped: 'crashed' as const,
-    lot_group: true as const,
-  }
-  const heldStop = {
-    ...peerStop,
-    fresh_refusal: 'match_waiting' as const,
-    lot: { standing: 'held' as const, via: null },
-  }
-  const heldLot: SessionGroupLotDto = {
-    ...groupLot(H.lot, 'crash_limited'),
-    held: true,
-    continuation: heldStop,
-  }
-  const peerLot: SessionGroupLotDto = { ...groupLot(lotB, 'crash_limited'), continuation: peerStop }
-  const subjects = new Map(batch.lots.map((lot) => [lot.id, lot.label]))
-  const live = new Set([H.lot, lotB])
-  const read = snapshot('crash_limited')
-  read.jobs = read.jobs.map((job) => ({
-    ...job,
-    continuation: job.subject_id === H.lot ? heldStop : peerStop,
-  }))
-  validate('ProcessingSnapshot', read)
-  const fromSnapshot = retainedJobsSource(read, subjects, live).sessions[0].lots!
-  // The Agents row is keyed to the group's unheld lot, as the server picks it, with its job's
-  // continuation; the held continuation is only on the held member.
-  const row = sessionRow({
-    attempt_id: H.attempt,
-    batch_id: H.batch,
-    job_id: jobB,
-    subject_id: lotB,
-    state: 'interrupted',
-    session_state: 'interrupted',
-    continuation: peerStop,
-    start_fresh: { allowed: true },
-    lots: [heldLot, peerLot],
-  })
-  validate('AgentSessionList', sessionList({ sessions: [row] }))
-  const fromList = listedSessions([row], subjects, live)[0].lots!
-  // The held lot's history, through the history's own adapter: its Start fresh is refused while
-  // Match holds it, as its continuation says.
-  const historyRead = history([], {
-    startFresh: { allowed: false, reason: 'match_waiting' },
-    attempts: [
-      attemptHeader({
-        state: 'interrupted',
-        session_state: 'interrupted',
-        continuation: heldStop,
-        queued_at: at(1),
-        lots: [heldLot, peerLot],
-      }),
-    ],
-  })
-  validate('SessionHistory', historyRead)
-  const fromHistory = groupLots(historyRead.session.attempts[0], (id) => subjects.get(id!) ?? '')!
-  for (const lots of [fromSnapshot, fromList, fromHistory]) {
-    const byLot = new Map(lots.map((lot) => [lot.lotId, lot.status]))
-    const held = render(<LotStatusPill status={byLot.get(H.lot)!} paused={false} />)
-    expect(held.container).toHaveTextContent('Waiting on Match')
-    held.unmount()
-    const peer = render(<LotStatusPill status={byLot.get(lotB)!} paused={false} />)
-    expect(peer.container).toHaveTextContent('Failed')
-    peer.unmount()
-  }
 })

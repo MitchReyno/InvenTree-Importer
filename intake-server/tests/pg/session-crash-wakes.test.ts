@@ -18,6 +18,7 @@ import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { countStageWork } from '#/processing/steps.ts'
 import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
+import { checkSessionFixture } from '../support/session-fixtures.ts'
 import * as main from '../fixtures/main-level-2-classifier.ts'
 import * as levelOneHeader from '../fixtures/main-level-1-header.ts'
 import { createServer } from '#/api/server.ts'
@@ -1247,7 +1248,11 @@ test('a crash-limited interrupted session counts as failed, not waiting, in the 
     )
     // Older tabs' masthead reads the header work item by its own selectors, through the real
     // `/header-work` route: failed at every level, inside the batch and from outside it.
+    // A finished job only the open batch's read lists: the route must pass the batch on.
+    const done = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
+    assert.equal(await runner.claim(done.attempt, finishes), 'finished')
     const app = createServer(routeConfig)
+    const asked: (string | undefined)[] = []
     registerHeader(
       app,
       routeConfig,
@@ -1255,7 +1260,10 @@ test('a crash-limited interrupted session counts as failed, not waiting, in the 
         check: async () => Promise.reject(new Error('not read')),
         reset: () => undefined,
       }),
-      (open) => headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, open),
+      (open) => {
+        asked.push(open)
+        return headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, open)
+      },
     )
     try {
       for (const open of [batchId, undefined]) {
@@ -1270,6 +1278,12 @@ test('a crash-limited interrupted session counts as failed, not waiting, in the 
           })
           assert.equal(response.statusCode, 200, response.body)
           const read = response.json() as HeaderWorkDto
+          assert.equal(asked.at(-1), open, 'the route asks for the batch it was given')
+          assert.equal(
+            read.work.some((entry) => entry.kind === 'processing' && entry.id === done.job),
+            open !== undefined,
+            'only the open batch lists its finished job',
+          )
           const item = read.work.find(
             (entry) => entry.kind === 'processing' && entry.id === session.job,
           )!
@@ -1795,6 +1809,52 @@ test(`crash, wake, message and Start fresh sequences keep the crash limit (seed 
     assert.ok(seen.limited > 0, 'some sequence reached the limit')
     assert.ok(seen.timeouts > 0 && seen.unkept > 0, 'timeouts and refused diagnostics were drawn')
     assert.ok(seen.otherTurns > 0, "another worker's turn landed in a sweep")
+  } finally {
+    await runner.dispose()
+    await fixture.dispose()
+  }
+})
+
+// The frontend's Examine lead fixtures, built through the runner and the real routes, and checked
+// against what is stored (`UPDATE_SESSION_FIXTURES=1` writes them instead).
+test("the frontend's Examine lead fixtures are what the server reads", async () => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  const runner = await scriptedRunner({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    toolUrl: 'http://127.0.0.1:1/unused',
+  })
+  try {
+    const capture = await fixture.seedCapture()
+    const batchId = capture.batch.id
+    await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
+    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const started = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
+      "SELECT id, current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine' AND subject_id IS NULL",
+      [batchId],
+    )
+    const lead = { job: started.rows[0].id, attempt: started.rows[0].current_attempt_id }
+    assert.equal(await runner.claim(lead.attempt, finishes), 'finished')
+    assert.equal(await send(fixture, batchId, lead.job, lead.attempt), 'accepted')
+    const reads = async () => {
+      const read = async (path: string) => {
+        const response = await fixture.http(path)
+        assert.equal(response.status, 200, path)
+        return response.value
+      }
+      return {
+        ids: { batch: batchId, attempt: lead.attempt, view: lead.job },
+        processing: await read(`/batches/${batchId}/processing`),
+        list: await read(`/agent-sessions?batch_id=${batchId}`),
+      }
+    }
+    for (let crash = 1; crash <= CRASHED_TURN_LIMIT; crash += 1) {
+      assert.equal(await wakeAndClaim(fixture, runner, lead.attempt, crashes), 'interrupted')
+      if (crash === 1) {
+        await checkSessionFixture('lead-interrupted', await reads())
+      }
+    }
+    await checkSessionFixture('lead-crash-limited', await reads())
   } finally {
     await runner.dispose()
     await fixture.dispose()

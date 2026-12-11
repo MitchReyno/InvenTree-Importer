@@ -1764,3 +1764,37 @@ Restored from a copy and checked with `cmp` (0).
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 19 (at caeb122c)
+
+Four Medium findings, in tests and the spec, introduced by this branch; no runtime change. Hand-built fixtures had recurred across rounds, so the class is closed: this branch's interrupted-session fixtures are now captured from the server.
+
+### Findings and decisions
+
+1. **The route test could miss the open batch.** The PG count test's route now records the batch each request asks for and asserts it is the one given, and a finished job that only the open batch's read lists (a second lot session that finished) appears over HTTP with `batch_id` and not without it. Mutation RL9 (the route always asks for no batch) fails it.
+2. **Server-produced fixtures.** The frontend's interrupted-session fixtures are captured from real reads:
+   - `session-continuation-groups.test.ts` builds four group states through the runner and the real routes (an ordinary interruption, `resume_unavailable`, crash-limited, and crash-limited with a lot Match holds) and captures for each the batch's lots, the Processing read, the Agents list (with its counts and batch summary), the viewed lot's history and the header read (with its batch steps). `session-crash-wakes.test.ts` captures an Examine lead after one crash and at the limit (Processing read and Agents list).
+   - The captures are written to `frontend/src/test/fixtures/sessions/*.json` with their IDs, digests and times made stable (`tests/support/session-fixtures.ts`). Each capture test also checks the stored file against what the server produces now: it compares both with every ID, digest and time replaced and every array sorted (a run's IDs and their order aren't stable), and fails naming the file. Regenerate with `UPDATE_SESSION_FIXTURES=1` on those two PG files, each alone (for example `UPDATE_SESSION_FIXTURES=1 pnpm --filter @invimport/intake-server exec tsx --test --test-global-setup=tests/support/global-setup.ts --test-name-pattern="fixture" tests/pg/session-continuation-groups.test.ts` with the PG test environment), then review the diff. A fixture edited by hand fails the check (a `crashed` changed to `failed` did).
+   - `CapturedSessionSurfaces.test.tsx` reads those files, validates each read against the contracts, and checks every surface the hand-built tests did: the card, session page and drawer; the lot table, step summary and step counts; each group lot's pill from the Processing read, the list and the history (`groupLots`); the session row from the Processing read and the list; the Agents table's State cell; the held lot (Waiting on Match, its peers Failed, its history refusing Start fresh); and the Examine lead's summary and Agents row, interrupted and crash-limited. The hand-built rows and cases this branch had added to `InterruptedSessionSurfaces.test.tsx` are removed; that file is back to main's. Mutations F2 to F7 (the row, the table, the Processing read's hold, the history's hold, the lead summary, and the list's lot continuation each ignoring the crash limit) each fail the new test.
+3. **The header unit stub.** `header-routes.test.ts` is back to main's for its existing tests; a new test serves the captured crash-limited header read (its items, counts and batch steps from one state), marks its crash-limited items as the header does, and checks levels 1 and none read them `failed` with `failed` steps and no flag, with the research step's failed count equal to those items, and levels 2 and 3 read `interrupted` with the flag; it also checks the route passes the batch on. Mutation RL8 (the route answers through `forReadLevel`) fails it.
+4. **The Start fresh scenario** now says the unread messages are kept and given to the fresh session to read, not that its first turn reads them all.
+
+### Mutations (round 19)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL9 | The route always calls `work(undefined)` | the PG count test ("the route asks for the batch it was given") |
+| RL8 | The route answers through `forReadLevel` | the new `header-routes` test |
+| D3 | `group-crash-limited.json` edited by hand (`crashed` to `failed`) | its capture test (drift) |
+| F2 | `SessionRowItem` ignores the continuation | `CapturedSessionSurfaces` (row) |
+| F3 | The Agents table's ended branch reads the attempt state alone | `CapturedSessionSurfaces` (table, three cases) |
+| F4 | The Processing read ignores the hold | `CapturedSessionSurfaces` (held lot) |
+| F5 | `groupLots` drops the hold | `CapturedSessionSurfaces` (held lot) |
+| F6 | The lead summary ignores the continuation | `CapturedSessionSurfaces` (crash-limited lead) |
+| F7 | The list's lots drop their continuation | `CapturedSessionSurfaces` (list lots) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
