@@ -114,19 +114,21 @@ At the start of each gesture over the stage, `wheelOwner` in `media/zoom.ts` cho
 - **Safari pinch:** `gesturestart`, `gesturechange` and `gestureend` on the stage are prevented. Each `gesturechange` zooms by the change in `scale` through the pending target. From `gesturestart` until a 200 ms gap after `gestureend`, ctrl-wheel events are prevented and ignored, over the stage and, through the zoom holder bound at `gesturestart`, outside it, so a pinch never zooms twice and never zooms the browser. A ctrl-wheel twin that arrives before `gesturestart` has already zoomed; the gesture then continues from the transform it left. The real order of Safari's events isn't observable headless. PR-A tests both orders with synthetic events, and the Safari check on real hardware is in the PR's manual list.
 - **Disabled** (a failed image): every event is `native`, and the Safari events aren't prevented.
 
-### D3. A zoom settles when its input ends
+### D3. A zoom settles when every zoom activity has ended
 
-The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading the library's actual scale when the latest zoom input ends:
+The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading the library's actual scale once every zoom activity has ended and the library's animation has finished. Each activity begins and ends exactly once:
 
-| Zoom input | Starts | Ends |
+| Zoom activity | Begins | Ends |
 | --- | --- | --- |
-| Ctrl-wheel | Its gesture's first event | The gesture's 200 ms gap |
+| Ctrl-wheel gesture | Its first moving event the stage owns | 200 ms after its last moving event, on the stage or off it, sideways ones included |
+| Frame zoom | A wheel or Safari event composing a pending target | The library applying or dropping it (the `setTransform` promise) |
 | Safari pinch | `gesturestart` | `gestureend` |
-| Touch pinch | `onPinchStart` | `onPinchStop` |
-| Library double-click or double-tap | `onZoomStart` while none of our own calls is running | The next animation frame after `onZoomStop` (O16), so the timer can't settle before the final frame |
-| A button, a key or Fit | Our `setTransform` or `resetTransform` call | Its promise resolving |
+| Touch pinch | `onPinchStart` | `onPinchStop`, or a touch cancel |
+| A library zoom pair (a double-click or double-tap, its inner reset, Fit's reset) | `onZoomStart` | Its `onZoomStop`, which comes on a timer (O16) |
+| A button or key step, or Fit | Our `setTransform` or `resetTransform` call | Its promise resolving |
+| A library zoom with no start we heard | A frame that changes the scale while nothing is under way | The next frame |
 
-- **Only the latest input settles, once.** Each start takes a new sequence number, and an end settles only if its number is still the latest and hasn't settled. Library callbacks that fire while one of our own calls is running (our `resetTransform` fires the library's reset pair) belong to that call, not to a new input. A double-click toggle back to Fit fires a second, inner pair; it has the same number and so settles once.
+- **One settle per quiet spell.** When the last open activity ends, the zoom settles on the frame after the library's animation finishes, unless another activity begins first. Overlapping inputs (a ctrl+scroll begun during a double-click's ease, a double-click inside Fit's pair) therefore settle once, at the end of the last. An end can't settle twice, and an activity from before new content ends into nothing.
 - **Touch cancel** ends a touch pinch (D1).
 - **An interrupted zoom settles where it stopped.** A press or pan that cuts an animation short resolves its promise at the scale reached (O11). That is the actual zoom, so it is the settled one.
 - **Pans don't settle.** They don't change the scale.
@@ -135,7 +137,7 @@ The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading
 
 ### D4. Buttons step and fit
 
-- **− and +** step to the next level from the shown zoom (`stepZoom`), so `+` from 172 % goes to 200 %. Rapid presses step from where the previous animation has reached, which is the shown zoom. The target is bounded by `boundedTransform` and eased over 200 ms around the stage's centre.
+- **− and +** step to the next level from the shown zoom (`stepZoom`), so `+` from 172 % goes to 200 %. A press during a step's ease, with no other zoom since, steps on from that step's target, so + pressed twice quickly reaches 200 % from 100 %. The target is bounded by `boundedTransform` and eased over 200 ms around the stage's centre.
 - **Fit** calls `resetTransform` (200 ms), which returns to the starting placement: centred, or the top of a document. It is available whenever the transform isn't the starting placement (`atStart`), so a document panned at 100 % can return to its top.
 
 ### D5. Keys are ours
@@ -177,10 +179,10 @@ No server, contract or stored state changes. Client state:
 | Library transform | What the stage shows | The library (pan, fling, touch, double-click); our 1 ms and eased `setTransform`, and `resetTransform` | A `contentKey` remount | The browser; `onTransform` | Scale within the range; position within bounds when larger than the stage, centred when smaller |
 | Pending zoom target | Wheel and Safari zoom not yet applied | Each zoom event, composed onto it | Applied on the next frame; discarded by a button, key or Fit; the remount | The frame callback | Events between frames add up; at most one frame scheduled |
 | Submitted zoom target | The last frame's target, which the library applies on a later frame (`handleSetupAnimation`, 123–162) | The frame callback | Its animation's promise (applied, or cancelled by a newer animation or the library's own gesture); a button, key or Fit; the remount | The next zoom event's base | An event never composes from a scale the library is about to replace |
-| Open library zoom pairs | The library's zoom start/stop pairs not yet stopped (Fit's reset, a double-click, its inner reset) | `onZoomStart` | `onZoomStop`; the remount | `onZoomStop` | The library input ends only when its last open pair stops |
+| Open library zoom pairs | The library's zoom start/stop pairs not yet stopped (Fit's reset, a double-click, its inner reset), oldest first | `onZoomStart` | `onZoomStop`, oldest first; the remount | `onZoomStop` | Each pair is one zoom activity, ended by its own stop |
 | Last loaded level | The request level of the last source that loaded for the page and retry | The image's `load` | A new page or retry | The viewer's request; `onError` | An upgrade failure never hides a loaded image |
 | Shown zoom | The latest scale | `onTransform` | The remount; the parent keeps it per mount (`useKeyedState`), so a page or picture shown again starts at Fit | The label; the buttons | Equals the library's scale as of the last frame |
-| Zoom sequence | The number of the latest zoom input | Each start in D3 | The remount | D3's ends | Only the latest input's end settles |
+| Zoom activities | The zoom activities under way (D3) | Each begin in D3 | Each end in D3; the remount and unbind end them all without settling | The settle | The zoom settles only when none is under way, once per quiet spell |
 | Settled zoom | The zoom after the latest input ended, snapped at the ends | D3's ends | Reset to 1 on the remount, kept per mount like the shown zoom | `requestZoom`; the announcement; the dialog's tab stop | Equals the library's scale when it was set |
 | Wheel gesture | Owner and last moving time | A gesture's first moving event over the stage | A new gesture | D2 | One owner per gesture; `native` events never reach the library; `zoom` and `pan` events are always prevented |
 | Zoom holder | The window listener while a ctrl-wheel gesture is the preview's | The gesture's first event | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage, which also put off the gesture's settle | Bound only during a `zoom` gesture; the gesture settles once, after its last event wherever it lands |
@@ -206,13 +208,14 @@ No server, contract or stored state changes. Client state:
   - **Keys:** with and without room; keys from descendants ignored.
   - **Focus:** a still press focusing the stage.
 - **Seeded sequence test:** BI-047's, adapted.
-  - **Generated events:** wheels (plain, ctrl, Shift, still, sideways, outside the stage), Safari gestures, button presses, promise resolutions, pinch and double-click callbacks, and `contentKey` changes.
+  - **Generated events:** wheels (plain, ctrl, Shift, still, sideways, outside the stage), Safari gestures, button presses, promise resolutions, animation frames, pinch and double-click callbacks and frames, and `contentKey` changes.
   - **Invariants:**
     - one owner per gesture;
     - native events never reach the library;
     - zoom and pan events are prevented;
     - the holder is bound only during a zoom gesture;
-    - the settled zoom equals the stub's scale whenever the latest input has ended.
+    - the settled zoom equals the stub's scale once every input has ended;
+    - nothing settles while a double-click, a pinch or a Safari pinch is under way.
   - **Seeds:** twenty.
 - **Surfaces, in jsdom:**
   - the props passed;

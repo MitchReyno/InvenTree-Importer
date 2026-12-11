@@ -192,7 +192,34 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *Dialog arrows.* Consumed only when not already handled, the stage is the target and the picture is zoomed; Left and Right at Fit still change picture.
   - Seed search after the fixes: 300 seeds × 300 steps pass with the off-stage event in the generator.
 
+- **2026-12-11T17:39+11:00, PR-A review round 2 (0c48bd21, Codex GPT-6.2-Sol):** five blocking findings and one non-blocking.
+  - **The loop wasn't converging on settling.** Findings 1–3 were again cases of when a zoom settles, the class round 1's findings 1–3 and the pair count were in:
+    1. a ctrl+scroll begun during a double-click's ease lost its settle to the double-click's frames and stop;
+    2. a sideways ctrl+wheel notch on the stage kept the gesture but not its settle, so it settled mid-gesture;
+    3. Safari's trailing twin was suppressed on the stage but not off it (one predicate in two forms).
+  - **Shared cause:** settle ownership was spread over six fields (the library's, the pinch's, the wheel's and Safari's inputs, the step's target, Fit's input), joined by `latest()` re-claims, and each case slipped between two of them.
+  - **Decision: change the design so the class can't occur** (the rules' second option, taken without waiting, under Mitch's standing go-ahead). D3 is now one rule: every zoom activity begins and ends exactly once, and the zoom settles when the last one ends and the library's animation has finished. The activities are listed in D3's table. Overlapping inputs settle once, at the end of the last. The sequence numbers, `latest()` and the per-source inputs are gone.
+  - **The rule is tested directly.** The seeded test now checks after every step that nothing settles while a double-click, a pinch or a Safari pinch is under way, and generates the double-click's frames, so a library frame can land between our wheel event and our frame. 300 seeds × 300 steps pass. Against round 1's controller, 60 of the 300 seeds fail.
+  - **Also fixed:** finding 3 with one `isSafariTwin` predicate for both handlers. Finding 4: the stub's reset now returns early only from the raw initial state (scale 1 at (0, 0)), as `createState` and 1290–1297 do, so Fit on a centred picture runs the library's pair. Finding 5: the stub's wheel pan is refused during a drag (`isWheelPanningAllowed`, 2072–2097) and starts nothing without a delta (2828–2835). Finding 6: D3, D4, the state table and the architecture note now describe the activity rule and the quick-press target.
+  - **Regressions:** each of findings 1–3 has a hand-written test that fails on round 1's controller. Findings 4 and 5 have tests that pin the stub's library behaviour.
+  - **Browser matrix on 0c48bd21:** Chrome 27/27. WebKit failed two checks. The Safari wheel-first check read the twin's zoom 30 ms after the event, before the library applied it two frames later; the final zoom was right (1.0757 × 1.2 = 1.2908), and the read now waits 80 ms. ArrowDown at Fit didn't scroll the page while the pointer rested on the picture. The same happens on 28112f0e and on `main`, so it predates this change: filed as #708, and the check moves the pointer away first.
+- **2026-12-11T17:39+11:00, pre-review impact check for round 3:**
+  - *Activities.* Every `begin()` has its end on every path (`grep -n "begin()" pan-zoom-controller.ts`):
+    - the wheel gesture ends on its timer;
+    - the frame zoom ends on the `setTransform` promise, or when discarded;
+    - Safari ends on `gestureend`, a new `gesturestart`, or disabling;
+    - the pinch ends on `onPinchStop` or a touch cancel;
+    - each library pair ends on its stop;
+    - a step and Fit end on their promises;
+    - the unheard library zoom ends on the next frame.
+    - The remount and unbind end them all without settling (`forgetActivities`), and `generation` makes their later ends no-ops.
+  - *Readers of the settle:* the viewer's request and announcement and the dialog's announcement, through `onSettle`, unchanged.
+  - *The step's target* is valid only while no activity has begun since it (`begun`), replacing the sequence check.
+  - *The unheard-zoom activity* begins only when no activity and none of our own animations is under way, so our snap after a settle doesn't settle again.
+  - *Searches:* `grep -n "sequence\|latest(\|startZoom\|endZoom"` finds nothing left in the controller; the docs were searched for "latest input" and "sequence" (design, tasks, ARCHITECTURE).
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.
+- #708: in WebKit, the arrow keys on the focused viewer don't scroll the page while the pointer rests on the picture. The same on `main`; found by the browser matrix.
 - Pen input follows the library's mouse handling; manual check only (design risks).

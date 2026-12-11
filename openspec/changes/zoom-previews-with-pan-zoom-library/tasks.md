@@ -59,7 +59,7 @@
   - in `media/zoom.ts`: `wheelOwner` rewritten, and new `wheelZoom` and `boundedTransform`;
   - `media/wheel-gesture.ts` reused.
 - **Prerequisites:** Task 1.
-- **Acceptance:** D1–D3, and the state table's rows for the library transform, the shown and settled zoom, the zoom sequence, the wheel gesture, the zoom holder and the Safari pinch.
+- **Acceptance:** D1–D3, and the state table's rows for the library transform, the shown and settled zoom, the zoom activities, the wheel gesture, the zoom holder and the Safari pinch.
 - **TDD approach:** tests fail first, on behaviour:
   - the `wheelOwner` rows, `wheelZoom` for each `deltaMode`, and `boundedTransform` at both ends;
   - native events not reaching the library, and zoom and pan events prevented;

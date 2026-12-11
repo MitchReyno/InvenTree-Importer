@@ -353,6 +353,21 @@ describe('the wheel (design D2)', async () => {
     expect(onSettle).toHaveBeenCalledTimes(1)
   })
 
+  test('a sideways notch keeps a ctrl+scroll open, so it settles once at its end', async () => {
+    const { onSettle } = setup()
+    wheel(picture(), { deltaY: -20, ctrlKey: true, gap: 1000 })
+    await nextFrame()
+    await finish()
+    wheel(picture(), { deltaX: 10, ctrlKey: true, gap: 150 })
+    await wait(1)
+    wheel(picture(), { deltaY: -20, ctrlKey: true, gap: 150 })
+    await nextFrame()
+    await finish()
+    expect(onSettle).not.toHaveBeenCalled()
+    await wait(GAP + 50)
+    expect(onSettle).toHaveBeenCalledTimes(1)
+  })
+
   test('the holder lets go when the stage unmounts mid-gesture', async () => {
     const { unmount } = setup()
     wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
@@ -396,6 +411,15 @@ describe('Safari’s pinch (design D2)', async () => {
     await nextFrame()
     expect(trailing.defaultPrevented).toBe(true)
     expect(latestLibrary().calls).toHaveLength(1)
+  })
+
+  test('a trailing twin off the stage just after the pinch is prevented too', async () => {
+    setup()
+    gesture('gesturestart', 1)
+    gesture('gesturechange', 1.2)
+    gesture('gestureend', 1.2)
+    const trailing = wheel(document.body, { deltaY: -40, ctrlKey: true, gap: 50 })
+    expect(trailing.defaultPrevented).toBe(true)
   })
 
   test('a twin that arrives before gesturestart zooms, and the pinch carries on from there', async () => {
@@ -475,6 +499,39 @@ describe('settling (design D3)', async () => {
       latestLibrary().fire('onZoomStop')
     })
     await nextFrame()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  test('a ctrl+scroll begun during a double-click’s ease settles once, after the scroll ends', async () => {
+    const { onSettle } = setup()
+    act(() => latestLibrary().fire('onZoomStart'))
+    place({ scale: 1.3, x: -75, y: -50 })
+    // The wheel event lands, then the double-click's next frame, then our frame, then its stop.
+    wheel(picture(), { deltaY: -20, ctrlKey: true, gap: 1000 })
+    place({ scale: 1.6, x: -150, y: -100 })
+    await nextFrame()
+    act(() => latestLibrary().fire('onZoomStop'))
+    await nextFrame()
+    await finish()
+    expect(onSettle).not.toHaveBeenCalled()
+    wheel(picture(), { deltaY: -20, ctrlKey: true, gap: 50 })
+    await nextFrame()
+    await finish()
+    expect(onSettle).not.toHaveBeenCalled()
+    await wait(GAP + 50)
+    expect(onSettle).toHaveBeenCalledTimes(1)
+    expect(onSettle).toHaveBeenLastCalledWith(latestLibrary().state.scale)
+  })
+
+  test('Fit on a centred picture at its start runs the library’s reset pair and settles once', async () => {
+    const { handle, onSettle } = setup()
+    act(() => handle.current?.fit())
+    expect(latestLibrary().calls).toEqual([
+      { kind: 'resetTransform', target: latestLibrary().start, duration: 200 },
+    ])
+    await finish()
+    await wait(200)
     await nextFrame()
     expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
   })
@@ -640,6 +697,17 @@ describe('the shown zoom and the cursor', async () => {
     expect(stage().dataset.pan).toBe('dragging')
     act(() => latestLibrary().fire('onPanningStop'))
     expect(stage().dataset.pan).toBe('ready')
+  })
+
+  test('a wheel during a drag keeps the page still, and the library doesn’t pan by it', async () => {
+    setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => latestLibrary().fire('onPanningStart'))
+    const panStart = vi.spyOn(latestLibrary().props, 'onPanningStart')
+    const event = wheel(picture(), { deltaY: 40, gap: 1000 })
+    expect(event.defaultPrevented).toBe(true)
+    expect(panStart).not.toHaveBeenCalled()
+    expect(stage().dataset.pan).toBe('dragging')
   })
 
   test('a plain wheel that moves the picture keeps the open hand', async () => {
@@ -905,6 +973,12 @@ describe('seeded random sequences', () => {
           libraryZoomTo(latestLibrary().state.scale > 1.5 ? 1 : 2)
         },
         () => {
+          log.push('double-click frame')
+          if (doubleClicking) {
+            libraryZoomTo(1 + nextInt(2001) / 1000)
+          }
+        },
+        () => {
           log.push('double-click end')
           if (doubleClicking) {
             doubleClicking = false
@@ -971,7 +1045,12 @@ describe('seeded random sequences', () => {
 
       try {
         for (let index = 0; index < 120; index += 1) {
+          const settles = onSettle.mock.calls.length
           await steps[nextInt(steps.length)]()
+          // The rule behind every settle: never while an input it can see is still under way.
+          if (pinching || doubleClicking || safariOpen) {
+            expect(onSettle.mock.calls.length).toBe(settles)
+          }
           const scale = latestLibrary().state.scale
           expect(scale).toBeGreaterThanOrEqual(RANGE.min)
           expect(scale).toBeLessThanOrEqual(RANGE.max)

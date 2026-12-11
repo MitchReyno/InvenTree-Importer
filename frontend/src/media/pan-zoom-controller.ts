@@ -92,24 +92,31 @@ export function createPanZoomController(
   const token = {}
   let wheelKind: 'zoom' | 'pan' | null = null
 
-  // Zoom inputs and settling (design D3): only the latest input settles, once.
-  let sequence = 0
+  // Settling (design D3): the zoom settles once, after every zoom activity has ended. Each opener
+  // below gets one end, which is safe to call twice.
+  const activities = new Set<object>()
+  // Bumped when the content changes or the stage unbinds: older activities end into nothing.
+  let generation = 0
+  // Counts activities begun, so a step can tell whether another zoom came after it.
+  let begun = 0
+  let settleFrame: number | null = null
   // Our own setTransform and resetTransform animations still running.
   let ownAnimations = 0
-  let libraryZoom: number | null = null
-  // The library's zoom start/stop pairs still open: every start gets exactly one stop (1107–1124,
-  // 2458–2467), and overlapping pairs (Fit's, a double-click's) are one input.
-  let libraryPairs = 0
-  let pinchZoom: number | null = null
-  let wheelZoomInput: number | null = null
+  // The library's zoom start/stop pairs still open, oldest first: every start gets exactly one
+  // stop (1107–1124, 2458–2467).
+  const libraryPairs: (() => void)[] = []
+  let pinch: (() => void) | null = null
+  let wheelGesture: (() => void) | null = null
   let wheelEndTimer: ReturnType<typeof setTimeout> | undefined
-  let safari: { scale: number; input: number } | null = null
+  let safari: { scale: number; end: () => void } | null = null
   let safariTwinsUntil = Number.NEGATIVE_INFINITY
 
   // The pending wheel or Safari zoom, applied once per frame (design D2).
   let pending: Transform | null = null
   // The last frame's zoom, which the library applies on a later frame: the next one builds on it.
   let submitted: Transform | null = null
+  // The pending zoom's activity, which ends when the library applies or drops it.
+  let pendingActivity: (() => void) | null = null
   let frame: number | null = null
 
   // The zoom holder: prevents ctrl-wheel outside the stage while a zoom gesture is the stage's.
@@ -117,7 +124,7 @@ export function createPanZoomController(
   let holderTimer: ReturnType<typeof setTimeout> | undefined
 
   // The target of the eased step running now, so a press made during it steps on from there.
-  let stepTarget: { input: number; scale: number } | null = null
+  let stepTarget: { begun: number; scale: number } | null = null
 
   let dragging = false
   let shown = { zoom: 1, atStart: true }
@@ -145,39 +152,64 @@ export function createPanZoomController(
     return { x: size.width / 2, y: size.height / 2 }
   }
 
-  function startZoom(): number {
-    sequence += 1
-    return sequence
-  }
-
-  /** An input that moves the picture after a newer one started becomes the latest again. */
-  function latest(input: number | null): number {
-    return input === sequence ? input : startZoom()
-  }
-
-  /** Settles an input once its transform has stopped moving, if it is still the latest. */
-  function endZoom(input: number) {
-    if (input !== sequence) {
-      return
+  /** Begins a zoom activity; the returned function ends it, once. */
+  function begin(): () => void {
+    const activity = {}
+    const opened = generation
+    activities.add(activity)
+    begun += 1
+    cancelSettle()
+    return () => {
+      if (opened !== generation || !activities.delete(activity)) {
+        return
+      }
+      if (activities.size === 0) {
+        settleWhenIdle()
+      }
     }
+  }
+
+  function cancelSettle() {
+    if (settleFrame !== null) {
+      cancelAnimationFrame(settleFrame)
+      settleFrame = null
+    }
+  }
+
+  /** Settles after the library's last frame, unless another activity begins first. */
+  function settleWhenIdle() {
+    cancelSettle()
     let frames = 0
 
-    function settleWhenIdle() {
-      if (!stage || input !== sequence) {
+    function settleIfIdle() {
+      settleFrame = null
+      if (!stage || activities.size > 0) {
         return
       }
       const running = library()?.instance.animation != null
       if (running && frames < MAX_IDLE_FRAMES) {
         frames += 1
-        requestAnimationFrame(settleWhenIdle)
+        settleFrame = requestAnimationFrame(settleIfIdle)
         return
       }
-      // Retired, so a later end of the same input can't settle it again.
-      sequence += 1
       settleAt(current())
     }
 
-    requestAnimationFrame(settleWhenIdle)
+    settleFrame = requestAnimationFrame(settleIfIdle)
+  }
+
+  /** Ends every activity without settling, for new content or an unbound stage. */
+  function forgetActivities() {
+    generation += 1
+    activities.clear()
+    libraryPairs.length = 0
+    pinch = null
+    wheelGesture = null
+    safari = null
+    pendingActivity = null
+    stepTarget = null
+    clearTimeout(wheelEndTimer)
+    cancelSettle()
   }
 
   function settleAt(transform: Transform | null) {
@@ -215,27 +247,41 @@ export function createPanZoomController(
     })
   }
 
-  function discardPending() {
-    pending = null
-    submitted = null
+  function cancelFrame() {
     if (frame !== null) {
       cancelAnimationFrame(frame)
       frame = null
     }
   }
 
+  /** Drops the pending zoom, for an input that replaces it with its own animation. */
+  function discardPending() {
+    cancelFrame()
+    pending = null
+    submitted = null
+    const end = pendingActivity
+    pendingActivity = null
+    end?.()
+  }
+
   function flushPending() {
+    cancelFrame()
     const next = pending
-    discardPending()
-    if (next) {
-      submitted = next
-      void apply(next, INSTANT_MS).finally(() => {
-        // Applied, or cancelled by a newer animation or the library's own gesture.
-        if (submitted === next) {
-          submitted = null
-        }
-      })
+    const end = pendingActivity
+    pending = null
+    pendingActivity = null
+    if (!next) {
+      end?.()
+      return
     }
+    submitted = next
+    void apply(next, INSTANT_MS).finally(() => {
+      // Applied, or cancelled by a newer animation or the library's own gesture.
+      if (submitted === next) {
+        submitted = null
+      }
+      end?.()
+    })
   }
 
   /** Composes a zoom by `factor` around a point onto the pending target. */
@@ -246,6 +292,7 @@ export function createPanZoomController(
       return
     }
     pending = boundedTransform(base, scaleOf(base.scale), point, stageSize(), content, range)
+    pendingActivity ??= begin()
     if (frame === null) {
       frame = requestAnimationFrame(() => {
         frame = null
@@ -275,18 +322,24 @@ export function createPanZoomController(
     if (stage?.contains(event.target as Node)) {
       return
     }
+    const twin = isSafariTwin(event)
     const zoomGesture = ownsGesture(token) && wheelKind === 'zoom'
-    if (!event.ctrlKey || !(zoomGesture || safari)) {
+    if (!event.ctrlKey || !(zoomGesture || twin)) {
       return
     }
     if (event.cancelable) {
       event.preventDefault()
     }
     hold()
-    if (zoomGesture) {
-      // Still our gesture, so it settles once, when the gesture ends wherever the pointer is.
-      endWheelZoomLater()
+    if (zoomGesture && !twin) {
+      // Still our gesture: it stays open until its last event, wherever the pointer is.
+      continueWheelZoom(event)
     }
+  }
+
+  /** A ctrl-wheel that Safari sends alongside its own pinch events, which zoom instead. */
+  function isSafariTwin(event: WheelEvent): boolean {
+    return safari !== null || event.timeStamp < safariTwinsUntil
   }
 
   function chooseOwner(event: WheelEvent): 'zoom' | 'pan' | 'native' {
@@ -307,14 +360,18 @@ export function createPanZoomController(
     })
   }
 
-  function endWheelZoomLater() {
+  /** Keeps the wheel zoom open until 200 ms after its last moving event, as the tracker does. */
+  function continueWheelZoom(event: WheelEvent) {
+    if (event.deltaX === 0 && event.deltaY === 0) {
+      return
+    }
+    wheelGesture ??= begin()
     clearTimeout(wheelEndTimer)
     wheelEndTimer = setTimeout(() => {
       flushPending()
-      if (wheelZoomInput !== null) {
-        endZoom(wheelZoomInput)
-        wheelZoomInput = null
-      }
+      const end = wheelGesture
+      wheelGesture = null
+      end?.()
     }, GESTURE_GAP_MS)
   }
 
@@ -326,8 +383,7 @@ export function createPanZoomController(
       event.stopPropagation()
       return
     }
-    const safariTwin = safari !== null || event.timeStamp < safariTwinsUntil
-    if (event.ctrlKey && safariTwin) {
+    if (event.ctrlKey && isSafariTwin(event)) {
       // Safari's own pinch events zoom; this twin must neither zoom again nor zoom the page.
       if (event.cancelable) {
         event.preventDefault()
@@ -355,17 +411,16 @@ export function createPanZoomController(
     }
     event.stopPropagation()
     hold()
+    continueWheelZoom(event)
     if (event.deltaY === 0) {
       return
     }
-    wheelZoomInput = latest(wheelZoomInput)
     const deltaY = wheelDelta(event.deltaY, event.deltaMode, stageSize().height)
     const { range } = options()
     composeZoom(
       (scale) => wheelZoom(scale, deltaY, range),
       stagePoint(event.clientX, event.clientY),
     )
-    endWheelZoomLater()
   }
 
   function handleGestureStart(event: Event) {
@@ -373,7 +428,8 @@ export function createPanZoomController(
       return
     }
     event.preventDefault()
-    safari = { scale: 1, input: startZoom() }
+    safari?.end()
+    safari = { scale: 1, end: begin() }
     hold()
   }
 
@@ -382,6 +438,7 @@ export function createPanZoomController(
       return
     }
     if (options().disabled) {
+      safari.end()
       safari = null
       return
     }
@@ -389,7 +446,6 @@ export function createPanZoomController(
     const gesture = event as GestureEvent
     const factor = gesture.scale / safari.scale
     safari.scale = gesture.scale
-    safari.input = latest(safari.input)
     const { range } = options()
     composeZoom(
       (scale) => Math.min(range.max, Math.max(range.min, scale * factor)),
@@ -403,11 +459,11 @@ export function createPanZoomController(
       return
     }
     event.preventDefault()
-    const input = safari.input
+    const { end } = safari
     safari = null
     safariTwinsUntil = event.timeStamp + GESTURE_GAP_MS
     flushPending()
-    endZoom(input)
+    end()
     hold()
   }
 
@@ -427,11 +483,9 @@ export function createPanZoomController(
   }
 
   function endPinch() {
-    if (pinchZoom !== null) {
-      const input = pinchZoom
-      pinchZoom = null
-      endZoom(input)
-    }
+    const end = pinch
+    pinch = null
+    end?.()
   }
 
   function refresh() {
@@ -478,16 +532,18 @@ export function createPanZoomController(
       return
     }
     discardPending()
-    const base = stepTarget?.input === sequence ? stepTarget.scale : from.scale
-    const input = startZoom()
+    // A press during a step, with no other zoom since, steps on from that step's target.
+    const base = stepTarget?.begun === begun ? stepTarget.scale : from.scale
+    const end = begin()
     const target = stepZoom(base, levels, direction)
-    stepTarget = { input, scale: target }
+    const mine = { begun, scale: target }
+    stepTarget = mine
     const next = boundedTransform(from, target, stageCentre(), stageSize(), content, range)
     void apply(next, STEP_MS).then(() => {
-      if (stepTarget?.input === input) {
+      if (stepTarget === mine) {
         stepTarget = null
       }
-      endZoom(input)
+      end()
     })
   }
 
@@ -497,9 +553,9 @@ export function createPanZoomController(
       return
     }
     discardPending()
-    const input = startZoom()
-    // A reset fires the library's own zoom pair, whose input then settles in this one's place.
-    void own(ref.resetTransform(STEP_MS)).then(() => endZoom(input))
+    // The reset may also fire the library's zoom pair; the zoom settles once both have ended.
+    const end = begin()
+    void own(ref.resetTransform(STEP_MS)).then(end)
   }
 
   function key(event: KeyboardEvent): boolean {
@@ -543,14 +599,8 @@ export function createPanZoomController(
   }
 
   function reset() {
+    forgetActivities()
     discardPending()
-    clearTimeout(wheelEndTimer)
-    sequence += 1
-    libraryZoom = null
-    libraryPairs = 0
-    pinchZoom = null
-    wheelZoomInput = null
-    safari = null
     dragging = false
     shown = { zoom: 1, atStart: true }
     refresh()
@@ -575,8 +625,8 @@ export function createPanZoomController(
       element.removeEventListener('touchcancel', handleTouchCancel)
       unwatch()
       release()
+      forgetActivities()
       discardPending()
-      clearTimeout(wheelEndTimer)
       delete element.dataset.pan
       if (stage === element) {
         stage = null
@@ -593,28 +643,22 @@ export function createPanZoomController(
     refresh,
     library: {
       onTransform: (state) => {
-        if (state.scale !== shown.zoom && ownAnimations === 0) {
-          // A frame of the library's own pinch or double-click, which may outlast a newer input.
-          pinchZoom = pinchZoom === null ? null : latest(pinchZoom)
-          libraryZoom = libraryZoom === null ? null : latest(libraryZoom)
+        if (state.scale !== shown.zoom && ownAnimations === 0 && activities.size === 0) {
+          // A zoom of the library's own that began without a start we heard: it settles once
+          // its frames stop.
+          const end = begin()
+          requestAnimationFrame(end)
         }
         reportTransform({ scale: state.scale, x: state.positionX, y: state.positionY })
       },
       onZoomStart: () => {
-        libraryPairs += 1
-        libraryZoom = libraryZoom === null ? startZoom() : latest(libraryZoom)
+        libraryPairs.push(begin())
       },
       onZoomStop: () => {
-        libraryPairs = Math.max(0, libraryPairs - 1)
-        if (libraryPairs > 0 || libraryZoom === null) {
-          return
-        }
-        const input = libraryZoom
-        libraryZoom = null
-        endZoom(input)
+        libraryPairs.shift()?.()
       },
       onPinchStart: () => {
-        pinchZoom ??= startZoom()
+        pinch ??= begin()
         // A second finger turns a pan into a pinch without the library's pan stop.
         dragging = false
         refresh()

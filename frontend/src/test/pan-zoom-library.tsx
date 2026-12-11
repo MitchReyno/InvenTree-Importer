@@ -9,14 +9,16 @@
  *   (`centerOnInit`; design O2), which `resetTransform` returns to;
  * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2804–2835;
  *   O4), firing `onPanningStart` with the wheel event and never its stop, which waits on the
- *   wheel zoom's `previousWheelEvent` (2177–2182, 2338–2377); a ctrl-wheel isn't panned
- *   (`isWheelPanningAllowed`, 2072–2097);
+ *   wheel zoom's `previousWheelEvent` (2177–2182, 2338–2377); a ctrl-wheel, or any wheel during
+ *   a drag, isn't panned (`isWheelPanningAllowed`, 2072–2097), and a wheel with no delta is
+ *   prevented without a pan start (2828–2835);
  * - `setTransform` animates to its target without clamping it (1418–1431) and returns a promise
  *   that resolves after the final frame (`handleSetupAnimation`, 123–162);
  * - a new animation cancels the running one, whose promise resolves at once (110–121; O10);
- * - `resetTransform` from anywhere but the start fires `onZoomStart`, and `onZoomStop` on a timer
- *   once its animation time has passed, even when the animation is cancelled first
- *   (`runZoomAnimation`, 1107–1124); from the start it resolves at once with no events (1290–1297);
+ * - `resetTransform` fires `onZoomStart`, and `onZoomStop` on a timer once its animation time has
+ *   passed, even when the animation is cancelled first (`runZoomAnimation`, 1107–1124). It resolves
+ *   at once with no events only from the raw initial state, scale 1 at (0, 0) with our props
+ *   (`createState`, 1039–1053; 1290–1297), not from the centred start it animates to;
  * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086), each
  *   stop firing only for a gesture under way (`onPanningStop`'s `isPanning`, 2913–2928); a pinch
  *   that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`);
@@ -95,7 +97,7 @@ export class LibraryStub {
     resetTransform: (duration = 200) => {
       const { scale, positionX, positionY } = this.state
       const start = this.start
-      if (scale === start.scale && positionX === start.positionX && positionY === start.positionY) {
+      if (scale === 1 && positionX === 0 && positionY === 0) {
         return Promise.resolve()
       }
       this.fire('onZoomStart')
@@ -290,8 +292,13 @@ function bindWrapper(stub: LibraryStub, element: HTMLDivElement) {
   function handleWheel(event: WheelEvent) {
     stub.reached.push(event)
     const panning = stub.props.trackPadPanning?.disabled === false
-    if (panning && !event.ctrlKey && event.cancelable) {
+    if (!panning || event.ctrlKey || stub.panning) {
+      return
+    }
+    if (event.cancelable) {
       event.preventDefault()
+    }
+    if (event.deltaX !== 0 || event.deltaY !== 0) {
       stub.fire('onPanningStart', event)
     }
   }
