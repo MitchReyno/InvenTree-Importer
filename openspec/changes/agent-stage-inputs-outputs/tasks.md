@@ -315,7 +315,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - [x] 16.1 Read the guidelines, the execution architecture and task 12's notes. Decide whether the legacy-gate witness item blocks the switch, and register it as a known issue if it doesn't.
 - [x] 16.2 RED: write the refusal, command, provisioning-check and dev migration tests.
 - [x] 16.3 GREEN: implement the command, the dev migration, the reader's `/3` acceptance and `EFFECTS_ACTIVATION_ENABLED`, shipped `false`.
-- [ ] 16.4 Run the checks.
+- [x] 16.4 Run the checks.
 
 ## 17. Drain fence and completion check, behind `VM_AGENT_DRAIN_ENABLED`, false until PR-G2c
 
