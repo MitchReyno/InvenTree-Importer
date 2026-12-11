@@ -609,3 +609,13 @@ Fifteen intake-server files read `process.env` although they are neither `config
 - Size: Unknown — 15 files on 2026-12-11, four of them development tooling under `src/dev/`.
 - Prerequisites: None. Coordinates with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files: whichever touches a file second adapts.
 - OpenSpec: [read-config-at-the-edges](../openspec/changes/read-config-at-the-edges/)
+
+#### BI-055 — Inject the clock
+
+Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in tests, but they cannot reach a child process or a worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception.
+
+- Change: `inject-the-clock`
+- Status: Proposed
+- Size: Unknown — 37 files and 92 calls on 2026-12-11.
+- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
+- OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)
