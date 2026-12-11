@@ -73,7 +73,12 @@ Each migration task searches its directories for credential sources (`rg -n "pas
 - **Whole lines only.** The launcher's line writer today flushes a partial line once it passes 8,192 characters (`tooling/dev/log-format.cjs:338–357`), which would hand the redactor half a credential. Full error records make long lines ordinary. The writer instead holds a line up to `MAX_CHILD_LINE_BYTES` (1 MiB). A longer line is cut and marked, and the cut keeps no partial credential: the redactor's `partialEnding` rule cuts before the last unbroken token. The rest of the line is discarded through its newline.
 - **JSON lines as values, fixed text kept.** A line that parses as a JSON object is redacted value by value and reserialized, so it stays valid JSON (redacting serialized text can unescape `\u0001` into a raw control character). Keys and the envelope's fixed values (`event`, `level`, `role`, `time`) are not redacted. A line exactly matching a known interface line (the ready markers and prose the launcher already waits for, from `tooling/dev/profile.cjs` and `dev.cjs`) passes unchanged. Any other line is redacted as text. The same policy applies to the terminal and to saved files. Lines no service controls, such as Hono's raw prints (#631), DBOS output and Node warnings, are therefore redacted for every credential the launcher knows and every credential form, before they reach a saved file.
 
-The redactor's matching engine is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). The raw-output capture keeps its own policy unchanged. Logging gets a separate policy: known values and credential forms only. It does not remove long base64 runs, and after `Bearer` or `Token` it removes the token-shaped run that follows (across escaped separators, per the #534 fix), not the capture policy's fixed 64-character reach. Prose such as "Bearer authentication failed because the header was empty" survives. It gains rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`) and a URL's userinfo password. Markers read `[redacted: <kind>]`.
+The redactor's matching engine is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). The raw-output capture keeps its own policy unchanged. Logging gets a separate policy: known values and credential forms only. It does not remove long base64 runs, and after `Bearer` or `Token` it removes the token-shaped run that follows (across escaped separators, per the #534 fix), not the capture policy's fixed 64-character reach. Unknown credentials are recognised by context, not by token shape alone, because a word like `authentication` fits the token alphabet:
+
+- **Anywhere:** registered values, and shapes that identify themselves: `sk-` keys, InvenTree's `inv-…-YYYYMMDD`, JWTs and a URL's userinfo password.
+- **Only after a credential context:** a `Bearer` or `Token` scheme, an `Authorization:` header, or a JSON key named `authorization`, `token`, `api_key`, `password` or `secret`. There, the following run is removed only when it is credential-like: at least 16 characters from the token alphabet, with at least one digit.
+
+Matching runs on decoded forms (JSON and URL escapes), but replacements are made on the original text's spans, so non-secret escapes such as `\u00e9` or `\/` are left as written. Prose such as "Bearer authentication failed because the header was empty" survives whole. It gains rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`) and a URL's userinfo password. Markers read `[redacted: <kind>]`.
 
 **#534 is a gate.** A message holding JSON text is ordinary here, so the double-escape gap in [#534](https://github.com/MitchReyno/InvenTree-Importer/issues/534) must be closed. Task 1 fixes it in the shared redactor (`Fixes #534` in PR-A), coordinating with `capture-agent-raw-output`, which owns the redactor's other use.
 
@@ -87,14 +92,14 @@ Every request that reaches Fastify's `onRequest` gets a once-only recorder. The 
 - the request's abort;
 - the live route's accepted upgrade.
 
-One classifier decides the record. It tracks whether the request is a WebSocket upgrade (its route is a WebSocket route and it carries `Upgrade: websocket`), not merely whether the reply was hijacked: the MCP tool server hijacks every reply and still answers ordinary HTTP (`agents/tools/server.ts:250–264, 305–319`), so for it the response's `finish`, `error` and `close` stay in charge. Once Fastify hijacks a reply for an upgrade, the response's own `close` no longer decides anything, because `@fastify/websocket` attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
+One classifier decides the record. Upgrade mode is entered by what happens, not by what the route declares: a request carrying `Upgrade: websocket` that `@fastify/websocket` hijacks. The plugin does that on any route and calls its `noHandle` when the route has no WebSocket handler (`@fastify/websocket/index.js:201–222, 254–256`). The MCP tool server hijacks every reply but its requests carry no upgrade, and it answers ordinary HTTP (`agents/tools/server.ts:250–264, 305–319`), so for it the response's `finish`, `error` and `close` stay in charge. Once Fastify hijacks a reply for an upgrade, the response's own `close` no longer decides anything, because `@fastify/websocket` attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
 
 - `request_completed`, with the response's status;
 - `request_aborted`, when the response closed before finishing;
 - `request_completed` with status 101, for an accepted upgrade;
 - `request_completed` with no status and `upgrade_refused: true`, when a hijacked upgrade's socket closes without being accepted. `ws` writes such a refusal (a malformed key, for example) straight to the socket (`ws/lib/websocket-server.js:546–561`), so neither the response nor the live handler sees it.
 
-For an upgrade, only the accept signal or the socket's `close` decides: accepted gives 101, and a close without acceptance gives `upgrade_refused`.
+For an upgrade, only the live handler's accept signal or the socket's `close` decides: accepted gives 101, and a close without acceptance gives `upgrade_refused`. That covers a malformed handshake and an upgrade to a route with no WebSocket handler alike.
 
 Later endings are ignored. Fastify's own request log lines are switched off entirely: every `LogController` method writes nothing, including `serviceUnavailable` (`fastify/lib/log-controller.js:157–165`). The recorder therefore has no competitor.
 
@@ -199,7 +204,16 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 - for an `IntakeError`, its declared `context` fields; for a foreign error caught at a logging point, the `UnexpectedError` wrapper described in the next decision;
 - for an `AggregateError`, its first five `errors`, recorded the same way.
 
-`errorRecord` does not clip: `log.ts` applies the caps (4096 characters per string and 16384 per stack, each with a `…[N more]` marker) after redaction, under Rule 1. A whole serialized record is capped at `MAX_RECORD_CHARS` (65,536). If it would exceed that, the deepest causes' stacks are cut first, then the deepest causes are replaced by a count. Every hop that frames lines (the VM relay and the launcher) holds a JSON line whole up to that bound. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
+`errorRecord` does not clip: `log.ts` applies the caps (4096 characters per string and 16384 per stack, each with a `…[N more]` marker) after redaction, under Rule 1. A whole serialized record is capped at `MAX_RECORD_BYTES` (65,536 bytes of UTF-8). If it would exceed that, these steps apply in order until it fits:
+
+1. The deepest causes' stacks are cut.
+2. The deepest causes are reduced to their `type`, `name` and `code`.
+3. The leading error keeps `type`, `name`, `code`, its message clipped to 1,024 characters and its stack clipped to 4,096.
+4. Other fields are dropped and counted in `dropped_fields`.
+
+The leading error and every cause's identity always survive. Every hop that frames lines (the VM relay and the launcher) holds a JSON line whole up to that bound.
+
+**Writing a whole line.** A single `fs.writeSync` to a pipe can write only part of a long line: a Node 24 probe in review round 7 wrote 65,536 of 123,033 bytes with no error. `log.ts` therefore loops until every byte of the line, newline included, is written. On `EAGAIN` it waits briefly (`Atomics.wait`, 5 ms) and retries, up to `MAX_WRITE_WAIT_MS` (2,000 ms) per line. If the line still isn't complete, it ends it with a newline and the next record carries `incomplete_writes`. A record is never interleaved with another, because writes are synchronous and one process writes one line at a time. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
 
 Redaction is not this function's job; Rule 1 applies it to the whole line.
 
@@ -257,6 +271,8 @@ Redaction is not this function's job; Rule 1 applies it to the whole line.
 
 **Accepted trade-off.** Signature changes in about 36 files.
 
+**Callers in another PR's area.** When a task adds a required `EventLog` parameter to a function whose runtime caller lies in a later task's directories, the earlier task also updates that call site with the caller process's root logger. Example: PR-B's `triggerExamine`, `applyPendingIdentityWork` and `claimLotGroups` are called from `agents/session/session-worker-main.ts:410–422`; PR-B creates that process's root logger there and passes it in, and PR-C migrates the rest of the file. The apply child gets no environment beyond `PATH` (`execution/supervisor.ts:24–31`), so its validated level travels in a typed field of its IPC input.
+
 ### Fastify: an adapter, a silent log controller and the Rule 2 recorder
 
 **Choice.**
@@ -296,12 +312,13 @@ The tool-call catch keeps `session_tool_failed` and gains the error record.
 
 ### Absorbed failures: a failure-run helper and a catch audit
 
-**Choice.** `failureRun(log, { failed, recovered })` writes the `failed` event once when a run of failures starts and `recovered` once when it ends. Its state is one in-memory boolean per loop, as `processing/match/sweep.ts` hand-codes today.
+**Choice.** `failureRun(log, { failed, recovered })` writes the `failed` event once when a run of failures starts and `recovered` once when it ends. Its state is one in-memory boolean per loop, as `processing/match/sweep.ts` hand-codes today. `succeeded()` is called only on evidence that the failed kind of work has now succeeded, never on an idle pass. Match's sweep resolves every second even when failed requests are waiting out their backoff (`processing/match/settle.ts:716–745, 777–800`). Its settle step therefore reports how many settlements it attempted, and the sweep calls `succeeded()` only after a pass that attempted at least one and failed none.
 
 Every place in `intake-server/src` that catches a failure is classified. That covers `.catch(` handlers, `settled()` escapes, language `catch` blocks and `'error'` listeners. Each is one of:
 
 - **absorbed work**: it gets a `warn` record with its error record. Examples: the target-health scope read (`header/binding.ts:75–90`), a live-update socket closed on a projection fault (`live/routes.ts:156–161`), and the operator-review delivery (`operator-review/routes.ts:77–86`).
-- **propagated**: rethrown, or turned into a typed result its caller reports.
+- **propagated**: rethrown, or turned into a typed result its caller reports, keeping the original as its cause.
+- **converted to a public refusal**: turned into a typed refusal that drops the original, such as Settings' probe failure becoming `target_unavailable` (`inventory/credential-routes.ts:54–60`). It gets a `warn` record naming the refusal code with the original error's record, since the refusal response carries none of it.
 - **deliberate refusal**: an expected domain outcome answered to the user.
 - **cleanup**: silent, with a one-line comment naming why.
 
@@ -417,5 +434,6 @@ The full PostgreSQL and process tiers run in CI. Locally, only the files coverin
 
 - A symlink placed inside the checkout pointing at the log root (Rule 3).
 - A credential that enters from a source the per-task search misses, in a form no rule matches (Rule 1).
+- A directory someone creates by hand under the log root with a matching name and a valid-looking, finished `owner` file is treated as a launcher run and can be pruned (Rule 3).
 
 **Open decisions:** error detail is decided (full detail, tokens and keys redacted). Streams and saved dev logs are resolved here as recommended, pending Mitch's confirmation.

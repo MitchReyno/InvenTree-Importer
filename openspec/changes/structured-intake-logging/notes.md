@@ -224,3 +224,24 @@ Mitch asked for reviews to continue until a round has no blocking finding. Round
 - **Record cap.** Its readers are `log.ts`, the launcher's 1 MiB line bound (larger, so unaffected) and the relay. Truncating causes deepest-first keeps the leading `IntakeError`.
 - **Relay.** The claim marker is matched only as a whole line. Holding `{` lines longer does not change how `bench-turn-claimed` is found, and the two-lane test checks it.
 - **Logging policy.** The capture policy and `capture-agent-raw-output`'s tests are untouched. Only the logging path uses the new policy object.
+
+## 2026-12-11T16:20+11:00 — Review round 7 (GPT-6.2 Sol, at 133933f2a)
+
+Six Important findings and one Minor; no Critical. All held against the code. Six were fixed; the Minor one is recorded as a plan limit.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `@fastify/websocket` hijacks an upgrade on any route and calls `noHandle` when the route has no WebSocket handler, so classifying by route declaration misses it. | Upgrade mode is entered by the upgrade header plus the plugin's hijack. An unhandled upgrade reads `upgrade_refused`, added to the real-socket sequence and the spec scenario. |
+| 2 | One `fs.writeSync` to a slow pipe wrote 65,536 of 123,033 bytes with no error, and the cap had no fallback for an oversized leading error. | The cap is in UTF-8 bytes with an ordered fallback that keeps every cause's identity. `log.ts` loops until the whole line is written, waiting on `EAGAIN` up to 2 s, and flags an incomplete write on the next record. Tested through a real slowed pipe. |
+| 3 | Token shape alone matches `authentication`, and reusing `redact()` rewrites non-secret escapes. | Unknown credentials are matched only after a credential context and only when credential-like (16+ characters with a digit). Matching uses decoded forms but replaces spans in the original text. Tests cover the prose and escaped JSON. |
+| 4 | Settings' probe catch discards the error, so the redaction test could pass without the candidate reaching the redactor. | A new catch class, "converted to a public refusal", logs the original at `warn`. The Settings test asserts a marker and non-secret text both appear. |
+| 5 | Match's sweep resolves every second during backoff, so calling `succeeded()` on any resolved pass reports false recovery. | `succeeded()` needs evidence: the settle step reports attempts, and recovery needs a pass that attempted at least one and failed none. A scenario and a test cover failure, idle passes, failed retry, then success. |
+| 6 | PR-B adds a logger parameter to functions only the session worker (PR-C's area) calls, and the apply child gets no environment for its level. | PR-B updates those three call sites with the session worker's root logger. The apply child's level travels in typed IPC. |
+| 7 (Minor) | A hand-made directory with a valid-looking `owner` file and a dead PID would be pruned. | Plan limit: nothing but the launcher creates such directories. |
+
+### Impact check of the round 7 fixes
+
+- **Write loop.** `log.ts` is the only writer. Interface lines go through the same loop, so `web_ready` is also written whole. A blocked stderr can now delay a process by up to 2 s per line, which is the accepted cost.
+- **Logging policy.** The raw-output capture keeps its own policy, and the launcher uses the logging policy, so both halves of Rule 1 use the same credential context.
+- **`failureRun` evidence.** `rg -n "failing = " intake-server/src` must list every hand-coded run flag when tasks 3 and 4 start. Each one is checked for whether an idle pass can reach its reset.
+- **PR-B touching `session-worker-main.ts`.** PR-C rebases on PR-B, and only three call lines overlap.

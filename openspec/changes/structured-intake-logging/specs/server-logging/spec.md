@@ -106,13 +106,13 @@ Every dynamic string value a process logs SHALL pass one redactor before it is c
 
 - **GIVEN** Settings receives a candidate read token, and the probe fails with an error that quotes it
 - **WHEN** the failure is logged
-- **THEN** the candidate is replaced by a marker, because it was registered when the request was read, before the probe
+- **THEN** a record of the probe failure is written with the public refusal code, its message keeps its non-secret text, and the candidate is replaced by a marker, because it was registered when the request was read, before the probe
 
 #### Scenario: Prose about authentication survives
 
-- **GIVEN** an error message saying "Bearer authentication failed because the header was empty", and a `detail` holding a long base64-like run that is not a credential
+- **GIVEN** an error message saying "Bearer authentication failed because the header was empty", a `detail` holding a long base64-like run that is not a credential, and a message quoting JSON with `\u00e9` and `\/` escapes
 - **WHEN** it is logged
-- **THEN** both are kept in full
+- **THEN** all three are kept byte for byte
 
 #### Scenario: A connection string
 
@@ -138,9 +138,9 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 #### Scenario: Upgrades and abandoned requests
 
-- **GIVEN** an upgrade the app refuses with 403, an upgrade the WebSocket library refuses for a malformed key, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
+- **GIVEN** an upgrade the app refuses with 403, an upgrade the WebSocket library refuses for a malformed key, an upgrade to an ordinary route with no WebSocket handler, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
 - **WHEN** each ends
-- **THEN** the 403 has `request_completed` with status 403, the library's refusal has `request_completed` with `upgrade_refused: true` and no status, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
+- **THEN** the 403 has `request_completed` with status 403, the library's refusal and the unhandled upgrade each have `request_completed` with `upgrade_refused: true` and no status, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
 
 #### Scenario: Refused while draining
 
@@ -195,6 +195,12 @@ A process that absorbs a failure in its own work and carries on, by retrying, sk
 - **GIVEN** the Match sweep's search fails three passes in a row with a connection error, then succeeds
 - **WHEN** the passes run
 - **THEN** one `match_sweep_failed` `warn` record carries the error record, and one `match_sweep_recovered` `info` record follows the success
+
+#### Scenario: Idle passes are not recovery
+
+- **GIVEN** a failed Match search waiting out its backoff while the sweep's passes resolve with nothing to settle
+- **WHEN** the retry later fails again, then succeeds
+- **THEN** no `match_sweep_recovered` is written until the successful retry, and no second `match_sweep_failed` is written for the failed retry
 
 #### Scenario: A release write fails during a VM turn
 
