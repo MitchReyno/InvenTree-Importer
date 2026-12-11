@@ -1,6 +1,6 @@
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray } from 'react-hook-form'
-import type { CaptureObservationDto } from '@invimport/contracts'
+import { specReferenceLabel, type CaptureObservationDto } from '@invimport/contracts'
 import type { CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
@@ -26,6 +26,16 @@ function observed(
   return batch.observations
     .filter(include)
     .map((item) => ({ value: item.id, label: `${item.label} (#${item.pk})` }))
+}
+
+/** The batch's catalogue drafts of `kind`, so a Part that uses one keeps it when saved here. */
+function drafted(batch: Snapshot, kind: string): PickerChoice[] {
+  return (batch.catalogue_drafts ?? [])
+    .filter((item) => item.kind === kind)
+    .map((item) => ({
+      value: `draft:${item.draft_id}`,
+      label: specReferenceLabel(batch, { draft_id: item.draft_id, kind: item.kind }) ?? 'Draft',
+    }))
 }
 
 export function PartCreationFields({
@@ -54,7 +64,10 @@ export function PartCreationFields({
             clearable
             noun="categories"
             placeholder="Select an observed category"
-            choices={observed(batch, (item) => item.model === 'category')}
+            choices={[
+              ...observed(batch, (item) => item.model === 'category'),
+              ...drafted(batch, 'category'),
+            ]}
             value={field.value}
             disabled={disabled}
             status={fieldState.error?.message}
@@ -80,7 +93,10 @@ export function PartCreationFields({
                 clearable
                 noun="templates"
                 placeholder="Select observed template"
-                choices={observed(batch, (item) => item.model === 'parameter_template')}
+                choices={[
+                  ...observed(batch, (item) => item.model === 'parameter_template'),
+                  ...drafted(batch, 'parameter_template'),
+                ]}
                 value={field.value}
                 disabled={disabled}
                 status={fieldState.error?.message}
@@ -104,7 +120,10 @@ export function PartCreationFields({
                 clearable
                 noun="mappings"
                 placeholder="Select observed mapping"
-                choices={observed(batch, (item) => item.model === 'category_parameter')}
+                choices={[
+                  ...observed(batch, (item) => item.model === 'category_parameter'),
+                  ...drafted(batch, 'category_parameter'),
+                ]}
                 value={field.value}
                 disabled={disabled}
                 status={fieldState.error?.message}
@@ -156,6 +175,7 @@ export function PartCreationFields({
                 batch,
                 (item) => item.mapping?.kind === 'company' && item.mapping.manufacturer,
               ),
+              ...drafted(batch, 'manufacturer'),
             ]}
             value={field.value}
             disabled={disabled}

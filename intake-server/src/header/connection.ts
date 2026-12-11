@@ -1,10 +1,13 @@
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
 import type { DevConfig } from '#/config.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
-type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'>
+type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'> & {
+  applyTarget?: ApplyTargetView
+}
 type Observation = ConnectionStatusDto['target']
 const CACHE_MS = 30000
 /** Forced checks are counted on their own, so a background poll never delays one. */
@@ -168,6 +171,14 @@ export function connectionStatus(
   }
   const url = navigation(origin)
   const kind = binding.targetKind ?? 'configured'
+  // Where approvals write is fixed for the process: the deployment it was started with.
+  const writes = binding.applyTarget
+    ? {
+        writes: binding.applyTarget.writes,
+        write_label: binding.applyTarget.label,
+        writer_username: binding.applyTarget.writer,
+      }
+    : {}
   let completed: { at: number; value: Observation } | undefined
   let pending: Promise<void> | undefined
   let lastForced: number | undefined
@@ -190,6 +201,7 @@ export function connectionStatus(
         label: null,
         failure_code: origin ? 'invalid_configuration' : null,
         kind,
+        ...writes,
       },
     }
   }
@@ -232,6 +244,7 @@ export function connectionStatus(
           navigation_url: target.href,
           label: target.host,
           kind,
+          ...writes,
           ...source,
         },
       }
@@ -269,6 +282,7 @@ export function connectionStatus(
         navigation_url: target.href,
         label: target.host,
         kind,
+        ...writes,
         ...credential?.state(),
       },
     }

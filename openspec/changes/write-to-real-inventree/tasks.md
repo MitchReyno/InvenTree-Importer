@@ -237,16 +237,16 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - **Media proxy:** `tooling/inventree-dev` gains a media proxy, following InvenTree's own deployment, that authenticates a request first and then serves `/media/`. Today gunicorn serves no `/media/`, so an attachment download gets 302 to `/web` (design "Risks and open decisions", "Attachment downloads on the local stack"). A recorded test shows that a token download returns the uploaded bytes. The fake's unrecorded download (`attachmentFile` in `tests/fixtures/inventree-1.5.0-fake.ts`, and Part images) is then replaced by a replay of that recorded proxy download, and the fake serves files to the reader token only if the recording shows the proxy does.
   - **Deleted-record 404:** record `GET /api/stock/<pk>/` and `GET /api/part/<pk>/` for a record that doesn't exist. Replace the fake's cited, unrecorded DRF body (`notFound` in `tests/fixtures/inventree-1.5.0-fake.ts`) with the recording, and tighten `recordGone` in `attachments/part-attachment-apply.ts` from "any `detail` but the unknown-route one" to the recorded shape.
 - Prerequisites: tasks 3, 5.
-- Acceptance: "Writable local development InvenTree", "Writes to a real server", "Owned fake target label", "Apply target follows the deployment", "Approvals write to a designated server", "Where approvals write", "Approval names a designated server", "Lost create on a designated server".
+- Acceptance: "Writable local development InvenTree", "Writes to a real server", "Owned fake target label", "Apply target follows the deployment", "Approvals write to a designated server", "Where approvals write", "Approval names a designated server", "Lost create under the `/4` plan", "Matched stock under the `/4` plan", "Run that names no plan".
 - TDD approach: RED with launcher tests (`tooling/tests/dev-settings.test.cjs`, `dev-stack.test.cjs`), contract tests and frontend tests for each label. GREEN once implemented.
 - Verification: `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, the tooling tests, and readiness contract tests.
 - Risks and decisions: the readiness `apply` literal is a contract change; update the frontend in the same PR.
 
-- [ ] 7.1 Baseline: run the launcher, readiness and affected frontend tests.
-- [ ] 7.2 RED: add the launcher profile cases, readiness values and the four UI label cases.
-- [ ] 7.3 GREEN: implement the launcher profile, contracts, readiness and UI labels.
-- [ ] 7.4 Verify the writer token appears only in the runner's private config, never in the API environment, logs or browser bundles.
-- [ ] 7.5 Update `docs/development.md` (writable local profile, external designation) and `frontend/ARCHITECTURE.md` if labels move.
+- [x] 7.1 Baseline: run the launcher, readiness and affected frontend tests.
+- [x] 7.2 RED: add the launcher profile cases, readiness values and the four UI label cases.
+- [x] 7.3 GREEN: implement the launcher profile, contracts, readiness and UI labels.
+- [x] 7.4 Verify the writer token appears only in the runner's private config, never in the API environment, logs or browser bundles.
+- [x] 7.5 Update `docs/development.md` (writable local profile, external designation) and `frontend/ARCHITECTURE.md` if labels move.
 - [ ] 7.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 8. Local qualification and documentation
@@ -254,6 +254,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - PR delivery: PR-G.
 - Outcome: Recorded evidence that a `/4` approval applies correctly to the local InvenTree 1.5.0, including a crash-and-recover case, plus documentation of what is and isn't qualified.
 - Scope and approach:
+  - Precondition: adopt task 7's media proxy on the local stack. The first `pnpm inventree:dev up` after task 7 recreates `inventree-server` to move port 4320 to `inventree-proxy`, which briefly interrupts every session using the stack, so agree a time with them first. Task 7 ordered the two starts but could not rehearse the adoption: the tooling fixes the Compose project name, the database container name and the volume names, so a second stack would share them with the shared one. Check afterwards that `/api/` answers through the proxy and a token download of an attachment returns its bytes.
   - A scripted run on a freshly seeded local stack through the app:
     - one batch with a new Part, existing-Part stock, a stock image, a Part image and a gaps fill;
     - a second run with the runner killed between create and link, then `verify_effect` and link resume.
@@ -269,7 +270,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - Verification: the evidence on the PR; doc reference and link checks; `pnpm lint:markdown`.
 - Risks and decisions: if the run finds a defect, fix it in this PR when small, or reopen the owning task's PR scope, and record it in `notes.md`.
 
-- [ ] 8.1 Seed a fresh local stack and enable the writable local profile.
+- [ ] 8.1 Adopt the media proxy on the local stack (precondition above), then seed a fresh local stack and enable the writable local profile.
 - [ ] 8.2 Run the first batch and read every record back in InvenTree.
 - [ ] 8.3 Run the crash-between-create-and-link case and its recovery; confirm one stock item with one linked key.
 - [ ] 8.4 Attach the evidence to the PR in a collapsed section.

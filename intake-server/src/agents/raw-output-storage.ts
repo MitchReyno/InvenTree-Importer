@@ -15,8 +15,8 @@ import {
 } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
-/** Whether settled turns' records are stored. Off until keeping them is safe (the change's task 7.1). */
-export const RAW_OUTPUT_RETENTION = false
+/** Whether settled turns' records are stored; a worker whose startup checks fail still stores none. */
+export const RAW_OUTPUT_RETENTION = true
 /**
  * Raw output's connections: the one `RawOutputConnection`, apart from the turns' pool, which the
  * store and the sweep take turns on, each within its own deadline.
@@ -313,6 +313,7 @@ async function boundedClient<T>(
       }
     } else {
       client.removeListener('error', onError)
+      // TODO(#688): an ordinary statement error, such as a lock wait behind a backup, loses it too.
       client.release(broken)
     }
   }
@@ -599,6 +600,7 @@ export async function retainRawOutput(
       // node-postgres encodes the bound text as it sends the insert: a capture unit of its own.
       await nextCaptureUnit()
       // The session has reached the turn: a later claim moving it on leaves the record its own.
+      // TODO(#685): concurrent stores from several workers can each pass the cap check.
       const inserted = await client.query(
         `INSERT INTO agent_session_raw_output
            (attempt_id, turn_count, provider, settled_state, meta, capture)

@@ -57,3 +57,16 @@ test('closing the editor with a draft releases the guard', () => {
   unmount()
   expect(report).toHaveBeenLastCalledWith(false)
 })
+
+test('a draft keeps the value it started from until it is rebased onto the saved one', () => {
+  const { result, rerender } = renderDraft('Resistor')
+  expect(result.current[4]).toBe('Resistor')
+  act(() => result.current[1]('Metal film'))
+  rerender({ value: 'Carbon resistor' })
+  expect(result.current[4]).toBe('Resistor')
+  act(() => result.current[5]())
+  expect(result.current[4]).toBe('Carbon resistor')
+  expect(result.current[0]).toBe('Metal film')
+  act(() => result.current[5]('Thin film'))
+  expect(result.current[0]).toBe('Thin film')
+})

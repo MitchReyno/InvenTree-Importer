@@ -87,6 +87,7 @@ export function SessionPageHeader({
         ]}
       >
         {/* Any session's output, in debug mode; the button and its dialog close with the block. */}
+        {/* TODO(#690): a failed session shows this button beside the header's own. */}
         {rawOutput && (
           <div>
             <RawOutputButton attemptId={current.id} reader={rawOutput} />

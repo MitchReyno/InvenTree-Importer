@@ -17,7 +17,7 @@
         "src/research.ts",
         "generated/client.ts",
         "scripts/*.cjs",
-        "tests/*.ts"
+        "tests/**/*.ts"
       ],
       "project": ["src/**/*.ts", "scripts/**/*.cjs", "tests/**/*.ts"]
     },

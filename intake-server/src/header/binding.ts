@@ -8,11 +8,12 @@ import { fail } from '#/capture/model.ts'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
 import { connectionStatus, type TargetProbe } from './connection.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>
 
-/** A header binding plus whether its target is the owned test fake. */
-type StatusBinding = Binding & Pick<DevConfig, 'targetKind'>
+/** A header binding plus whether its target is the owned test fake and where approvals write. */
+type StatusBinding = Binding & Pick<DevConfig, 'targetKind'> & { applyTarget?: ApplyTargetView }
 
 export async function requireHeaderContext(client: Pool | PoolClient, binding: Binding) {
   const rows = await executeDatabaseQuery(
@@ -33,6 +34,7 @@ export function statusBinding(binding: StatusBinding) {
     targetId: binding.targetId,
     targetContextId: binding.targetContextId,
     targetKind: binding.targetKind,
+    applyTarget: binding.applyTarget,
   }
 }
 

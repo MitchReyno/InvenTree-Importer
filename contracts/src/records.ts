@@ -1,14 +1,25 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Id, PositivePk, Quantity, Revision } from './scalars.ts'
-import {
-  InventoryPartSpec,
-  PartDescription,
-  mappedReference,
-  type InventoryPartSpecDto,
-} from './effects.ts'
+import { InventoryPartSpec, PartDescription, mappedReference } from './effects.ts'
 import { valueEvidence } from './value-evidence.ts'
 import { object } from './capture-primitives.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
+import {
+  CapturePartSpec,
+  CatalogueDraft,
+  CatalogueDraftKindSchema,
+  CatalogueDraftUpdate,
+  CategoryReference,
+  LinkReference,
+  ManufacturerReference,
+  TemplateReference,
+  isDraftReference,
+  referenceKey,
+  sameReference,
+  sameValue,
+  type CaptureCatalogueDraftRecordDto,
+  type CapturePartSpecDto,
+} from './capture-catalogue.ts'
 
 const text = Type.String({ minLength: 1, maxLength: 256 })
 const CompanyRole = Type.Union([Type.Literal('manufacturer'), Type.Literal('supplier')])
@@ -23,7 +34,16 @@ export const RecordRef = Type.Union([
     part_subject_id: Id,
   }),
   object({ kind: Type.Literal('parameter'), part_subject_id: Id, template_pk: PositivePk }),
+  /** A Part's parameter whose template is a draft of this batch. */
+  object({ kind: Type.Literal('parameter'), part_subject_id: Id, template_draft_id: Id }),
 ])
+
+/** A parameter as a Part spec holds it, which may name drafts. */
+const SpecParameter = object({
+  template: TemplateReference,
+  category_mapping: LinkReference,
+  value: Type.String({ minLength: 1, maxLength: 256 }),
+})
 
 export const RecordOperation = Type.Union([
   object({ op: Type.Literal('map_to_existing'), reference: mappedReference('company') }),
@@ -35,12 +55,18 @@ export const RecordOperation = Type.Union([
   }),
   object({
     op: Type.Literal('set_category'),
-    reference: mappedReference('category'),
+    reference: CategoryReference,
     parameter_mappings: Type.Array(
-      object({ template_pk: PositivePk, category_mapping: mappedReference('category_parameter') }),
+      Type.Union([
+        object({ template_pk: PositivePk, category_mapping: LinkReference }),
+        object({ template_draft_id: Id, category_mapping: LinkReference }),
+      ]),
       { maxItems: 32 },
     ),
     drop_parameters: Type.Array(PositivePk, { maxItems: 32, uniqueItems: true }),
+    drop_draft_parameters: Type.Optional(Type.Array(Id, { maxItems: 32, uniqueItems: true })),
+    /** The category the edit was made from; required when choosing or leaving a draft. */
+    base: Type.Optional(CategoryReference),
   }),
   object({ op: Type.Literal('set_name'), value: text }),
   object({ op: Type.Literal('set_tags'), tags: InventoryPartSpec.properties.tags }),
@@ -50,12 +76,29 @@ export const RecordOperation = Type.Union([
   }),
   object({
     op: Type.Literal('set_parameter'),
-    template: mappedReference('parameter_template'),
-    category_mapping: mappedReference('category_parameter'),
+    template: TemplateReference,
+    category_mapping: LinkReference,
     value: text,
+    /**
+     * The parameter the edit was made from, null when absent; required when it or the edit names a
+     * draft.
+     */
+    base: Type.Optional(Type.Union([Type.Null(), SpecParameter])),
   }),
-  object({ op: Type.Literal('remove_parameter') }),
-  object({ op: Type.Literal('set_mpn'), company: mappedReference('company'), mpn: text }),
+  object({
+    op: Type.Literal('remove_parameter'),
+    /** The parameter as read; required when it names a draft. */
+    base: Type.Optional(SpecParameter),
+  }),
+  object({
+    op: Type.Literal('set_mpn'),
+    company: ManufacturerReference,
+    mpn: text,
+    /** The manufacturer the edit was made from, null when none; required when either is a draft. */
+    base: Type.Optional(
+      Type.Union([Type.Null(), object({ company: ManufacturerReference, mpn: text })]),
+    ),
+  }),
   object({ op: Type.Literal('set_sku'), company: mappedReference('company'), sku: text }),
 ])
 
@@ -65,6 +108,32 @@ export const RecordChange = object({
   target: RecordRef,
   operation: RecordOperation,
 })
+
+/**
+ * Creates, updates or retires catalogue drafts. A create may name a record edit to apply in the
+ * same revision, such as a Part choosing the draft it creates; an update sends each changed field
+ * with its base; a retire sends the draft version it was read at.
+ */
+export const CatalogueDraftChange = Type.Union([
+  object({
+    kind: Type.Literal('catalogue_draft'),
+    op: Type.Literal('create'),
+    drafts: Type.Array(CatalogueDraft, { minItems: 1, maxItems: 33 }),
+    then: Type.Optional(RecordChange),
+  }),
+  object({
+    kind: Type.Literal('catalogue_draft'),
+    op: Type.Literal('update'),
+    draft_id: Id,
+    update: CatalogueDraftUpdate,
+  }),
+  object({
+    kind: Type.Literal('catalogue_draft'),
+    op: Type.Literal('retire'),
+    draft_id: Id,
+    base: Revision,
+  }),
+])
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))
@@ -134,6 +203,27 @@ export const RecordProposedCompany = object({
     object({ reference: mappedReference('company'), label: text, why: reasonText }),
     Type.Null(),
   ]),
+  /** The deployment can create catalogue records, so the company can be drafted as new. */
+  can_create: Type.Optional(Type.Literal(true)),
+})
+/**
+ * A proposed category, template, link or manufacturer this deployment can create: Review offers
+ * to create it as a draft beside the existing choices, with the agent's reason.
+ */
+export const RecordDraftOffer = object({
+  field: Type.Union([
+    Type.Literal('category'),
+    Type.Literal('parameter'),
+    Type.Literal('manufacturer'),
+  ]),
+  name: text,
+  reason: Type.Union([reasonText, Type.Null()]),
+  /** A parameter's proposed value. */
+  value: Type.Optional(text),
+  /** The existing template, when only its link to the Part's category is missing. */
+  template: Type.Optional(mappedReference('parameter_template')),
+  /** A manufacturer's proposed part number. */
+  number: Type.Optional(text),
 })
 /** A proposed value the executor cannot apply, kept with why and the agent's reason. */
 export const RecordUnsupported = object({
@@ -152,7 +242,7 @@ export const RecordUnsupported = object({
 export const StartPartChange = object({
   kind: Type.Literal('start_part'),
   label: text,
-  spec: InventoryPartSpec,
+  spec: CapturePartSpec,
   lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
 })
 
@@ -209,7 +299,7 @@ export const RecordConfirmChange = Type.Union([
   object({
     kind: Type.Literal('part'),
     id: Id,
-    choice: object({ mode: Type.Literal('create'), spec: InventoryPartSpec }),
+    choice: object({ mode: Type.Literal('create'), spec: CapturePartSpec }),
   }),
   StartPartChange,
   object({ kind: Type.Literal('lot'), id: Id, label: text }),
@@ -345,6 +435,12 @@ export const BatchRecord = object({
   ]),
   proposed: Type.Optional(RecordProposedCompany),
   unsupported: Type.Optional(Type.Array(RecordUnsupported, { maxItems: 40 })),
+  /** Proposed catalogue records Review can create as drafts for this Part. */
+  draft_offers: Type.Optional(Type.Array(RecordDraftOffer, { minItems: 1, maxItems: 34 })),
+  /** The batch's catalogue draft this record is. */
+  catalogue_draft: Type.Optional(object({ draft_id: Id, kind: CatalogueDraftKindSchema })),
+  /** On a draft: this deployment can't create catalogue records yet, so nothing is created. */
+  catalogue_unapplied: Type.Optional(Type.Literal(true)),
   /** Present when the record already exists in the target. */
   mapped: Type.Optional(RecordMapped),
   /** `/7` values proposed for the record until the operator confirms them. */
@@ -455,12 +551,14 @@ export const recordSchemas = {
   RecordRef,
   RecordOperation,
   RecordChange,
+  CatalogueDraftChange,
   RecordType,
   RecordState,
   RecordOrigin,
   RecordField,
   RecordConfirmChange,
   RecordProposedValue,
+  RecordDraftOffer,
   BatchRecord,
   BatchRecords,
   RecordMapped,
@@ -471,6 +569,7 @@ export const recordSchemas = {
 export type RecordRefDto = Static<typeof RecordRef>
 export type RecordOperationDto = Static<typeof RecordOperation>
 export type RecordChangeDto = Static<typeof RecordChange>
+export type CatalogueDraftChangeDto = Static<typeof CatalogueDraftChange>
 export type RecordTypeDto = Static<typeof RecordType>
 export type RecordExistingLookupRequestDto = Static<typeof RecordExistingLookupRequest>
 export type RecordStateDto = Static<typeof RecordState>
@@ -482,6 +581,7 @@ export type FillSourceDto = Static<typeof FillSource>
 export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
 export type RecordProposedValueDto = Static<typeof RecordProposedValue>
 export type BatchRecordDto = Static<typeof BatchRecord>
+export type RecordDraftOfferDto = Static<typeof RecordDraftOffer>
 export type BatchRecordsDto = Static<typeof BatchRecords>
 export type RecordMappedDto = Static<typeof RecordMapped>
 export type RecordExistingValuesDto = Static<typeof RecordExistingValues>
@@ -508,9 +608,10 @@ type Observation = {
 }
 /** The parts of a capture snapshot a record edit reads. */
 export interface RecordSnapshot {
-  parts: readonly { id: string; choice: { mode: string; spec?: InventoryPartSpecDto } }[]
+  parts: readonly { id: string; choice: { mode: string; spec?: CapturePartSpecDto } }[]
   lots: readonly { id: string; part_subject_id: string | null; retired?: true }[]
   observations: readonly Observation[]
+  catalogue_drafts?: readonly CaptureCatalogueDraftRecordDto[]
 }
 
 export interface RecordScope {
@@ -544,16 +645,29 @@ function lotsOf(snapshot: RecordSnapshot, partIds: readonly string[]) {
     .map((lot) => lot.id)
 }
 
+/** The InvenTree PK a reference names, or undefined for a draft. */
+export function pkOf(reference: Reference | { draft_id: string }) {
+  return 'pk' in reference ? reference.pk : undefined
+}
+
+/** The key of the parameter a record ref names: its template's PK or draft identity. */
+function parameterTarget(target: RecordRefDto & { kind: 'parameter' }) {
+  return 'template_pk' in target ? `pk:${target.template_pk}` : `draft:${target.template_draft_id}`
+}
+
 /** The Parts a record belongs to, before any operation narrows it. */
 export function recordScope(snapshot: RecordSnapshot, target: RecordRefDto): RecordScope {
   let partIds: string[]
   if (target.kind === 'company') {
     partIds = specs(snapshot)
-      .filter(({ spec }) => spec[target.role]?.company.pk === target.pk)
+      .filter(({ spec }) => {
+        const company = spec[target.role]?.company
+        return company !== undefined && pkOf(company) === target.pk
+      })
       .map(({ id }) => id)
   } else if (target.kind === 'parameter_template') {
     partIds = specs(snapshot)
-      .filter(({ spec }) => spec.parameters.some((item) => item.template.pk === target.pk))
+      .filter(({ spec }) => spec.parameters.some((item) => pkOf(item.template) === target.pk))
       .map(({ id }) => id)
   } else {
     specOf(snapshot, target.part_subject_id)
@@ -599,19 +713,88 @@ function mappingFor<R extends Reference>(
   })
 }
 
-function requireMapping(
+type CategoryRef = CapturePartSpecDto['category']
+type SpecParameterDto = CapturePartSpecDto['parameters'][number]
+
+function draftOf(snapshot: RecordSnapshot, draftId: string) {
+  return snapshot.catalogue_drafts?.find((draft) => draft.draft_id === draftId)
+}
+
+/**
+ * Whether a parameter's link pairs its template with the Part's category: an observed mapping for
+ * existing records, or a link draft naming the same two.
+ */
+function requireLink(
   snapshot: RecordSnapshot,
-  mapping: Reference,
-  category: string,
-  template: string,
+  category: CategoryRef,
+  parameter: Pick<SpecParameterDto, 'template' | 'category_mapping'>,
   partId: string,
 ) {
-  if (!mappingFor(snapshot, [mapping], category, template)) {
+  const mapping = parameter.category_mapping
+  if (isDraftReference(mapping)) {
+    const link = draftOf(snapshot, mapping.draft_id)
+    if (link?.kind !== 'category_parameter') {
+      throw new RecordEditError('catalogue_draft_reference_invalid', partId)
+    }
+    if (
+      !sameReference(link.value.category, category) ||
+      !sameReference(link.value.template, parameter.template)
+    ) {
+      throw new RecordEditError('parameter_category_incompatible', partId)
+    }
+    return
+  }
+  const categoryPk = pkOf(category)
+  const templatePk = pkOf(parameter.template)
+  if (
+    categoryPk === undefined ||
+    templatePk === undefined ||
+    !mappingFor(snapshot, [mapping], categoryPk, templatePk)
+  ) {
     throw new RecordEditError('parameter_category_incompatible', partId)
   }
 }
 
-function withDescription(spec: InventoryPartSpecDto, value: string | null): InventoryPartSpecDto {
+/** Whether an edit names a draft; a named draft must be one of this batch's, of that kind. */
+function namesDraft(
+  snapshot: RecordSnapshot,
+  reference: Reference | { draft_id: string; kind: string },
+) {
+  if (!('draft_id' in reference)) {
+    return false
+  }
+  if (draftOf(snapshot, reference.draft_id)?.kind !== reference.kind) {
+    throw new RecordEditError('catalogue_draft_reference_invalid')
+  }
+  return true
+}
+
+/**
+ * Refuses an edit made from an earlier read whose field has since been saved otherwise. A base is
+ * required when the edit chooses or leaves a draft, so neither overwrites a newer value.
+ */
+function requireBase(
+  base: unknown,
+  current: unknown,
+  { required }: { required: boolean },
+  partId: string,
+) {
+  if (base === undefined) {
+    if (required) {
+      throw new RecordEditError('record_base_missing', partId)
+    }
+    return
+  }
+  if (!sameValue(base, current ?? null)) {
+    throw new RecordEditError('record_field_changed', partId)
+  }
+}
+
+export function parameterNamesDraft(parameter: SpecParameterDto) {
+  return isDraftReference(parameter.template) || isDraftReference(parameter.category_mapping)
+}
+
+function withDescription(spec: CapturePartSpecDto, value: string | null): CapturePartSpecDto {
   // An unset description is absent, so existing specs and their digests stay byte-identical.
   const { description: _previous, ...rest } = spec
   return value === null ? rest : { ...rest, description: value }
@@ -619,7 +802,41 @@ function withDescription(spec: InventoryPartSpecDto, value: string | null): Inve
 
 export interface RecordEditResult extends RecordScope {
   /** The rewritten spec of every Part the edit changes, in snapshot order. */
-  specs: Map<string, InventoryPartSpecDto>
+  specs: Map<string, CapturePartSpecDto>
+}
+
+type SetCategory = Extract<RecordOperationDto, { op: 'set_category' }>
+
+/** The parameters a Part keeps in a new category, each mapped or dropped as the edit says. */
+function recategorised(
+  snapshot: RecordSnapshot,
+  spec: CapturePartSpecDto,
+  operation: SetCategory,
+  partId: string,
+) {
+  const dropped = new Set([
+    ...operation.drop_parameters.map((pk) => `pk:${pk}`),
+    ...(operation.drop_draft_parameters ?? []).map((id) => `draft:${id}`),
+  ])
+  const parameters: SpecParameterDto[] = []
+  for (const item of spec.parameters) {
+    const key = referenceKey(item.template)
+    if (dropped.has(key)) {
+      continue
+    }
+    const mapped = operation.parameter_mappings.find((entry) =>
+      'template_pk' in entry
+        ? key === `pk:${entry.template_pk}`
+        : key === `draft:${entry.template_draft_id}`,
+    )
+    if (!mapped) {
+      throw new RecordEditError('parameter_mapping_required', partId)
+    }
+    const next = { ...item, category_mapping: mapped.category_mapping }
+    requireLink(snapshot, operation.reference, next, partId)
+    parameters.push(next)
+  }
+  return parameters
 }
 
 /** Applies a record edit to the snapshot's Part specs; the server re-validates each result. */
@@ -635,7 +852,7 @@ export function applyRecordChange(
 
   const invalid = () => new RecordEditError('record_operation_invalid')
 
-  const next = new Map<string, InventoryPartSpecDto>()
+  const next = new Map<string, CapturePartSpecDto>()
 
   for (const partId of scope.partIds) {
     const spec = specOf(snapshot, partId)
@@ -658,26 +875,31 @@ export function applyRecordChange(
         if (operation.exclude_parts.includes(partId)) {
           break
         }
+        // Leaving a draft link needs the parameter as read, which a mapping across Parts can't
+        // carry, so a Part whose parameter uses one must be left out.
+        const own = spec.parameters.find((item) => pkOf(item.template) === target.pk)
+        if (own && parameterNamesDraft(own)) {
+          throw new RecordEditError('record_base_missing', partId)
+        }
         const template = operation.template
         if (
           template.pk !== target.pk &&
-          spec.parameters.some((item) => item.template.pk === template.pk)
+          spec.parameters.some((item) => pkOf(item.template) === template.pk)
         ) {
           throw new RecordEditError('duplicate_parameter_mapping', partId)
         }
-        const mapping = mappingFor(
-          snapshot,
-          operation.category_mappings,
-          spec.category.pk,
-          template.pk,
-        )
+        const categoryPk = pkOf(spec.category)
+        const mapping =
+          categoryPk === undefined
+            ? undefined
+            : mappingFor(snapshot, operation.category_mappings, categoryPk, template.pk)
         if (!mapping) {
           throw new RecordEditError('parameter_category_incompatible', partId)
         }
         next.set(partId, {
           ...spec,
           parameters: spec.parameters.map((item) =>
-            item.template.pk === target.pk
+            pkOf(item.template) === target.pk
               ? { ...item, template, category_mapping: mapping }
               : item,
           ),
@@ -688,28 +910,15 @@ export function applyRecordChange(
         if (target.kind !== 'part') {
           throw invalid()
         }
-        observed(snapshot, operation.reference)
-        const parameters = []
-        for (const item of spec.parameters) {
-          if (operation.drop_parameters.includes(item.template.pk)) {
-            continue
-          }
-          const mapped = operation.parameter_mappings.find(
-            (entry) => entry.template_pk === item.template.pk,
-          )
-          if (!mapped) {
-            throw new RecordEditError('parameter_mapping_required', partId)
-          }
-          requireMapping(
-            snapshot,
-            mapped.category_mapping,
-            operation.reference.pk,
-            item.template.pk,
-            partId,
-          )
-          parameters.push({ ...item, category_mapping: mapped.category_mapping })
+        const reference = operation.reference
+        const draft = namesDraft(snapshot, reference)
+        if (!('draft_id' in reference)) {
+          observed(snapshot, reference)
         }
-        next.set(partId, { ...spec, category: operation.reference, parameters })
+        const leaving = isDraftReference(spec.category)
+        requireBase(operation.base, spec.category, { required: draft || leaving }, partId)
+        const parameters = recategorised(snapshot, spec, operation, partId)
+        next.set(partId, { ...spec, category: reference, parameters })
         break
       }
       case 'set_name':
@@ -730,27 +939,34 @@ export function applyRecordChange(
       }
       case 'set_parameter': {
         // A parameter keeps its template; mapping a template is `map_template`.
-        if (target.kind !== 'parameter' || operation.template.pk !== target.template_pk) {
+        if (target.kind !== 'parameter') {
           throw invalid()
         }
-        requireMapping(
-          snapshot,
-          operation.category_mapping,
-          spec.category.pk,
-          operation.template.pk,
-          partId,
-        )
+        const key = parameterTarget(target)
+        if (referenceKey(operation.template) !== key) {
+          throw invalid()
+        }
+        const draftTemplate = namesDraft(snapshot, operation.template)
+        const draftLink = namesDraft(snapshot, operation.category_mapping)
         const parameter = {
           template: operation.template,
           category_mapping: operation.category_mapping,
           value: operation.value,
         }
-        const exists = spec.parameters.some((item) => item.template.pk === target.template_pk)
+        requireLink(snapshot, spec.category, parameter, partId)
+        const existing = spec.parameters.find((item) => referenceKey(item.template) === key)
+        const leaving = existing !== undefined && parameterNamesDraft(existing)
+        requireBase(
+          operation.base,
+          existing,
+          { required: draftTemplate || draftLink || leaving },
+          partId,
+        )
         next.set(partId, {
           ...spec,
-          parameters: exists
+          parameters: existing
             ? spec.parameters.map((item) =>
-                item.template.pk === target.template_pk ? parameter : item,
+                referenceKey(item.template) === key ? parameter : item,
               )
             : [...spec.parameters, parameter],
         })
@@ -760,12 +976,15 @@ export function applyRecordChange(
         if (target.kind !== 'parameter') {
           throw invalid()
         }
-        if (!spec.parameters.some((item) => item.template.pk === target.template_pk)) {
+        const key = parameterTarget(target)
+        const existing = spec.parameters.find((item) => referenceKey(item.template) === key)
+        if (!existing) {
           throw new RecordEditError('record_not_found')
         }
+        requireBase(operation.base, existing, { required: parameterNamesDraft(existing) }, partId)
         next.set(partId, {
           ...spec,
-          parameters: spec.parameters.filter((item) => item.template.pk !== target.template_pk),
+          parameters: spec.parameters.filter((item) => referenceKey(item.template) !== key),
         })
         break
       }
@@ -773,10 +992,16 @@ export function applyRecordChange(
         if (target.kind !== 'manufacturer_part') {
           throw invalid()
         }
-        requireRole(snapshot, operation.company, 'manufacturer')
+        const company = operation.company
+        const draft = namesDraft(snapshot, company)
+        if (!('draft_id' in company)) {
+          requireRole(snapshot, company, 'manufacturer')
+        }
+        const leaving = spec.manufacturer !== null && isDraftReference(spec.manufacturer.company)
+        requireBase(operation.base, spec.manufacturer, { required: draft || leaving }, partId)
         next.set(partId, {
           ...spec,
-          manufacturer: { company: operation.company, mpn: operation.mpn },
+          manufacturer: { company, mpn: operation.mpn },
         })
         break
       }

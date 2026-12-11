@@ -174,6 +174,23 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
 }
 
 /**
+ * The test and demo switch that lets Review offer catalogue drafts before any deployment's
+ * capability admits `catalogue_create`. Only the owned test fake (`INTAKE_TARGET_PROFILE=fake`)
+ * takes it, so a configured InvenTree never can; any other use refuses to start. Nothing sets it
+ * by default: `pnpm dev` forwards it only when the operator sets it with the mock inventory.
+ */
+export function catalogueCreationSwitch(env: NodeJS.ProcessEnv, config: DevConfig) {
+  const value = env.INTAKE_TEST_CATALOGUE_CREATION
+  if (value === undefined || value === '') {
+    return false
+  }
+  if (value !== 'owned_test' || config.targetKind !== 'owned_test') {
+    throw new Error('unsupported_catalogue_creation_switch')
+  }
+  return true
+}
+
+/**
  * The test-only fixture switch that seals `bench-intake-input/7` for new leads of
  * `synthetic-session/1` on the local synthetic route and of the stage profile `shared-vm-agent/4`,
  * which seals nothing else and so needs it. No launcher or environment file sets it: the

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
+import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
 import { raiseConnectionLimit } from './connection-limit.ts'
@@ -16,12 +17,15 @@ import {
   schedulerUrl,
   type DevState,
   type FakeDevState,
+  type LocalDevState,
 } from './state.ts'
 import { reownProcessingRows } from './scheduler-owner.ts'
 import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
-import { readLocalInventree } from './local-inventree.ts'
+import { readLocalInventree, readLocalWriter } from './local-inventree.ts'
+import { removeLocalRunnerConfig, saveDevState, startLocalWriter } from './local-writer.ts'
+import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { bindRetainedRunner, grantRetainedRunner } from './retained-grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
@@ -136,6 +140,38 @@ async function newState(
   }
 }
 
+/**
+ * A writable local start designates the stack and writes its runner's private configuration; a
+ * read-only start removes that configuration, so no writer token stays on disk unused.
+ */
+async function localWriter(pool: Pool, root: string, state: LocalDevState) {
+  if (process.env.INTAKE_INVENTREE_WRITABLE !== '1') {
+    await removeLocalRunnerConfig(root)
+    return
+  }
+  const publicOrigin = process.env.INTAKE_ORIGIN
+  if (!publicOrigin) {
+    throw new Error('public_origin_required')
+  }
+  const tokens = await readLocalWriter(process.env)
+  await startLocalWriter(
+    pool,
+    root,
+    state.databaseName,
+    { ...tokens, publicOrigin },
+    {
+      read: async () => {
+        const current = await readDevState(root)
+        if (current.version !== 3 || current.databaseName !== state.databaseName) {
+          throw new Error('local_dev_state_changed')
+        }
+        return current
+      },
+      save: (next) => saveDevState(root, next),
+    },
+  )
+}
+
 async function main() {
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
@@ -195,6 +231,9 @@ async function main() {
         `The retained apply runner's claim location was not bound (${refused}); it won't write until a trusted bind names its gate.\n`,
       )
     }
+    if (state.version === 3) {
+      await localWriter(db.pool, root, state)
+    }
   } finally {
     await db.close()
   }
@@ -205,11 +244,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  // Driver diagnostics may carry configuration; name only stable refusal codes.
-  const message = error instanceof Error ? error.message : ''
-  const code = /^[a-z_]+$/.test(message) ? ` (${message})` : ''
-  process.stderr.write(
-    `Development setup refused${code}; inspect owned state and PostgreSQL. No retained data was removed.\n`,
-  )
+  process.stderr.write(setupRefusal(error))
   process.exitCode = 1
 })

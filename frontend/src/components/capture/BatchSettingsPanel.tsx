@@ -52,6 +52,7 @@ import { PurchaseOrderPreview } from './PurchaseOrderPreview'
 import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
 import { batchHref } from '#/navigation/batch-route'
+import { supplierClash } from '#/records/catalogue-drafts'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
 
 type Props = Pick<CaptureWorkspaceProps, 'operatorReview'> & {
@@ -526,6 +527,11 @@ export function BatchSettingsPanel({
   const titleInvalid = !values.title.trim()
   const unsavable = unsavableSettings(values, batch)
   const settingsStatus = laneState(state, 'settings')
+  // The server refuses a supplier draft named like a manufacturer draft; say which and what to do.
+  const nameTaken =
+    state.failure?.code === 'company_draft_name_taken'
+      ? supplierClash(batch, values.drafts)
+      : undefined
 
   return (
     <Settings role="region" aria-labelledby="batch-settings-title" data-area="settings">
@@ -555,7 +561,12 @@ export function BatchSettingsPanel({
             Batch settings
           </Heading>
         )}
-        <AutosaveStatus label="Batch settings" state={settingsStatus} revision={state.revision} />
+        <AutosaveStatus
+          label="Batch settings"
+          state={settingsStatus}
+          revision={state.revision}
+          messages={nameTaken ? { rejected: `Not saved · ${nameTaken}` } : undefined}
+        />
       </Head>
       {!ports && (
         <div role="status">

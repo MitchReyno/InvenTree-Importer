@@ -16,7 +16,8 @@ describe('debugInfoText', () => {
         web: 'available',
         media: 'disabled',
         updates: 'websocket-with-polling-fallback',
-        apply: 'separately-supervised-owned-fake-only',
+        apply: 'separately-supervised',
+        apply_target: 'local_inventree',
       },
       health,
       now,
@@ -31,7 +32,7 @@ describe('debugInfoText', () => {
       'Deployment: restricted-local-development',
       'Media: disabled',
       'Web access: available',
-      'Inventory execution: separately-supervised-owned-fake-only',
+      'Inventory execution: separately-supervised, writes to local_inventree',
       'Live updates: live, last frame 2 s ago',
     ])
   })

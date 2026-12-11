@@ -285,6 +285,33 @@ export const captureReferenceDraftIdentities = pgTable(
   (table) => [primaryKey({ columns: [table.batchId, table.draftId] })],
 )
 
+export type CatalogueDraftKindColumn =
+  'category' | 'parameter_template' | 'category_parameter' | 'manufacturer'
+
+export const captureCatalogueDraftIdentities = pgTable(
+  'capture_catalogue_draft_identity',
+  {
+    batchId: uuid('batch_id').notNull(),
+    draftId: uuid('draft_id').notNull(),
+    kind: text().$type<CatalogueDraftKindColumn>().notNull(),
+    actorId: uuid('actor_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.batchId, table.draftId] })],
+)
+
+export const captureCatalogueDrafts = pgTable('capture_catalogue_draft', {
+  id: uuid().primaryKey(),
+  batchId: uuid('batch_id').notNull(),
+  draftId: uuid('draft_id').notNull(),
+  kind: text().$type<CatalogueDraftKindColumn>().notNull(),
+  version: bigint({ mode: 'bigint' }).notNull(),
+  value: jsonb().notNull(),
+  retired: boolean().notNull(),
+  actorId: uuid('actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const captureReferenceDrafts = pgTable('capture_reference_draft', {
   id: uuid().primaryKey(),
   batchId: uuid('batch_id').notNull(),

@@ -698,3 +698,12 @@ Adversarial pass (by hand): text only; checked against `sourceFiles`, `createLin
 The launcher paragraph now says the writer emits nonempty complete lines and flushes a nonempty remainder at stream end.
 
 **Loop closed.** Rounds 11 to 18 found no runtime blocker, only wording drift that each rewrite partly renewed. Mitch decided that wording mismatches in plan text and comments are non-blocking from round 18. This round's one nit is fixed in the same batch, and the change goes to a PR.
+
+## 2026-12-11 — Merge of `main` into PR-A
+
+PR #737 conflicted with `main`, so CI could not start. Merging `origin/main` (15 commits) brought:
+
+- **#652, the test layout by kind.** My new test files sat at `tests/` and in `tests/pg/` and `tests/process/`, which `main`'s scripts no longer run. They now live at `integration/local/events/event-log`, `unit/local/redaction/log-redaction-property`, `policy/local/errors/route-id-context`, `functional/local/events/request-recorder-sequence`, `functional/local/api/web-logging` and `web-process-logging`, `integration/pg/events/log-error-record` and `integration/process/events/log-writing`. Git's directory-rename detection had put the last two under `agents/`. Their relative paths are fixed, as are two `../support/logs.ts` imports in auto-merged files. The plan's and TESTING.md's test paths are updated; earlier round notes keep the paths they had.
+- **#687's `dev/local-writer.ts`.** It writes generated runner and apply role passwords into `CREATE`/`ALTER ROLE` SQL, which the credential guard refused. `dev/` is task 4's, so the file joins the guard's pending list, and task 4.3 and the design's registration table now name it.
+- **#712's impact analysis hook.** It is now required before each commit, and this merge records a pass.
+- `capture/part-spec.ts`: `main`'s draft imports are kept alongside `IntakeError`.

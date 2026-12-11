@@ -156,7 +156,7 @@ Entry counts are distinct privileges on distinct objects or columns, from the ch
 Inconsistencies:
 
 - **Six of seven deployment logins have no provisioning code.** `deployment-provision.ts` creates and grants `intake_api` only. The coordinator, Examine writer, media, Apply and scheduler logins are granted by hand, and five README notes ask for a hand refresh after migrations `0038`, `0041`, `0042`, `0045` and `0049`.
-- **The media worker's `UPDATE(revision) ON media_batch` is in no grant function.** It is written out at three source sites and one test (`tests/process/figure-renders.test.ts:359`).
+- **The media worker's `UPDATE(revision) ON media_batch` is in no grant function.** It is written out at three source sites and one test (`tests/system/process/media/figure-renders.test.ts:359`).
 - **Test API roles are narrower than the deployed API role.** `tests/support/processing.ts:124-127` omits `manual-api` and `media-api`, and about 30 test sites add them back by hand. `tests/support/manual.ts:188` adds `SELECT ON processing_job, processing_question` by hand.
 - **One `SECURITY DEFINER` function keeps `PUBLIC` EXECUTE.** `executor_deployment_origin_target()` (`0065`) was not revoked, unlike the other 13. It is a trigger function, so it cannot be called directly; the inconsistency is the risk.
 - **Explicit `USAGE ON SCHEMA public` grants change nothing**, because `PUBLIC` already holds USAGE. The coordinator receives it only through `media-processing-reader`.
@@ -230,7 +230,7 @@ The columns in that example are illustrative; BI-029 fixes them. The rules:
 
   Their grants stay with the fixtures' own code. A PG test asserts no migration creates a `fake_*` object, so the exception cannot hide a real table.
 
-A new table therefore lands as one row in its area file. Sets stay the unit of composition because about ten tests deliberately use a narrower role than any production kind (for example `tests/pg/capture.test.ts:27-28` with `foundation` and `capture` only) to prove a refusal, and the two development scripts keep their narrow authority the same way.
+A new table therefore lands as one row in its area file. Sets stay the unit of composition because about ten tests deliberately use a narrower role than any production kind (for example `tests/functional/pg/capture/capture.test.ts:27-28` with `foundation` and `capture` only) to prove a refusal, and the two development scripts keep their narrow authority the same way.
 
 ### One provisioning function
 
@@ -243,7 +243,7 @@ A new table therefore lands as one row in its area file. Sets stay the unit of c
   - `check` reads only. It reports missing privileges, privileges, grant options, memberships and settings the matrix does not allow, unclassified objects and drift in migration-owned function privileges, each with a stable code and object name.
 - **Schema.**
   - `current`, the default, refuses with `access_schema_not_current` unless the applied migrations equal the binary's (`operations/compatibility.ts`).
-  - `present-objects` serves only fixtures on deliberately old schemas (`tests/support/manual.ts:106`, `tests/pg/dev-retained-grants.test.ts:17`) and the transitional wrappers. It applies a table row only if the table exists, and projects column grants onto the columns that exist. For example, `processing_job.step_instructions` is skipped on a schema before `0066`. Classification never runs in this mode.
+  - `present-objects` serves only fixtures on deliberately old schemas (`tests/support/manual.ts:106`, `tests/integration/pg/dev/dev-retained-grants.test.ts:17`) and the transitional wrappers. It applies a table row only if the table exists, and projects column grants onto the columns that exist. For example, `processing_job.step_instructions` is skipped on a schema before `0066`. Classification never runs in this mode.
 - **Locks.** In its transaction, provisioning first takes `migrate()`'s own lock, `pg_advisory_xact_lock(hashtextextended('bench-intake-migrations',0))` (`operations/migrate.ts:10-12`), and only then reads the migration ledger. A migration in flight finishes before the ledger is read, and two provisioning calls on one database serialize. Every pool from `database()` cancels statements after five seconds (`db/database.ts:25-34`), shorter than many migrations, so one helper, used by `migrate()`, `provisionAccess`, the deployment transaction and `post-restore`, takes the lock with its own wait budget: it reads the current `statement_timeout`, sets it with `SET LOCAL` to 15 minutes for the lock statement only, and then sets it back to the value it read before any other statement. A wait past the budget refuses with `access_migration_lock_timeout` and changes nothing. Concurrent GRANTs on one object could otherwise fail with "tuple concurrently updated". Advisory locks are per database, so this lock cannot serialize work on a cluster-wide role. The per-login claim under [direct privileges](#direct-privileges-and-effective-access-are-checked-separately) covers the logins. The marker's creation stays a `DO` block that treats `duplicate_object` and `unique_violation` as success, as `capture/grants.ts:58-63` does today.
 - **Round trips.** One catalogue read for all requested logins, one batched statement rendering every GRANT, and one statement for settings. A matrix row narrowed from a table grant to column grants leaves the table grant in place, and `check` reports it as extra. Identifiers are validated as today (`^intake_[a-z0-9_]{1,55}$`) and quoted.
 - **Report.** The privileges granted or reported, per login, as stable codes and object names, never connection details.
@@ -351,7 +351,7 @@ The `provision` service reads an optional manifest, `INTAKE_PROVISION_ROLES_FILE
 Backup and restore use `--no-owner --no-acl` (`operations/pg-tools.ts:80-99`), so a restored database loses two things:
 
 - Function privileges: every function is executable by `PUBLIC`, and the 13 `REVOKE ALL ... FROM PUBLIC` statements are lost. The restored ledger stops their migrations from running again, so nothing would ever restore them.
-- Scheduler state: the archive includes the `dbos` schema and its workflow tables (`tests/process/operations.test.ts:116-124`), and they come back owned by the restoring role. On a fresh deployment, DBOS creates that schema itself when the scheduler login first launches, using its database CREATE, so the scheduler owns every `dbos` object. After a restore it owns none, and cannot read or write the retained workflows.
+- Scheduler state: the archive includes the `dbos` schema and its workflow tables (`tests/system/process/operations/operations.test.ts:116-124`), and they come back owned by the restoring role. On a fresh deployment, DBOS creates that schema itself when the scheduler login first launches, using its database CREATE, so the scheduler owns every `dbos` object. After a restore it owns none, and cannot read or write the retained workflows.
 
 The trusted step `provision post-restore` fixes that:
 
@@ -409,7 +409,7 @@ Rejected: granting the matrix to shared NOLOGIN group roles (one per kind) and m
 
 ### Test fixtures use production kinds
 
-Fixtures (`tests/support/processing.ts`, `manual.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`) create their logins and provision them with production kinds in one call per fixture. The roughly 30 hand-written `grantMedia`/`grantManual` patches go away. Tests that rely on a role lacking a grant (for example `tests/pg/stage-briefs.test.ts:1353` revokes settings reads to prove a refusal) keep doing so after provisioning, or request sets.
+Fixtures (`tests/support/processing.ts`, `manual.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`) create their logins and provision them with production kinds in one call per fixture. The roughly 30 hand-written `grantMedia`/`grantManual` patches go away. Tests that rely on a role lacking a grant (for example `tests/functional/pg/processing/stage-briefs.test.ts:1353` revokes settings reads to prove a refusal) keep doing so after provisioning, or request sets.
 
 Accepted trade-off: the processing fixture's API login gains the `manual-api` and `media-api` sets it lacks today. That matches production, but a test that passed only because the API lacked a grant will fail. PR-4 runs the full tiers to find any.
 
