@@ -1,4 +1,4 @@
-import { forReadLevel } from '#/api/read-level.ts'
+import { forHeaderReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance } from 'fastify'
 import {
   schemas,
@@ -58,7 +58,9 @@ export function registerHeader(
         if (!configured) {
           fail('setup_required', 503)
         }
-        return work(request.query.batch_id).then((value) => forReadLevel(request.headers, value))
+        return work(request.query.batch_id).then((value) =>
+          forHeaderReadLevel(request.headers, value),
+        )
       },
     )
   })

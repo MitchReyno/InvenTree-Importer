@@ -1,6 +1,7 @@
 import { interruptedCannotResume } from '@invimport/contracts'
 import { crashedStop } from '#/agents/session/continuation.ts'
 import { crashLimitSql } from '#/agents/session/crash-limit.ts'
+import { CRASH_LIMITED } from '#/api/read-level.ts'
 import { inArray, sql } from 'drizzle-orm'
 import { agentSessions } from '#/agents/schema.ts'
 import type { PoolClient } from 'pg'
@@ -107,6 +108,7 @@ export async function processingHeaderWork(
           : {}),
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
+        ...(job.continuation ? { [CRASH_LIMITED]: true as const } : {}),
       })
     }
   }
@@ -131,30 +133,30 @@ export async function processingHeaderWork(
   // An interrupted session that can't resume, or that only Start fresh continues after its crash
   // limit, has failed, as the counts read it (`interruptedCannotResume`).
   const interrupted = remaining.filter((job) => job.state === 'interrupted')
+  const sessions = interrupted.length
+    ? await executeDatabaseQuery(
+        queryDatabase(client)
+          .select({
+            attemptId: agentSessions.attemptId,
+            state: agentSessions.sessionState,
+            crashLimited: sql<boolean>`${sql.raw(crashLimitSql('agent_session'))}`,
+          })
+          .from(agentSessions)
+          .where(
+            inArray(
+              agentSessions.attemptId,
+              interrupted.map((job) => job.attempt_id),
+            ),
+          ),
+      )
+    : []
   const unresumable = new Set(
-    interrupted.length
-      ? (
-          await executeDatabaseQuery(
-            queryDatabase(client)
-              .select({
-                attemptId: agentSessions.attemptId,
-                state: agentSessions.sessionState,
-                crashLimited: sql<boolean>`${sql.raw(crashLimitSql('agent_session'))}`,
-              })
-              .from(agentSessions)
-              .where(
-                inArray(
-                  agentSessions.attemptId,
-                  interrupted.map((job) => job.attempt_id),
-                ),
-              ),
-          )
-        )
-          .filter((row) =>
-            interruptedCannotResume(row.state, crashedStop(row.state, row.crashLimited)),
-          )
-          .map((row) => row.attemptId)
-      : [],
+    sessions
+      .filter((row) => interruptedCannotResume(row.state, crashedStop(row.state, row.crashLimited)))
+      .map((row) => row.attemptId),
+  )
+  const crashLimited = new Set(
+    sessions.filter((row) => crashedStop(row.state, row.crashLimited)).map((row) => row.attemptId),
   )
   for (const job of remaining) {
     const stage = stageById.get(job.job_id)
@@ -175,6 +177,7 @@ export async function processingHeaderWork(
       ...(unresumable.has(job.attempt_id) ? { resume_unavailable: true as const } : {}),
       steps: [{ stage, state: job.state }],
       steps_complete: false,
+      ...(crashLimited.has(job.attempt_id) ? { [CRASH_LIMITED]: true as const } : {}),
     })
   }
   // Counts come from each batch's current snapshot, as the attention read's do, so a few suffice.

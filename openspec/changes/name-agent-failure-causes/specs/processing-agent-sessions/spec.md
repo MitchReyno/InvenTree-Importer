@@ -254,7 +254,7 @@ Every surface that says how a session continues SHALL render only the continuati
 
 - **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
 - **WHEN** it reads Processing, the Agents list or a history without declaring a read level
-- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it
+- **THEN** each read leaves `continuation` out everywhere, and a crash-limited interrupted session's state reads `failed` and its session state `resume_unavailable`; it is otherwise the same, so the tab's validation accepts it and shows that session failed
 
 #### Scenario: A newer tab on a server older than continuations
 

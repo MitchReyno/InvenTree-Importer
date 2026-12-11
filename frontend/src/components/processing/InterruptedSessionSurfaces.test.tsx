@@ -333,8 +333,10 @@ it('a lot Match holds in a crash-limited group reads Waiting on Match from the s
   })
   validate('AgentSessionList', sessionList({ sessions: [row] }))
   const fromList = listedSessions([row], subjects, live)[0].lots!
-  // The history's attempt, through the history's own adapter.
+  // The held lot's history, through the history's own adapter: its Start fresh is refused while
+  // Match holds it, as its continuation says.
   const historyRead = history([], {
+    startFresh: { allowed: false, reason: 'match_waiting' },
     attempts: [
       attemptHeader({
         state: 'interrupted',

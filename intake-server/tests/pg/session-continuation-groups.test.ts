@@ -995,6 +995,8 @@ test('a Match-held lot of a crash-limited group reads Waiting on Match from ever
     .find((attempt) => attempt.id === attemptId)
     ?.lots?.find((lot) => lot.job_id === held.job_id)
   assert.equal(inHistory?.held, true)
+  // The held lot's own history refuses Start fresh, as its continuation does.
+  assert.deepEqual(history.session.start_fresh, { allowed: false, reason: 'match_waiting' })
   // The advice is the same as without the standing.
   const { lot: _standing, ...withoutStanding } = expected
   assert.equal(

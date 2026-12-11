@@ -139,3 +139,34 @@ export const RECOVERABLE: ReadonlySet<string> = new Set([
   'resume_unavailable',
   'waiting_for_login',
 ])
+
+// The header's work items (`/header-work`), from `frontend/src/header/workSegments.ts`: this
+// level-2 build's `jobState` and the step mapping in its stage steps.
+
+type HeaderItem = {
+  kind: string
+  state: string
+  occupies_lane?: boolean
+  parked?: true
+  resume_unavailable?: true
+  steps: { state: string }[]
+}
+
+export function jobState(item: HeaderItem): WorkState {
+  // A parked job waits for Match or its group's continuation, not for the operator.
+  if (item.kind === 'processing' && item.parked) {
+    return 'queued'
+  }
+  // An interrupted session that can't resume has failed, as the counts read it.
+  if (item.kind === 'processing' && item.resume_unavailable) {
+    return 'failed'
+  }
+
+  return workState(item.state, { occupiesLane: item.kind === 'processing' && item.occupies_lane })
+}
+
+export function stepStates(item: HeaderItem) {
+  return item.steps.map((step) =>
+    workState(item.resume_unavailable && step.state === 'interrupted' ? 'failed' : step.state),
+  )
+}

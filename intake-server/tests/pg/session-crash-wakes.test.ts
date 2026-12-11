@@ -6,6 +6,8 @@ import {
   continuationAdvice,
   CRASHED_TURN_LIMIT,
   READ_LEVEL_HEADER,
+  CLIENT_LEVEL,
+  CLIENT_LEVEL_HEADER,
 } from '@invimport/contracts'
 import type { Pool, PoolClient } from 'pg'
 import { processingFixture } from '../support/processing.ts'
@@ -16,6 +18,8 @@ import { countStageWork } from '#/processing/steps.ts'
 import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
 import * as main from '../fixtures/main-level-2-classifier.ts'
+import * as levelOneHeader from '../fixtures/main-level-1-header.ts'
+import { forHeaderReadLevel } from '#/api/read-level.ts'
 import { photoWithNote, type Fixture } from '../support/lot-pipeline.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
@@ -210,6 +214,18 @@ test('the sweep stops waking a session whose turns keep crashing on the same mes
     for (const [name, path] of reads) {
       const current = JSON.stringify((await fixture.http(path)).value)
       assert.ok(current.includes('"stopped":"crashed"'), `${path} names the crash limit`)
+      // A build from before read levels gets no continuation, and the crash-limited session as
+      // failed and can't-resume; otherwise today's read.
+      const levelZero = await fixture.http(path, undefined, undefined, {
+        [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL),
+      })
+      assert.equal(levelZero.status, 200, path)
+      const zero = JSON.stringify(levelZero.value)
+      assert.ok(!zero.includes('"continuation"'), `${path} at level 0`)
+      for (const shown of sessionStates(levelZero.value)) {
+        assert.deepEqual(shown, { state: 'failed', session_state: 'resume_unavailable' }, path)
+      }
+      assert.ok(sessionStates(levelZero.value).length > 0, path)
       for (const level of ['1', '2']) {
         const older = await fixture.http(path, undefined, undefined, {
           ...clientLevel,
@@ -1219,6 +1235,30 @@ test('a crash-limited interrupted session counts as failed, not waiting, in the 
       await readContinuation(fixture, batchId, session.job, session.attempt, 'limited'),
       { action: 'fresh', needs: [], stopped: 'crashed' },
     )
+    // Older tabs' masthead reads the header work item by its own selectors: failed at every level.
+    for (const open of [batchId, undefined]) {
+      const header = await headerWork(
+        fixture.db.pool,
+        fixture.config as unknown as HeaderReadConfig,
+        open,
+      )
+      for (const level of ['0', '1', '2', '3']) {
+        const projected = forHeaderReadLevel({ [READ_LEVEL_HEADER]: level }, header)
+        const item = projected.work.find(
+          (entry) => entry.kind === 'processing' && entry.id === session.job,
+        )!
+        const label = `level ${level}, ${open ? 'inside' : 'outside'} the batch`
+        const select = level < '2' ? levelOneHeader : main
+        assert.equal(select.jobState(item), 'failed', label)
+        assert.deepEqual(select.stepStates(item), ['failed'], label)
+        // The retained state is unchanged in the read itself.
+        assert.equal(
+          header.work.find((entry) => entry.kind === 'processing' && entry.id === session.job)
+            ?.state,
+          'interrupted',
+        )
+      }
+    }
     assert.deepEqual(await counts('at the limit'), [
       { flag: true, failed: 1, waiting: 0 },
       { flag: true, failed: 1, waiting: 0 },

@@ -1719,3 +1719,27 @@ Restored from a copy and checked with `cmp` (0).
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 17 (at 7b9c58f9)
+
+Three findings introduced by this branch (one High); fixed here.
+
+### Findings and decisions
+
+1. **High: a level-1 masthead read a crash-limited work item as waiting.** A header work item has no continuation, and below level 2 the `resume_unavailable` flag is stripped, so the level-1 build reads the item by its own `interrupted` state. The header now marks a crash-limited item as it builds it, from the same `crashedStop` it already computes (a symbol property, `CRASH_LIMITED`, that no response serializes), and the header route answers through `forHeaderReadLevel`, which for a build below level 2 sends that item's `interrupted` state and its steps' as `failed`, then applies `forReadLevel`. Retained state is unchanged. The fixture `tests/fixtures/main-level-1-header.ts` copies the level-1 build's header selectors (`b1e350ea`: `jobState`, and the step states `segmentSteps` and `retainedState` read); `main-level-2-classifier.ts` gains level 2's `jobState` and its stage steps' flag rule. The PG count test projects the header read inside the batch and from outside it at levels 0 to 3 and runs the matching build's selectors: each says failed, and the read itself keeps `interrupted`. Mutations RL6 (no header projection) and RL7 (the other-batch items left unmarked) fail it.
+   Every endpoint the downgrade touches (`forReadLevel` and `forHeaderReadLevel` callers): the Processing read, the Agents list and a history (crash vocabulary and the state rewrites; legacy selectors tested in "the sweep stops waking a session whose turns keep crashing on the same message", at levels 0, 1 and 2); the header read (the item rewrite above; tested at levels 0 to 3); the attention read and `/processing-activity` (main's Match fields only: neither carries a continuation, so no crash projection applies; attention's step counts are the server's own, and no browser code reads `/processing-activity`'s job states).
+2. **The held lot's history said Start fresh was allowed.** The frontend fixture now passes `start_fresh: {allowed: false, reason: 'match_waiting'}` for the held lot's history, and the PG held-lot test asserts the same on the server's history response.
+3. **The level-0 scenario.** The spec scenario for a build that declares no read level now says the read leaves continuations out and sends a crash-limited interrupted session as `failed` with session state `resume_unavailable`. The crash-wakes test pins it: each of the three reads without the header carries no continuation, and every object with a state and session state reads `failed` and `resume_unavailable`.
+
+### Mutations (round 17)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL6 | `forHeaderReadLevel` projects nothing | "a crash-limited interrupted session counts as failed, not waiting, in the header and the step counts" (level 0, inside the batch) |
+| RL7 | The header leaves other batches' crash-limited items unmarked | the same test (level 0, outside the batch) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

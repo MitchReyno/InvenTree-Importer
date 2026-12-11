@@ -76,3 +76,50 @@ function within<T>(value: T, level: number): T {
       }),
   ) as T
 }
+
+/**
+ * Marks a header work item whose session is crash-limited (`crashedStop`). A header item carries
+ * no continuation, only the `resume_unavailable` flag level 2 added, so this marker, which no
+ * response serializes, tells `forHeaderReadLevel` which items to project for an older build.
+ */
+export const CRASH_LIMITED: unique symbol = Symbol('crash_limited')
+
+/** The read level that added the header's `resume_unavailable` flag. */
+const RESUME_FLAG = 2
+
+/**
+ * The header read in the shape the requesting build reads (`forReadLevel`). A build below level 2
+ * has no `resume_unavailable` flag and classifies a work item by its own state, so a crash-limited
+ * item, and its interrupted steps, read `failed` there, as Processing shows them. Only the response
+ * changes.
+ */
+export function forHeaderReadLevel<T extends { work: readonly object[] }>(
+  headers: IncomingHttpHeaders,
+  value: T,
+): T {
+  if (readLevel(headers) >= RESUME_FLAG) {
+    return forReadLevel(headers, value)
+  }
+  const work = value.work.map((item) => {
+    const marked = item as {
+      [CRASH_LIMITED]?: true
+      state?: string
+      steps?: { state: string }[]
+    }
+    if (!marked[CRASH_LIMITED]) {
+      return item
+    }
+    return {
+      ...item,
+      ...(marked.state === 'interrupted' ? { state: 'failed' } : {}),
+      ...(marked.steps
+        ? {
+            steps: marked.steps.map((step) =>
+              step.state === 'interrupted' ? { ...step, state: 'failed' } : step,
+            ),
+          }
+        : {}),
+    }
+  })
+  return forReadLevel(headers, { ...value, work })
+}
