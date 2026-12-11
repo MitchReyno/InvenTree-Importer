@@ -733,6 +733,42 @@ test('a write whose media type has no server parser is refused before its handle
   expect(problemsOf(intake)).toMatch(/application\/x-www-form-urlencoded has no parser \(415\)/)
 })
 
+test('online, health stays a 200 body unless the handler sends raw', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/health', () => fail(503, 'readiness_unavailable', 'wait'))
+  expect((await intake.fetch(`${origin}/api/v1/health`)).status).toBe(200)
+  intake.on('GET /api/v1/health', () => raw({ code: 'down' }, 503))
+  expect((await intake.fetch(`${origin}/api/v1/health`)).status).toBe(503)
+  expect(() => intake.check()).not.toThrow()
+})
+
+test('a text/plain body reaches the handler as the string sent, within the byte limit', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  const bodies: unknown[] = []
+  intake.on('POST /api/v1/connection-status/check', (request) => {
+    bodies.push(request.body)
+    return raw({}, 200)
+  })
+
+  const send = (body: string) =>
+    intake.fetch(`${origin}/api/v1/connection-status/check`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'text/plain',
+        'x-intake-csrf': csrf,
+        [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL),
+      },
+      body,
+    })
+
+  await send('true')
+  await send('')
+  expect(bodies).toEqual(['true', ''])
+  await send('a'.repeat(262145)).catch(() => undefined)
+  expect(bodies).toHaveLength(2)
+  expect(problemsOf(intake)).toMatch(/text_too_large \(262145 bytes\)/)
+})
+
 test('a read with a JSON content type and no body is not parsed, as the server reads none', async () => {
   const intake = fakeIntake()
   const health = await intake.fetch(`${origin}/api/v1/health`, {

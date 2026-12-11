@@ -264,22 +264,26 @@ async function sentOf(
   }
   const bytes = new Uint8Array(await request.arrayBuffer())
   const { headers } = request
+  const media = headers.get('content-type')?.split(';')[0].trim().toLowerCase()
   if (bytes.length === 0) {
-    // The server's JSON parser refuses an empty body under the JSON media type.
-    const json = headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    return json === 'application/json'
+    // The server's JSON parser refuses an empty body; Fastify's text parser reads an empty string.
+    return media === 'application/json'
       ? { body: undefined, headers, refused: 'invalid_json (empty body)' }
-      : { body: undefined, headers }
+      : { body: media === 'text/plain' ? '' : undefined, headers }
   }
-  // The server's JSON parser: its byte limit on the wire, fatal UTF-8, then `strictJson`
-  // (`installContracts`).
+  // Both parsers share the server's byte limit on the wire (`createServer`, `installContracts`).
   if (bytes.length > JSON_BODY_LIMIT) {
     return {
       body: new TextDecoder().decode(bytes),
       headers,
-      refused: `json_too_large (${bytes.length} bytes)`,
+      refused: `${media === 'text/plain' ? 'text' : 'json'}_too_large (${bytes.length} bytes)`,
     }
   }
+  // Fastify's default text parser hands the handler the string as sent.
+  if (media === 'text/plain') {
+    return { body: new TextDecoder().decode(bytes), headers }
+  }
+  // The server's JSON parser: fatal UTF-8, then `strictJson` (`installContracts`).
   try {
     return { body: strictJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), headers }
   } catch (error) {
@@ -445,12 +449,18 @@ export function fakeIntake(
       }
       return noDatabaseReply(request.method, request.path)
     }
+    const health = request.method === 'GET' && request.path === '/api/v1/health'
     if (route) {
       const given = await handle(route.handler)
       transport(given)
+      // Health is a fixed 200 body in either phase (`api/server.ts`): a handler only times it,
+      // and `raw(...)` is the one way past it.
+      if (health && !(isReply(given) && given.raw)) {
+        return { kind: 'reply', status: 200, body: healthReply(), raw: false }
+      }
       return isReply(given) ? given : checkedReply(request, given)
     }
-    if (request.method === 'GET' && request.path === '/api/v1/health') {
+    if (health) {
       return { kind: 'reply', status: 200, body: healthReply(), raw: false }
     }
     if (request.method === 'GET' && request.path === '/api/v1/bootstrap') {
@@ -508,7 +518,7 @@ export function fakeIntake(
     const unparsed = media === undefined ? request.body !== undefined : !PARSED_MEDIA.has(media)
     const parseRefused = !BODY_METHODS.has(method)
       ? undefined
-      : media === 'application/json'
+      : media === 'application/json' || media === 'text/plain'
         ? sent.refused
         : unparsed
           ? `content-type ${media ?? 'absent'} has no parser (415)`

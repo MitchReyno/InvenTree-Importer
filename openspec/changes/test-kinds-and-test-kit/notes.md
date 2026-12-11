@@ -2558,3 +2558,30 @@ This is the third round in a row with an input path missing a shared rule. The n
 
 - **`checkedCapture`.** It is read by the Capture steps, `processingSnapshot`, `batchRecords` and `nextProcessing`.
 - **The fake's request refusal.** Its readers are all the users of the fake, covered by the full frontend suite.
+
+### PR-E round 35 (2026-12-12, GPT-6.2 Sol, reviewed `a50c28f68`)
+
+Two blocking findings and one Low one, all fixed. Round 34's shared Capture check was confirmed.
+
+- **#1, Processing reads given to a builder.** `nextProcessing` checked its starting read against the contract only, so a `change` callback could hide a job with no `can_cancel`. `batchRecords`' `processing` had the same gap.
+  - The rule now lives in one place: `checkedProcessing(read, capture?)` runs the contract, then `processingProblem` against Capture when given, else `jobsProblem`.
+  - Both input sites use it. `batchRecords` checks against its Capture read, as the server reads both in one transaction (`records/reader.ts`).
+  - The sibling search was `grep -n "checked('ProcessingSnapshot'"`. It found the step's starting read (changed), the snapshot builder's result (already `refuseImpossible`) and the step's result (already `jobsProblem` or `refuseImpossible`).
+- **#2, online health.** Online, a routed health handler's checked 503 was sent. The server's health is a fixed 200 body in both phases (`api/server.ts`), so the fake now sends it unless the handler returns `raw(...)`. A deferred handler still times the reply.
+- **#3 (Low, folded in).** The fake now picks the parser before decoding. A `text/plain` body reaches the handler as the string sent, including an empty string, under the same 262144-byte limit (`text_too_large`).
+
+Removing each fix made a test fail: the starting read, `batchRecords`' Capture argument, the health rule, the text string and the text limit.
+
+This is the fourth round in a row with an input that skipped its read's rules. Every snapshot a builder takes now passes through one helper per read: `checkedCapture` or `checkedProcessing`. Each has a test that gives every taker a bad read.
+
+### PR-E adversarial pass before round 36
+
+- **Frontend fixtures passing a Processing read to `batchRecords` with another batch or cursor.** The full frontend suite was run.
+- **A health handler returning a checked `Health` body.** It is still a 200 with the same body.
+- **A `networkFailure()` health handler.** `transport` throws first, so it is unchanged.
+
+### PR-E impact check before round 36
+
+- **`checkedProcessing`.** It is read by `nextProcessing` and `batchRecords`.
+- **The fake's health branch and `sentOf`.** Their readers are all the users of the fake, covered by the full frontend suite.
+- **The import from `records.ts` to `processing.ts`.** It adds no cycle, as `processing.ts` does not import `records.ts`.

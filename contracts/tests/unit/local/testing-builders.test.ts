@@ -437,6 +437,22 @@ test('every builder given a Capture read applies the Capture rules to it', () =>
   assert.throws(() => batchRecords(badTime), /\/updated_at yesterday is not an ISO time/)
 })
 
+test('every builder given a Processing read applies the Processing rules to it', () => {
+  const capture = twoLots()
+  const valid = processingSnapshot(capture, { jobs: [processingJob()] })
+  const { can_cancel: _omitted, ...job } = valid.jobs[0]
+  const hidden = { ...valid, jobs: [job] } as ProcessingSnapshotDto
+  const restore = (read: ProcessingSnapshotDto) => ({ ...read, jobs: valid.jobs })
+  assert.throws(() => nextProcessing(hidden, { events: 0 }, restore), /has no can_cancel/)
+  assert.doesNotThrow(() => nextProcessing(valid, { events: 0 }, restore))
+  const other = { ...valid, batch_id: TEST_IDS.job }
+  assert.throws(
+    () => batchRecords(capture, { processing: other }),
+    /ProcessingSnapshot refuses the built value: batch, revision and cursor/,
+  )
+  assert.doesNotThrow(() => batchRecords(capture, { processing: valid }))
+})
+
 test('processingSnapshot refuses a previous read passed as overrides, as it sets those fields', () => {
   const capture = captureSnapshot()
   const previous = processingSnapshot(capture)

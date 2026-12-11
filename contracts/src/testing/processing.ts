@@ -166,6 +166,22 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
   return undefined
 }
 
+/**
+ * A Processing read a builder is given, checked whole before anything is derived from it: the
+ * contract, then against `capture` when the read comes with one, else the job shape.
+ */
+export function checkedProcessing(
+  read: ProcessingSnapshotDto,
+  capture?: CaptureSnapshotDto,
+): ProcessingSnapshotDto {
+  checked('ProcessingSnapshot', read)
+  const problem = capture ? processingProblem(read, capture) : jobsProblem(read.jobs)
+  if (problem) {
+    throw new Error(`ProcessingSnapshot refuses the built value: ${problem}`)
+  }
+  return read
+}
+
 function refuseImpossible(read: ProcessingSnapshotDto, capture: CaptureSnapshotDto) {
   const problem = processingProblem(read, capture)
   if (problem) {
@@ -199,7 +215,7 @@ export function nextProcessing(
   change: (read: ProcessingSnapshotDto) => ProcessingSnapshotDto = (read) => read,
 ): ProcessingSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
-  checked('ProcessingSnapshot', before)
+  checkedProcessing(before)
   checkedPart('ProcessingStep', ProcessingStepInput, step)
   if (step.capture) {
     checkedCapture(step.capture)

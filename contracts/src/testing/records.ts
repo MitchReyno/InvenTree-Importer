@@ -7,6 +7,7 @@ import { projectRecords, type RecordsInput } from '../records-projection.ts'
 import { Id, PositivePk } from '../scalars.ts'
 import { checkedCapture } from './capture.ts'
 import { checked, checkedArgument, checkedPart } from './checked.ts'
+import { checkedProcessing } from './processing.ts'
 
 const LotGroup = Type.Object({ lot: Id, ids: Type.Array(Id) })
 
@@ -57,6 +58,10 @@ export function batchRecords(
     RecordsOptions,
     Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'lotGroups')),
   )
+  // The server reads Processing in the same transaction as Capture (`records/reader.ts`).
+  if (input.processing) {
+    checkedProcessing(input.processing, capture)
+  }
   const groups = input.lotGroups
   if (groups !== undefined && groups !== null) {
     if (!(groups instanceof Map)) {
