@@ -24,13 +24,13 @@ A new harness adds its row to `CI_COUNTS` and to the table test in `tests/unit/l
 
 ## Executed lines
 
-`executedTuples(harness, variant)` collects the (seed, steps) tuples a harness ran; `.report()` prints them as one line:
+`executedTuples(harness, variant)` collects the (seed, steps) tuples a harness ran; `.report()` prints them as one line. Call it in a `finally`, so a failing run still reports the tuples it reached:
 
 ```text
 test-kit executed {"harness":"intake/synthetic-lead","variant":"mode6","profile":"ci","count":150,"tuples":"1-150@8"}
 ```
 
-The variant names every input that changes the generated scenario. `node test-kit/scripts/executed-summary.ts <log>...` turns the lines in test logs into a Markdown table; `deep.yml` writes it to the run summary.
+The variant names every input that changes the generated scenario. `node test-kit/scripts/executed-summary.cjs [--jsonl <file>] <log>...` turns the lines in test logs into a Markdown table, with a SHA-256 of each tuple list, and with `--jsonl` writes the lines whole. `deep.yml` puts the table in each job's summary and keeps the JSONL as an artifact. The script reads `src/executed.ts` through Node's native type stripping.
 
 ## Sequence checks with fast-check
 
@@ -38,19 +38,19 @@ The variant names every input that changes the generated scenario. `node test-ki
 import { check, fc } from '@invimport/test-kit/sequence'
 
 test('a property', async () => {
-  await check('intake/raw-output-property-fc', 'withheld', fc.asyncProperty(tape, async (draws) => {
+  await check('intake/raw-output-property-fc', 'withheld', [tape], async (draws) => {
     // build a scenario from the draws and assert on it
-  }))
+  })
 })
 ```
 
 A failure shrinks for at most 20 s, then fails with the shrunk counterexample and a replay line:
 
 ```text
-replay: SEQUENCE_REPLAY='{"seed":-1748162776,"path":"0:1:…"}'
+replay: SEQUENCE_REPLAY='{"harness":"intake/raw-output-property-fc","variant":"withheld","seed":-1748162776,"path":"0:1:…"}'
 ```
 
-Set that variable to rerun only that case. `fast-check` is pinned to an exact version (MIT).
+Set that variable to run the predicate on that one case; checks for another harness or variant ignore it. Build events between a turn's calls with `fc.commands` or `fc.scheduler`, which `fc` re-exports. `fast-check` is pinned to an exact version (MIT).
 
 ## Commands
 

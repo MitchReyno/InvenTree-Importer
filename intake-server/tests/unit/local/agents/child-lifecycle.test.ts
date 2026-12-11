@@ -891,88 +891,94 @@ function brokenInvariants(
 test('reachable event sequences keep every invariant, step by step', () => {
   const sequences = runs('intake/child-lifecycle')
   const executed = executedTuples('intake/child-lifecycle', 'default')
-  for (let seed = 1; seed <= sequences; seed += 1) {
-    executed.add(seed, 40)
-    const random = seeded(seed)
-    const framing = random.pick(['lines', 'json'] as const)
-    let state = fresh(framing, random.pick([true, false]))
-    let now = T0
-    const queue: number[] = []
-    let armed = false
-    const reach = unreached()
-    const trail: string[] = []
-    // A read as the adapter takes frames: between events, or from inside a tap between line takes.
-    const read = (where: string) => {
-      const step = readStep(state, queue.length > 0, now)
-      trail.push(`${now - T0}: read ${where} -> ${step.kind}`)
-      if (state.failure) {
-        assert.equal(step.kind, 'failure', `seed ${seed}: a read past the failure`)
-      } else if (queue.length) {
-        assert.equal(step.kind, 'frame', `seed ${seed}: a queued frame not read first`)
-        queue.shift()
-      } else {
-        assert.notEqual(step.kind, 'frame', `seed ${seed}: a frame from an empty queue`)
+  try {
+    for (let seed = 1; seed <= sequences; seed += 1) {
+      executed.add(seed, 40)
+      const random = seeded(seed)
+      const framing = random.pick(['lines', 'json'] as const)
+      let state = fresh(framing, random.pick([true, false]))
+      let now = T0
+      const queue: number[] = []
+      let armed = false
+      const reach = unreached()
+      const trail: string[] = []
+      // A read as the adapter takes frames: between events, or from inside a tap between line takes.
+      const read = (where: string) => {
+        const step = readStep(state, queue.length > 0, now)
+        trail.push(`${now - T0}: read ${where} -> ${step.kind}`)
+        if (state.failure) {
+          assert.equal(step.kind, 'failure', `seed ${seed}: a read past the failure`)
+        } else if (queue.length) {
+          assert.equal(step.kind, 'frame', `seed ${seed}: a queued frame not read first`)
+          queue.shift()
+        } else {
+          assert.notEqual(step.kind, 'frame', `seed ${seed}: a frame from an empty queue`)
+        }
+      }
+      /**
+       * An event, then its follow-ups and line takes at once, the clock moved by the effects. Between
+       * any two, a report may read, cancel or close, as a tap can from inside itself: that event and
+       * its own follow-ups run before the rest.
+       */
+      const apply = (first: ChildEvent, nested: boolean) => {
+        let event: ChildEvent | undefined = first
+        let followUp = false
+        while (event) {
+          trail.push(
+            `${now - T0}: ${nested ? 'inside: ' : ''}${followUp ? 'then ' : ''}${JSON.stringify(event)}`,
+          )
+          const { state: next, effects } = transition(state, event, now)
+          const broken = brokenInvariants(state, event, now, next, effects, armed)
+          assert.deepEqual(broken, [], `seed ${seed}, after\n${trail.join('\n')}`)
+          for (const effect of effects) {
+            if (effect.kind === 'enqueue') {
+              queue.push(effect.bytes)
+            }
+            if (effect.kind === 'discardQueued') {
+              queue.length = 0
+            }
+          }
+          armed ||= effects.some((effect) => effect.kind === 'armEscalation')
+          reached(reach, event, effects, followUp)
+          state = next
+          const last = effects.at(-1)
+          event = undefined
+          if (last?.kind === 'followUp') {
+            event = last.event
+          }
+          if (event || last?.kind === 'takeLine') {
+            const inside = nested ? 3 : random.below(8)
+            if (inside === 0) {
+              read('inside a tap')
+            }
+            if (inside === 1 && state.output.kind !== 'closed' && !reach.aborted) {
+              apply({ kind: 'abort' }, true)
+            }
+            if (inside === 2) {
+              apply({ kind: 'closeRequested' }, true)
+            }
+          }
+          if (last?.kind === 'takeLine') {
+            event = {
+              kind: 'stdoutLine',
+              queuedBytes: queue.reduce((sum, bytes) => sum + bytes, 0),
+            }
+          }
+          followUp = true
+          now += random.pick([0, 0.5, 2])
+        }
+      }
+      for (let step = 0; step < 40; step += 1) {
+        now += random.pick([0, 0.5, 1, 50, 199, 200, 300])
+        apply(randomEvent(random, state, reach), false)
+        if (random.below(3) === 0) {
+          read('between events')
+        }
       }
     }
-    /**
-     * An event, then its follow-ups and line takes at once, the clock moved by the effects. Between
-     * any two, a report may read, cancel or close, as a tap can from inside itself: that event and
-     * its own follow-ups run before the rest.
-     */
-    const apply = (first: ChildEvent, nested: boolean) => {
-      let event: ChildEvent | undefined = first
-      let followUp = false
-      while (event) {
-        trail.push(
-          `${now - T0}: ${nested ? 'inside: ' : ''}${followUp ? 'then ' : ''}${JSON.stringify(event)}`,
-        )
-        const { state: next, effects } = transition(state, event, now)
-        const broken = brokenInvariants(state, event, now, next, effects, armed)
-        assert.deepEqual(broken, [], `seed ${seed}, after\n${trail.join('\n')}`)
-        for (const effect of effects) {
-          if (effect.kind === 'enqueue') {
-            queue.push(effect.bytes)
-          }
-          if (effect.kind === 'discardQueued') {
-            queue.length = 0
-          }
-        }
-        armed ||= effects.some((effect) => effect.kind === 'armEscalation')
-        reached(reach, event, effects, followUp)
-        state = next
-        const last = effects.at(-1)
-        event = undefined
-        if (last?.kind === 'followUp') {
-          event = last.event
-        }
-        if (event || last?.kind === 'takeLine') {
-          const inside = nested ? 3 : random.below(8)
-          if (inside === 0) {
-            read('inside a tap')
-          }
-          if (inside === 1 && state.output.kind !== 'closed' && !reach.aborted) {
-            apply({ kind: 'abort' }, true)
-          }
-          if (inside === 2) {
-            apply({ kind: 'closeRequested' }, true)
-          }
-        }
-        if (last?.kind === 'takeLine') {
-          event = { kind: 'stdoutLine', queuedBytes: queue.reduce((sum, bytes) => sum + bytes, 0) }
-        }
-        followUp = true
-        now += random.pick([0, 0.5, 2])
-      }
-    }
-    for (let step = 0; step < 40; step += 1) {
-      now += random.pick([0, 0.5, 1, 50, 199, 200, 300])
-      apply(randomEvent(random, state, reach), false)
-      if (random.below(3) === 0) {
-        read('between events')
-      }
-    }
+  } finally {
+    executed.report()
   }
-  executed.report()
 })
 
 test('the failure a read reports for a closed input is the one the close replaced', () => {

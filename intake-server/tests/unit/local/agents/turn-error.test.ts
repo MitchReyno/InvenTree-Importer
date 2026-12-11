@@ -413,56 +413,59 @@ function play(events: readonly TurnEvent[], facts: TurnEndFacts) {
 test('seeded event sequences keep the precedence rules', () => {
   const sequences = runs('intake/turn-error')
   const executed = executedTuples('intake/turn-error', 'default')
-  for (let seed = 1; seed <= sequences; seed += 1) {
-    executed.add(seed, 8)
-    const random = seeded(seed)
-    const events = Array.from({ length: 1 + random.below(8) }, () => randomEvent(random))
-    const facts = {
-      resumeBeforeInit: random.below(4) === 0,
-      killedForMemory: random.below(4) === 0,
-    }
-    const context = `seed ${seed}: ${JSON.stringify(events)} ${JSON.stringify(facts)}`
-    const { turn, result } = play(events, facts)
+  try {
+    for (let seed = 1; seed <= sequences; seed += 1) {
+      executed.add(seed, 8)
+      const random = seeded(seed)
+      const events = Array.from({ length: 1 + random.below(8) }, () => randomEvent(random))
+      const facts = {
+        resumeBeforeInit: random.below(4) === 0,
+        killedForMemory: random.below(4) === 0,
+      }
+      const context = `seed ${seed}: ${JSON.stringify(events)} ${JSON.stringify(facts)}`
+      const { turn, result } = play(events, facts)
 
-    // A delivery failure after the success never changes the result: drop each one and compare.
-    const successAt = events.findIndex((event) => event.kind === 'success')
-    if (successAt >= 0) {
-      const withoutLate = events.filter(
-        (event, index) => !(event.kind === 'deliveryFails' && index > successAt),
-      )
-      assert.deepEqual(
-        codeOf(play(withoutLate, facts).result),
-        codeOf(result),
-        `${context}: a late delivery changed the result`,
-      )
-    }
+      // A delivery failure after the success never changes the result: drop each one and compare.
+      const successAt = events.findIndex((event) => event.kind === 'success')
+      if (successAt >= 0) {
+        const withoutLate = events.filter(
+          (event, index) => !(event.kind === 'deliveryFails' && index > successAt),
+        )
+        assert.deepEqual(
+          codeOf(play(withoutLate, facts).result),
+          codeOf(result),
+          `${context}: a late delivery changed the result`,
+        )
+      }
 
-    // The latch holds the first event that records, as the independent model below finds it.
-    const firstRecording = firstRecordingEvent(events)
-    assert.equal(turn.first?.source, firstRecording?.source, `${context}: wrong first source`)
+      // The latch holds the first event that records, as the independent model below finds it.
+      const firstRecording = firstRecordingEvent(events)
+      assert.equal(turn.first?.source, firstRecording?.source, `${context}: wrong first source`)
 
-    // A success with nothing recorded is never a failure; a recorded failure is never a success.
-    if (firstRecording === undefined && successAt >= 0) {
-      assert.equal(result, SUCCESS, `${context}: a success failed`)
+      // A success with nothing recorded is never a failure; a recorded failure is never a success.
+      if (firstRecording === undefined && successAt >= 0) {
+        assert.equal(result, SUCCESS, `${context}: a success failed`)
+      }
+      if (firstRecording !== undefined) {
+        assert.notEqual(result, SUCCESS, `${context}: a recorded failure succeeded`)
+      }
+      // A CLI input the delivery's refused write closed is never reported as a closed input,
+      // whichever of the body and the delivery read it first.
+      if (turn.refusedWrite && turn.first?.source === 'child') {
+        assert.notEqual(codeOf(result), 'agent_input_closed', `${context}: refused write lost`)
+      }
+      // Only a provider, body or child failure reaches the result as itself, rows 4, 7 and 8 aside.
+      if (firstRecording?.source === 'delivery') {
+        const expected =
+          facts.killedForMemory && turn.refusedWrite
+            ? 'agent_memory_exhausted'
+            : 'agent_delivery_failed'
+        assert.equal(codeOf(result), expected, context)
+      }
     }
-    if (firstRecording !== undefined) {
-      assert.notEqual(result, SUCCESS, `${context}: a recorded failure succeeded`)
-    }
-    // A CLI input the delivery's refused write closed is never reported as a closed input,
-    // whichever of the body and the delivery read it first.
-    if (turn.refusedWrite && turn.first?.source === 'child') {
-      assert.notEqual(codeOf(result), 'agent_input_closed', `${context}: refused write lost`)
-    }
-    // Only a provider, body or child failure reaches the result as itself, rows 4, 7 and 8 aside.
-    if (firstRecording?.source === 'delivery') {
-      const expected =
-        facts.killedForMemory && turn.refusedWrite
-          ? 'agent_memory_exhausted'
-          : 'agent_delivery_failed'
-      assert.equal(codeOf(result), expected, context)
-    }
+  } finally {
+    executed.report()
   }
-  executed.report()
 })
 
 /** The first event that records, by the rules written out, not by calling the handler. */

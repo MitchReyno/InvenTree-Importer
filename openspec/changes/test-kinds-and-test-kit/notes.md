@@ -1135,7 +1135,7 @@ No blocking finding, so the loop ended. One Low finding: the proposal's benchmar
 - **`SEQUENCE_SEED`** replays one seed in each synthetic-lead variant; before, it also set the seed count to the seed's value.
 - **#484 chunks.** The synthetic lead's sequence is one top-level test per variant (`mode6`, `mode6-label-only`, `mode7-label-only`) and 25 seeds, in the old order. Each chunk took 0.5–1.2 s locally under `ci`.
 - **The decoder image needs no change.** Built without `test-kit/package.json`, it still installs: its filtered `--prod` install never reaches the kit. The app image's workspace stage copies the manifest and the `ui` stage copies `test-kit/src`, because the UI build runs `tsc -b` over tests that import the kit. Both images built.
-- **`deep.yml`** runs the kit, the contracts deep test and intake-server's local tiers in one job, the three seeded PostgreSQL harnesses in a second, and the frontend in a third, each with a 30-minute budget and the executed lines in the job summary.
+- **`deep.yml`** runs the kit, the contracts deep test and intake-server's local tiers in one job, the three seeded PostgreSQL harnesses in a second, and the frontend in a third. The budgets and the executed-line summary are in "Budgets for `deep`" below.
 - **Every raw-output-property loop logs its tuples.** The three loops added after the plan's base (Bearer, raw-text cut and quoted reasoning) log as variants `bearer`, `raw-text-cut` and `quoted-reasoning`, one step per seed.
 
 ### Migrating the duplicates and #425 (4.7)
@@ -1213,3 +1213,51 @@ Each reproduces at `74ca5c06` with the seed added. The run profile is not their 
   - `seedsFrom` checks the pinned list's length, as the README says.
 - **Migration behaviour.** Under `ownedResources`, a failed release keeps what was acquired before it, such as a bridge that fails to close keeping its fixture's database. This is the helper's documented default. The global setup drops databases left behind after 72 hours.
 - **Found and folded in:** the two doc fixes above, the PG matrix and the frontend timeout.
+
+### PR-D round 1 (2026-12-11, GPT-6.2 Sol, reviewed `4e7ce27a`)
+
+Five blocking findings and one non-blocking. All six are fixed in this change.
+
+1. **A replay ran unrelated cases.** fast-check's `path` with `endOnFailure` still tries the path's shrinks, and both fast-check properties in `raw-output-property` took the same replay. `check` now takes arbitraries and a predicate, and runs the predicate on the path's case alone. The replay names its harness and variant, and other checks ignore it. Regressions: a passing original path and a passing first-step path each run once, and a replay for another harness or variant leaves the search alone. Removing either guard fails its regression. The 4.4 proof was rerun: the reintroduced defect is found after 7 runs, and its replay reruns that one case in 1.5 s.
+2. **`concurrent-relay-turns` disposed the fixture under a held turn.** Another case of #425's ordering rule. Each turn now has an `AbortController`. A release registered last aborts and joins outstanding turns within 30 s, and the relay's release waits for the exit it observed from spawn. Control: an assertion injected while the first turn is held fails in 2.7 s with no cleanup error, and the other four tests pass.
+3. **Failing harnesses printed no executed line.** Every recorder now reports in a `finally`. The storage harness records its seed before running it, and the one-lot continuation reports its planned cases up front, as `write-gate` and `MediaUpload` do. The groups harness needs no change: its cases are subtests, and a failing subtest doesn't throw in the parent. At deep, the quoted-reasoning failure (#664) now prints `1-437@1`.
+4. **The summary was lossy and held the kit's probes.** Tuple lists in the table are cut at a tuple boundary and keep their last tuple. Each row gives the SHA-256 of the whole list, and each job keeps the lines whole as an `executed-…` artifact. Full lists can't go in the summary: `raw-text-cut` alone is 80,000 seeds at `deep`, past GitHub's 1 MiB step-summary limit. The kit's own tests no longer write to `deep.log`.
+5. **Plan drift.** `design.md` no longer lists contracts as a dependent. Its `sequence` row describes `check` and the re-exported `fc`, and names task 6 as the owner of `fc.commands` and `fc.scheduler` wrappers. It gives the 30- and 60-minute budgets. Task 4.8 now states the accepted condition, and task 6 carries the deferred wrappers.
+6. **Non-blocking: the summary script was a `.ts` entry point.** It is now `test-kit/scripts/executed-summary.cjs`, which imports `src/executed.ts` through native type stripping, as `tooling/codex-login.cjs` does. knip's entry follows it.
+
+**Found while fixing.** The `try` wrap in the three frontend files took in the `let saw…` counters declared after the recorder, so the reach checks after `finally` threw `ReferenceError`. The counters now sit above the `try`. The frontend typecheck and all three files pass.
+
+### PR-D impact check before round 2
+
+- **Readers of `check`.** A search for `check(` from `@invimport/test-kit/sequence` finds the kit's tests and the two properties in `raw-output-property`. Both moved to the arbitraries-and-predicate form. The README example and `TESTING.md`'s replay line follow the new shape.
+- **Siblings of the report rule.** A search for `executedTuples(` and `.report()` in `intake-server/tests` and `frontend/src` finds 15 harness sites:
+  - Twelve now report in `finally`: five `raw-output-property` loops, `child-lifecycle`, `turn-error`, `raw-output-storage`, `child-differential`'s `search`, the synthetic lead's last chunk, `PersonalClaudeCredential`, `ChatGPTSignIn` and `useRetainedCommand`.
+  - Three report before running: `write-gate`, `MediaUpload` and the one-lot continuation.
+  - The groups continuation reports after subtests that cannot throw into it.
+  - `shared-vm-deliveries` matched `.report()` but is a different API.
+- **Readers of the summary script.** A search for `executed-summary` and `test-kit/scripts` finds `deep.yml` (three jobs), the README and knip. All three are updated, and `ci_paths.py` already routes `test-kit/`.
+- **Order.** The new turn release runs before the relay, bridge, fixture and directory releases. An abort lands while the relay is still alive, so the turn can settle through it.
+- **Tuples.** Under `ci`, the changed local files' 15 executed lines and both fast-check lines match the baseline. The changed PG files pass 53/53, with the storage tuple still `20261209@24`.
+
+### PR-D adversarial pass before round 2
+
+- **Replay.**
+  - The old `{seed,path}` form now fails as invalid rather than running a search.
+  - A replay whose variant is mistyped is ignored, and that check runs its full search. The replay line is copied whole from the failure, so this was accepted.
+  - A predicate that throws only on later calls is never called again after the first.
+  - A replay that fails reports the same case with 0 shrinks.
+- **Reporting.**
+  - `report()` only writes, so it cannot mask the original error.
+  - If a non-last synthetic-lead chunk fails, the last chunk still reports every seed attempted.
+  - A `--test-name-pattern` that skips the last chunk reports nothing; that was already the case.
+  - Reach checks after `finally` still run only when the loop passed.
+- **Summary.**
+  - A list with no comma before the cut is shown whole.
+  - A missing log fails the summary step and the artifact upload warns; before, the script failed the same way.
+  - Artifact names are unique per matrix job (`strategy.job-index`).
+- **Teardown.**
+  - A relay that exited early has already settled its exit promise.
+  - A failed spawn settles it through `error`.
+  - Killing an exited group throws `ESRCH`, which is caught.
+  - Aborting a finished turn does nothing.
+- **Nothing new found** beyond the frontend `let` scoping above.

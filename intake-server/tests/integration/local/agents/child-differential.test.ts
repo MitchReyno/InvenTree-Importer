@@ -937,23 +937,26 @@ async function search(
 ) {
   const mismatches: string[] = []
   const reached = new Map<string, number>()
-  for (let seed = FIRST_SEED; seed < FIRST_SEED + seeds; seed += 1) {
-    executed.add(seed, length)
-    const plan = script(seed, chunks, length)
-    const parent = await traced(t, ParentAgentChild as unknown as Construct, plan, limits, chunks)
-    const machine = await traced(t, AgentChild, plan, limits, chunks)
-    for (const name of parent.reached) {
-      reached.set(name, (reached.get(name) ?? 0) + 1)
-    }
-    const difference = firstDifference(parent.trace, machine.trace)
-    if (difference) {
-      mismatches.push(`seed ${seed} (${plan.framing})\n${difference}`)
-      if (mismatches.length >= 3) {
-        break
+  try {
+    for (let seed = FIRST_SEED; seed < FIRST_SEED + seeds; seed += 1) {
+      executed.add(seed, length)
+      const plan = script(seed, chunks, length)
+      const parent = await traced(t, ParentAgentChild as unknown as Construct, plan, limits, chunks)
+      const machine = await traced(t, AgentChild, plan, limits, chunks)
+      for (const name of parent.reached) {
+        reached.set(name, (reached.get(name) ?? 0) + 1)
+      }
+      const difference = firstDifference(parent.trace, machine.trace)
+      if (difference) {
+        mismatches.push(`seed ${seed} (${plan.framing})\n${difference}`)
+        if (mismatches.length >= 3) {
+          break
+        }
       }
     }
+  } finally {
+    executed.report()
   }
-  executed.report()
   return { mismatches, reached }
 }
 

@@ -43,7 +43,23 @@ interface GuestOptions {
   admitMs?: number
 }
 
-/** A real tool-capable Claude relay with its whole process group killed afterwards. */
+/** How long cleanup waits for the relay to exit and for each outstanding turn to settle. */
+const STOP_MS = 30_000
+
+/** Resolves true once `settled` settles, or false after `ms`. */
+async function within(settled: Promise<unknown>, ms: number) {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms)
+  })
+  try {
+    return await Promise.race([settled.then(() => true as const), late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** A real tool-capable Claude relay whose whole process group is killed and reaped afterwards. */
 function startRelay(own: Own, root: string, port: number, guest: GuestOptions) {
   const child = spawn(
     process.execPath,
@@ -65,11 +81,19 @@ function startRelay(own: Own, root: string, port: number, guest: GuestOptions) {
       },
     },
   )
+  // Watched from spawn, so cleanup can confirm the exit.
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve())
+    child.once('error', () => resolve())
+  })
   own(async () => {
     try {
       process.kill(-child.pid!, 'SIGKILL')
     } catch {
       /* Already gone. */
+    }
+    if (!(await within(exited, STOP_MS))) {
+      throw new Error(`relay_not_reaped:${child.pid}`)
     }
   })
 }
@@ -106,9 +130,22 @@ async function twoSessions(t: TestContext, guest: GuestOptions) {
     bridge.close()
   })
   startRelay(own, root, port, guest)
+  // Released first: a test that fails while a turn is held stops and joins it before the fixture
+  // whose pool it uses is disposed.
+  const turns = new Set<{ abort: AbortController; turn: Promise<unknown> }>()
+  own(async () => {
+    for (const { abort } of turns) {
+      abort.abort()
+    }
+    const all = Promise.allSettled([...turns].map(({ turn }) => turn))
+    if (!(await within(all, STOP_MS))) {
+      throw new Error('turn_not_joined')
+    }
+  })
 
-  const run = (attemptId: string) =>
-    runSessionTurn(
+  const run = (attemptId: string) => {
+    const abort = new AbortController()
+    const turn = runSessionTurn(
       {
         pool: fixture.runner.pool,
         config: fixture.config,
@@ -118,8 +155,11 @@ async function twoSessions(t: TestContext, guest: GuestOptions) {
         turnCapacity: bridge.turnCapacity,
       },
       attemptId,
-      new AbortController().signal,
+      abort.signal,
     )
+    turns.add({ abort, turn })
+    return turn
+  }
 
   return { root, fixture, sessions, run, port }
 }

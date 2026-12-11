@@ -230,6 +230,7 @@ test(`the continuation of a one-lot session matches its gates (seed ${SEED}, ${C
   })
   const random = generator(SEED)
   const seen = new Map<string, number>()
+  executedTuples('intake/continuation', 'one-lot').add(SEED, CASES).report()
   try {
     for (let index = 0; index < CASES; index += 1) {
       const facts = singleCase(random)
@@ -243,7 +244,6 @@ test(`the continuation of a one-lot session matches its gates (seed ${SEED}, ${C
       }
     }
     process.stdout.write(`continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
-    executedTuples('intake/continuation', 'one-lot').add(SEED, CASES).report()
   } finally {
     await runner.dispose()
     await fixture.dispose()

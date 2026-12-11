@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { selectedProfile, type Harness } from './profile.ts'
 
 /** The line prefix a CI log is searched for, to compare executed corpora with a baseline. */
@@ -84,18 +86,31 @@ export function parseExecuted(log: string): Executed[] {
 
 const SHOWN_TUPLES = 120
 
-/** A Markdown table of executed lines, for a workflow summary. */
+/** The tuples as a table cell: whole when short, else cut at a tuple boundary with the last one shown. */
+function shownTuples(tuples: string) {
+  const cut = tuples.lastIndexOf(',', SHOWN_TUPLES)
+  if (tuples.length <= SHOWN_TUPLES || cut < 0) {
+    return tuples
+  }
+  const head = tuples.slice(0, cut)
+  return `${head},…,${tuples.slice(tuples.lastIndexOf(',') + 1)}`
+}
+
+/**
+ * A Markdown table of executed lines, for a workflow summary. Long tuple lists are cut at a tuple
+ * boundary, so the table also gives each list's SHA-256: two corpora match when their digests do.
+ */
 export function executedTable(executed: readonly Executed[]): string {
   if (executed.length === 0) {
     return 'No executed lines found.\n'
   }
   const rows = executed.map(({ harness, variant, profile, count, tuples }) => {
-    const shown = tuples.length > SHOWN_TUPLES ? `${tuples.slice(0, SHOWN_TUPLES)}…` : tuples
-    return `| ${harness} | ${variant} | ${profile} | ${count} | \`${shown}\` |`
+    const digest = createHash('sha256').update(tuples).digest('hex')
+    return `| ${harness} | ${variant} | ${profile} | ${count} | \`${shownTuples(tuples)}\` | \`${digest}\` |`
   })
   return [
-    '| Harness | Variant | Profile | Count | Tuples |',
-    '| --- | --- | --- | --- | --- |',
+    '| Harness | Variant | Profile | Count | Tuples | SHA-256 of the tuples |',
+    '| --- | --- | --- | --- | --- | --- |',
     ...rows,
     '',
   ].join('\n')

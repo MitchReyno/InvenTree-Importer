@@ -40,14 +40,25 @@ jobs:
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
       - name: Test the test kit
-        run: pnpm --filter @invimport/test-kit test 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+        # Its own log: the kit's tests print executed lines for harnesses they only imitate.
+        run: pnpm --filter @invimport/test-kit test
       - name: Test contracts at depth
         run: pnpm --filter @invimport/contracts test:deep 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Test intake-server's local tiers
         run: pnpm --filter @invimport/intake-server test 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
-        run: node test-kit/scripts/executed-summary.ts "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl"
+          "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-intake-local
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          retention-days: 14
 
   intake-pg:
     name: Intake PostgreSQL harness (${{ matrix.file }})
@@ -95,7 +106,17 @@ jobs:
           2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
-        run: node test-kit/scripts/executed-summary.ts "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl"
+          "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-intake-pg-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          retention-days: 14
 
   frontend:
     name: Frontend
@@ -114,4 +135,14 @@ jobs:
         run: pnpm --filter @invimport/frontend test --testTimeout=120000 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
-        run: node test-kit/scripts/executed-summary.ts "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl"
+          "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-frontend
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          retention-days: 14

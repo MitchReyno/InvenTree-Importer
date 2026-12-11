@@ -77,9 +77,9 @@ Seeded sequence and property tests read their counts from a run profile, which `
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
-- Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. CI logs and the `deep.yml` summary carry these lines, so a run's corpus can be compared with an earlier one.
+- Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, with the tuples it reached. CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
-- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"seed":…,"path":"…"}'`; set it to rerun only that case. Shrinking stops after 20 s and reports the smallest case found by then.
+- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops after 20 s and reports the smallest case found by then.
 
 ## Good tests anywhere
 

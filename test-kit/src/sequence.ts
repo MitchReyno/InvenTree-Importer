@@ -5,21 +5,29 @@ import { runs, type Harness } from './profile.ts'
 
 type Env = Record<string, string | undefined>
 
-/** The environment variable that replays one failure, as `{"seed":…,"path":"…"}`. */
+/** The environment variable that replays one failure, as the failure's `replay:` line gives it. */
 export const REPLAY_VARIABLE = 'SEQUENCE_REPLAY'
 
-type Replay = { seed: number; path: string }
+type Replay = { harness: string; variant: string; seed: number; path: string }
 
-function replayFrom(env: Env): Replay | undefined {
+/** The replay set for this harness and variant, if any; a replay for another check is ignored. */
+function replayFor(env: Env, harness: Harness, variant: string): Replay | undefined {
   const text = env[REPLAY_VARIABLE]
   if (!text) {
     return undefined
   }
   const parsed = JSON.parse(text) as Partial<Replay>
-  if (typeof parsed.seed !== 'number' || typeof parsed.path !== 'string') {
-    throw new Error(`sequence_replay_invalid: ${REPLAY_VARIABLE} needs a numeric seed and a path`)
+  if (
+    typeof parsed.harness !== 'string' ||
+    typeof parsed.variant !== 'string' ||
+    typeof parsed.seed !== 'number' ||
+    typeof parsed.path !== 'string'
+  ) {
+    throw new Error(
+      `sequence_replay_invalid: ${REPLAY_VARIABLE} needs a harness, a variant, a numeric seed and a path`,
+    )
   }
-  return { seed: parsed.seed, path: parsed.path }
+  return parsed.harness === harness && parsed.variant === variant ? (parsed as Replay) : undefined
 }
 
 /** How long a failure may shrink before the smallest case found so far is reported. */
@@ -30,10 +38,16 @@ const SHOWN_COUNTEREXAMPLE = 1_000
 /** The failure text: what failed, the replay setting, the shrunk counterexample and its error. */
 export function failureReport(
   harness: Harness,
+  variant: string,
   runsBeforeFailure: number,
   details: fc.RunDetails<unknown>,
 ) {
-  const replay = JSON.stringify({ seed: details.seed, path: details.counterexamplePath })
+  const replay = JSON.stringify({
+    harness,
+    variant,
+    seed: details.seed,
+    path: details.counterexamplePath,
+  })
   const error =
     details.errorInstance instanceof Error
       ? details.errorInstance.message
@@ -45,49 +59,81 @@ export function failureReport(
       : counterexample
   const stopped = details.interrupted ? ', stopped at the shrink time limit' : ''
   return [
-    `sequence_failed: ${harness} after ${runsBeforeFailure} runs, shrunk ${details.numShrinks} times${stopped}`,
+    `sequence_failed: ${harness} (${variant}) after ${runsBeforeFailure} runs, shrunk ${details.numShrinks} times${stopped}`,
     `replay: ${REPLAY_VARIABLE}='${replay}'`,
     `counterexample: ${shown}`,
     `error: ${error}`,
   ].join('\n')
 }
 
+type Arbitraries<Ts extends unknown[]> = { [K in keyof Ts]: fc.Arbitrary<Ts[K]> }
+type Predicate<Ts extends unknown[]> = (...args: Ts) => boolean | void | Promise<boolean | void>
+
+function propertyOf<Ts extends [unknown, ...unknown[]]>(
+  arbitraries: Arbitraries<Ts>,
+  predicate: Predicate<Ts>,
+) {
+  const build = fc.asyncProperty as unknown as (
+    ...parts: [...fc.Arbitrary<unknown>[], (...args: Ts) => Promise<boolean | void>]
+  ) => fc.IAsyncProperty<Ts>
+  return build(...(arbitraries as fc.Arbitrary<unknown>[]), async (...args: Ts) =>
+    predicate(...args),
+  )
+}
+
 /**
- * Runs a fast-check property as many times as the profile gives the harness, or replays one
- * failure when `SEQUENCE_REPLAY` is set, and prints and returns the executed line. A failure shrinks for
- * at most `shrinkLimitMs`, then throws `failureReport`, whose replay line reruns that exact case.
- * Build the property with any fast-check arbitrary, including `fc.commands` and `fc.scheduler`.
+ * Checks `predicate` over the arbitraries as many times as the profile gives the harness, and
+ * prints and returns the executed line. A failure shrinks for at most `shrinkLimitMs`, then throws
+ * `failureReport`. When `SEQUENCE_REPLAY` names this harness and variant, the predicate runs on
+ * that one case alone. Any fast-check arbitrary works, including `fc.commands` and `fc.scheduler`.
  */
 export async function check<Ts extends [unknown, ...unknown[]]>(
   harness: Harness,
   variant: string,
-  property: fc.IAsyncPropertyWithHooks<Ts> | fc.IPropertyWithHooks<Ts>,
+  arbitraries: Arbitraries<Ts>,
+  predicate: Predicate<Ts>,
   env: Env = process.env,
   { shrinkLimitMs = SHRINK_LIMIT_MS }: { shrinkLimitMs?: number } = {},
 ) {
-  const asserted = property as fc.IAsyncProperty<Ts>
-  const replay = replayFrom(env)
-  const found = await fc.check(
-    asserted,
-    replay
-      ? { seed: replay.seed, path: replay.path, endOnFailure: true }
-      : { numRuns: runs(harness, env), endOnFailure: true },
-  )
+  const replay = replayFor(env, harness, variant)
+  if (replay) {
+    // fast-check reaches the path's case first, then tries its shrinks while it passes.
+    let reached = false
+    const once = propertyOf(arbitraries, (...args: Ts) => {
+      if (reached) {
+        return true
+      }
+      reached = true
+      return predicate(...args)
+    })
+    const replayed = await fc.check(once, {
+      seed: replay.seed,
+      path: replay.path,
+      endOnFailure: true,
+    })
+    const executed = executedTuples(harness, variant, env).add(replay.seed, 1).report()
+    if (!replayed.failed) {
+      return executed
+    }
+    throw new Error(failureReport(harness, variant, 1, replayed as fc.RunDetails<unknown>))
+  }
+  const property = propertyOf(arbitraries, predicate)
+  const found = await fc.check(property, { numRuns: runs(harness, env), endOnFailure: true })
   const executed = executedTuples(harness, variant, env).add(found.seed, found.numRuns).report()
   if (!found.failed) {
     return executed
   }
   // Shrinking starts again from the failing case, so it can stop on time with a case to replay.
-  const shrunk = replay
-    ? found
-    : await fc.check(asserted, {
-        seed: found.seed,
-        path: found.counterexamplePath ?? undefined,
-        interruptAfterTimeLimit: shrinkLimitMs,
-        markInterruptAsFailure: false,
-      })
+  const shrunk = await fc.check(property, {
+    seed: found.seed,
+    path: found.counterexamplePath ?? undefined,
+    interruptAfterTimeLimit: shrinkLimitMs,
+    markInterruptAsFailure: false,
+  })
   const reported = shrunk.failed ? shrunk : found
-  throw new Error(failureReport(harness, found.numRuns, reported as fc.RunDetails<unknown>))
+  throw new Error(
+    failureReport(harness, variant, found.numRuns, reported as fc.RunDetails<unknown>),
+  )
 }
 
 export { fc }

@@ -871,74 +871,77 @@ test('events between the store statements leave the turn that ran with one recor
   const seeds =
     replay === undefined ? seedsFrom('intake/raw-output-storage', [20261209]) : [Number(replay)]
   const executed = executedTuples('intake/raw-output-storage', 'default')
-  for (const seed of seeds) {
-    const next = seeded(seed)
-    // Every event at every step, twice, in an order the seed shuffles.
-    const plan = STORE_STEPS.flatMap((step) => STORE_EVENTS.map((event) => ({ step, event })))
-    const rounds = [...plan, ...plan]
-    for (let index = rounds.length - 1; index > 0; index -= 1) {
-      const other = next(index + 1)
-      ;[rounds[index], rounds[other]] = [rounds[other]!, rounds[index]!]
-    }
-    for (const [round, { step, event }] of rounds.entries()) {
-      const ids = await sessionIds(fixture)
-      await fixture.db.pool.query('UPDATE agent_session SET turn_count = 1 WHERE attempt_id=$1', [
-        ids.attempt,
-      ])
-      const context = `seed ${seed} round ${round}: ${event} at ${step}`
-      // A claim moves the turn on in a transaction of its own; the store holds no lock it waits on.
-      let claim: Promise<{ moved: boolean; at: number }> | undefined
-      const result = await retainRawOutput(
-        fixture.runner.pool,
-        {
-          attemptId: ids.attempt,
-          turn: 1n,
-          provider: 'claude',
-          state: 'failed',
-          capture: capture('seeded'),
-        },
-        {
-          between: async (at) => {
-            if (at !== step) {
-              return
-            }
-            if (event === 'claim') {
-              claim = fixture.db.pool
-                .query(
-                  'UPDATE agent_session SET turn_count = turn_count + 1 WHERE attempt_id=$1 AND turn_count = 1',
+  try {
+    for (const seed of seeds) {
+      const next = seeded(seed)
+      // Every event at every step, twice, in an order the seed shuffles.
+      const plan = STORE_STEPS.flatMap((step) => STORE_EVENTS.map((event) => ({ step, event })))
+      const rounds = [...plan, ...plan]
+      for (let index = rounds.length - 1; index > 0; index -= 1) {
+        const other = next(index + 1)
+        ;[rounds[index], rounds[other]] = [rounds[other]!, rounds[index]!]
+      }
+      executed.add(seed, rounds.length)
+      for (const [round, { step, event }] of rounds.entries()) {
+        const ids = await sessionIds(fixture)
+        await fixture.db.pool.query('UPDATE agent_session SET turn_count = 1 WHERE attempt_id=$1', [
+          ids.attempt,
+        ])
+        const context = `seed ${seed} round ${round}: ${event} at ${step}`
+        // A claim moves the turn on in a transaction of its own; the store holds no lock it waits on.
+        let claim: Promise<{ moved: boolean; at: number }> | undefined
+        const result = await retainRawOutput(
+          fixture.runner.pool,
+          {
+            attemptId: ids.attempt,
+            turn: 1n,
+            provider: 'claude',
+            state: 'failed',
+            capture: capture('seeded'),
+          },
+          {
+            between: async (at) => {
+              if (at !== step) {
+                return
+              }
+              if (event === 'claim') {
+                claim = fixture.db.pool
+                  .query(
+                    'UPDATE agent_session SET turn_count = turn_count + 1 WHERE attempt_id=$1 AND turn_count = 1',
+                    [ids.attempt],
+                  )
+                  .then((updated) => ({ moved: updated.rowCount === 1, at: performance.now() }))
+                // TODO(#536): models the claim as a bare turn_count update, not the real claim.
+                // The claim, simplified to its turn-count update, commits at once.
+                await claim
+              } else if (event === 'cancel') {
+                await fixture.db.pool.query(
+                  "UPDATE processing_attempt SET state='cancelled' WHERE id=$1",
                   [ids.attempt],
                 )
-                .then((updated) => ({ moved: updated.rowCount === 1, at: performance.now() }))
-              // TODO(#536): models the claim as a bare turn_count update, not the real claim.
-              // The claim, simplified to its turn-count update, commits at once.
-              await claim
-            } else if (event === 'cancel') {
-              await fixture.db.pool.query(
-                "UPDATE processing_attempt SET state='cancelled' WHERE id=$1",
-                [ids.attempt],
-              )
-            } else if (event === 'sweep') {
-              await sweepRawOutput(fixture.runner.pool, new AbortController().signal)
-            }
+              } else if (event === 'sweep') {
+                await sweepRawOutput(fixture.runner.pool, new AbortController().signal)
+              }
+            },
           },
-        },
-      )
-      const claimed = await claim
-      const rows = await storedRows(fixture, ids.attempt)
-      // Whatever lands between the statements, the turn that ran keeps its one record.
-      assert.equal(result, 'stored', context)
-      assert.deepEqual(
-        rows.map((row) => row.turn_count),
-        ['1'],
-        context,
-      )
-      if (claimed) {
-        assert.ok(claimed.moved, context)
+        )
+        const claimed = await claim
+        const rows = await storedRows(fixture, ids.attempt)
+        // Whatever lands between the statements, the turn that ran keeps its one record.
+        assert.equal(result, 'stored', context)
+        assert.deepEqual(
+          rows.map((row) => row.turn_count),
+          ['1'],
+          context,
+        )
+        if (claimed) {
+          assert.ok(claimed.moved, context)
+        }
       }
     }
-    executed.add(seed, rounds.length)
+  } finally {
+    executed.report()
   }
-  executed.report()
 })
 
 test('the raw output table has no CHECK constraint to quote a refused row', async (t) => {

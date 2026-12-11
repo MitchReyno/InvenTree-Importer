@@ -310,7 +310,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 4.7 Migrate the duplicates and the #425 files; name multisets are unchanged, apart from the #484 chunk tests renamed in 4.6.
 
-- [ ] 4.8 `deep.yml` with job budgets and its path-filtered `pull_request` trigger, which runs green on PR-D itself, and `ci_paths.py` rules and tests for `test-kit/`. The first manual dispatch after merge is a post-merge check, not a gate. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
+- [ ] 4.8 `deep.yml` with job budgets and its path-filtered `pull_request` trigger, which runs on PR-D itself with every job reaching its summary and failing only on the known defects `notes.md` lists (#664, #721, #722), and `ci_paths.py` rules and tests for `test-kit/`. The first manual dispatch after merge is a post-merge check, not a gate. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
 
 - [x] 4.9 Update the root `TESTING.md` and each package's `TESTING.md` with the kit and profiles, and write `test-kit/README.md`. `Fixes #425` and `Fixes #484` go in the PR body.
 
@@ -383,7 +383,7 @@ Verification rows are numbered in the order of the design's verification table.
   - `synthetic-lead.test.ts`:
     - split by behaviour area (retries, stale proposals, counts, removal and Undo, notes, checkpoints, the sequence test), with the shared world in `tests/support/`;
     - the `support/synthetic-lead-batch.ts` exports reused instead of redefined;
-    - if task 4 adopted fast-check, a fast-check sequence test added beside the legacy harness; if it chose the fallback, the harness moves onto the kit's `sequence` module with the same generator. Either way, the legacy corpus keeps running in `ci` and its executed tuples equal the baseline. Removing the legacy corpus is out of scope for this change.
+    - if task 4 adopted fast-check, a fast-check sequence test added beside the legacy harness, with `sequence` wrappers over `fc.commands` and `fc.scheduler` if the port needs them (task 4 deferred them); if it chose the fallback, the harness moves onto the kit's `sequence` module with the same generator. Either way, the legacy corpus keeps running in `ci` and its executed tuples equal the baseline. Removing the legacy corpus is out of scope for this change.
   - The stage-outputs test: split by stage, with the repeated "X stales what relied on it" variants as one table-driven test per stage.
 
 - Prerequisites: task 4.

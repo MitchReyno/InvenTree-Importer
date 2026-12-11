@@ -278,7 +278,7 @@ Rejected:
   - The local delta must be exactly the named equivalence case.
   - Required CI must run that case once, with `--max-opt=1` kept on both commands.
 
-**Deep workflow.** A new `.github/workflows/deep.yml` runs nightly and on `workflow_dispatch`, and on pull requests that change `deep.yml` or `test-kit/` (a path-filtered `pull_request` trigger). The PR trigger is how PR-D proves the workflow before merge, since a dispatch-only workflow cannot run until it is on `main`. Each job has a `timeout-minutes` budget, and the jobs report to the workflow summary. A nightly failure opens no issue by itself; the owner reads the summary. It covers:
+**Deep workflow.** A new `.github/workflows/deep.yml` runs nightly and on `workflow_dispatch`, and on pull requests that change `deep.yml` or `test-kit/` (a path-filtered `pull_request` trigger). The PR trigger is how PR-D proves the workflow before merge, since a dispatch-only workflow cannot run until it is on `main`. Each job has a `timeout-minutes` budget: 30 minutes for the intake local tiers and for the frontend, and 60 minutes for each seeded PostgreSQL file, which runs as its own matrix job. Each job writes its executed lines to the workflow summary and keeps them whole as an artifact. A nightly failure opens no issue by itself; the owner reads the summary. It covers:
 
 - the `deep` profile across packages;
 - the contracts deep test;
@@ -286,7 +286,7 @@ Rejected:
 
 ### The shared test kit
 
-New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev dependency of intake-server, contracts, media-decoder and frontend; its exports are plain ESM usable by both runners. Pure helpers and I/O helpers are separate exports, so importing a hash never gives a unit test the capabilities of a socket or a polling loop. The capability map follows each export separately.
+New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev dependency of intake-server, media-decoder and frontend. contracts uses none of its helpers, so it has no dependency on it; its exports are plain ESM usable by both runners. Pure helpers and I/O helpers are separate exports, so importing a hash never gives a unit test the capabilities of a socket or a polling loop. The capability map follows each export separately.
 
 **Image builds.** The deployment images install filtered workspaces from copied manifests, and the UI stage typechecks all of `frontend/src`, tests included (`tooling/deployment/images/app.Dockerfile:4–16`, its `.dockerignore`, `frontend/tsconfig.json`).
 - The PR that adds a workspace package a built package depends on also adds that package's manifest and sources to every affected Dockerfile stage and `.dockerignore`. That is `test-kit` in task 4, and `e2e` in task 8 if anything built depends on it.
@@ -295,7 +295,7 @@ New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev d
 | Module | Contents | Replaces |
 | --- | --- | --- |
 | `profile` | `TEST_PROFILE` resolution and per-profile counts | Per-file seed knobs |
-| `sequence` | fast-check configured per profile. Helpers wrap `fc.commands` and `fc.scheduler` so tests can inject events between a turn's calls, and print `{ seed, path }` plus a readable step list on failure | 7 mulberry32 copies and their loops |
+| `sequence` | `check`: a fast-check property run at the profile's count, which prints the executed line and, on failure, the shrunk counterexample and a `SEQUENCE_REPLAY` that reruns that one case. It re-exports `fc`, so a test builds events between a turn's calls with `fc.commands` and `fc.scheduler` directly. Wrappers over those two are deferred to task 6, the first harness to port a turn onto fast-check, which writes them if that port needs them | 7 mulberry32 copies and their loops |
 | `helpers` (main export, pure) | `sha256Hex`, `deferred` | 8 `sha` copies |
 | `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline) | 4 `freePort`, 5 `until` copies |
 | `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/integration/local/support/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |

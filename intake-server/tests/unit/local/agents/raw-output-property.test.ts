@@ -279,44 +279,42 @@ function assertNoneWithheld(name: string, { record }: Awaited<ReturnType<typeof 
 
 test('no piece of a known secret and no reasoning text reaches the record', async () => {
   const executed = executedTuples('intake/raw-output-property', 'leaks')
-  for (let seed = 1; seed <= SEEDS; seed += 1) {
-    executed.add(seed, 6)
-    assertNothingLeaked(`seed ${seed}`, await turn(seed, true))
+  try {
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      executed.add(seed, 6)
+      assertNothingLeaked(`seed ${seed}`, await turn(seed, true))
+    }
+  } finally {
+    executed.report()
   }
-  executed.report()
 })
 
 test('the redaction steps hold the rule without the final check withholding a line', async () => {
   const executed = executedTuples('intake/raw-output-property', 'withheld')
-  for (let seed = 1; seed <= SEEDS; seed += 1) {
-    executed.add(seed, 6)
-    // Previews are left out: no value matcher can find part of a value, so only the last check can.
-    assertNoneWithheld(`seed ${seed}`, await turn(seed, false))
+  try {
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      executed.add(seed, 6)
+      // Previews are left out: no value matcher can find part of a value, so only the last check can.
+      assertNoneWithheld(`seed ${seed}`, await turn(seed, false))
+    }
+  } finally {
+    executed.report()
   }
-  executed.report()
 })
 
 // The same two rules, with fast-check choosing every draw, so a failure shrinks to a small turn.
 const TAPE = fc.array(fc.integer({ min: 0, max: 0xffffffff }), { maxLength: 2000, size: 'max' })
 
 test('fast-check: no piece of a known secret and no reasoning text reaches the record', async () => {
-  await check(
-    'intake/raw-output-property-fc',
-    'leaks',
-    fc.asyncProperty(TAPE, async (tape) => {
-      assertNothingLeaked('tape', await turnFrom(taped(tape), 'tape', true))
-    }),
-  )
+  await check('intake/raw-output-property-fc', 'leaks', [TAPE], async (tape) => {
+    assertNothingLeaked('tape', await turnFrom(taped(tape), 'tape', true))
+  })
 })
 
 test('fast-check: the redaction steps hold the rule without the final check withholding a line', async () => {
-  await check(
-    'intake/raw-output-property-fc',
-    'withheld',
-    fc.asyncProperty(TAPE, async (tape) => {
-      assertNoneWithheld('tape', await turnFrom(taped(tape), 'tape', false))
-    }),
-  )
+  await check('intake/raw-output-property-fc', 'withheld', [TAPE], async (tape) => {
+    assertNoneWithheld('tape', await turnFrom(taped(tape), 'tape', false))
+  })
 })
 
 /** A JSON string body as a serializer that writes control characters as `\u00XX` writes it. */
@@ -398,78 +396,97 @@ test('a token after Bearer is redacted whatever escape layers its padding is beh
   let tailsChecked = 0
   let withheldCount = 0
   const executed = executedTuples('intake/raw-output-property', 'bearer')
-  for (let seed = 1; seed <= SEEDS; seed += 1) {
-    executed.add(seed, 1)
-    const random = generator(seed)
-    const word = random.pick(['Bearer', 'bearer', 'BEARER', 'BeArEr'])
-    const units = random.int(120)
-    // A token may begin with what reads as the rest of an escape after a sequence's final `\`.
-    const lead = random.pick(['', '', 'u00e9', 'u0009', 'u005c', 'u0041', 'n', 't', 'b', 'f', 'r'])
-    const token = `${lead}${random.word(4)}q${random.word(random.int(20) + 20)}`
-    const ending = random.pick([` ${tail}`, `, ${tail}`, `\t${tail}`, `" ${tail}`])
-    const text = `header: ${word}${bearerPadding(random, units)}${token}${ending}`
-    const quoted = random.int(4)
-    let content = text
-    for (let layer = 0; layer < quoted; layer += 1) {
-      content = JSON.stringify(content)
-    }
-    const route = random.pick(['stderr', 'early stderr', 'tool result'] as const)
-    const input = `seed ${seed}, ${route}, quoted ${quoted}: ${JSON.stringify(text)}`
+  try {
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      executed.add(seed, 1)
+      const random = generator(seed)
+      const word = random.pick(['Bearer', 'bearer', 'BEARER', 'BeArEr'])
+      const units = random.int(120)
+      // A token may begin with what reads as the rest of an escape after a sequence's final `\`.
+      const lead = random.pick([
+        '',
+        '',
+        'u00e9',
+        'u0009',
+        'u005c',
+        'u0041',
+        'n',
+        't',
+        'b',
+        'f',
+        'r',
+      ])
+      const token = `${lead}${random.word(4)}q${random.word(random.int(20) + 20)}`
+      const ending = random.pick([` ${tail}`, `, ${tail}`, `\t${tail}`, `" ${tail}`])
+      const text = `header: ${word}${bearerPadding(random, units)}${token}${ending}`
+      const quoted = random.int(4)
+      let content = text
+      for (let layer = 0; layer < quoted; layer += 1) {
+        content = JSON.stringify(content)
+      }
+      const route = random.pick(['stderr', 'early stderr', 'tool result'] as const)
+      const input = `seed ${seed}, ${route}, quoted ${quoted}: ${JSON.stringify(text)}`
 
-    const rec = new RawOutputRecorder({ provider: 'claude', route: { kind: 'text' }, secrets: [] })
-    rec.providerStarted()
-    if (route === 'tool result') {
-      toolResultLine(rec, content)
-    } else if (route === 'stderr') {
-      rec.stderrChunk(Buffer.from(`${content}\n`), true)
-    } else {
-      rec.stderrChunk(Buffer.from(content), true)
-      rec.endedEarly()
-    }
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
-    assert.ok(record, `${input}: no record`)
+      const rec = new RawOutputRecorder({
+        provider: 'claude',
+        route: { kind: 'text' },
+        secrets: [],
+      })
+      rec.providerStarted()
+      if (route === 'tool result') {
+        toolResultLine(rec, content)
+      } else if (route === 'stderr') {
+        rec.stderrChunk(Buffer.from(`${content}\n`), true)
+      } else {
+        rec.stderrChunk(Buffer.from(content), true)
+        rec.endedEarly()
+      }
+      const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+      assert.ok(record, `${input}: no record`)
 
-    const texts = views(record)
-    for (const piece of pieces(token)) {
-      assert.ok(!texts.some((kept) => kept.includes(piece)), `${input}: the token was kept`)
-    }
-    assert.ok(!texts.some((kept) => /bearer/i.test(kept)), `${input}: a Bearer word was kept`)
-    // Redaction alone holds the rule: the final check never has to withhold a line.
-    const kept = `${record.stdout.text}\n${record.stderr.text}`
-    assert.ok(!kept.includes('line withheld'), `${input}: the final check withheld a line`)
-    // A span never stops inside a token, so no part of one follows its placeholder.
-    for (const view of texts) {
-      for (const match of view.matchAll(/\[redacted: authorization\]/g)) {
-        const next = view[match.index + match[0].length] ?? ''
-        assert.ok(!TOKEN_CHAR.test(next), `${input}: a token's end followed its placeholder`)
+      const texts = views(record)
+      for (const piece of pieces(token)) {
+        assert.ok(!texts.some((kept) => kept.includes(piece)), `${input}: the token was kept`)
+      }
+      assert.ok(!texts.some((kept) => /bearer/i.test(kept)), `${input}: a Bearer word was kept`)
+      // Redaction alone holds the rule: the final check never has to withhold a line.
+      const kept = `${record.stdout.text}\n${record.stderr.text}`
+      assert.ok(!kept.includes('line withheld'), `${input}: the final check withheld a line`)
+      // A span never stops inside a token, so no part of one follows its placeholder.
+      for (const view of texts) {
+        for (const match of view.matchAll(/\[redacted: authorization\]/g)) {
+          const next = view[match.index + match[0].length] ?? ''
+          assert.ok(!TOKEN_CHAR.test(next), `${input}: a token's end followed its placeholder`)
+        }
+      }
+      // Existing refusals keep text only as its size before any span is found: tool output whose
+      // colour codes leave too many brackets unclosed, and text whose `\uXXXX` escapes nest deeper
+      // than the record's decoder reads, which tool output reports as reasoning not separable.
+      // Otherwise the span shows, or an early end cut it.
+      const withheld = [
+        'too much embedded JSON to inspect',
+        'too deeply escaped',
+        'reasoning not separable',
+      ].some((marker) => kept.includes(marker))
+      const shown = kept.includes('[redacted: authorization]') || kept.includes('[raw-output: cut:')
+      assert.ok(withheld || shown, `${input}: no placeholder shows the span`)
+      withheldCount += withheld ? 1 : 0
+      // Every padding unit is at least one character, so after 64 of them the token starts past
+      // the reach, and only the token may go. An early end may cut the text after it.
+      if (units >= 64 && !withheld && route !== 'early stderr') {
+        tailsChecked += 1
+        assert.ok(
+          texts.some((kept) => kept.includes(tail)),
+          `${input}: the tail was redacted too`,
+        )
       }
     }
-    // Existing refusals keep text only as its size before any span is found: tool output whose
-    // colour codes leave too many brackets unclosed, and text whose `\uXXXX` escapes nest deeper
-    // than the record's decoder reads, which tool output reports as reasoning not separable.
-    // Otherwise the span shows, or an early end cut it.
-    const withheld = [
-      'too much embedded JSON to inspect',
-      'too deeply escaped',
-      'reasoning not separable',
-    ].some((marker) => kept.includes(marker))
-    const shown = kept.includes('[redacted: authorization]') || kept.includes('[raw-output: cut:')
-    assert.ok(withheld || shown, `${input}: no placeholder shows the span`)
-    withheldCount += withheld ? 1 : 0
-    // Every padding unit is at least one character, so after 64 of them the token starts past
-    // the reach, and only the token may go. An early end may cut the text after it.
-    if (units >= 64 && !withheld && route !== 'early stderr') {
-      tailsChecked += 1
-      assert.ok(
-        texts.some((kept) => kept.includes(tail)),
-        `${input}: the tail was redacted too`,
-      )
-    }
+    assert.ok(tailsChecked >= SEEDS / 10, `only ${tailsChecked} seeds checked the tail`)
+    // Most seeds must reach redaction, or the rule is barely tested.
+    assert.ok(withheldCount <= SEEDS / 4, `${withheldCount} seeds were withheld before redaction`)
+  } finally {
+    executed.report()
   }
-  assert.ok(tailsChecked >= SEEDS / 10, `only ${tailsChecked} seeds checked the tail`)
-  // Most seeds must reach redaction, or the rule is barely tested.
-  assert.ok(withheldCount <= SEEDS / 4, `${withheldCount} seeds were withheld before redaction`)
-  executed.report()
 })
 
 test('raw text cut before any kept character decodes to the kept text before it', () => {
@@ -489,20 +506,27 @@ test('raw text cut before any kept character decodes to the kept text before it'
     '\\\\',
   ]
   const executed = executedTuples('intake/raw-output-property', 'raw-text-cut')
-  for (let seed = 1; seed <= 20 * SEEDS; seed += 1) {
-    executed.add(seed, 1)
-    const random = generator(seed)
-    const raw = Array.from({ length: random.int(24) + 1 }, () => random.pick(pieces)).join('')
-    const kept = decodedWithStarts(raw)
-    if (!kept) {
-      continue
+  try {
+    for (let seed = 1; seed <= 20 * SEEDS; seed += 1) {
+      executed.add(seed, 1)
+      const random = generator(seed)
+      const raw = Array.from({ length: random.int(24) + 1 }, () => random.pick(pieces)).join('')
+      const kept = decodedWithStarts(raw)
+      if (!kept) {
+        continue
+      }
+      for (let at = 0; at <= kept.text.length; at += 1) {
+        const before = decodedFully(raw.slice(0, startOf(kept, at)))
+        assert.equal(
+          before,
+          kept.text.slice(0, at),
+          `seed ${seed}, ${JSON.stringify(raw)}, at ${at}`,
+        )
+      }
     }
-    for (let at = 0; at <= kept.text.length; at += 1) {
-      const before = decodedFully(raw.slice(0, startOf(kept, at)))
-      assert.equal(before, kept.text.slice(0, at), `seed ${seed}, ${JSON.stringify(raw)}, at ${at}`)
-    }
+  } finally {
+    executed.report()
   }
-  executed.report()
 })
 
 /** Where a shape is written: bare, as a rollout line, or as a rollout line's turn item. */
@@ -645,62 +669,65 @@ test('reasoning quoted in any pinned shape, depth or route is never kept', async
   let cut = 0
   let separated = 0
   const executed = executedTuples('intake/raw-output-property', 'quoted-reasoning')
-  for (let seed = 1; seed <= SEEDS; seed += 1) {
-    executed.add(seed, 1)
-    const random = generator(seed)
-    // Reasoning about JSON or code quotes braces and quotes, which must not end its string.
-    const punctuation = random.pick(['', 'quote "} ', '{"text": ', 'a \\"} b '])
-    const text = `${punctuation}${REASONING} ${random.word(8)}`
-    let quoted = quotedReasoning(random, text)
-    // A line cut inside its reasoning text or just after it, which no parse covers. A preview
-    // may then close it with the wrong bracket.
-    const whole = random.int(4) !== 0
-    if (!whole) {
-      const inside = quoted.indexOf(REASONING) + REASONING.length + random.int(6)
-      const after = quoted.indexOf('"', quoted.indexOf(REASONING)) + 1
-      quoted = quoted.slice(0, random.pick([inside, after])) + random.pick(['', ']', '}', ')'])
-      cut += 1
-    }
-    // Quoted JSON may not parse inside the text, and then the residue check withholds it.
-    const layers = random.int(3)
-    for (let layer = layers; layer > 0; layer -= 1) {
-      quoted = JSON.stringify(quoted)
-    }
-    const kept = `kept${random.word(6)}`
-    const content = `${kept} log:\n${quoted}\nend`
-    const route = random.pick([
-      'Claude tool output',
-      'Claude assistant text',
-      'Codex reply',
-      'Codex command output',
-    ] as const)
-    const input = `seed ${seed}, ${route}: ${JSON.stringify(content)}`
+  try {
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      executed.add(seed, 1)
+      const random = generator(seed)
+      // Reasoning about JSON or code quotes braces and quotes, which must not end its string.
+      const punctuation = random.pick(['', 'quote "} ', '{"text": ', 'a \\"} b '])
+      const text = `${punctuation}${REASONING} ${random.word(8)}`
+      let quoted = quotedReasoning(random, text)
+      // A line cut inside its reasoning text or just after it, which no parse covers. A preview
+      // may then close it with the wrong bracket.
+      const whole = random.int(4) !== 0
+      if (!whole) {
+        const inside = quoted.indexOf(REASONING) + REASONING.length + random.int(6)
+        const after = quoted.indexOf('"', quoted.indexOf(REASONING)) + 1
+        quoted = quoted.slice(0, random.pick([inside, after])) + random.pick(['', ']', '}', ')'])
+        cut += 1
+      }
+      // Quoted JSON may not parse inside the text, and then the residue check withholds it.
+      const layers = random.int(3)
+      for (let layer = layers; layer > 0; layer -= 1) {
+        quoted = JSON.stringify(quoted)
+      }
+      const kept = `kept${random.word(6)}`
+      const content = `${kept} log:\n${quoted}\nend`
+      const route = random.pick([
+        'Claude tool output',
+        'Claude assistant text',
+        'Codex reply',
+        'Codex command output',
+      ] as const)
+      const input = `seed ${seed}, ${route}: ${JSON.stringify(content)}`
 
-    const provider = route.startsWith('Claude') ? 'claude' : 'codex'
-    const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: [] })
-    rec.providerStarted()
-    const raw = Buffer.from(JSON.stringify(quotingFrame(route, content)))
-    rec.stdoutChunk(raw.length + 1)
-    rec.stdoutLine(raw, JSON.parse(raw.toString()))
-    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
-    assert.ok(record, `${input}: no record`)
+      const provider = route.startsWith('Claude') ? 'claude' : 'codex'
+      const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: [] })
+      rec.providerStarted()
+      const raw = Buffer.from(JSON.stringify(quotingFrame(route, content)))
+      rec.stdoutChunk(raw.length + 1)
+      rec.stdoutLine(raw, JSON.parse(raw.toString()))
+      const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+      assert.ok(record, `${input}: no record`)
 
-    assert.ok(!views(record).some((view) => view.includes(REASONING)), `${input}: reasoning kept`)
-    // Only the reasoning goes: the rest is kept unless the whole text is withheld as its size.
-    const withheld = /reasoning not separable|too much embedded JSON|frame not inspected/
-    assert.ok(
-      record.stdout.text.includes(kept) || withheld.test(record.stdout.text),
-      `${input}: ordinary output lost`,
-    )
-    separated += withheld.test(record.stdout.text) ? 0 : 1
-    // A whole line that isn't quoted again parses, so the text around it is kept. One of its
-    // strings may still keep only its size, such as a notification's method (#430).
-    if (whole && !layers) {
-      assert.ok(record.stdout.text.includes(kept), `${input}: a parsed line was withheld`)
-      separated += 1
+      assert.ok(!views(record).some((view) => view.includes(REASONING)), `${input}: reasoning kept`)
+      // Only the reasoning goes: the rest is kept unless the whole text is withheld as its size.
+      const withheld = /reasoning not separable|too much embedded JSON|frame not inspected/
+      assert.ok(
+        record.stdout.text.includes(kept) || withheld.test(record.stdout.text),
+        `${input}: ordinary output lost`,
+      )
+      separated += withheld.test(record.stdout.text) ? 0 : 1
+      // A whole line that isn't quoted again parses, so the text around it is kept. One of its
+      // strings may still keep only its size, such as a notification's method (#430).
+      if (whole && !layers) {
+        assert.ok(record.stdout.text.includes(kept), `${input}: a parsed line was withheld`)
+        separated += 1
+      }
     }
+    assert.ok(cut >= SEEDS / 10, `only ${cut} seeds cut a line`)
+    assert.ok(separated >= SEEDS / 10, `only ${separated} seeds parsed a whole line`)
+  } finally {
+    executed.report()
   }
-  assert.ok(cut >= SEEDS / 10, `only ${cut} seeds cut a line`)
-  assert.ok(separated >= SEEDS / 10, `only ${separated} seeds parsed a whole line`)
-  executed.report()
 })

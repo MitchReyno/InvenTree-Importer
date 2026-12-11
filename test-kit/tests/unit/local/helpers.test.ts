@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -82,10 +83,25 @@ test('executed lines are found in a log and tabled for a summary', () => {
   assert.deepEqual(parsed, [
     { harness: 'intake/turn-error', variant: 'default', profile: 'ci', count: 2, tuples: '1-2@8' },
   ])
+  const digest = createHash('sha256').update('1-2@8').digest('hex')
   assert.equal(
     executedTable(parsed),
-    '| Harness | Variant | Profile | Count | Tuples |\n| --- | --- | --- | --- | --- |\n' +
-      '| intake/turn-error | default | ci | 2 | `1-2@8` |\n',
+    '| Harness | Variant | Profile | Count | Tuples | SHA-256 of the tuples |\n' +
+      '| --- | --- | --- | --- | --- | --- |\n' +
+      `| intake/turn-error | default | ci | 2 | \`1-2@8\` | \`${digest}\` |\n`,
   )
   assert.equal(executedTable([]), 'No executed lines found.\n')
+})
+
+test('a long tuple list is cut between tuples, keeps its last tuple and is digested whole', () => {
+  const recorder = executedTuples('intake/turn-error', 'default', { TEST_PROFILE: 'deep' })
+  for (let seed = 1; seed <= 400; seed += 2) {
+    recorder.add(seed, 8)
+  }
+  const [parsed] = parseExecuted(recorder.line())
+  const row = executedTable([parsed!]).split('\n')[2]!
+  const [, cell, digest] = /`([^`]*)` \| `([0-9a-f]{64})`/.exec(row)!
+  assert.match(cell!, /^1@8,3@8,(\d+@8,)*…,399@8$/)
+  assert.ok(cell!.length < 140, cell)
+  assert.equal(digest, createHash('sha256').update(parsed!.tuples).digest('hex'))
 })
