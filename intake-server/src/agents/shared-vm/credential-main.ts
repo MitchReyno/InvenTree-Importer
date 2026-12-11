@@ -19,6 +19,7 @@ await startCredentialProcess(
     statusSocket: STATUS_SOCKET,
     commandSocket: COMMAND_SOCKET,
     catalogSocket: CATALOG_SOCKET,
+    readyFile: '/tmp/bench-status/ready',
   },
   () => providerProxy(provider),
   keeperRetireClient(),

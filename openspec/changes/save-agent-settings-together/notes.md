@@ -936,3 +936,32 @@ A root-only backup of the VM's `claude-store` and `codex-state` was taken first,
 - `moveFile` is used by `mergeMove` and the SQLite moves. Leftover `.incoming-<pid>` files carry no `.jsonl` or `.sqlite` suffix, so Codex ignores them.
 - The `rolled-back` marker is written only by `convertForRollback`, and read and cleared only by the two imports.
 - `signOut` replaced the two logout-first paths. `retireReplaced` (after a promotion) and `deleteVersion` already retired first.
+
+## 2026-12-12 — PR-A review round 2 (GPT-6.2 Sol, 0273d492)
+
+The findings were all one class: a multi-step credential change interrupted partway was misread on the next start. Rounds 1 and 2 both found such cases, so Mitch chose a rule over patches, now design decision 3's "Every multi-step change records its intent first" with its "Store intent" state-table row.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A re-upgrade import stopped between scrubbing the legacy token and clearing the rollback marker cleared its own default on the next start. | `beginImport` sets the default, clears `rolled_back` and records `pending: import` in one `store.json` write. A start finishes a pending import by scrubbing only and never reconciles absence for it. |
+| 2 | A Codex disconnect stopped after the keeper's retire grant left a default the keeper never mounts. | `pending: sign_out` is recorded before retiring. Each start, and every later changing command, finishes it. A held version stays pending. |
+| 3 (High) | A completed hold's answer lived only in memory. | `pending: complete_login` is recorded before `adopt`. `finishLogin` moves it into `completed` (login, version and deadline; never the device code), and polls answer from there. |
+| 4 (High) | A re-upgrade kept the store's stale rollout over one the older release had resumed. | While `rolled_back` is set, the legacy copy wins (`placeFile`). SQLite files move as a set, and the store's stale WAL companions are dropped. |
+| 5 | Refresh reopened admission before the import finished. | Each management process writes `/tmp/bench-status/ready` on its tmpfs once the import and listeners are up. `vm:setup`, `pnpm dev`'s refresh (including its fast path) and the reopen each wait for both, within `CREDENTIAL_IMPORT_TIMEOUT_MS` (120 s), else `vm_guest_service_not_ready` with admission closed. |
+| 6 | A failed `docker inspect` counted as "container absent" in the rollback interlock. | `container-listing.sh` separates confirmed absence from a failed listing (3 attempts). `replace-containers.sh` stops with `vm_guest_service_unknown`, and the rollback refuses to convert unless both management containers are confirmed absent. |
+
+**Crash test.** `shared-vm-credential-intent.test.ts` stops each change after each of its steps (41 stop points), restarts through `prepareClaude` or `prepareCodex`, and checks the invariants. Mutants of findings 1–4, and of the SQLite set rule, each fail it.
+
+**Impact check before round 3:**
+
+- **`store.json`.** Its readers are `decodeState`, which accepts the old shape, and the keeper, which reads only `default` (checked in `keeper.mjs`).
+- **`pending`.** It is set by `beginImport` and `beginChange`, and cleared by `endChange`, `finishSignOut`, `finishLogin` and `markRolledBack` (for imports). It is read by each start and by the Codex changing commands.
+- **The old `rolled-back` file.** It is migrated in `writeState`, the only writer.
+- **Readiness.** The file is removed at start and written after the listeners, so a present file belongs to the running process; a restart also clears the tmpfs.
+- **Callers of `replace-containers.sh`.** Searched with `grep -rn replace-containers tooling`: `personal-claude.sh`, `personal-codex.sh` and `credential-rollback.sh`. All three get the new listing.
+
+**Limits left open, to file as known issues with PR-A.** Each of these is a leak, not a misread:
+
+- **Changes without an intent record.** Claude's `legacyChange` (set the default, then delete the old version), `retireReplaced` and both `deleteVersion` paths aren't intent-recorded, so a crash can leave an orphaned or retired version behind. Task 3's server clean-up resends deletes.
+- **Archived threads duplicated.** A thread archived on the older release can end up in both `sessions` and `archived_sessions`.
+- **Changes blocked behind a held sign-out.** A pending sign-out held by a turn makes the Codex changing commands answer unavailable until the turn ends, and defers a re-upgrade import to the next start.

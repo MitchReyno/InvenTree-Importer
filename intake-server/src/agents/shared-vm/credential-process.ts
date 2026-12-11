@@ -12,7 +12,8 @@ import { VersionStore } from './credential-versions.ts'
 import { checkClaudeToken } from './claude-token-check.ts'
 import { importLegacyClaude, importLegacyCodex } from './credential-import.ts'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
-import { join } from 'node:path'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { codexCatalogReader, startCatalogService } from './credential-catalog.ts'
 import type { StatusProvider } from './provider-status.ts'
 
@@ -36,6 +37,41 @@ export interface CredentialProcessPaths {
   statusSocket: string
   commandSocket: string
   catalogSocket: string
+  /**
+   * Written once every endpoint listens, holding this process's start time, so provisioning can
+   * tell the current process is ready.
+   */
+  readyFile: string
+}
+
+/**
+ * Before Claude's process serves: a half-made version is swept, then the import runs, which
+ * finishes a recorded import first.
+ */
+export async function prepareClaude(paths: CredentialProcessPaths, tokens: VersionStore) {
+  await tokens.sweepIncomplete()
+  await importLegacyClaude(paths.claudeStore, tokens)
+}
+
+/**
+ * Before Codex's process serves: a half-made version is swept, a change a stopped process recorded
+ * is finished, then today's signed-in home becomes a version and the default, threads moved out.
+ */
+export async function prepareCodex(
+  paths: CredentialProcessPaths,
+  signins: VersionStore,
+  account: CodexAccount,
+) {
+  await signins.sweepIncomplete()
+  await account.finishPendingChange()
+  await importLegacyCodex(paths.codexState, paths.codexThreads, signins)
+}
+
+async function writeReady(path: string) {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+  const incoming = `${path}.tmp`
+  await writeFile(incoming, new Date(performance.timeOrigin).toISOString(), { mode: 0o600 })
+  await rename(incoming, path)
 }
 
 /**
@@ -50,25 +86,22 @@ export async function startCredentialProcess(
   keeper: RetireClient,
 ): Promise<Server[]> {
   const servers: Server[] = []
+  // An earlier process's file never says this one is ready.
+  await rm(paths.readyFile, { force: true })
   const signins = new VersionStore(join(paths.codexVersions, 'signin'))
   const account =
     provider === 'codex' ? new CodexAccount(signins, undefined, { keeper }) : undefined
-  if (account) {
-    await signins.sweepIncomplete()
-    // Every start: today's signed-in home becomes a version and the default, threads moved out.
-    await importLegacyCodex(paths.codexState, paths.codexThreads, signins)
-  }
-  // Both providers reach their provider only through their egress socket: Codex for sign-ins,
-  // Claude for token checks.
+  // Both providers reach their provider only through their egress socket: Codex for sign-ins and
+  // a recorded sign-out's logout, Claude for token checks.
   const proxy = await startProxy()
   if (proxy) {
     servers.push(proxy)
   }
   const tokens = new VersionStore(join(paths.claudeVersions, 'token'))
-  if (!account) {
-    await tokens.sweepIncomplete()
-    // Every start: today's stored token becomes a version and the default, before anything reads.
-    await importLegacyClaude(paths.claudeStore, tokens)
+  if (account) {
+    await prepareCodex(paths, signins, account)
+  } else {
+    await prepareClaude(paths, tokens)
   }
 
   const status = await startStatusService(
@@ -103,6 +136,10 @@ export async function startCredentialProcess(
     if (server) {
       servers.push(server)
     }
+  }
+  const listening = status !== undefined && commands !== undefined
+  if (listening && (!account || catalog !== undefined)) {
+    await writeReady(paths.readyFile)
   }
   return servers
 }

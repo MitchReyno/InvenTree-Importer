@@ -27,7 +27,15 @@ export interface RollbackResolution {
 }
 
 async function chosen(store: VersionStore, explicit: string | null | undefined) {
-  return explicit === undefined ? (await store.list()).default : explicit
+  if (explicit !== undefined) {
+    return explicit
+  }
+  // A sign-out under way was asked for: the older release gets none, and the next start of this
+  // release finishes it.
+  if ((await store.intent()).pending?.op === 'sign_out') {
+    return null
+  }
+  return (await store.list()).default
 }
 
 async function restoreClaude(paths: RollbackPaths, versionId: string | null) {
@@ -77,7 +85,8 @@ export async function convertForRollback(
 ) {
   await restoreClaude(paths, await chosen(paths.tokens, resolution.claude))
   await restoreCodex(paths, await chosen(paths.signins, resolution.codex))
-  // After the legacy layout is whole: a re-upgrade then reads its absence as a removal there.
+  // After the legacy layout is whole: a re-upgrade then reads its absence as a removal there, and
+  // its threads as newer than the store's.
   await paths.tokens.markRolledBack()
   await paths.signins.markRolledBack()
 }

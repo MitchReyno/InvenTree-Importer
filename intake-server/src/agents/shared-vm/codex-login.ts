@@ -8,9 +8,11 @@ import { codexVersion, listCodexModels } from '#/agents/model-catalog/cli-reader
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import type { GuestCatalogRead } from './model-catalog.ts'
 import {
+  LOGIN_ID_PATTERN,
   VERSION_ID_PATTERN,
   VersionLimitError,
   contentHash,
+  type PendingChange,
   type VersionStore,
 } from './credential-versions.ts'
 import type { RetireClient } from './credential-command.ts'
@@ -140,7 +142,7 @@ export function parseDevice(v: Record<string, unknown>): Device {
     v.type !== 'chatgptDeviceCode' ||
     v.verificationUrl !== 'https://auth.openai.com/codex/device' ||
     typeof v.loginId !== 'string' ||
-    !/^[a-fA-F0-9-]{36}$/.test(v.loginId) ||
+    !LOGIN_ID_PATTERN.test(v.loginId) ||
     typeof v.userCode !== 'string' ||
     !/^[A-Z0-9-]{6,20}$/.test(v.userCode)
   ) {
@@ -228,8 +230,6 @@ export class CodexAccount {
   private busy = false
   private readonly status: CodexStatusOptions
   private readonly keeper: RetireClient
-  /** Completed logins, kept until their own deadline so a repeated poll gets the same version. */
-  private readonly completed = new Map<string, { versionId: string; expires: number }>()
   /** The login today's `status` poll may name after it completed. */
   private lastStatusLogin?: string
   /** The version the status results below are for. */
@@ -289,6 +289,7 @@ export class CodexAccount {
         // A check or model read runs its own app-server; it is stopped rather than waited for.
         await this.stopCheck()
         await this.stopCatalogRead()
+        await this.resumeChange()
       }
       return await this.perform(action, loginId)
     } finally {
@@ -309,6 +310,7 @@ export class CodexAccount {
     }
     this.busy = true
     try {
+      await this.resumeChange()
       if ((await this.defaultVersion()) === versionId && !inUseRowExists) {
         return 'is_default'
       }
@@ -325,6 +327,62 @@ export class CodexAccount {
       return removed === 'is_default' ? 'is_default' : 'deleted'
     } finally {
       this.busy = false
+    }
+  }
+
+  /**
+   * Finishes the change a stopped process recorded, before this process serves (design decision
+   * 3). A sign-out a turn still holds stays recorded, and the next command tries it again.
+   */
+  async finishPendingChange() {
+    if (this.busy) {
+      throw unavailable()
+    }
+    this.busy = true
+    const { pending } = await this.store.intent()
+    try {
+      await this.resumeChange()
+    } catch (error) {
+      // A sign-out a turn holds stays recorded for the next command; one whose logout failed was
+      // given up, leaving the default as it was. Neither stops this process serving.
+      if (pending?.op !== 'sign_out') {
+        throw error
+      }
+      process.stderr.write('codex_sign_out_unfinished\n')
+    } finally {
+      this.busy = false
+    }
+  }
+
+  /** Finishes a recorded change; a sign-out that can't finish yet answers unavailable. */
+  private async resumeChange() {
+    const { pending } = await this.store.intent()
+    if (pending?.op === 'sign_out') {
+      if ((await this.runSignOut(pending.version_id)) === 'in_use') {
+        throw unavailable()
+      }
+      return
+    }
+    if (pending?.op === 'complete_login') {
+      await this.settleLogin(pending)
+    }
+  }
+
+  /**
+   * A login whose version was placed completes as recorded; one that wasn't is dropped, and its
+   * staging home was swept.
+   */
+  private async settleLogin(login: Extract<PendingChange, { op: 'complete_login' }>) {
+    const placed = (await this.store.list()).versions.some(
+      (version) => version.version_id === login.version_id,
+    )
+    if (!placed) {
+      await this.store.endChange()
+      return
+    }
+    const { replaced } = await this.store.finishLogin()
+    if (login.promote && replaced !== null && replaced !== login.version_id) {
+      await this.retireReplaced(replaced)
     }
   }
 
@@ -622,25 +680,22 @@ export class CodexAccount {
     }
   }
 
-  /** Answers a poll for a login that already completed into a version, until its deadline. */
-  private completedAnswer(loginId: unknown): CodexActionResult | undefined {
-    for (const [id, done] of this.completed) {
-      if (Date.now() >= done.expires) {
-        this.completed.delete(id)
-      }
-    }
+  /**
+   * The version a login already completed into, until its deadline. The store keeps it, so a poll
+   * retried after a restart gets the same answer.
+   */
+  private async completedVersion(loginId: unknown) {
     if (typeof loginId !== 'string') {
       return undefined
     }
-    const done = this.completed.get(loginId)
-    return done ? { state: 'held', versionId: done.versionId } : undefined
+    return this.store.completedLogin(loginId)
   }
 
   private async perform(action: unknown, loginId: unknown): Promise<CodexActionResult> {
     if (action === 'poll_sign_in_hold') {
-      const earlier = this.completedAnswer(loginId)
-      if (earlier) {
-        return earlier
+      const earlier = await this.completedVersion(loginId)
+      if (earlier !== undefined) {
+        return { state: 'held', versionId: earlier }
       }
     }
     if (this.pending) {
@@ -716,15 +771,25 @@ export class CodexAccount {
     }
   }
 
-  /** A confirmed login becomes a version; today's flow also makes it the default. */
+  /**
+   * A confirmed login becomes a version; today's flow also makes it the default. The completion is
+   * recorded before the version is placed, and its answer kept in the same write that ends it.
+   */
   private async complete(login: Login): Promise<CodexActionResult> {
     await login.rpc.close()
     this.pending = undefined
     clearInterval(this.timer)
-    let versionId: string
+    const completion: Extract<PendingChange, { op: 'complete_login' }> = {
+      op: 'complete_login',
+      login_id: login.device.loginId,
+      version_id: login.versionId,
+      expires: login.expires,
+      promote: login.promote,
+    }
+    await this.store.beginChange(completion)
     try {
       const hash = contentHash(await readFile(join(login.home, AUTH_FILE)))
-      versionId = await this.store.adopt(login.versionId, {
+      await this.store.adopt(login.versionId, {
         checked: 'provider',
         modelCount: null,
         contentHash: hash,
@@ -732,20 +797,17 @@ export class CodexAccount {
     } catch (error) {
       await rm(login.home, { recursive: true, force: true })
       if (error instanceof VersionLimitError) {
+        await this.store.endChange()
         return { state: 'version_limit' }
       }
+      // Left recorded: the next command or start drops it, as its version isn't placed.
       throw error
     }
-    this.completed.set(login.device.loginId, { versionId, expires: login.expires })
+    await this.settleLogin(completion)
     if (!login.promote) {
-      return { state: 'held', versionId }
+      return { state: 'held', versionId: login.versionId }
     }
-    const previous = await this.defaultVersion()
-    await this.store.setDefault(versionId)
     this.lastStatusLogin = login.device.loginId
-    if (previous !== undefined) {
-      await this.retireReplaced(previous)
-    }
     return { state: 'connected' }
   }
 
@@ -761,7 +823,8 @@ export class CodexAccount {
 
   /** Today's status read: the default sign-in's state, or a completed login it names. */
   private async legacyStatus(loginId: unknown): Promise<CodexActionResult> {
-    if (loginId !== undefined && loginId !== this.lastStatusLogin) {
+    const named = loginId === undefined || loginId === this.lastStatusLogin
+    if (!named && (await this.completedVersion(loginId)) === undefined) {
       throw unavailable()
     }
     const version = await this.defaultVersion()
@@ -801,22 +864,46 @@ export class CodexAccount {
   }
 
   /**
-   * Signs the default out and removes it: the keeper retires it first, so a turn that holds it
-   * keeps its sign-in, and the command answers unavailable to be tried again.
+   * Signs the default out and removes it, recorded first so a stopped process finishes it. A turn
+   * that holds it keeps its sign-in: the change is dropped and the command answers unavailable,
+   * to be tried again.
    */
   private async signOut(versionId: string) {
-    if ((await this.keeper.retire(versionId)) === 'in_use') {
+    await this.store.beginChange({ op: 'sign_out', version_id: versionId })
+    if ((await this.runSignOut(versionId)) === 'in_use') {
+      await this.store.endChange()
       throw unavailable()
+    }
+  }
+
+  /**
+   * A recorded sign-out's effects, each safe to repeat: the keeper retires the version, so no turn
+   * mounts it, then it is logged out and removed, the default moves to none and the change ends
+   * in one write, and the keeper releases it. A failed logout gives the sign-out up: the version
+   * is released and the record dropped, so the default stays usable and nothing retries it.
+   */
+  private async runSignOut(versionId: string): Promise<'done' | 'in_use'> {
+    const retired = await this.keeper.retire(versionId)
+    this.store.checkpoint('retire')
+    if (retired === 'in_use') {
+      return 'in_use'
+    }
+    if (this.checkedVersion === versionId) {
+      this.check?.stop.abort()
+      this.forgetChecks()
     }
     try {
       await this.logOut(versionId)
     } catch (error) {
       await this.keeper.release(versionId)
+      await this.store.endChange()
       throw error
     }
-    await this.store.setDefault(null)
-    await this.store.remove(versionId, { inUseRowExists: true })
+    this.store.checkpoint('logout')
+    await this.store.finishSignOut(versionId)
     await this.keeper.release(versionId)
+    this.store.checkpoint('release')
+    return 'done'
   }
 
   /** Today's `disconnect`: logs the default out, moves the default to none and deletes it. */

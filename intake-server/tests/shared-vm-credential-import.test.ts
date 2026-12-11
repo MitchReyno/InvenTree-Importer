@@ -236,8 +236,8 @@ test('after a rollback, a sign-out made on the older release survives the re-upg
   assert.equal((await g.tokens.list()).default, null)
   assert.equal((await g.signins.list()).default, null)
   // The handoff ends: a later start with nothing legacy changes nothing more.
-  assert.equal(await g.tokens.rolledBack(), false)
-  assert.equal(await g.signins.rolledBack(), false)
+  assert.equal((await g.tokens.intent()).rolledBack, false)
+  assert.equal((await g.signins.intent()).rolledBack, false)
 })
 
 test('without a rollback, missing legacy material leaves the default alone', async (t) => {

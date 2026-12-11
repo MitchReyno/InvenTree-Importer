@@ -101,7 +101,8 @@ test('the default survives a restart of the store, as the keeper reads it from d
   const id = await store.createSecret(tokenVersion('sk-ant-oat01-restart'))
   const state = await store.setDefault(id)
   const recorded = JSON.parse(await readFile(join(directory, 'store.json'), 'utf8'))
-  assert.deepEqual(recorded, state)
+  // The keeper reads `default`; the intent fields beside it are empty when no change is under way.
+  assert.deepEqual(recorded, { ...state, pending: null, rolled_back: false, completed: [] })
   assert.deepEqual(
     (({ epoch, generation, default: chosen }) => ({ epoch, generation, default: chosen }))(
       await new VersionStore(directory, { now: clock }).list(),

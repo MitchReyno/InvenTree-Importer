@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
@@ -37,6 +37,7 @@ function paths(root: string, pairDirectory = join(root, 'bench-guest')) {
     statusSocket: join(root, 's', 's.sock'),
     commandSocket: join(root, 'c', 'c.sock'),
     catalogSocket: join(root, 'm', 'm.sock'),
+    readyFile: join(root, 's', 'ready'),
   }
 }
 
@@ -91,6 +92,9 @@ for (const provider of ['claude', 'codex'] as const) {
     }
     // No port or host: no browser can reach `/personal-runner/claude` or `/personal-runner/codex`.
     assert.deepEqual(targets, expected)
+    // Ready once listening, naming this process's start, so a stale file can't pass for it.
+    const ready = await readFile(where.readyFile, 'utf8')
+    assert.equal(ready, new Date(performance.timeOrigin).toISOString())
   })
 }
 
@@ -125,6 +129,7 @@ test('a credential process without its pairing listens nowhere', async (t) => {
   )
   assert.deepEqual(targets, [])
   assert.deepEqual(servers, [])
+  await assert.rejects(stat(join(root, 's', 'ready')))
 })
 
 test("a Claude credential process imports today's stored token as the default before it serves", async (t) => {
