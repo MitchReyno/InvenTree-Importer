@@ -227,3 +227,9 @@ No blocking finding; the loop stops here.
 Since `e8178b83a`: one comment reworded and one TODO added in `raw-output.ts`; no code change.
 
 Open items: #720, #763, #764, #765.
+
+### CI on `e2829c2ff`
+
+- Closing references failed: task 1.4's text in `tasks.md` spelled the two removed TODO markers, which the check reads as TODOs still open. Reworded.
+- Intake contracts and HTTP: every test passed; the speed report failed on `log-redaction-property.test.ts` (from `main`) at 2.67 s against the 2.6 s unit budget. It ran 1.8–2.3 s on `main`'s last three CI runs; locally it takes 1.53 s on this branch and 1.63 s with `main`'s redaction module, so the change doesn't slow it. Runner variance on a file near its budget; noted on #643, not blocking.
+- All PostgreSQL and process tiers passed.
