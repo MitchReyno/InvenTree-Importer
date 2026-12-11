@@ -17,6 +17,7 @@ import {
   markLotEdited,
   moveObservationsByOperator,
 } from './evidence-observations.ts'
+import { carriedStock } from './stock-details.ts'
 import {
   captureInstructions,
   captureIssueDispositions,
@@ -119,7 +120,10 @@ async function recordLineage(
   }
 }
 
-/** Children keep the Part proposal and location selection; each quantity is an explicit human value. */
+/**
+ * Children keep the Part proposal, location, context and stock details; each quantity is an
+ * explicit human value.
+ */
 async function splitLot(client: PoolClient, scope: OperatorCommandScope, change: SplitLot) {
   requireActiveLots(scope, [change.lot_id])
   const original = lot(scope, change.lot_id)
@@ -136,6 +140,7 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
     if (inheritedContext) {
       await scope.setContext(childId, inheritedContext.value)
     }
+    await carryStock(scope, [change.lot_id], childId)
     if (child.observation_ids?.length) {
       await moveObservationsByOperator(
         client,
@@ -151,6 +156,13 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
   const successorIds = created.map((value) => value.lot_id!)
   await recordLineage(client, scope, [change.lot_id], successorIds, 'split')
   return { retiredLotIds: [change.lot_id], createdLots: created, createdPart: null }
+}
+
+async function carryStock(scope: OperatorCommandScope, sourceIds: string[], lotId: string) {
+  const stock = carriedStock(scope.snapshot.stock, sourceIds)
+  if (Object.keys(stock).length) {
+    await scope.setStock(lotId, stock)
+  }
 }
 
 async function mergeLots(client: PoolClient, scope: OperatorCommandScope, change: MergeLots) {
@@ -188,6 +200,7 @@ async function mergeLots(client: PoolClient, scope: OperatorCommandScope, change
       tags: shared('tags'),
     })
   }
+  await carryStock(scope, change.lot_ids, mergedId)
   // The merged lot holds every source lot's active observations.
   for (const lotId of change.lot_ids) {
     const observationIds = await activeObservationIds(client, scope.batchId, lotId)

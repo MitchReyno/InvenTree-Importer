@@ -22,6 +22,8 @@ import {
   proposedLocations,
   researchCatalogue,
 } from './records-proposed.ts'
+import { stockRecordView } from './records-stock.ts'
+import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
 import {
   RECORD_TYPES,
   type BatchRecordDto,
@@ -139,6 +141,11 @@ export interface RecordsInput {
    * it a confirmed one reads as confirmed but not yet applicable, never as one approval applies.
    */
   stageEffects?: boolean
+  /**
+   * Whether the deployment adds stock with its stock details. Without it each stock item says
+   * its saved details are not applied yet.
+   */
+  stockDetails?: boolean
 }
 
 function stepOf(stage: string): Step {
@@ -513,6 +520,7 @@ export function projectRecords({
   datasheetSubjects = [],
   fillConfirmations = [],
   stageEffects = false,
+  stockDetails = STOCK_DETAILS_APPLIED,
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
@@ -1157,17 +1165,37 @@ export function projectRecords({
         : quantity === null
           ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
           : null
+    // Confirming every stock detail also accepts the estimate they were read with.
+    const estimate = lotValues.find((value) => value.field === 'quantity')
+    const stock = stockRecordView({
+      capture,
+      lot,
+      proposals,
+      estimate: estimated && typedEstimate.kind === 'current' ? (estimate?.value ?? null) : null,
+    })
+    const values = [...lotValues, ...stock.values]
     records.push({
       key: `stock_item:${lot.id}`,
       type: 'stock_item',
       label: lot.label,
       state: decision ? 'choose' : 'new',
       target: null,
-      fields: [field('quantity', quantity, estimated ? estimateOrigin : OPERATOR)],
+      fields: [field('quantity', quantity, estimated ? estimateOrigin : OPERATOR), ...stock.fields],
       part_ids: hasPart ? [lot.part_subject_id!] : [],
       lot_ids: [lot.id],
       decision,
-      ...(lotValues.length ? { proposed_values: lotValues } : {}),
+      ...(values.length ? { proposed_values: values } : {}),
+      ...(stockDetails ? {} : { stock_details_unapplied: true as const }),
+      ...(stock.confirmAll
+        ? {
+            confirm_all: {
+              kind: 'lot' as const,
+              id: lot.id,
+              ...(estimate ? { quantity: { mode: 'set' as const, value: estimate.value } } : {}),
+              stock: stock.confirmAll,
+            },
+          }
+        : {}),
     })
   }
 
