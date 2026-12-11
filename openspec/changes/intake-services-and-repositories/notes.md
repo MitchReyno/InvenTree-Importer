@@ -33,6 +33,7 @@ None yet.
 ## Open items
 
 - Mitch to confirm the strict services rule (proposal, "Open decisions and assumptions").
+- Mitch to choose how much the plan proves after round 3 (see round 3 below).
 
 ## Review rounds
 
@@ -85,3 +86,18 @@ Impact check before round 3:
 - Readers of the legacy conditions: the per-owner gates and Task 1's fixtures. The joined-write rule contradicted both conditions, so they now name joined writes waiting for their owner.
 - The trace's readers: the owner gates, test preservation and Task 1. Child processes started with an explicit environment drop `NODE_OPTIONS`; this is now a stated, measured limit.
 - Siblings: `sql-inventory.cjs` was referenced in the design, tasks and evidence list. A search for `sql-inventory` now matches only this history.
+
+### Round 3 (2026-12-11, GPT-6.2 Sol, reviewed `72a9320e`)
+
+Eight blocking findings and one minor one. Three are fixed:
+
+- Finding 6: each joined occurrence now has exactly one delivery PR: its written table's owner for a write, its consumer for a read. The standard move uses that assignment.
+- Finding 8: BI-033's code is no longer exempted by location; its commands are classified one at a time.
+- Finding 9: Task 1's acceptance points at the trace section and verification row 4.
+
+Five are open, pending Mitch's decision on how much the plan should prove:
+
+- **The trace's deliverability** (findings 1–4). The base checkout has no preload. Fixture SQL embeds random database and role names. Workers launched with an allowlisted environment drop the trace. First-appearance tokens hide some swaps and constant changes. Connection roles are not compared.
+- **The static check's completeness** (findings 5 and 7). Fragment edges need stable identities to move, and commands whose relations come only from a fragment, or that are table-free advisory locks, are not classified.
+
+The loop is not converging. Rounds 1–3 found 24 blockers, and two classes recur: the static check's completeness, in all three rounds, and the precision of the proof of behaviour neutrality, in rounds 2 and 3.

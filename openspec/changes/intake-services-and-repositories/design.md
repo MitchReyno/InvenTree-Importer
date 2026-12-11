@@ -299,7 +299,7 @@ The invariants the refactor must keep:
 | One transaction per use case; callers pass the client | `db/database.ts`, the use-case functions | Services open or receive the same transaction. Repositories cannot import `transaction` (ESLint) and take the client as an argument. |
 | Commit-ordered events and payload-bound idempotency | `db/authority.ts` | Unchanged. Services call it; repositories may not. |
 | Statement text, bindings, order and connection | Each statement | Moved byte for byte apart from indentation. The SQL trace compares what every test runs, per connection, on base and head. |
-| Restricted roles and grants | Per-area `grants.ts`, later BI-033's matrix | Not touched. Grant code is exempt from the check. |
+| Restricted roles and grants | Per-area `grants.ts`, later BI-033's matrix | Not touched. Privilege and ownership commands are exempt from the check command by command; no file or directory is exempt as a whole. |
 
 One new failure mode is a runtime import cycle between services: for example `processing` services importing `agents` services, which import `processing` services. ES module cycles between modules that only export functions work. A cycle breaks only when a module runs code at import time that uses the other side. The guidelines already forbid imports that start work. Each PR runs the fast tier and starts the server in the process tier, which loads every module.
 
@@ -328,7 +328,7 @@ There are no runtime effects, migrations or deployment steps.
 - **Rollout.** PRs merge in the order above. Each can be reverted on its own until a later PR builds on its services.
 - **In-flight work.** From PR-A on, new SQL goes in the owner's `*.repository.ts`. Each owner PR's body maps every old function to its new file and name, so other branches can follow on their next merge from `main`. Owner PRs should merge on the day they are green.
 - **BI-041.** No delivery PR starts before BI-041's PR-B and PR-D merge. PR-D to PR-I of this change wait for BI-041's PR-F. If BI-041's plan changes those PRs, this plan's prerequisites are updated to match.
-- **BI-033.** If BI-033 lands first, its matrix module is added to the exempt paths. If this change lands first, BI-033 adds it when it creates the module.
+- **BI-033.** No path is exempted for it. Its privilege and ownership commands are exempt by keyword, command by command; any other command it adds that names a mapped relation, such as a catalogue read, needs an exempt entry by fingerprint with a reason, in whichever change lands second.
 
 ## Risks and open decisions
 

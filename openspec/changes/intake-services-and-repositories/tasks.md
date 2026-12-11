@@ -65,7 +65,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 2. **Repositories.** Move each statement on `O`'s tables into `O/<aggregate>.repository.ts`, unchanged. Name lock functions for the lock they take. Merge exact duplicates only.
 3. **Services.** Move `O`'s use cases into `O/<aggregate or workflow>.service.ts`, keeping the order of every call. Split `O/repository.ts` and `O`'s use-case `commands.ts` into services and repositories, then delete them. Pure logic stays in plain modules.
 4. **Callers.** Switch other modules' reads, locks and writes of `O`'s tables to `O`'s services, adding pass-through service functions where needed.
-5. **Joined statements, fragments and carry-overs.** Move joined statements that `O` runs into `O`'s repositories, and turn each legacy entry into a `joined` entry with its foreign tables, foreign constants, locks and reason. Move `O`'s fragment producers into `O`'s repositories, keeping their listed consumers. Move statements on tables whose owners move later into `O`'s repositories unchanged, as carry-overs. Joined statements that another module runs stay with that module until its own PR.
+5. **Joined statements, fragments and carry-overs.** Each joined occurrence has one delivery PR: a write's is its written table's owner's PR, and a read's, locking or not, is its consumer's PR. Move the joined occurrences assigned to this PR into `O`'s repositories, and turn each legacy entry into a `joined` entry with its foreign tables, foreign constants, locks and reason. Move `O`'s fragment producers into `O`'s repositories, keeping their listed consumers. Move statements on tables whose owners move later into `O`'s repositories unchanged, as carry-overs. Joined occurrences assigned to a later PR stay where they are under their legacy entries, even when they sit in `O`'s files.
 6. **Ownership calls.** Move Drizzle declarations whose owner the map changed into `O/schema.ts`.
 7. **Tests.** Update imports. Move unit tests named after a split module to follow its source. Change no assertion.
 8. **Configuration and docs.** Add `O` to the map's `migratedModules`, which ESLint reads. Update `O`'s architecture file, `intake-server/ARCHITECTURE.md` and every tracked document or active plan that cites a moved path.
@@ -83,7 +83,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - `tooling/data-layer/entries-shrink.cjs` with its tooling tests, in the lint workflow for pull requests.
   - A "Services and repositories" section in `intake-server/CODE_GUIDELINES.md`, and a "Data ownership" section in `intake-server/ARCHITECTURE.md` that replaces the old "do not query sibling SQL" sentences with a pointer to the rules and the map.
 - Prerequisites: BI-041 PR-B and PR-D merged, so the policy test lands at its final path and the test kit exists.
-- Acceptance: design sections on the three kinds of file, owners, services, joined statements, the check and SQL inventory; verification rows 1–3.
+- Acceptance: design sections on the three kinds of file, owners, services, joined statements, fragments, carry-overs, the check and behaviour neutrality; verification rows 1–4.
 - TDD approach: the check is new behaviour. Each failure case gets a fixture that fails first (RED), then the implementation makes it pass (GREEN). Each failing case is then mutated away to show the test notices.
 - Verification:
   - the policy test with every fixture case and the mutation results;
