@@ -182,3 +182,17 @@ Three blocking findings and one minor one, all fixed:
 Impact check before round 9:
 - The "caller's client" wording had readers in the layer table, the invariant table and the guidelines task. The invariant row now says callers pass their connection.
 - Other modules with no later PR: `operations` was the only owner without one. `db` and `research` are in PR-I, and the table-less consumers are listed there too. Checked against the PR map.
+
+### Round 9 (2026-12-11, GPT-6.2 Sol, reviewed `c362b171`, option B bar)
+
+Four blocking findings and one minor one, all fixed:
+
+1. `fragments` entries record the foreign Drizzle values a producer uses (`attemptNotHeld()` uses `processingAttempts` and `processingJobs`); both the policy test and PR-I's ESLint rule allow them in the producer's file only.
+2. PR-C now waits for BI-041's PR-F, because the stage-outputs split imports `operator-review/repository.ts`; PR-C updates the split files.
+3. The `capture-boundaries` audit is retargeted in PR-D, which deletes the file it reads, keeping its case names and nonempty-scan assertion.
+4. Inbox's transaction-owning projections had no task. A search for database use and transaction control found three more uncovered modules, `attention`, `dev` and the root `main.ts`. PR-I now owns all of them, and reruns the search.
+5. PR-B's summary matches Task 2's full `operations` scope.
+
+Impact check before round 10:
+- The search used: `grep -rlE "queryDatabase|executeDatabaseQuery|\.query\(|PoolClient|from 'pg'"` and `grep -rlE "SET TRANSACTION|BEGIN|SAVEPOINT|transaction\("` over `intake-server/src`. Matches by module: agents, attention, capture, db, dev, execution, header, inbox, live, media, operations, operator-review, processing, records, research, review, workers and the root `main.ts`. Each is now owned by a task: Task 2, 3, 4, 5, 6, 7 or 8 for owners, and Task 9 for the rest.
+- The PR-F prerequisite moved from PR-D to PR-C. Its readers are the task map, PR map, plan context, the design's order and BI-041 coordination, the proposal and the index entry, all updated.

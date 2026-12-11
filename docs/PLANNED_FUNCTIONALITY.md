@@ -575,7 +575,7 @@ The intake server's SQL sits inside its logic files, and modules read and write 
 - Change: `intake-services-and-repositories`
 - Status: Planned
 - Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
-- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-D, so tests move once into the new layout. Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout. Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
 - OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
 
 #### BI-011 — Remove unused legacy code

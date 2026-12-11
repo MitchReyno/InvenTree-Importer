@@ -92,7 +92,7 @@ A statement that names tables of several owners cannot be split without changing
 
 - A **read** that joins several owners' tables, locking or not, goes in a repository of the module that runs it (the consumer), and moves in that module's PR.
 - A **write** goes in the written table's owner's repository, and moves in **that owner's PR**, whichever module holds it today. If its `SELECT` or `USING` part reads another owner's tables, as in `INSERT … SELECT` or the media sweep's `DELETE … USING` (`media/figure-renders.ts`), it is a joined statement of that repository. Until the written table's owner moves, it keeps its legacy entry where it is, even if the module holding it has moved. PR-A counts these joined writes by their actual write target; a locking `SELECT` is a joined read, not a write.
-- A module with no tables of its own (`header`, `records`, `live`, `operator-review`, `workers`) may have a repository holding only listed joined statements.
+- A module with no tables of its own (`header`, `records`, `live`, `inbox`, `attention`, `operator-review`, `workers`) may have a repository holding only listed joined statements.
 
 Each joined statement is listed **one statement at a time** in the map's `joined` entries. An entry records:
 
@@ -111,7 +111,7 @@ Some functions return a piece of SQL that another module splices into its own st
 So a fragment producer stays a fragment:
 
 - It lives in its owner's repository. A producer may be an exported function, a private function or a module-scope constant, such as `VIEW_REFERENCED` in `media/figure-renders.ts`. A private producer that gains a consumer in another module becomes an export of its owner's repository, unchanged.
-- The map's `fragments` entries list each producer and every consumer allowed to splice it.
+- The map's `fragments` entries list each producer, every consumer allowed to splice it, and the foreign Drizzle table values the producer itself uses. `attemptNotHeld()` in Match uses processing's `processingAttempts` and `processingJobs` directly in the fragment it returns. Those values may be imported only in the producer's file, by both the policy test and PR-I's ESLint rule. A fixture checks that `attemptNotHeld()` passes after PR-G and after the legacy list is gone, and that an extra foreign constant imported there fails.
 - A consumer repository may import a listed producer from another module's repository. Until a consumer's assigned PR, the file that holds a listed edge's consuming statement may import the producer too. The allowance comes from the `fragments` edge itself, so it also covers a consumer with no legacy entry of its own: `replacedNoteSql()`'s caller in `agents/tools/handlers.ts` names only `unnest`, yet keeps importing its producer from processing's repository between PR-F and PR-H. The agent wake scan in `agents/session/session-execution.ts` does the same with `attemptNotHeld()` between PR-G and PR-H. The allowance belongs to the edge's consuming fingerprint and moves with it. Fixtures check both intermediate states, and that a second, unlisted consumer fails. These are the only imports of another module's repository that the rules allow.
 
 Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers. An edge's identity is the producer's owner and the fingerprint of the fragment it returns or holds, and the consuming statement's fingerprint, raw or Drizzle, direct or through another producer. A consumer at module scope, such as `REQUEUE_CANDIDATES` in `media/figure-renders.ts`, is a statement like any other. File paths and the enclosing function are recorded but are not part of the identity, so extracting a consuming statement into a repository function, in the same module or another, keeps its edge. The same holds for a producer: its fingerprint, not its name, file or export, identifies it. For example, if `processing` keeps `processing_figure_render`, the media sweep's `DELETE … USING` moves to a processing repository while `REQUEUE_CANDIDATES` stays in media. Both keep their edges to `VIEW_REFERENCED`, which becomes an export of the media repository. A fixture covers this split, and a copy of `VIEW_REFERENCED` left in the processing repository fails as a new producer. The ownership check holds imports to the listed edges. The `fragments` list is complete after PR-A: a later PR may remove an edge or relocate one, but a new consumer is a new edge and fails. Whether an assembled statement is unchanged is covered by the tests and review, as [behaviour neutrality](#behaviour-neutrality-rests-on-tests-and-review) describes.
@@ -251,15 +251,15 @@ The alternative, one PR per consuming module, would touch each table's SQL in se
 Order (the [tasks](tasks.md) give the PR map):
 
 1. **Rules, map and check** (PR-A).
-2. **`execution` with `operations`' writes to it, and `operations`' own table** (PR-B). No `agents` code reads or writes these tables.
-3. **`review` and `operator-review`** (PR-C). No `agents` code involved.
-4. After BI-041 PR-F has merged, which splits the `agents` and stage-output tests:
+2. **`execution` and `operations`** (PR-B). No `agents` code reads or writes these tables, and BI-041's PR-F split does not touch them.
+3. After BI-041 PR-F has merged, which splits the `agents` and stage-output tests, and imports `operator-review/repository.ts`:
+   - **`review` and `operator-review`** (PR-C).
    - **`capture`** (PR-D). It is the largest single file, and `processing`, `agents` and `media` read its tables.
    - **`media`** (PR-E).
    - **`processing`**, meaning every file outside `processing/match` (PR-F).
    - **`processing/match`**, a separate owner (PR-G).
    - **`agents`** (PR-H).
-5. **`db`, `research`, the modules without tables, ESLint for every module, and an empty legacy list** (PR-I).
+4. **`db`, `research`, every remaining module that reaches the database, ESLint for every module, and an empty legacy list** (PR-I).
 
 Each PR runs after its predecessors because consumers call services that earlier PRs created. Where two owners read each other's tables, as `agents` and `processing` do, the first of them to move calls the other's existing functions until the other's PR replaces them.
 
@@ -325,7 +325,7 @@ There are no runtime effects, migrations or deployment steps.
 
 - **Rollout.** PRs merge in the order above. Each can be reverted on its own until a later PR builds on its services.
 - **In-flight work.** From PR-A on, new SQL goes in the owner's `*.repository.ts`. Each owner PR's body maps every old function to its new file and name, so other branches can follow on their next merge from `main`. Owner PRs should merge on the day they are green.
-- **BI-041.** No delivery PR starts before BI-041's PR-B and PR-D merge. PR-D to PR-I of this change wait for BI-041's PR-F. If BI-041's plan changes those PRs, this plan's prerequisites are updated to match.
+- **BI-041.** No delivery PR starts before BI-041's PR-B and PR-D merge. PR-C to PR-I of this change wait for BI-041's PR-F. If BI-041's plan changes those PRs, this plan's prerequisites are updated to match.
 - **BI-033.** No path is exempted for it. Its privilege and ownership commands, and its catalogue reads, fall under the command-level rules. It has two data reads. The first is the migration ledger, `schema_migration`, which it reads after taking the migration lock (`provision-grants-once` tasks), as `operations/compatibility.ts`'s `compatibleSchema()` does today. `operations` owns that table, and BI-033's code sits in `operations` too, so no exemption is needed. The read goes through an `operations` ledger function on the caller's already-locked connection:
   - **BI-033 merges before PR-A.** The read is generated into the legacy list, and PR-B moves it into `operations/schema-migration.repository.ts`.
   - **BI-033 merges between PR-A and PR-B.** It puts the read in `operations/schema-migration.repository.ts` itself, as the rule for new SQL says, and PR-B builds on that file.

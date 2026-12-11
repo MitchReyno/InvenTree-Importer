@@ -110,7 +110,7 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 - Documentation: `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, the module architecture files (`processing`, `agents`, `execution`, `research`), `docs/agent-sessions.md`, and the active plans that cite moved paths.
 - **Prerequisites.** BI-041 (`test-kinds-and-test-kit`):
   - PR-B (intake tests moved by kind) and PR-D (shared test kit) merge before any delivery PR here, so tests move once, into their final layout, and the kit's helper moves do not collide with these PRs' import edits.
-  - PR-F (the `synthetic-lead.test.ts` and `pg/stage-outputs.test.ts` splits) merges before any PR here that moves `agents`, `processing`, `capture`, `media` or `db` code, because those tests exercise that code.
+  - PR-F (the `synthetic-lead.test.ts` and `pg/stage-outputs.test.ts` splits) merges before this change's PR-C and every later PR, because those tests exercise and import the code those PRs move, including `operator-review/repository.ts`.
 - **Coordination.** Most active changes touch `processing` or `agents`. Each owner PR is a mechanical move that should merge on the day it is green, and its body maps old functions to new files. From PR-A on, the check refuses new SQL outside the owner's repositories, so in-flight branches put new statements in a `*.repository.ts` file of the owner even before that owner's PR, as the guidelines will say. BI-033's grant code is not exempted by location: its privilege and ownership commands are exempt command by command, like any others.
 
 ## Open decisions and assumptions
