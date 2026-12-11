@@ -376,6 +376,9 @@ const JWT_PAYLOAD_MIN = 8
  * each run of token characters is read once, and its header start searched at most once.
  */
 export function jwtSpans(text: string): Array<[number, number]> {
+  if (!text.includes('eyJ')) {
+    return []
+  }
   const runs = [...text.matchAll(JWT_PART)].map((m) => [m.index, m.index + m[0].length] as const)
   const spans: Array<[number, number]> = []
   for (let index = 0; index + 1 < runs.length; index += 1) {
@@ -434,6 +437,7 @@ export class Redactor {
   /** Adds values learned later, such as a token read from the credential store at the end. */
   add(secrets: readonly KnownSecret[]) {
     this.pieces = undefined
+    this.hashes = undefined
     for (const secret of secrets) {
       if (secret.value.length && !this.labels.has(secret.value)) {
         this.secrets.push(secret)
@@ -539,12 +543,29 @@ export class Redactor {
     if (!pieces.size) {
       return false
     }
-    for (let index = 0; index + LEAK_WINDOW <= text.length; index += 1) {
-      if (pieces.has(text.slice(index, index + LEAK_WINDOW))) {
+    const hashes = this.pieceHashes()
+    let hash = 0
+    for (let index = 0; index < text.length; index += 1) {
+      hash = (Math.imul(hash, 31) + text.charCodeAt(index)) | 0
+      if (index >= LEAK_WINDOW) {
+        hash = (hash - Math.imul(text.charCodeAt(index - LEAK_WINDOW), POW)) | 0
+      }
+      const start = index + 1 - LEAK_WINDOW
+      if (start >= 0 && hashes.has(hash) && pieces.has(text.slice(start, index + 1))) {
         return true
       }
     }
     return [...this.labels.keys()].some((form) => form.length < LEAK_WINDOW && text.includes(form))
+  }
+
+  /** The leak pieces' hashes, rebuilt with them when a value is added. */
+  private hashes: Set<number> | undefined
+
+  private pieceHashes() {
+    if (!this.hashes) {
+      this.hashes = new Set([...this.leakPieces()].map(windowHash))
+    }
+    return this.hashes
   }
 
   private leakPieces() {
@@ -652,6 +673,24 @@ function homePrefixes(homes: readonly string[]) {
 
 /** The length of a known value's piece that counts as leaked in the record's last check. */
 export const LEAK_WINDOW = 10
+/** 31 to the power of the window: the weight of the character leaving the rolling hash. */
+const POW = (() => {
+  let value = 1
+  for (let n = 0; n < LEAK_WINDOW; n += 1) {
+    value = Math.imul(value, 31)
+  }
+  return value
+})()
+
+/** A piece's hash, as `leaks` rolls it over a window; a hit is confirmed by the piece itself. */
+function windowHash(piece: string) {
+  let hash = 0
+  for (let index = 0; index < piece.length; index += 1) {
+    hash = (Math.imul(hash, 31) + piece.charCodeAt(index)) | 0
+  }
+  return hash
+}
+
 /** A credential's format prefix, the same for every key of its kind, so not a secret part. */
 const PUBLIC_PREFIX = /^(?:sk-ant-[a-z]+\d*-|sk-(?:proj-)?)/
 

@@ -1,6 +1,7 @@
 import { Client, type PoolClient, type QueryResult, type QueryResultRow } from 'pg'
 import {
   assertRawOutputCapture,
+  jsonStringBytes,
   type RawOutputCaptureDto,
   type SessionStateDto,
 } from '@invimport/contracts'
@@ -48,8 +49,8 @@ const SWEEP_INTERVAL_MS = 60 * 60 * 1000
 export const META_MAX_BYTES = 4 * 1024
 /** The `provider` and `settled_state` columns hold short fixed names; anything longer isn't one. */
 export const STORED_LABEL_MAX_BYTES = 32
-/** The serialized stdout and stderr: their 320 KiB of text, with room for JSON escaping. */
-export const CAPTURE_MAX_BYTES = 768 * 1024
+/** The serialized stdout and stderr: the contract's 1,920 KiB of stored text, quoted and framed. */
+export const CAPTURE_MAX_BYTES = 2 * 1024 * 1024
 
 const STORED_STATES = new Set<SessionStateDto>([
   'finished',
@@ -125,36 +126,6 @@ function serialize(row: RawOutputRow) {
 
 /** `{"stdout":,"stderr":}` around the two strings. */
 const CAPTURE_FRAME_BYTES = utf8.encode('{"stdout":,"stderr":}').byteLength
-
-/** The UTF-8 bytes `JSON.stringify` gives a string, quotes included, counted without building it. */
-export function jsonStringBytes(text: string) {
-  let bytes = 2
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index)
-    if (code === 0x22 || code === 0x5c || code === 0x08 || code === 0x0c) {
-      bytes += 2
-    } else if (code === 0x0a || code === 0x0d || code === 0x09) {
-      bytes += 2
-    } else if (code < 0x20) {
-      bytes += 6
-    } else if (code < 0x80) {
-      bytes += 1
-    } else if (code < 0x800) {
-      bytes += 2
-    } else if (code >= 0xd800 && code <= 0xdbff) {
-      const next = text.charCodeAt(index + 1)
-      const paired = next >= 0xdc00 && next <= 0xdfff
-      bytes += paired ? 4 : 6
-      index += paired ? 1 : 0
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      // A lone low surrogate is written as `\uXXXX`.
-      bytes += 6
-    } else {
-      bytes += 3
-    }
-  }
-  return bytes
-}
 
 class StoreDeadline extends Error {
   constructor() {

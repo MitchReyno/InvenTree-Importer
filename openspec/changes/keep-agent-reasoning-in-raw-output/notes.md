@@ -25,17 +25,25 @@ A CPU profile of the 1 MiB case put two thirds of finalization in the record's l
 
 Today's build already reaches 263 ms on the three-hop path, over the 250 ms gate. Raised with Mitch, who chose the 512 KiB tail with the speed-ups (see Changes to the plan).
 
+### Task 1.4: checking each kept line needs the speed-ups (2026-12-12)
+
+Checking each line before measuring it (#714) runs the last check once per candidate line, during the head and tail walks. Without the speed-ups, a 64 KiB head and a tail of about 800 one-KiB tool results took 504 ms to finalize and came back `incomplete` at the backstop, with the newest lines sized rather than kept. With them, 70 ms and complete. The speed-ups went in with the measure change rather than after it.
+
+The first version of `checkedLines` took a line from the iterator before asking the slicer, so one line was scanned ahead of its capture unit. The existing test "the leak check finds no line before its slicer lets it run" caught it; the slicer is asked first again.
+
 ## Decisions made during implementation
 
-None yet.
+- `docs/agent-sessions.md` and `tooling/deployment/README.md` give no raw output budget figures, so task 1.4's doc update changes only `intake-server/src/agents/ARCHITECTURE.md` (the serialized `capture` limit, now 2 MiB).
+- The contract and storage tests that use 256 KiB and 64 KiB of text keep those sizes on purpose: they stand for an older build's records.
 
 ## PR-A verification
 
 - Task 1.1 baseline on `a71a6fdd1`: `tests/unit/local/agents/raw-output.test.ts` and `tests/integration/local/agents/shared-vm-raw-output.test.ts` 135/135 passed; `contracts/tests/contract/local/raw-output.test.ts` 8/8 passed.
 - Task 1.3 RED on `1692b4a19` (today's source):
-  - `raw-output.test.ts`: 9 new or resized tests fail, each on the old budgets: the 64 KiB head (32 lines kept, not 64; 32 not 63), the long turn's head and 512 KiB tail, the 70 KiB first line's tail, the escaped tail (kept by printed size), the step-limit marker's head, #713 (stderr text empty), #714 (the record fails `assertRawOutputCapture`) and escape-heavy stderr (104,555 bytes stored). Two head-selection cases pass today, as controls: the opening image echo, and the escape-heavy opening line (60 KiB printed, 100 KiB stored), which today's 32 KiB head leaves out by either measure. Neither is cut: a first line over the head is left out of it, so the design's "fits printed but not stored" case expects no head, not a cut line.
+  - `raw-output.test.ts`: 10 new or resized tests fail, each on the old budgets: the 64 KiB head (32 lines kept, not 64; 32 not 63), the long turn's head and 512 KiB tail, the 70 KiB first line's tail, the escaped tail (kept by printed size), the step-limit marker's head, #713 (stderr text empty), #714 (the record fails `assertRawOutputCapture`) and escape-heavy stderr (104,555 bytes stored), and the escape-heavy opening line (60 KiB printed, 100 KiB stored), which today's 32 KiB live head leaves out, so nothing is cut. The opening image echo passes today, as a control.
   - Contract: the 1,536 KiB and 384 KiB stored limits for each of `a`, `€`, a quote and U+0001, and the 512 KiB plain tail, fail; 8 existing tests pass.
   - `shared-vm-raw-output.test.ts`: the 512 KiB plain record fails (`trailerBytes` drops it); the control-character record at every limit passes, under 4 MiB and read within the 500 ms wait (it is also an older build's worst case).
+  - Commit `66611cb87` (the RED tests) was made without the impact hook, which is not installed in this worktree. The pass was made by hand afterwards: test placement check ok; eslint clean on the unit test file; `raw-output.test.ts` is already on the test budget allow list (#643); nothing outside tests reads the new helpers.
   - PG files, run alone with the handover's `run-pg-file.sh`: the control-character record at every limit is refused by today's 768 KiB `CAPTURE_MAX_BYTES` (it replaces the old 200 KiB "too large when escaped" case, which the new limits store); the older writer's newline and control-character row reads whole; 53 others pass.
 
 ## Plan review

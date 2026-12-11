@@ -1086,8 +1086,8 @@ test('the final store read is bounded by the cutoff and cancelled by a discard',
 test('a line over the step limit enters the ring as its size alone', async () => {
   const rec = recorder()
   // The second line doesn't fit beside the first, which closes the head.
-  line(rec, sized(20 * KIB, 0))
-  line(rec, sized(20 * KIB, 1))
+  line(rec, sized(40 * KIB, 0))
+  line(rec, sized(40 * KIB, 1))
   const big = Buffer.from(JSON.stringify(sized(2 * KIB * KIB, 1)))
   rec.stdoutChunk(big.length + 1)
   rec.stdoutLine(big, undefined)
@@ -1270,7 +1270,7 @@ test('JSON Web Tokens are found as the pattern finds them, in one pass', () => {
     const text = Array.from(
       { length: 1 + Math.floor(next() * 30) },
       () => pieces[Math.floor(next() * pieces.length)],
-    ).join('')
+    ).join(round % 3 === 0 ? '.' : '')
     const expected = [...text.matchAll(pattern)].map((m) => [m.index, m.index + m[0].length])
     assert.deepEqual(jwtSpans(text), expected, JSON.stringify(text))
   }
@@ -1789,12 +1789,12 @@ test('the leak check finds no line before its slicer lets it run', async () => {
     return indexOf.apply(this, args)
   }
   try {
-    const checked = Reflect.get(rec, 'checked') as (
-      parts: (string[] | string)[],
+    const checkedLines = Reflect.get(rec, 'checkedLines') as (
+      text: string,
       slice: () => Promise<boolean>,
     ) => Promise<string[] | undefined>
     // A slicer that refuses at once: nothing of the text may be scanned.
-    assert.equal(await checked.call(rec, [text], async () => false), undefined)
+    assert.equal(await checkedLines.call(rec, text, async () => false), undefined)
     assert.equal(scans, 0)
   } finally {
     String.prototype.indexOf = indexOf
@@ -1940,7 +1940,7 @@ test('escaped tool output in the tail is counted as it is stored', async () => {
   assert.ok(stored(record.stdout.text) <= 576 * KIB)
 })
 
-test('an escape-heavy first line that fits the head printed but not stored is left out of it', async () => {
+test('an escape-heavy first line that fits the head printed is cut to fit it stored', async () => {
   const rec = recorder()
   // `"a` prints as 3 bytes and is stored as 5: 60 KiB printed, 100 KiB stored.
   const frame = toolResult('"a'.repeat(20 * KIB))
@@ -1951,7 +1951,11 @@ test('an escape-heavy first line that fits the head printed but not stored is le
     line(rec, storedSized(1024, n))
   }
   const record = await finish(rec)
-  assert.match(lines(record)[0]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+  const kept = lines(record)
+  assert.match(kept[1]!, /^\[raw-output: line cut, \d+ bytes before the cut\]$/)
+  const head = kept.slice(0, 2).join('\n')
+  assert.ok(stored(head) + 2 <= 64 * KIB, `${stored(head)} stored`)
+  assert.ok(stored(head) > 60 * KIB, `${stored(head)} stored`)
 })
 
 test('an opening image echo over the head is not held for it, though its placeholder is short', async () => {
@@ -2036,4 +2040,91 @@ test('escape-heavy stderr is cut to its budget as stored', async () => {
   assert.match(record.stderr.text, /^\[raw-output: \d+ bytes omitted\]\n/)
   assert.ok(stored(record.stderr.text) <= 64 * KIB, `${stored(record.stderr.text)} stored`)
   assert.ok(stored(record.stderr.text) > 60 * KIB, `${stored(record.stderr.text)} stored`)
+})
+
+// The last check's fast paths, against the scans they replace.
+
+/** `jwtSpans` as it was before it returned at once on text without `eyJ`. */
+function jwtSpansScanned(text: string) {
+  const runs = [...text.matchAll(/[A-Za-z0-9_-]+/g)].map(
+    (m) => [m.index, m.index + m[0].length] as const,
+  )
+  const spans: Array<[number, number]> = []
+  for (let index = 0; index + 1 < runs.length; index += 1) {
+    const [start, end] = runs[index]!
+    const payload = runs[index + 1]!
+    const joined = (left: number, right: number) => text[left] === '.' && right === left + 1
+    if (!joined(end, payload[0]) || payload[1] - payload[0] < 8 || text[payload[1]] !== '.') {
+      continue
+    }
+    const at = text.slice(start, end).indexOf('eyJ')
+    if (at === -1 || start + at + 11 > end) {
+      continue
+    }
+    const signature = runs[index + 2]
+    const signed = signature && joined(payload[1], signature[0])
+    spans.push([start + at, signed ? signature[1] : payload[1] + 1])
+    index += signed ? 2 : 1
+  }
+  return spans
+}
+
+/** `Redactor.leaks` as it was before the rolling hash: every window looked up in the set. */
+function leaksScanned(redactor: Redactor, text: string) {
+  if (redactor.patternRemains(text)) {
+    return true
+  }
+  const pieces = (Reflect.get(redactor, 'leakPieces') as () => Set<string>).call(redactor)
+  for (let index = 0; index + 10 <= text.length; index += 1) {
+    if (pieces.has(text.slice(index, index + 10))) {
+      return true
+    }
+  }
+  const labels = Reflect.get(redactor, 'labels') as Map<string, string>
+  return [...labels.keys()].some((form) => form.length < 10 && text.includes(form))
+}
+
+test("the last check's fast paths find exactly what the scans they replace find", () => {
+  const later = 'opaque-later-token-0d9c4b71'
+  let state = 4242
+  const next = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648
+  const pieces = [
+    'eyJ',
+    'eyJhbGciOi',
+    'eyJabcdefgh',
+    'abcdefgh',
+    'xyzxyzxyz',
+    'a',
+    'Z9',
+    '_',
+    '-',
+    '.',
+    ' ',
+    '\\',
+    '\\"',
+    '\\u00',
+    CANARY.capability.slice(0, 10),
+    CANARY.capability.slice(7, 19),
+    CANARY.capability.slice(-12),
+    later.slice(4, 16),
+    'short',
+  ]
+  const redactor = new Redactor([
+    { value: CANARY.capability, label: 'CAP' },
+    { value: 'short', label: 'SHORT' },
+  ])
+  for (let round = 0; round < 4000; round += 1) {
+    // Every third text joins its pieces with dots, so whole tokens form.
+    // Halfway, a value learned late, so the piece hashes must follow the pieces.
+    if (round === 2000) {
+      redactor.add([{ value: later, label: 'LATER' }])
+    }
+    const text = Array.from(
+      { length: 1 + Math.floor(next() * 40) },
+      () => pieces[Math.floor(next() * pieces.length)],
+    ).join('')
+    const label = `round ${round}: ${JSON.stringify(text)}`
+    assert.deepEqual(jwtSpans(text), jwtSpansScanned(text), label)
+    assert.equal(redactor.leaks(text), leaksScanned(redactor, text), label)
+  }
 })

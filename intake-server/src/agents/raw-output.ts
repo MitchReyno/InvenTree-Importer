@@ -1,7 +1,13 @@
 import { performance } from 'node:perf_hooks'
 import { setImmediate as nextTask } from 'node:timers/promises'
 import { strictJson } from '@invimport/contracts/json'
-import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
+import {
+  assertRawOutputCapture,
+  storedPrefixEnd,
+  storedSuffixStart,
+  storedTextBytes,
+  type RawOutputCaptureDto,
+} from '@invimport/contracts'
 import {
   frameText,
   sizeMarker,
@@ -22,17 +28,21 @@ import {
 
 export type { RawOutputProvider } from './raw-output-frames.ts'
 
-/** Every bound the recorder applies, in one place. Sizes are UTF-8 bytes. */
+/**
+ * Every bound the recorder applies, in one place. The head, tail and stderr budgets are stored
+ * bytes, the JSON-escaped UTF-8 the kept text adds to the record; the rest are bytes as captured.
+ */
 export const RAW_OUTPUT_LIMITS = {
-  /** Stdout's first whole lines, markers included. */
-  headBytes: 32 * 1024,
+  /** Stdout's first whole lines, markers included; the live head counts them as captured. */
+  headBytes: 64 * 1024,
   /** Stdout's last whole lines, the gap and closing markers included. */
-  tailBytes: 224 * 1024,
+  tailBytes: 512 * 1024,
   /** Stderr's last bytes, markers included. */
   stderrBytes: 64 * 1024,
   /** Raw line bytes held for the tail until the CLI closes, oldest dropped first. */
   ringBytes: 8 * 1024 * 1024,
-  ringLines: 4096,
+  /** Enough 64-byte lines to fill the tail. */
+  ringLines: 8192,
   /** Text walked at close, newest line first. */
   closeWalkBytes: 8 * 1024 * 1024,
   /** All scanning, parsing, redaction and serialization for one turn. */
@@ -85,7 +95,7 @@ export type RawOutputRoute =
   | { kind: 'text' }
   | {
       kind: 'claude_vm_subscription'
-      /** Reads the store's current token at finalization, giving up after `timeoutMs`. */
+      /** Reads the token version mounted for the turn at finalization, giving up after `timeoutMs`. */
       readStore: (timeoutMs: number, signal?: AbortSignal) => Promise<string | undefined>
     }
   | { kind: 'withheld' }
@@ -223,24 +233,9 @@ function collectStrings(value: unknown, into: string[]) {
   }
 }
 
-/** The last `budget` bytes of `text`, starting on a UTF-8 character boundary. */
-function utf8Tail(text: string, budget: number) {
-  const bytes = Buffer.from(text, 'utf8')
-  let start = Math.max(0, bytes.length - budget)
-  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) {
-    start += 1
-  }
-  return bytes.subarray(start).toString('utf8')
-}
-
-/** The first `budget` bytes of `text`, ending on a UTF-8 character boundary. */
-function utf8Head(text: string, budget: number) {
-  const bytes = Buffer.from(text, 'utf8')
-  let end = Math.min(bytes.length, budget)
-  while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) {
-    end -= 1
-  }
-  return bytes.subarray(0, end).toString('utf8')
+/** The bytes a kept line adds to the stored record, with its separating `\n`. */
+function storedLineBytes(text: string) {
+  return storedTextBytes(text) + 2
 }
 
 /**
@@ -424,10 +419,18 @@ export class RawOutputRecorder implements ChildOutputTap {
     this.pushRing(entry)
   }
 
-  /** A line longer than its part's whole budget, cut on a character boundary with a marker. */
+  /**
+   * A line longer than its part's whole budget, cut on a character boundary with a marker, both
+   * checked; together they store in `budget` bytes.
+   */
   private cutLine(text: string, budget: number) {
-    const marker = `[raw-output: line cut, ${utf8Bytes(text)} bytes before the cut]`
-    return `${utf8Head(text, budget - utf8Bytes(marker) - 2)}\n${marker}`
+    const marker = this.checkedLine(
+      `[raw-output: line cut, ${utf8Bytes(text)} bytes before the cut]`,
+    )
+    const room = budget - storedLineBytes(marker) - 2
+    const start = this.checkedLine(text.slice(0, storedPrefixEnd(text, Math.max(0, room))))
+    // A withheld marker can outgrow the start it replaces; then the marker stands alone.
+    return storedLineBytes(start) + storedLineBytes(marker) <= budget ? [start, marker] : [marker]
   }
 
   private pushRing(entry: StdoutEntry) {
@@ -496,16 +499,24 @@ export class RawOutputRecorder implements ChildOutputTap {
 
     const overBackstop = () => this.now() - started > RAW_OUTPUT_LIMITS.finalizeMs
 
-    const slice = slicer(lost)
+    // Stderr's redaction is a unit of its own, as it reads the whole accepted stream at once. It
+    // comes first, so its share of the work budget is charged before stdout's walk can spend it.
+    await nextCaptureUnit()
+    if (lost()) {
+      return undefined
+    }
+    // A slicer of its own, so stderr's check waits for a unit rather than borrow stdout's.
+    const stderr = await this.stderrText(slicer(lost))
+    if (!stderr) {
+      return undefined
+    }
 
+    const slice = slicer(lost)
     const walk = { walked: 0 }
     const head = await this.buildHead(overBackstop, slice, walk)
     const candidates = head && (await this.tailCandidates(head.overflow, slice))
     const tail = candidates && (await this.buildTail(candidates, overBackstop, slice, walk))
-    // TODO(#714): checked after trimming, so a withholding marker can push a part past its budget.
-    // Head and tail are checked in place, one line per slicer check, without copying either.
-    const checkedStdout = head && tail && (await this.checked([head.lines, tail], slice))
-    if (!checkedStdout || !(await slice())) {
+    if (!head || !tail || !(await slice())) {
       return undefined
     }
     // Joining and measuring the whole text is a unit of its own.
@@ -513,24 +524,12 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (lost()) {
       return undefined
     }
-    const stdoutText = checkedStdout.join('\n')
-    // Stderr's redaction is a unit of its own, as it reads the whole accepted stream at once.
-    await nextCaptureUnit()
-    if (lost()) {
-      return undefined
-    }
-    const stderr = this.stderrText()
-    // A slicer of its own, so stderr's check waits for a unit rather than borrow stdout's.
-    const checkedStderr = await this.checked([stderr.text], slicer(lost))
-    if (!checkedStderr) {
-      return undefined
-    }
+    const stdoutText = [...head.lines, ...tail].join('\n')
     // So is building and checking the whole record.
     await nextCaptureUnit()
     if (lost()) {
       return undefined
     }
-    stderr.text = checkedStderr.join('\n')
     const record: RawOutputCaptureDto = {
       stdout: {
         text: stdoutText,
@@ -580,9 +579,10 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   /**
-   * The Claude VM route's second store read, for a token saved during the turn. A read that
+   * The Claude VM route's second read of the token version mounted for the turn. A read that
    * fails or is abandoned leaves the tokens already known and the patterns, and an incomplete
    * record.
+   * TODO(#720): the mounted version never changes, so a token saved during the turn is not learned.
    */
   private async learnFinalToken(started: number, stop: AbortSignal, cutoff: number) {
     const route = this.options.route
@@ -606,8 +606,8 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   /**
-   * The head's entries walked in order, kept while their text fits the head; a first line longer
-   * than the head is cut. The rest, already walked, are offered to the tail.
+   * The head's entries walked and checked in order, kept while their stored text fits the head;
+   * a first line longer than the head is cut. The rest, already walked, are offered to the tail.
    */
   private async buildHead(overBackstop: () => boolean, slice: Slicer, walk: { walked: number }) {
     const budget = RAW_OUTPUT_LIMITS.headBytes
@@ -618,15 +618,15 @@ export class RawOutputRecorder implements ChildOutputTap {
       if (!(await slice())) {
         return undefined
       }
-      const text = this.closeEntryText(entry, walk.walked, overBackstop)
+      const text = this.checkedLine(this.closeEntryText(entry, walk.walked, overBackstop))
       walk.walked += entry.kind === 'line' ? entry.raw.length : 0
-      const size = utf8Bytes(text) + 1
+      const size = storedLineBytes(text)
       const fits = !overflow.length && keptBytes + size <= budget
       if (fits) {
         lines.push(text)
         keptBytes += size
       } else if (!lines.length && !overflow.length) {
-        lines.push(this.cutLine(text, budget))
+        lines.push(...this.cutLine(text, budget))
         keptBytes = budget
       } else {
         overflow.push({ kind: 'walked', text, bytes: entryBytes(entry) })
@@ -651,12 +651,13 @@ export class RawOutputRecorder implements ChildOutputTap {
         return undefined
       }
       const entry = entries[index]!
-      const text = this.closeEntryText(entry, walk.walked, overBackstop)
+      const text = this.checkedLine(this.closeEntryText(entry, walk.walked, overBackstop))
       walk.walked += entry.kind === 'line' ? entry.raw.length : 0
-      const size = utf8Bytes(text) + 1
+      const size = storedLineBytes(text)
       if (keptBytes + size > budget) {
         if (!kept.length) {
-          kept.push(this.cutLine(text, budget))
+          // Kept newest first, so the cut line's two parts go in reverse.
+          kept.push(...this.cutLine(text, budget).reverse())
           index -= 1
         }
         break
@@ -676,7 +677,9 @@ export class RawOutputRecorder implements ChildOutputTap {
     const ordered: string[] = []
     if (this.stdoutOmittedBytes > 0) {
       ordered.push(
-        `[raw-output: ${this.linesOmitted} lines, ${this.stdoutOmittedBytes} bytes omitted]`,
+        this.checkedLine(
+          `[raw-output: ${this.linesOmitted} lines, ${this.stdoutOmittedBytes} bytes omitted]`,
+        ),
       )
     }
     for (let from = kept.length - 1; from >= 0; from -= 1) {
@@ -686,7 +689,11 @@ export class RawOutputRecorder implements ChildOutputTap {
       ordered.push(kept[from]!)
     }
     if (this.discardedBytes > 0) {
-      ordered.push(`[raw-output: ${this.discardedBytes} bytes read after the failure, not kept]`)
+      ordered.push(
+        this.checkedLine(
+          `[raw-output: ${this.discardedBytes} bytes read after the failure, not kept]`,
+        ),
+      )
     }
     return ordered
   }
@@ -734,37 +741,34 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   /**
-   * Stderr redacted whole, then its tail. Output that ended early has its unresolved suffix,
-   * which could be the start of a secret, replaced by a cut marker first.
+   * The record's last check, whatever path a line took, run before the line is measured: the
+   * line, as written, with its escapes undone, and as the strings and keys it parses to, must
+   * hold no piece of a known value and no credential pattern. A line that does keeps only its
+   * size. Bounded by the record's own size, so it runs outside the work budget.
    */
-  /**
-   * The record's last check, whatever path a line took: each kept line, as written, with its
-   * escapes undone, and as the strings and keys it parses to, must hold no piece of a known
-   * value and no credential pattern. A line that does keeps only its size. Bounded by the
-   * record's own size, so it runs outside the work budget.
-   */
-  private async checked(parts: (string[] | string)[], slice: Slicer) {
+  private checkedLine(line: string) {
+    if (!line || !this.leaksIn(line)) {
+      return line
+    }
+    // The marker is checked too; one that would itself match keeps nothing.
+    const marker = `[raw-output: line withheld, ${utf8Bytes(line)} bytes]`
+    return this.leaksIn(marker) ? '' : marker
+  }
+
+  /** Each line of `text` checked, one per slicer check, so even finding a line waits its unit. */
+  private async checkedLines(text: string, slice: Slicer) {
     const result: string[] = []
-    const lines = lineIterator(parts)
-    // The slicer comes first, so even finding the next line waits for its unit.
+    const lines = lineIterator([text])
     for (;;) {
       if (!(await slice())) {
         return undefined
       }
       const next = lines.next()
       if (next.done) {
-        break
+        return result
       }
-      const line = next.value
-      if (!line || !this.leaksIn(line)) {
-        result.push(line)
-        continue
-      }
-      // The marker is checked too; one that would itself match keeps nothing.
-      const marker = `[raw-output: line withheld, ${utf8Bytes(line)} bytes]`
-      result.push(this.leaksIn(marker) ? '' : marker)
+      result.push(this.checkedLine(next.value))
     }
-    return result
   }
 
   private leaksIn(line: string) {
@@ -777,15 +781,19 @@ export class RawOutputRecorder implements ChildOutputTap {
     return views.some((view) => view === TOO_DEEP || this.redactor.leaks(view))
   }
 
-  private stderrText() {
+  /**
+   * Stderr redacted whole, each line checked, then its newest stored bytes. Output that ended
+   * early has its unresolved suffix, which could be the start of a secret, replaced by a cut
+   * marker first.
+   */
+  private async stderrText(slice: Slicer) {
     // Decoded first, so the cut reads the one form the record keeps.
     const raw = Buffer.concat(this.stderr).toString('utf8')
     const kept = decodedWithStarts(raw)
     if (kept === undefined) {
       this.incomplete = true
-      return { text: tooDeeplyEscaped(raw), omitted: utf8Bytes(raw) }
+      return { text: this.checkedLine(tooDeeplyEscaped(raw)), omitted: utf8Bytes(raw) }
     }
-    // TODO(#713): stdout's walk runs first and can spend this, leaving stderr with no text or marker.
     // Charged once for the suffix scan and once for redaction, before either runs.
     if (!this.budget.charge(Math.min(2 * utf8Bytes(kept.text), STEP_MAX_BYTES))) {
       this.incomplete = true
@@ -802,14 +810,25 @@ export class RawOutputRecorder implements ChildOutputTap {
         written = raw.slice(0, startOf(kept, start))
       }
     }
-    const redacted = this.redactor.redact(written) + cut
-    const total = utf8Bytes(redacted)
-    if (total <= RAW_OUTPUT_LIMITS.stderrBytes) {
-      return { text: redacted, omitted: 0 }
+    const lines = await this.checkedLines(this.redactor.redact(written) + cut, slice)
+    if (!lines) {
+      return undefined
     }
-    const tail = utf8Tail(redacted, RAW_OUTPUT_LIMITS.stderrBytes - STDERR_MARKER_RESERVE_BYTES)
-    const omitted = total - utf8Bytes(tail)
-    return { text: `[raw-output: ${omitted} bytes omitted]\n${tail}`, omitted }
+    const checked = lines.join('\n')
+    if (storedTextBytes(checked) <= RAW_OUTPUT_LIMITS.stderrBytes) {
+      return { text: checked, omitted: 0 }
+    }
+    const room = RAW_OUTPUT_LIMITS.stderrBytes - STDERR_MARKER_RESERVE_BYTES
+    let tail = checked.slice(storedSuffixStart(checked, room))
+    // The tail's first line may be cut short; checked again, it is dropped if it now matches.
+    const firstEnd = tail.indexOf('\n')
+    const first = firstEnd === -1 ? tail : tail.slice(0, firstEnd)
+    if (this.checkedLine(first) !== first) {
+      tail = firstEnd === -1 ? '' : tail.slice(firstEnd + 1)
+    }
+    const omitted = utf8Bytes(checked) - utf8Bytes(tail)
+    const marker = this.checkedLine(`[raw-output: ${omitted} bytes omitted]`)
+    return { text: `${marker}\n${tail}`, omitted }
   }
 }
 

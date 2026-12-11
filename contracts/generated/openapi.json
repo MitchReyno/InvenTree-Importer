@@ -273274,11 +273274,11 @@
                 }
               },
               "stdout": {
-                "maxLength": 262144,
+                "maxLength": 1572864,
                 "type": "string"
               },
               "stderr": {
-                "maxLength": 65536,
+                "maxLength": 393216,
                 "type": "string"
               }
             }

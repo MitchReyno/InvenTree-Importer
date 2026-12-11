@@ -499,6 +499,10 @@ test('a record of control characters at every limit is stored whole', async (t) 
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   const attempt = await session(fixture)
+  // The store keeps only a turn the session has reached.
+  await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+    attempt,
+  ])
   // U+0001 is stored as six bytes: 1,536 KiB of stdout and 384 KiB of stderr, stored.
   const stdout = '\u0001'.repeat(256 * 1024)
   const stderr = '\u0001'.repeat(64 * 1024)

@@ -31,8 +31,8 @@ test('a record with an extra property is refused', () => {
   assert.throws(() => assertRawOutputCapture({ ...capture(), stdout }), /invalid_raw_output/)
 })
 
-test('text limits are counted in UTF-8 bytes, not characters', () => {
-  // Each '€' is one UTF-16 unit but three UTF-8 bytes.
+test('text limits are counted in stored bytes, not characters', () => {
+  // Each '€' is one UTF-16 unit but three bytes stored.
   const wide = '€'.repeat(Math.floor(RAW_OUTPUT_STDOUT_MAX_BYTES / 3) + 1)
   const stdout = { ...capture().stdout, text: wide }
   assert.throws(() => assertRawOutputCapture(capture({ stdout })), /invalid_raw_output/)
