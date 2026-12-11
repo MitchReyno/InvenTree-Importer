@@ -1,0 +1,34 @@
+import { IntakeError } from '#/errors/intake-error.ts'
+import { processLog } from '#/events/log.ts'
+import { LogRedactor } from '#/redaction/log-redaction.ts'
+
+/** A child that logs, then ends the way its first argument names. Used by the log process tests. */
+
+class ChildFailure extends IntakeError {
+  readonly code = 'child_failure'
+}
+
+const log = processLog({ role: 'test-child', level: 'debug', redactor: new LogRedactor() })
+const mode = process.argv[2]
+
+if (mode === 'large' || mode === 'large-nonblocking') {
+  if (mode === 'large-nonblocking') {
+    // Opening the stream makes fd 2 non-blocking, as in any process that also uses it, so a full
+    // pipe refuses writes with EAGAIN instead of blocking.
+    void process.stderr
+  }
+  // About 60 KB of three-byte characters across a message, a stack and a cause.
+  const error = new ChildFailure('é'.repeat(4000), { cause: new Error('€'.repeat(4000)) })
+  error.stack = '✓'.repeat(16000)
+  const count = Number(process.argv[3])
+  for (let index = 0; index < count; index += 1) {
+    log.write('match_scan_failed', { error })
+  }
+  log.write('web_draining')
+} else if (mode === 'exit') {
+  log.write('match_scan_failed', { error: new ChildFailure('before exit') })
+  process.exit(1)
+} else if (mode === 'throw') {
+  log.write('match_scan_failed', { error: new ChildFailure('before throw') })
+  throw new Error('uncaught after logging')
+}

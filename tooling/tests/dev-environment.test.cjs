@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdtemp, writeFile, symlink } = require('node:fs/promises')
+const { mkdtemp, rm, writeFile, symlink } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { execFileSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
@@ -172,6 +172,21 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
   assert.equal(resolved.profile, 'synthetic-session/1')
   assert.equal(resolved.targetSettings.INTAKE_TARGET_PROFILE, 'fake')
   assert.equal(resolved.vm, null)
+})
+
+test("the services' log level loads from the file; an undocumented variable does not", async (t) => {
+  const repository = await mkdtemp(join(tmpdir(), 'intake-dev-env-'))
+  t.after(() => rm(repository, { recursive: true, force: true }))
+  await writeFile(join(repository, '.env'), 'INTAKE_LOG_LEVEL=debug\nUNRELATED_SETTING=never\n')
+  const env = await developmentEnvironment(repository, { PATH: '/bin' }, repository)
+  assert.equal(env.INTAKE_LOG_LEVEL, 'debug')
+  assert.equal(env.UNRELATED_SETTING, undefined)
+})
+
+test('the standalone API child receives the log level', () => {
+  const env = apiEnvironment({ PATH: '/bin', INTAKE_LOG_LEVEL: 'warn', UNRELATED_SETTING: 'x' })
+  assert.equal(env.INTAKE_LOG_LEVEL, 'warn')
+  assert.equal(env.UNRELATED_SETTING, undefined)
 })
 
 test('standalone API child receives runtime settings but no setup/provider or unrelated shell secrets', () => {

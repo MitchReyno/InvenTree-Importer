@@ -1,3 +1,4 @@
+import { failOnWarnings } from '../../../support/logs.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
@@ -16,9 +17,13 @@ import { matchSearch } from '#/processing/match/search.ts'
 import {
   settleInTransaction,
   settlePendingSearches,
+  MatchDeferFailed,
+  type MatchOutcome,
   type MatchSearch,
 } from '#/processing/match/settle.ts'
-import { startMatchSweep } from '#/processing/match/sweep.ts'
+import { matchSweepRuns, startMatchSweep } from '#/processing/match/sweep.ts'
+import { recordingLog, type RecordingLog } from '#/events/log.ts'
+import type { Pool } from 'pg'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
 import { transaction } from '#/db/database.ts'
@@ -468,7 +473,7 @@ test('a committed request still settles after the API restarts, on the deployed 
     fixture.api.pool,
     fixture.config,
     matchSearch(fixture.api.pool, fixture.config, reader),
-    (event) => assert.fail(event),
+    failOnWarnings(),
     50,
   )
   try {
@@ -865,7 +870,7 @@ test('a request the session worker committed settles through the API sweep after
   // The API restarts with the sweep wired as `main.ts` wires it, and settles the request.
   await fixture.stop()
   await fixture.start({
-    matchSweep: { reader: undefined, report: (event) => assert.fail(event) },
+    matchSweep: { reader: undefined, log: failOnWarnings() },
   })
   const deadline = Date.now() + 30_000
   const research = before.find((row) => row.stage === 'research')!
@@ -1942,4 +1947,218 @@ test('a question asked for other identifiers is asked anew, and an answer from i
     answer(asked, 'add_stock_1'),
   )
   assert.equal((stale.value as { code: string }).code, 'stale_question')
+})
+
+/** The pool, with every query and connection refused while `failing()` holds for its SQL. */
+function faultyPool(pool: Pool, failing: (sql: string) => boolean): Pool {
+  return new Proxy(pool, {
+    get(target, property, receiver) {
+      if (property === 'query') {
+        return (text: unknown, ...rest: unknown[]) => {
+          const sql = typeof text === 'string' ? text : ((text as { text?: string }).text ?? '')
+          if (failing(sql)) {
+            return Promise.reject(new Error('database unreachable'))
+          }
+          return (target.query as (...args: unknown[]) => unknown)(text, ...rest)
+        }
+      }
+      if (property === 'connect') {
+        return (...args: unknown[]) =>
+          failing('connect')
+            ? Promise.reject(new Error('database unreachable'))
+            : (target.connect as (...args: unknown[]) => unknown)(...args)
+      }
+      const value = Reflect.get(target, property, receiver) as unknown
+      return typeof value === 'function' ? (value as Function).bind(target) : value
+    },
+  })
+}
+
+const events = (log: RecordingLog) => log.records.map((record) => record.event)
+
+async function dueNow(fixture: Fixture) {
+  await fixture.db.pool.query(
+    'UPDATE processing_match_search SET retry_after=NULL WHERE settlement IS NULL',
+  )
+}
+
+test('the sweep recovers its settle run only once every failed request has left', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const log = recordingLog()
+  const failing = await operatorLots(fixture, MPN)
+  let failBatch: string | undefined = failing.capture.batch.id
+  const search: MatchSearch = async (request) => {
+    if (request.batch_id === failBatch) {
+      throw new Error('search_failed')
+    }
+    return matchSearch(fixture.api.pool, fixture.config, reader)(request)
+  }
+  const { pass } = matchSweepRuns(fixture.api.pool, fixture.config, search, log)
+
+  await pass()
+  assert.deepEqual(events(log), ['match_settle_failed'])
+  assert.equal(log.records[0]!.level, 'warn')
+  // An idle pass: the failed requests wait out their backoff.
+  await pass()
+  // A pass in which another batch's requests settle.
+  await operatorLots(fixture, '1N4148W-7-F')
+  await pass()
+  // The failed requests fail again: still one warning.
+  await dueNow(fixture)
+  await pass()
+  assert.deepEqual(events(log), ['match_settle_failed'])
+
+  failBatch = undefined
+  await dueNow(fixture)
+  await pass()
+  assert.deepEqual(events(log), ['match_settle_failed', 'match_settle_recovered'])
+  assert.equal(log.records[1]!.settled, 2)
+  assert.equal(log.records[1]!.superseded, 0)
+})
+
+test('a failed request another sweep settles between passes clears the settle run', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const log = recordingLog()
+  await operatorLots(fixture, MPN)
+  const { pass } = matchSweepRuns(
+    fixture.api.pool,
+    fixture.config,
+    async () => {
+      throw new Error('search_failed')
+    },
+    log,
+  )
+  await pass()
+  assert.deepEqual(events(log), ['match_settle_failed'])
+  await dueNow(fixture)
+  await settleMatch(fixture, reader)
+  await pass()
+  assert.deepEqual(events(log), ['match_settle_failed', 'match_settle_recovered'])
+  assert.deepEqual([log.records[1]!.settled, log.records[1]!.superseded], [2, 0])
+})
+
+test('a failed request a newer one replaced between passes counts as superseded', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const log = recordingLog()
+  const { capture, a } = await operatorLots(fixture, MPN)
+  const { pass } = matchSweepRuns(
+    fixture.api.pool,
+    fixture.config,
+    async () => {
+      throw new Error('search_failed')
+    },
+    log,
+  )
+  await pass()
+  // A newer check replaces lot A's failed request; another sweep discards it and settles the rest.
+  await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
+  await dueNow(fixture)
+  await settleMatch(fixture, reader)
+  await pass()
+  assert.deepEqual(events(log), ['match_settle_failed', 'match_settle_recovered'])
+  assert.deepEqual([log.records[1]!.settled, log.records[1]!.superseded], [1, 1])
+})
+
+test('a failed drift scan recovers on the next pass that scans an empty queue', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const log = recordingLog()
+  let down = true
+  const pool = faultyPool(fixture.api.pool, () => down)
+  const { pass } = matchSweepRuns(
+    pool,
+    fixture.config,
+    matchSearch(fixture.api.pool, fixture.config, reader),
+    log,
+  )
+  await pass()
+  await pass()
+  assert.deepEqual(events(log), ['match_scan_failed'])
+  assert.equal(
+    (log.records[0]!.error as { cause?: { message?: string } }).cause?.message,
+    'database unreachable',
+  )
+  down = false
+  await pass()
+  assert.deepEqual(events(log), ['match_scan_failed', 'match_scan_recovered'])
+})
+
+test('settlement reports each request as it happens, and a failed backoff keeps the original as its cause', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const failing = await operatorLots(fixture, MPN)
+  await operatorLots(fixture, '1N4148W-7-F')
+  const search: MatchSearch = async (request) => {
+    if (request.batch_id === failing.capture.batch.id) {
+      throw new Error('search_failed')
+    }
+    return matchSearch(fixture.api.pool, fixture.config, reader)(request)
+  }
+  const outcomes: MatchOutcome[] = []
+  await assert.rejects(
+    settlePendingSearches(fixture.api.pool, fixture.config, search, undefined, (outcome) =>
+      outcomes.push(outcome),
+    ),
+    /search_failed/,
+  )
+  assert.deepEqual(outcomes.map((outcome) => outcome.kind).sort(), [
+    'failed',
+    'failed',
+    'settled',
+    'settled',
+  ])
+  for (const outcome of outcomes) {
+    assert.match(outcome.lotId, /^[0-9a-f-]{36}$/)
+    assert.match(outcome.generation, /^\d+$/)
+  }
+
+  // A pass that settles everything still returns its array.
+  await dueNow(fixture)
+  const settled = await settlePendingSearches(
+    fixture.api.pool,
+    fixture.config,
+    matchSearch(fixture.api.pool, fixture.config, reader),
+  )
+  assert.ok(Array.isArray(settled))
+
+  // A failing backoff save: the original failure stays in the cause, and the sweep keeps the key.
+  await fixture.http(`/batches/${failing.capture.batch.id}/match/checks`, {
+    lot_ids: [failing.a.id],
+  })
+  let deferFails = true
+  let searchFails = true
+  const deferDown = faultyPool(
+    fixture.api.pool,
+    (sql) => deferFails && sql.includes('attempts=attempts+1'),
+  )
+  const flaky: MatchSearch = async (request) => {
+    if (searchFails) {
+      throw new Error('search_failed')
+    }
+    return matchSearch(fixture.api.pool, fixture.config, reader)(request)
+  }
+  const error = await settlePendingSearches(deferDown, fixture.config, flaky).then(
+    () => assert.fail('expected a failure'),
+    (caught: unknown) => caught,
+  )
+  assert.ok(error instanceof MatchDeferFailed)
+  const cause = error.cause as AggregateError
+  assert.deepEqual(
+    cause.errors.map((inner: Error) => inner.message),
+    ['search_failed', 'database unreachable'],
+  )
+
+  const log = recordingLog()
+  const { pass } = matchSweepRuns(deferDown, fixture.config, flaky, log)
+  await pass()
+  // The settle failure keeps its key; the failed save is a database failure, in the scan run.
+  assert.deepEqual(events(log), ['match_settle_failed', 'match_scan_failed'])
+  assert.equal((log.records[1]!.error as { type?: string }).type, 'MatchDeferFailed')
+  deferFails = false
+  searchFails = false
+  await pass()
+  assert.deepEqual(events(log), [
+    'match_settle_failed',
+    'match_scan_failed',
+    'match_scan_recovered',
+    'match_settle_recovered',
+  ])
 })

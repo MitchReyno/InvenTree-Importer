@@ -3,6 +3,7 @@ import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventor
 import type { DevConfig } from '#/config.ts'
 import type { ApplyTargetView } from '#/operations/apply-target.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'> & {
   applyTarget?: ApplyTargetView
@@ -16,7 +17,9 @@ const DEADLINE_MS = CONNECTION_PROBE_TIMEOUT_MS
 const VERSION_BODY_MAX_BYTES = 16 * 1024
 const VERSION_PATTERN = /^[ -~]{1,64}$/
 
-class ProbeTimeout extends Error {}
+class ProbeTimeout extends IntakeError {
+  readonly code = 'probe_timeout'
+}
 
 export function observationFreshness(
   observedAt: number | null,
@@ -62,6 +65,7 @@ export async function probeResult(
   })
   try {
     const response = await Promise.race([probe(), timeout])
+    // Only the status and content type are read; a failed cancel cannot change the outcome.
     void response.body?.cancel().catch(() => undefined)
     if (response.status >= 300 && response.status < 400) {
       return { state: 'unavailable', failure_code: 'redirect_refused' }
@@ -103,11 +107,11 @@ async function versionResult(read: () => Promise<Response>) {
   const attempt = (async () => {
     const response = await read()
     if (!response.ok || !response.body) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return null
     }
     if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
-      await response.body.cancel()
+      await response.body.cancel().catch(() => undefined)
       return null
     }
     const bytes = await readBoundedBody(response.body, VERSION_BODY_MAX_BYTES, DEADLINE_MS)

@@ -1,5 +1,6 @@
 import { strictJson } from '@invimport/contracts/json'
 import { decodedFully, type Redactor } from './raw-output-redaction.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export type RawOutputProvider = 'claude' | 'codex'
 
@@ -21,7 +22,9 @@ export interface WorkBudget {
 }
 
 /** Why a frame keeps no text. */
-export class WalkRefused extends Error {}
+export class WalkRefused extends IntakeError {
+  readonly code = 'walk_refused'
+}
 
 const utf8 = new TextEncoder()
 

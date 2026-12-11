@@ -127,6 +127,20 @@ test('children get the supervisor’s resolved state directory and never re-read
   assert.deepEqual(env, { PATH: '/bin', INTAKE_DEV_STATE: '/resolved/state', INTAKE_ENV_FILE: '' })
 })
 
+test("children get the services' log level from the resolved settings, and nothing else", () => {
+  const env = serviceEnvironment(
+    { PATH: '/bin' },
+    { INTAKE_LOG_LEVEL: 'debug', UNRELATED_SETTING: 'x' },
+    () => '/resolved/state',
+  )
+  assert.deepEqual(env, {
+    PATH: '/bin',
+    INTAKE_DEV_STATE: '/resolved/state',
+    INTAKE_ENV_FILE: '',
+    INTAKE_LOG_LEVEL: 'debug',
+  })
+})
+
 test('a local instance reset between up and the supervisor lock is refused', async () => {
   const target = {
     kind: 'local-inventree',

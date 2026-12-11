@@ -1,16 +1,23 @@
 import type { DevConfig } from '#/config.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+
+/** An unexpected failure inside Capture's routes; the original error is its cause. */
+export class CaptureFailed extends IntakeError {
+  readonly code = 'capture_failed'
+}
 
 /**
  * A refusal with a stable public code; routes publish it without a stack or cause. `fields` names
  * the stock fields a `stock_field_changed` refusal is about.
  */
-export class CaptureError extends Error {
+export class CaptureError extends IntakeError {
   constructor(
     public readonly statusCode: number,
     public readonly code: string,
     public readonly fields?: readonly string[],
+    options?: { cause?: unknown },
   ) {
-    super(code)
+    super(code, options)
   }
 }
 

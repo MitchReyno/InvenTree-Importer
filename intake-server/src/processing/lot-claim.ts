@@ -29,6 +29,7 @@ import {
 } from './session-attempts.ts'
 import type { LotGroupStage } from './lot-groups.ts'
 import { endUnclaimedLot, settleFailedGroup } from './lot-work.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** How many (batch, stage) pairs one pass claims for, and groups per pair. */
 const PAIRS_PER_PASS = 500
@@ -401,7 +402,9 @@ async function settleFailedGroups(writerPool: Pool, config: ProcessingConfig) {
 }
 
 /** A lot whose own input is over the retained-input limits, which no group can carry. */
-class UnsealableLot extends Error {
+class UnsealableLot extends IntakeError {
+  readonly code = 'lot_input_unsealable'
+
   constructor(
     readonly jobId: string,
     readonly generation: string,

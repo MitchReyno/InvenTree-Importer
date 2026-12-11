@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { validate } from '@invimport/contracts'
 import { catalogueReader, type ListOperation } from '#/capture/catalogue.ts'
 import { inventoryTransport, type ReadOperation } from '#/inventory/transport.ts'
+import { recordingLog } from '#/events/log.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
 
 const CONTEXT = '6c1f4a2e-9b3d-4e5f-8a7b-0c1d2e3f4a5b'
 
@@ -358,4 +360,21 @@ test('a lookup answered with another company is unavailable; a company no longer
   assert.deepEqual(await other.record('supplier', '42'), { status: 'unavailable' })
   const lapsed = reader(async () => page([]), answer(company(42, 'Lapsed', false)))
   assert.deepEqual(await lapsed.record('supplier', '42'), { status: 'not_found' })
+})
+
+test('a refused catalogue read logs its cause with the target’s status, never the body', async () => {
+  const log = recordingLog()
+  const limited = catalogueReader({
+    list: async () => new Response('{"detail":"slow down please"}', { status: 429 }),
+    read: async () => new Response('{}', { status: 404 }),
+    targetContextId: CONTEXT,
+    log,
+  })
+  await assert.rejects(limited.search('location', 'A'), { code: 'catalogue_unavailable' })
+  const [record] = log.records.filter((entry) => entry.event === 'catalogue_read_failed')
+  assert.equal(record!.refusal_code, 'catalogue_unavailable')
+  const error = record!.error as ErrorRecord
+  assert.equal(error.code, 'catalogue_response_invalid')
+  assert.deepEqual(error.context, { status: 429, body: true })
+  assert.equal(JSON.stringify(record).includes('slow down'), false)
 })

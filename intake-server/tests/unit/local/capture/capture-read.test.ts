@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { captureRead } from '#/capture/read.ts'
+import { recordingLog } from '#/events/log.ts'
 
 test('capture read accepts only exact identity and bounded complete data; no absence from failed reads', async () => {
   const operations: unknown[] = []
@@ -30,4 +31,20 @@ test('capture read accepts only exact identity and bounded complete data; no abs
     }),
     { label: 'Drawer 4' },
   )
+})
+
+test('a refused answer whose body has already failed keeps the upstream status in its log record', async () => {
+  const log = recordingLog()
+  const body = new ReadableStream({
+    start(controller) {
+      controller.error(new Error('connection reset'))
+    },
+  })
+  await assert.rejects(
+    captureRead(async () => new Response(body, { status: 502 }), log)({ model: 'part', pk: '93' }),
+    /inventory_read_unavailable/,
+  )
+  const failed = log.records.filter((record) => record.event === 'inventory_read_failed')
+  assert.equal(failed.length, 1)
+  assert.deepEqual((failed[0]!.error as { context?: unknown }).context, { status: 502 })
 })

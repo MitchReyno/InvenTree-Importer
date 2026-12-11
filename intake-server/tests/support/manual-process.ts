@@ -18,6 +18,7 @@ export async function manualProcess(
   let web: ChildProcess | undefined
   let runner: ChildProcess | undefined
   let webDiagnostic = ''
+  let webStderr = ''
   const baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }
   async function reap(child: ChildProcess | undefined, signal: NodeJS.Signals = 'SIGTERM') {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
@@ -27,8 +28,9 @@ export async function manualProcess(
     child.kill(signal)
     await exited
   }
-  async function startWeb() {
+  async function startWeb(extraEnv: Record<string, string> = {}) {
     webDiagnostic = ''
+    webStderr = ''
     web = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
@@ -45,11 +47,13 @@ export async function manualProcess(
         ...(fixture.runnerConfig.mediaBlobRoot
           ? { INTAKE_BLOB_ROOT: fixture.runnerConfig.mediaBlobRoot }
           : {}),
+        ...extraEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     web.stderr!.on('data', (bytes) => {
       if (webDiagnostic.length < 8192) webDiagnostic += bytes.toString()
+      webStderr += bytes.toString()
     })
     await until(
       'web health',
@@ -106,6 +110,10 @@ export async function manualProcess(
     stopRunner: () => reap(runner),
     get webDiagnostic() {
       return webDiagnostic
+    },
+    /** Everything the web process has written to stderr since it last started. */
+    get webStderr() {
+      return webStderr
     },
     get webChild() {
       return web

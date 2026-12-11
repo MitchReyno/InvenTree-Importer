@@ -24,6 +24,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
+import { recordingLog } from '#/events/log.ts'
+import { processRedactor } from '#/redaction/secrets.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
 import { bootstrap, devConfig } from '#/config.ts'
 import { connectionStatus } from '#/header/connection.ts'
@@ -113,6 +116,7 @@ async function credentialServer(overrides: Overrides = {}) {
     changed: () => {
       changes += 1
     },
+    log: overrides.log,
   })
   // Reading bootstrap boots the server, so it comes after every route is registered.
   const csrf = (
@@ -711,6 +715,108 @@ test('Check and save fences the target, probes the candidate, then saves only an
   assert.equal(server.fences(), 2, 'before the probe and before the write')
   assert.equal(await storedToken(directory), PLANTED)
   assert.ok(!response.body.includes(PLANTED))
+})
+
+test('a candidate token its probe error quotes is redacted from the probe failure record', async (t) => {
+  const candidate = 'candidate-quoted-by-probe-0123456789'
+  const log = recordingLog()
+  const server = await credentialServer({
+    secretsDir: await secretsDir(t),
+    log,
+    probeWith: async (token) => {
+      throw new Error(`connect ECONNREFUSED while checking ${token}`)
+    },
+  })
+
+  const response = await server.replace(candidate)
+
+  assert.equal(response.statusCode, 503)
+  assert.equal((response.json() as { code: string }).code, 'target_unavailable')
+  const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
+  assert.equal(failed.length, 1)
+  assert.equal(failed[0]!.level, 'warn')
+  assert.equal(failed[0]!.refusal_code, 'target_unavailable')
+  const line = log.lines.find((text) => text.includes('credential_probe_failed'))!
+  assert.equal(line.includes(candidate), false)
+  assert.match(line, /connect ECONNREFUSED while checking \[redacted: /)
+})
+
+test('an unusable check answer logs why, by status or shape, and still answers 503', async (t) => {
+  const answers: Array<[string, () => Response, Record<string, unknown>]> = [
+    [
+      'a proxy error',
+      () => new Response('<html>bad gateway</html>', { status: 502 }),
+      { status: 502, json: false, body: true },
+    ],
+    [
+      'labelled JSON but not JSON',
+      () =>
+        new Response('<html>not a list</html>', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      { status: 200 },
+    ],
+    [
+      'JSON of the wrong shape',
+      () =>
+        new Response('{"detail":"not a list"}', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      { status: 200, list: false },
+    ],
+  ]
+  for (const [label, answer, context] of answers) {
+    const log = recordingLog()
+    const server = await credentialServer({
+      secretsDir: await secretsDir(t),
+      log,
+      probeWith: async () => answer(),
+    })
+    const response = await server.replace(PLANTED)
+    assert.equal(response.statusCode, 503, label)
+    const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
+    assert.equal(failed.length, 1, label)
+    assert.deepEqual((failed[0]!.error as ErrorRecord).context, context, label)
+    assert.equal(JSON.stringify(failed[0]).includes('not a list'), false, label)
+    assert.equal(JSON.stringify(failed[0]).includes('<html>'), false, label)
+  }
+})
+
+test('a check answer that is not valid UTF-8 keeps the decoder error as its cause', async (t) => {
+  const log = recordingLog()
+  const server = await credentialServer({
+    secretsDir: await secretsDir(t),
+    log,
+    probeWith: async () =>
+      new Response(new Uint8Array([0x7b, 0xff, 0x7d]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+  })
+  const response = await server.replace(PLANTED)
+  assert.equal(response.statusCode, 503)
+  const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
+  assert.equal(failed.length, 1)
+  const error = failed[0]!.error as ErrorRecord
+  assert.equal(error.message, 'probe_answer_not_json')
+  assert.equal(error.cause?.code, 'ERR_ENCODING_INVALID_ENCODED_DATA')
+})
+
+test('a token loaded from the secrets directory is redacted from any record that quotes it', async (t) => {
+  const directory = await secretsDir(t)
+  const token = 'loaded-from-disk-0123456789abcdef'
+  await saveCredential(directory, token, TARGET)
+  const diagnostic = `reading parts failed with ${token} in use`
+  assert.equal(processRedactor().redact(diagnostic), diagnostic, 'not registered before loading')
+
+  assert.equal((await loadSavedCredential(directory, TARGET))?.token, token)
+
+  assert.equal(
+    processRedactor().redact(diagnostic),
+    'reading parts failed with [redacted: inventory token] in use',
+  )
 })
 
 test('a refused token, an unreachable InvenTree or a rotated context writes nothing', async (t) => {

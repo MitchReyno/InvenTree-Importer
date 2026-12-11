@@ -20,6 +20,7 @@ import { prepareMediaTransaction } from './transaction.ts'
 import { tryLockMediaRevision } from './commands.ts'
 import { versionRemovedSql } from './removal.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** A render that fails this many times settles as failed. */
 export const MAX_RENDER_ATTEMPTS = 3
@@ -575,7 +576,9 @@ const REQUEUE_CANDIDATES = `FROM public.processing_figure_render r
        AND (r.state<>'queued' OR r.attempts>0 OR r.lease_owner IS NOT NULL)`
 
 /** A batch's requeue met a blob lock another transaction holds; it is left for the next sweep. */
-class RequeueDeferred extends Error {
+class RequeueDeferred extends IntakeError {
+  readonly code = 'figure_requeue_deferred'
+
   constructor() {
     super('figure_requeue_deferred')
   }

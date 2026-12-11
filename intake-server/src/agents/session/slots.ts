@@ -21,6 +21,7 @@ import { processingAttempts, processingJobs, processingLanes } from '#/processin
 import { agentBatchPauses, agentSessions, agentSettings, agentSlots } from '#/agents/schema.ts'
 import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export const MAX_SESSION_SLOTS = 8
 
@@ -210,7 +211,9 @@ export async function recordSlotTurn(client: PoolClient, attemptId: string, turn
 export type TurnChild = { kind: 'host' } | { kind: 'vm'; command: string }
 
 /** The turn's attempt was cancelled, superseded or replaced before it started anything. */
-export class TurnAttemptNotRunning extends Error {
+export class TurnAttemptNotRunning extends IntakeError {
+  readonly code = 'turn_attempt_not_running'
+
   constructor() {
     super('turn_attempt_not_running')
   }

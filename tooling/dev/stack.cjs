@@ -103,7 +103,14 @@ function applyRunnerConfigPath(state) {
 
 /** Children share the supervisor's resolved state directory and never re-read an env file. */
 function serviceEnvironment(baseEnv, settings, stateDirectory) {
-  return { ...baseEnv, INTAKE_DEV_STATE: stateDirectory(settings), INTAKE_ENV_FILE: '' }
+  return {
+    ...baseEnv,
+    INTAKE_DEV_STATE: stateDirectory(settings),
+    INTAKE_ENV_FILE: '',
+    ...(settings.INTAKE_LOG_LEVEL === undefined
+      ? {}
+      : { INTAKE_LOG_LEVEL: settings.INTAKE_LOG_LEVEL }),
+  }
 }
 
 /** Under the supervisor lock, the local instance must still be the one the root was chosen for. */
