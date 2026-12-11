@@ -158,8 +158,8 @@ test(
       fixture.config,
       bridge.providerStatus,
     )
-    // Before the fixture's own cleanup, which waits for the worker's connection.
-    await using _worker = { [Symbol.asyncDispose]: () => worker.close() }
+    // Released before the fixture, whose cleanup waits for the worker's connection.
+    own(() => worker.close())
     startRelay(own, bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
     startRelay(own, bin, sockets, port, 'INTAKE_VM_CODEX_SUBSCRIPTION')
 

@@ -9,7 +9,7 @@ Test helpers that the intake server, the media decoder and the frontend share. I
 | `@invimport/test-kit` | `selectedProfile`, `runs`, `seedsFrom`, `fullCorpus`, the pinned `CI_COUNTS` table; `executedTuples`; `sha256Hex`, `deferred` | None; a unit test may import it |
 | `@invimport/test-kit/sequence` | `check`, which runs a fast-check property at the profile's count, and `fc` | None |
 | `@invimport/test-kit/fake-pool` | `fakePool(routes)`: a `pg` pool stand-in that answers known statements and rejects any other | None |
-| `@invimport/test-kit/owned` | `ownedResources(t)`, which releases a test's resources in reverse order; `ownedTask(own, start)`, which owns a task such as a session turn from its start and aborts and joins it on release; and `stoppable(child)` | Stops processes |
+| `@invimport/test-kit/owned` | `ownedResources(t)`, which releases a test's resources in reverse order; `ownedTask(own, start)`, which owns a task such as a session turn from its start and aborts and joins it on release; `settlesWithin(promise, ms)`, a deadline that clears its timer; and `stoppable(child)` | Stops processes |
 | `@invimport/test-kit/io` | `freePort()` and `until(what, read, done)` | Opens sockets and waits on time; the placement check refuses it in `tests/unit/` |
 
 ## Run profiles

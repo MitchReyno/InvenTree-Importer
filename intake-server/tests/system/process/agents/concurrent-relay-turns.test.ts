@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask, settlesWithin, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
@@ -46,19 +46,6 @@ interface GuestOptions {
 /** How long cleanup waits for the relay to exit. */
 const STOP_MS = 30_000
 
-/** Resolves true once `settled` settles, or false after `ms`. */
-async function within(settled: Promise<unknown>, ms: number) {
-  let timer: NodeJS.Timeout | undefined
-  const late = new Promise<false>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms)
-  })
-  try {
-    return await Promise.race([settled.then(() => true as const), late])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 /** A real tool-capable Claude relay whose whole process group is killed and reaped afterwards. */
 function startRelay(own: Own, root: string, port: number, guest: GuestOptions) {
   const child = spawn(
@@ -92,7 +79,7 @@ function startRelay(own: Own, root: string, port: number, guest: GuestOptions) {
     } catch {
       /* Already gone. */
     }
-    if (!(await within(exited, STOP_MS))) {
+    if (!(await settlesWithin(exited, STOP_MS))) {
       throw new Error(`relay_not_reaped:${child.pid}`)
     }
   })

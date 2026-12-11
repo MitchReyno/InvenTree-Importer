@@ -64,8 +64,7 @@ export function stoppable(child: ChildProcess, graceMs = STOP_GRACE_MS) {
       }
     })
   })
-  const exitsWithin = () =>
-    Promise.race([exited.then(() => true), delay(graceMs).then(() => false)])
+  const exitsWithin = () => settlesWithin(exited, graceMs)
 
   return async () => {
     if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) {
@@ -79,6 +78,25 @@ export function stoppable(child: ChildProcess, graceMs = STOP_GRACE_MS) {
     if (!(await exitsWithin())) {
       throw new Error(`child_not_reaped:${child.pid}`)
     }
+  }
+}
+
+/**
+ * Whether `settling` settles, either way, within `ms`. The deadline's timer is cleared once it
+ * does, so a release that finishes early leaves nothing holding the process open.
+ */
+export async function settlesWithin(settling: Promise<unknown>, ms: number) {
+  const deadline = new AbortController()
+  try {
+    return await Promise.race([
+      settling.then(
+        () => true,
+        () => true,
+      ),
+      delay(ms, false, { signal: deadline.signal }),
+    ])
+  } finally {
+    deadline.abort()
   }
 }
 
@@ -102,14 +120,7 @@ export function ownedTask<T>(
   task.catch(() => {})
   own(async () => {
     abort.abort()
-    const joined = await Promise.race([
-      task.then(
-        () => true,
-        () => true,
-      ),
-      delay(joinMs).then(() => false),
-    ])
-    if (!joined) {
+    if (!(await settlesWithin(task, joinMs))) {
       throw new Error('task_not_joined')
     }
   })

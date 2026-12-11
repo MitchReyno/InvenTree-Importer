@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { deferred } from '../../../src/helpers.ts'
-import { ownedResources, ownedTask } from '../../../src/owned.ts'
+import { ownedResources, ownedTask, settlesWithin } from '../../../src/owned.ts'
 
 /** A fixture, and a user of it that is still running when its test ends. */
 function fixtureWithLateUser() {
@@ -89,4 +89,16 @@ test('an owned task that already finished releases at once', async (t) => {
     assert.equal(value, 7)
   })
   assert.equal(aborted, true)
+})
+
+test('a deadline that loses leaves no timer behind', async () => {
+  const before = process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length
+  assert.equal(await settlesWithin(Promise.resolve(), 60_000), true)
+  assert.equal(await settlesWithin(Promise.reject(new Error('settled')), 60_000), true)
+  const after = process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length
+  assert.equal(after, before)
+})
+
+test('a deadline that wins reports the promise unsettled', async () => {
+  assert.equal(await settlesWithin(new Promise(() => {}), 5), false)
 })

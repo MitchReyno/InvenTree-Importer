@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -5294,18 +5294,16 @@ for (const variant of SEQUENCE_VARIANTS) {
   for (let first = SEQUENCE_FIRST; first <= last; first += SEQUENCE_CHUNK) {
     const end = Math.min(first + SEQUENCE_CHUNK - 1, last)
     test(`random sequences of Review events keep the lead within its invariants (${variant.id}, seeds ${first}-${end})`, async () => {
-      try {
-        for (let seed = first; seed <= end; seed += 1) {
-          executed.add(seed, SEQUENCE_STEPS)
-          await runSequence(seed, SEQUENCE_STEPS, variant.mode, variant.labelOnly)
-        }
-      } finally {
-        if (end === last) {
-          executed.report()
-        }
+      for (let seed = first; seed <= end; seed += 1) {
+        executed.add(seed, SEQUENCE_STEPS)
+        await runSequence(seed, SEQUENCE_STEPS, variant.mode, variant.labelOnly)
       }
     })
   }
+  // After the file's tests, so a run filtered to some chunks still reports the seeds it started.
+  after(() => {
+    executed.report()
+  })
 }
 
 // Sequences longer runs found failing, kept as regressions.

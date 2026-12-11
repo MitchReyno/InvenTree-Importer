@@ -8,7 +8,7 @@ import {
   type ProviderSignInFailuresDto,
   type ProviderStatusDto,
 } from '@invimport/contracts'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { type Own, ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { lotSession } from '../../../support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
@@ -344,6 +344,7 @@ async function freeSlots(fixture: Fixture, captures: number) {
 
 /** Queues a session in the next free slot and settles its turn through the real session runner. */
 async function settledSession(
+  own: Own,
   fixture: Fixture,
   slots: Iterator<Slot>,
   root: string,
@@ -360,16 +361,18 @@ async function settledSession(
       settingsRevision: '1',
     },
   })
-  await runSessionTurn(
-    {
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-      toolUrl: 'http://127.0.0.1:1',
-      drivers: { 'shared-vm-agent/1': outcome },
-    },
-    session.attempt,
-    AbortSignal.timeout(30000),
+  await ownedTask(own, (signal) =>
+    runSessionTurn(
+      {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+        toolUrl: 'http://127.0.0.1:1',
+        drivers: { 'shared-vm-agent/1': outcome },
+      },
+      session.attempt,
+      AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    ),
   )
   return session.attempt
 }
@@ -426,13 +429,14 @@ test(
       refused('agent_process_unavailable'),
     ]
     for (const [i, outcome] of notRefusals.entries()) {
-      const attempt = await settledSession(fixture, slots, root, claudeSubscription, outcome)
+      const attempt = await settledSession(own, fixture, slots, root, claudeSubscription, outcome)
       await queuedAt(fixture, attempt, `2026-11-24T00:0${i}:00.000Z`)
       assert.equal((await lines(fixture)).claude, null)
     }
 
     // Claude's refusal of the subscription, on the latest session.
     const claudeRefusal = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -459,6 +463,7 @@ test(
     // An API-key session queued at the same time hides it, as does a newer one that didn't fail.
     // The tying API-key session was refused too, with a 401: only a subscription refusal counts.
     const tie = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -473,13 +478,14 @@ test(
     assert.equal((await lines(fixture)).claude, null)
     await queuedAt(fixture, tie, '2026-11-24T00:09:00.000Z')
     assert.equal((await lines(fixture)).claude?.attempt_id, claudeRefusal)
-    const newer = await settledSession(fixture, slots, root, claudeSubscription, finishes)
+    const newer = await settledSession(own, fixture, slots, root, claudeSubscription, finishes)
     await queuedAt(fixture, newer, '2026-11-24T00:11:00.000Z')
     assert.equal((await lines(fixture)).claude, null)
 
     // Codex: an HTTP 401 counts; a newer refusal of another kind hides it.
     assert.equal((await lines(fixture)).codex, null)
     const codexRefusal = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -492,6 +498,7 @@ test(
     assert.equal((await lines(fixture)).claude, null)
     // Codex's own refusal kind counts without an HTTP status, and shows through the route.
     const unauthorized = await settledSession(
+      own,
       fixture,
       slots,
       root,
@@ -512,6 +519,7 @@ test(
       codex: route.codex.last_sign_in_failure,
     })
     const rateLimited = await settledSession(
+      own,
       fixture,
       slots,
       root,

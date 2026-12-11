@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
-import { ownedResources } from '@invimport/test-kit/owned'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { formedBatch, photoWithNote } from '../../../support/lot-pipeline.ts'
 import { running, withClients, type StageToolResult } from '../../../support/stage-sessions.ts'
 import { fakeRenderer, figureQuestion } from '../../../support/question-figures.ts'
@@ -612,7 +612,7 @@ test('a synthetic /7 Images session publishes an accepted images/1 through propo
   const images = await stageJob(batch, '16 mhz crystal', 'images')
   const deps = { ...batch.deps, toolUrl: server.url }
   // Its quantity question may be asked or, when another covers it, returned instead.
-  const state = await runSessionTurn(deps, images.attemptId, new AbortController().signal)
+  const state = await ownedTask(own, (signal) => runSessionTurn(deps, images.attemptId, signal))
   assert.ok(state === 'waiting_input' || state === 'finished', state)
   const review = await readImagesReview(batch.fixture.api.pool, batch.fixture.config, batch.batchId)
   const mine = review.proposals.filter((item) => item.lot_id === images.lot.id)

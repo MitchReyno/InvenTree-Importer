@@ -1315,3 +1315,40 @@ Four blocking findings and one non-blocking. Three repeat round 1's classes, so 
   - `shared-vm-terminal`, `shared-vm-policy`, `provider-status`, `concurrent-relay-turns`, `step-instructions` and `shared-vm-tools`: 63 passed in all, apart from `shared-vm-tools`' own skips.
   - `provider-status`' docker test, with a local decoder image.
 - **`image-tools`** fails locally at "the Images session published images/1". It fails the same way with the file as it was before round 2, against that 4-day-old image, so the image is the cause, not the change. CI builds its own image for this job.
+
+### PR-D round 3 (2026-12-11, GPT-6.2 Sol, reviewed `0e733b10`)
+
+Four blocking findings. Two are more cases of rules (a) and (c); the fixes now apply each rule to every site it covers.
+
+- **`ownedTask` left its 30 s join timer running after the task won the race.** This held the process open and would fail the fast-tier time gate.
+  - `stoppable` had the same uncleared race. It is pre-existing, moved unchanged.
+  - Both now use one helper, `settlesWithin(promise, ms)`, which clears its timer in `finally`. `concurrent-relay-turns`' own `within()` duplicated it and now uses it too.
+  - The regression counts active `Timeout` resources before and after. Removing the clear fails it.
+- **Rule (a): #425's PG files still started turns directly.** These were `functional/pg/agents/provider-status` (`settledSession`, seven callers, which now take `own`) and `functional/pg/agents/image-tools`. Both now start their turns through `ownedTask`.
+  - The process `provider-status` listener was released by `await using`, which a runner timeout doesn't unwind. It now registers `worker.close()` with `own`, after the fixture, so it is released before the fixture.
+  - `model-catalog`, the other PG file #425 lists, starts no turns.
+- **Rule (c): filtered runs.**
+  - A synthetic-lead run filtered to a middle chunk printed no line. Each variant now reports from a file-level `after()`, so a filtered run prints the seeds it started, and an empty line for variants it skipped.
+  - The groups continuation reported every case even when a skip filter dropped some. It now counts cases inside each subtest and reports in `finally`.
+  - No repo script filters, so this was below the bar, but it was cheap and makes the rule hold.
+  - Search: every `executedTuples` file. The other harnesses add and run each tuple inside the same test, so a filter skips the line along with the run.
+- **Doc drift.** `test-kit/TESTING.md` said the summary script was linted, but no lint command covered it. `lint:tooling` and the eslint CommonJS scope now include `test-kit/scripts`, and the doc names the command.
+
+### PR-D impact check before round 4
+
+- **`settlesWithin`.**
+  - Readers: `ownedTask`, `stoppable` (so every `stoppable` caller: the intake process tests and the moved `owned-resources` regression) and `concurrent-relay-turns`.
+  - It treats a rejection as settled. `stoppable`'s and the relay's exit promises never reject, and `ownedTask` already did this.
+- **`settledSession`'s new `own` parameter.** All seven callers sit in one test, which owns `own`.
+- **The lead's `after()`.** It is registered once per variant at file level. Output order changes (the lines come after all chunks), and the tuple comparison is keyed by harness and variant.
+- **The groups count.** On an unfiltered pass, `started === GROUP_CASES`, so the line is unchanged. A failing case still increments the count, because it increments before running.
+
+### PR-D adversarial pass before round 4
+
+- **`settlesWithin`.**
+  - When the deadline is aborted after the race, its rejection is already handled by the race, so no unhandled rejection.
+  - A zero or negative `ms` loses at once.
+  - A promise that never settles returns false (tested).
+- **`own(() => worker.close())` replacing `await using`.** On a passing test the worker now closes at teardown rather than at the end of the body. Nothing in the body after it depends on the worker being closed.
+- **`after()` in the lead file.** Under `SEQUENCE_SEED` each variant runs one seed and reports it.
+- Nothing new found.

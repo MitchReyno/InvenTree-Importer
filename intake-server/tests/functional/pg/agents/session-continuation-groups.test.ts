@@ -313,18 +313,24 @@ async function checkGroupCase(
 test(`the continuation of each lot of a group session matches its gates (seed ${SEED + 1}, ${GROUP_CASES} cases)`, async (t) => {
   const random = generator(SEED + 1)
   const seen = new Map<string, number>()
-  for (let index = 0; index < GROUP_CASES; index += 1) {
-    const facts = groupCase(random)
-    const label = `seed ${SEED + 1} group case ${index} ${JSON.stringify(facts)}`
-    await t.test(label, async (st) => {
-      const continuation = await checkGroupCase(st, facts, label)
-      seen.set(key(continuation), (seen.get(key(continuation)) ?? 0) + 1)
-    })
+  // Counted inside each case, so a run that skips some cases reports only those it started.
+  let started = 0
+  try {
+    for (let index = 0; index < GROUP_CASES; index += 1) {
+      const facts = groupCase(random)
+      const label = `seed ${SEED + 1} group case ${index} ${JSON.stringify(facts)}`
+      await t.test(label, async (st) => {
+        started += 1
+        const continuation = await checkGroupCase(st, facts, label)
+        seen.set(key(continuation), (seen.get(key(continuation)) ?? 0) + 1)
+      })
+    }
+    process.stdout.write(`group continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
+  } finally {
+    executedTuples('intake/continuation-groups', 'group')
+      .add(SEED + 1, started)
+      .report()
   }
-  process.stdout.write(`group continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
-  executedTuples('intake/continuation-groups', 'group')
-    .add(SEED + 1, GROUP_CASES)
-    .report()
 })
 
 const LIVE = { paused: false, archived: false, edited: [], left: null } as const
