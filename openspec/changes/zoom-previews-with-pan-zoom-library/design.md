@@ -97,6 +97,8 @@ Not observable headless, so checked by hand and listed in the PR:
 
 A non-passive, capture-phase `wheel` listener on the stage sees every wheel event aimed at the stage before the library does. `media/wheel-gesture.ts` tracks the window's gestures from a capture-phase window listener, so it sees every event before any handler can stop it: a moving event starts a new gesture after a 200 ms gap or when `ctrlKey` changes, and a still event (both deltas 0) never starts one. A gesture's origin is where its first moving event was aimed. A gesture that began outside the stage stays the page's when later events reach the stage: the stage listener stops them before the library, and doesn't prevent them.
 
+A ctrl+wheel, Safari pinch, button step, Fit or arrow key while a drag is under way moves nothing, though wheel and key events the picture could use are still kept from the page, and a frame zoom a drag start overtakes is dropped. The library's drag maps the pointer to a position from where it started, at that scale, and it re-anchors only for its own wheel zoom (2297–2304). Our `setTransform` would leave the drag on the old anchor, and the next move would snap the picture back. The bounds it would also need are internal to the library.
+
 At the start of each gesture over the stage, `wheelOwner` in `media/zoom.ts` chooses its owner:
 
 | Event | Owner | What happens |
@@ -121,10 +123,10 @@ The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading
 | Zoom activity | Begins | Ends |
 | --- | --- | --- |
 | Ctrl-wheel gesture | Its first moving event the stage owns | 200 ms after its last moving event, on the stage or off it, sideways ones included |
-| Frame zoom | A wheel or Safari event composing a pending target | The library applying or dropping it (the `setTransform` promise) |
+| Frame zoom | A wheel or Safari event composing a pending target | The library applying or cancelling it (the `setTransform` promise), or the first frame the library has no animation (a drag's release drops one without resolving it) |
 | Safari pinch | `gesturestart` | `gestureend` |
 | Touch pinch | `onPinchStart` | `onPinchStop`, or a touch cancel |
-| A library zoom pair (a double-click or double-tap, its inner reset, Fit's reset) | `onZoomStart` | Its `onZoomStop`, which comes on a timer (O16) |
+| A library zoom pair (a double-click or double-tap, its inner reset, Fit's reset) | `onZoomStart` | One `onZoomStop`, which comes on a timer (O16); stops retire the open pairs oldest first, since an inner reset's stop can come before its double-click's |
 | A button or key step, or Fit | Our `setTransform` or `resetTransform` call | Its promise resolving, or the first frame the library has no animation (a drag's release drops one without resolving it) |
 | The end snap | A settle near an end | The same as a step; the settle is published when it ends |
 | A library zoom with no start we heard | A frame that changes the scale while nothing is under way | The next frame |
@@ -181,7 +183,7 @@ No server, contract or stored state changes. Client state:
 | Library transform | What the stage shows | The library (pan, fling, touch, double-click); our 1 ms and eased `setTransform`, and `resetTransform` | A `contentKey` remount | The browser; `onTransform` | Scale within the range; position within bounds when larger than the stage, centred when smaller |
 | Pending zoom target | Wheel and Safari zoom not yet applied | Each zoom event, composed onto it | Applied on the next frame; discarded by a button, key or Fit; the remount | The frame callback | Events between frames add up; at most one frame scheduled |
 | Submitted zoom target | The last frame's target, which the library applies on a later frame (`handleSetupAnimation`, 123–162) | The frame callback | Its animation's promise (applied, or cancelled by a newer animation or the library's own gesture); a button, key or Fit; the remount | The next zoom event's base | An event never composes from a scale the library is about to replace |
-| Open library zoom pairs | The library's zoom start/stop pairs not yet stopped (Fit's reset, a double-click, its inner reset), oldest first | `onZoomStart` | `onZoomStop`, oldest first; the remount | `onZoomStop` | Each pair is one zoom activity, ended by its own stop |
+| Open library zoom pairs | How many of the library's zoom starts (Fit's reset, a double-click, its inner reset) have no stop yet | `onZoomStart` | Each `onZoomStop` retires the oldest; the remount | `onZoomStop` | Each start is one zoom activity; one stop ends one, not necessarily its own, which the settle doesn't need since it waits for none to be open |
 | Last loaded level | The request level of the last source that loaded for the page and retry | The image's `load` | A new page or retry | The viewer's request; `onError` | An upgrade failure never hides a loaded image |
 | Shown zoom | The latest scale | `onTransform` | The remount; the parent keeps it per mount (`useKeyedState`), so a page or picture shown again starts at Fit | The label; the buttons | Equals the library's scale as of the last frame |
 | Zoom activities | The zoom activities under way (D3) | Each begin in D3 | Each end in D3; the remount and unbind end them all without settling | The settle | The zoom settles only when none is under way, once per quiet spell |

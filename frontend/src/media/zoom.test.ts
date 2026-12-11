@@ -123,6 +123,15 @@ describe('placement', () => {
     expect(startPlacement(STAGE, DOCUMENT, true)).toEqual({ scale: 1, x: 0, y: 0 })
   })
 
+  test('a document shorter than the stage starts centred, where the library keeps it', () => {
+    const stage = { width: 200, height: 460 }
+    expect(startPlacement(stage, { width: 200, height: 356 }, true)).toEqual({
+      scale: 1,
+      x: 0,
+      y: 52,
+    })
+  })
+
   test('the start placement is recognised within half a pixel, and a pan or zoom leaves it', () => {
     const start = startPlacement(STAGE, DOCUMENT, true)
     expect(isStartPlacement({ ...start, y: -0.4 }, start)).toBe(true)

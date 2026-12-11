@@ -4,35 +4,47 @@
  * library's `dist/index.esm.js` or the proof of fit's observations (design O1–O16):
  *
  * - every applied transform notifies `instance.onTransform` subscribers (`applyTransformation`,
- *   3264–3281; 3307–3313), including the named initial placement the `onTransform` prop misses;
+ *   3264–3281; 3307–3313); only the first application of the raw state at initialisation skips
+ *   the `onTransform` prop (3727), which `PanZoomStage` doesn't pass;
  * - it starts at the start placement: centred, or at the top with `initialPositionY: 'top'`
- *   (`centerOnInit`; design O2), which `resetTransform` returns to;
- * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2804–2835;
+ *   (`centerOnInit`; design O2), unclamped (3245–3246);
+ * - the bounds are `clampPosition`'s at the current scale (`limitToBounds`, `centerZoomedOut`, no
+ *   padding, 486); `alignToBounds` animates back inside them when the position is outside
+ *   (`handleAlignToBounds`, 771–795): after a pan's release (821, 847), a pinch stop (2454, before
+ *   its callback) and 100 ms after the last accepted wheel pan (2358–2365);
+ * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2819–2849;
  *   O4), firing `onPanningStart` with the wheel event and never its stop, which waits on the
  *   wheel zoom's `previousWheelEvent` (2177–2182, 2338–2377); a ctrl-wheel, or any wheel during
  *   a drag, isn't panned (`isWheelPanningAllowed`, 2072–2097), and a wheel with no delta is
  *   prevented without a pan start (2828–2835);
  * - `setTransform` animates to its target without clamping it (1418–1431) and returns a promise
- *   that resolves after the final frame (`handleSetupAnimation`, 123–162);
+ *   that resolves after the final frame (`handleSetupAnimation`, 123–162); while disabled it
+ *   resolves at once and changes nothing (1424–1427); frames interpolate scale and position
+ *   linearly (204–207), so an interrupted animation can leave the position outside the bounds;
  * - a new animation cancels the running one, whose promise resolves at once (110–121; O10);
- * - `resetTransform` fires `onZoomStart`, and `onZoomStop` on a timer once its animation time has
- *   passed, even when the animation is cancelled first (`runZoomAnimation`, 1107–1124). It resolves
- *   at once with no events only from the raw initial state, scale 1 at (0, 0) with our props
- *   (`createState`, 1039–1053; 1290–1297), not from the centred start it animates to;
+ * - `resetTransform` animates to the start clamped to the bounds at scale 1 (1286–1292), firing
+ *   `onZoomStart`, and `onZoomStop` on a timer once its animation time has passed, even when the
+ *   animation is cancelled first (`runZoomAnimation`, 1107–1124). It resolves at once with no
+ *   events only from the raw initial state, scale 1 at (0, 0) (`createState`, 1039–1053; 1293–1297);
+ * - a double-click fires `onZoomStart` and `onZoomStop` 200 ms later (2471, 2461), and is ignored
+ *   while that timer runs (2483–2491); it zooms in with a 200 ms animation of its own (2519), or
+ *   toggles back to Fit through `resetTransform`, which adds that reset's pair;
  * - a pan start cancels the running animation, resolving its promise (`onPanningStart`, 2853–2882);
- *   a release more than 5 px from where the pan started drops it without resolving, and a shorter
- *   one leaves it running (`handlePanningEnd`, 807–848; `CLICK_DISTANCE`, 459); a window blur
+ *   a release more than 5 px from where the pan started drops it, keeping its promise to resolve at
+ *   the next cancel, and a shorter one leaves it running (`handlePanningEnd`, 807–848;
+ *   `CLICK_DISTANCE`, 459), each then aligning to the bounds; a window blur
  *   ends the pan with no `onPanningStop` (`handleWindowBlur`, 3110–3118); `isPanning` says
  *   whether a pan is under way;
  * - an accepted wheel pan with a delta cancels the running animation first (2338–2353, 2835);
  * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086), each
  *   stop firing only for a gesture under way (`onPanningStop`'s `isPanning`, 2913–2928); a pinch
- *   that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`), and
+ *   that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`, 2394–2403), and
  *   cancels the running animation (2992–2994);
- * - unmounting cancels the animation and resolves its promise (2608–2611, 2674–2679).
+ * - unmounting cancels the animation and resolves its promise, and clears the double-click's stop
+ *   timer (2608–2611, 2674–2679).
  *
- * A test decides when an animation finishes (`finish`) and drives the library's own gestures
- * (`move`, `fire`).
+ * A test decides when an animation advances (`frame`) or finishes (`finish`), and drives the
+ * library's own gestures (`move`, `fire`, `doubleClick`, `fling`).
  */
 import { act } from '@testing-library/react'
 import {
@@ -49,7 +61,7 @@ import type {
   ReactZoomPanPinchRef,
   ReactZoomPanPinchContentRef,
 } from 'react-zoom-pan-pinch'
-import { startPlacement } from '#/media/zoom'
+import { clampPosition, startPlacement } from '#/media/zoom'
 
 export interface StubTransform {
   scale: number
@@ -71,9 +83,14 @@ type Callback = Exclude<
 >
 
 interface Animation {
+  from: StubTransform
   target: StubTransform
-  resolve: () => void
+  /** Ours from `setTransform` or `resetTransform`; the library's own have none. */
+  resolve: (() => void) | null
 }
+
+const WHEEL_ALIGN_MS = 100
+const DOUBLE_CLICK_MS = 200
 
 export class LibraryStub {
   props: Omit<ReactZoomPanPinchProps, 'ref' | 'children'> = {}
@@ -97,26 +114,104 @@ export class LibraryStub {
   mounted = true
   private subscribers = new Set<(state: StubTransform) => void>()
   private running: Animation | null = null
+  /** A dropped animation's promise, which the next cancel resolves. */
+  private dropped: (() => void) | null = null
+  private wheelAlignTimer: ReturnType<typeof setTimeout> | undefined
+  private doubleClickTimer: ReturnType<typeof setTimeout> | null = null
 
   readonly handle = {
     instance: this.instance(),
-    setTransform: (x: number, y: number, scale: number, duration = 300) =>
-      this.animate('setTransform', { scale, positionX: x, positionY: y }, duration),
-    resetTransform: (duration = 200) => {
-      const { scale, positionX, positionY } = this.state
-      const start = this.start
-      if (scale === 1 && positionX === 0 && positionY === 0) {
+    setTransform: (x: number, y: number, scale: number, duration = 300) => {
+      if (this.props.disabled) {
         return Promise.resolve()
       }
-      this.fire('onZoomStart')
-      setTimeout(() => {
-        if (this.mounted) {
-          this.fire('onZoomStop')
-        }
-      }, duration)
-      return this.animate('resetTransform', { ...start }, duration)
+      return this.animate('setTransform', { scale, positionX: x, positionY: y }, duration)
     },
+    resetTransform: (duration = 200) => this.reset(duration, true),
   } as unknown as ReactZoomPanPinchRef
+
+  private reset(duration: number, ours: boolean): Promise<void> {
+    const { scale, positionX, positionY } = this.state
+    if (scale === 1 && positionX === 0 && positionY === 0) {
+      return Promise.resolve()
+    }
+    this.fire('onZoomStart')
+    setTimeout(() => {
+      if (this.mounted) {
+        this.fire('onZoomStop')
+      }
+    }, duration)
+    const target = this.bounded({ ...this.start, scale: 1 })
+    if (!ours) {
+      this.startOwn(target)
+      return Promise.resolve()
+    }
+    return this.animate('resetTransform', target, duration)
+  }
+
+  /** The stage and content sizes the library bounds against, once both are known. */
+  private sizes() {
+    const stage = this.wrapper?.parentElement
+    if (!stage || !this.content) {
+      return null
+    }
+    return {
+      stage: { width: stage.clientWidth, height: stage.clientHeight },
+      content: this.content,
+    }
+  }
+
+  private bounded(transform: StubTransform): StubTransform {
+    const sizes = this.sizes()
+    if (!sizes) {
+      return transform
+    }
+    const { x, y } = clampPosition(
+      transform.scale,
+      transform.positionX,
+      transform.positionY,
+      sizes.stage,
+      sizes.content,
+    )
+    return { scale: transform.scale, positionX: x, positionY: y }
+  }
+
+  /** Animates back inside the bounds when the position is outside them (`handleAlignToBounds`). */
+  alignToBounds() {
+    const current = { ...this.state }
+    const target = this.bounded(current)
+    if (
+      Math.abs(target.positionX - current.positionX) < 0.5 &&
+      Math.abs(target.positionY - current.positionY) < 0.5
+    ) {
+      return
+    }
+    this.startOwn(target)
+  }
+
+  /** Whether the last double-click's stop timer is still running. */
+  get doubleClicking() {
+    return this.doubleClickTimer !== null
+  }
+
+  /** A double-click: zooms to `target`, or toggles back to Fit with `'fit'` (2458–2531). */
+  doubleClick(target: StubTransform | 'fit') {
+    if (this.doubleClickTimer !== null) {
+      return
+    }
+    this.fire('onZoomStart')
+    this.doubleClickTimer = setTimeout(() => {
+      this.doubleClickTimer = null
+      if (this.mounted) {
+        this.fire('onZoomStop')
+      }
+    }, DOUBLE_CLICK_MS)
+    if (target === 'fit') {
+      void this.reset(DOUBLE_CLICK_MS, false)
+    } else {
+      this.startOwn(target)
+    }
+  }
 
   private subscribe(callback: (state: StubTransform) => void) {
     this.subscribers.add(callback)
@@ -166,26 +261,58 @@ export class LibraryStub {
     this.cancel()
     this.calls.push({ kind, target, duration })
     return new Promise((resolve) => {
-      this.running = { target, resolve }
+      this.running = { from: { ...this.state }, target, resolve }
     })
   }
 
-  /** Cancels the running animation; its promise resolves where it stopped. */
+  private startOwn(target: StubTransform) {
+    this.cancel()
+    this.running = { from: { ...this.state }, target, resolve: null }
+  }
+
+  /** Cancels the running animation; its promise, and a dropped one's, resolve where it stopped. */
   cancel() {
     const running = this.running
+    const dropped = this.dropped
     this.running = null
-    running?.resolve()
+    this.dropped = null
+    running?.resolve?.()
+    dropped?.()
   }
 
   /** Starts an animation of the library's own, such as a fling; `finish` or `drop` ends it. */
   fling(target: StubTransform) {
-    this.cancel()
-    this.running = { target, resolve: () => undefined }
+    this.startOwn(target)
   }
 
-  /** Drops the running animation without settling its promise, as a drag's release does. */
+  /** Drops the running animation, keeping its promise for the next cancel, as a release does. */
   drop() {
+    const running = this.running
     this.running = null
+    if (running?.resolve) {
+      const earlier = this.dropped
+      this.dropped = () => {
+        earlier?.()
+        running.resolve?.()
+      }
+    }
+  }
+
+  /** One frame of the running animation, `progress` of the way from where it started. */
+  frame(progress: number) {
+    const running = this.running
+    if (!running) {
+      return
+    }
+    const { from, target } = running
+
+    const between = (a: number, b: number) => a + (b - a) * progress
+
+    this.move({
+      scale: between(from.scale, target.scale),
+      positionX: between(from.positionX, target.positionX),
+      positionY: between(from.positionY, target.positionY),
+    })
   }
 
   /** Runs the animation to its final frame, as the library's last step does. */
@@ -196,7 +323,7 @@ export class LibraryStub {
     }
     this.running = null
     this.move(running.target)
-    running.resolve()
+    running.resolve?.()
   }
 
   /** A frame of the library's own: a pan, a fling, a pinch or an alignment. */
@@ -244,6 +371,7 @@ export class LibraryStub {
       if (moved > 5) {
         this.drop()
       }
+      this.alignToBounds()
     } else if (name === 'onPinchStart') {
       this.pinching = true
       this.panning = false
@@ -251,12 +379,28 @@ export class LibraryStub {
       this.cancel()
     } else if (name === 'onPinchStop') {
       this.pinching = false
+      this.alignToBounds()
     }
+  }
+
+  /** An accepted wheel pan: the library aligns 100 ms after the last one (2358–2365). */
+  wheelPanned() {
+    clearTimeout(this.wheelAlignTimer)
+    this.wheelAlignTimer = setTimeout(() => {
+      if (this.mounted) {
+        this.alignToBounds()
+      }
+    }, WHEEL_ALIGN_MS)
   }
 
   unmount() {
     this.mounted = false
     this.cancel()
+    clearTimeout(this.wheelAlignTimer)
+    if (this.doubleClickTimer !== null) {
+      clearTimeout(this.doubleClickTimer)
+      this.doubleClickTimer = null
+    }
   }
 
   /** Places the content where the library's `centerOnInit` does, from the stage's size. */
@@ -346,6 +490,7 @@ function bindWrapper(stub: LibraryStub, element: HTMLDivElement) {
     if (event.deltaX !== 0 || event.deltaY !== 0) {
       stub.cancel()
       stub.fire('onPanningStart', event)
+      stub.wheelPanned()
     }
   }
 

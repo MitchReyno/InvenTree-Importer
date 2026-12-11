@@ -366,7 +366,7 @@ export function EvidenceViewer({
                   levels={ZOOM_LEVELS}
                   content={fit && !failed ? { width: fit.width, height: fit.height } : null}
                   contentKey={contentKey}
-                  alignTop={shape === 'document'}
+                  alignTop={fit?.scrolls === true}
                   disabled={!fit || failed}
                   onResize={(stage) => setStageWidth(stage.width)}
                   onZoom={showZoom}

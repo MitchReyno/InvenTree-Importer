@@ -245,6 +245,32 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *The stub's release and pinch start* change what every test that pans during an animation sees (`grep -n "onPanningStop\|onPinchStart" PanZoomStage.test.tsx`). The full file and 300 seeds × 300 steps pass.
   - *The uncapped idle wait.* It is read only by `settleWhenIdle`. Cancelled by any `begin()`, `forgetActivities` and unbind. The library clears `animation` at each animation's end, on cancel and on a drag's release (807–848, 1107–1124).
 
+- **2026-12-11T18:25+11:00, PR-A review round 5 (736d53fc, Codex GPT-6.2-Sol):** two blocking findings and two non-blocking.
+  1. **A ctrl+scroll during a drag left the drag on its old anchor**, so the picture snapped back on the next move. The library re-anchors only for its own wheel zoom (2297–2304), and the bounds it would also need are internal. Decision: while a drag is under way, our transforms (wheel and Safari zoom, steps, Fit, arrow keys) move nothing, and a frame zoom a drag start overtakes is dropped (D2). Holding the button while zooming or pressing keys is rare; the next press works.
+  2. **The stub left an animation running after a still release outside the bounds**, where the library aligns (821).
+  3. *(Non-blocking, fixed)* A `0` pressed before a `+` step's first frame, on a stage whose start is the library's raw (1, 0, 0), left the step running, since `resetTransform` returns early there (1293–1297). Fit now stays put with an instant `setTransform`, which stops the step.
+  4. *(Non-blocking, fixed)* D3's table now gives the frame zoom's idle fallback, and counts the library's zoom pairs, since a stop needn't close its own start.
+- **Not converging: stub fidelity.** Rounds 2–5 each found one more way the stub differed from 4.4.0. Following the rule for a repeating class, a read-only audit compared every branch the controller can reach with the library, rather than waiting for the next round. Its shared cause: the stub had no bounds and no in-between frames. The stub now:
+  - bounds positions as the library does, and steps an animation through frames (`frame`), so a cut-short animation can leave the picture out of bounds;
+  - aligns to the bounds after a release, a pinch stop and the 100 ms wheel-pan timer;
+  - clamps the reset target;
+  - keeps a dropped animation's promise until the next cancel;
+  - resolves `setTransform` at once while disabled;
+  - double-clicks with the library's timer, inner reset pair and own animation.
+
+  The seeded generator uses the stub's double-click and part-way frames, and drags stay in bounds. Every stub citation was checked; the audit corrected four.
+- **Found by the audit and fixed:**
+  - **A document page shorter than the stage started at its top.** The library re-centres it on its first alignment and Fit goes to the centre, so the viewer wrongly said it wasn't at its start. `alignTop` now applies only to a page that scrolls, and `startPlacement` top-aligns only content taller than the stage.
+  - **Keys and buttons during a drag** had the same stale-anchor problem as finding 1, and now follow the same rule.
+- **Recorded, not changed:**
+  - The library's own fling after a release and its resize handling aren't modelled. The controller reads `instance.animation` and `current()` for both, and the fling is driven by the test.
+  - The 300-seed search also passes on 736d53fc's controller, since these defects don't break the settle invariants. Each has a hand-written regression that fails on 736d53fc.
+- **2026-12-11T18:25+11:00, pre-review impact check for round 6:**
+  - *`dragging()`* reads `instance.isPanning`. Callers: `composeZoom`, `flushPending`, `step`, `fit`, `panByKey` and the hand (`grep -n "dragging()" pan-zoom-controller.ts`). A wheel gesture still opens its activity during a drag, so it settles once, at the applied scale. The library clears `isPanning` on release, pinch start and blur.
+  - *`fit` from the raw start* uses `setTransform`, which fires no zoom pair; its activity ends on its promise.
+  - *`startPlacement`* has one production caller, the controller's `atStart` report. EvidenceViewer's `alignTop` now follows `fit.scrolls`. The library reads `initialPositionY` from its current setup whenever it applies the initial layout, including once a hidden viewer is measured (3225–3247, 2771–2788).
+  - *The stub's alignment* can now move the picture after any release, pinch stop or wheel pan. Every stub test file passes: PanZoomStage, EvidenceViewer and QuestionFigures.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

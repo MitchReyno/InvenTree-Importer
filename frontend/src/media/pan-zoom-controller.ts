@@ -314,7 +314,7 @@ export function createPanZoomController(
     const end = pendingActivity
     pending = null
     pendingActivity = null
-    if (!next) {
+    if (!next || dragging()) {
       end?.()
       return
     }
@@ -329,10 +329,19 @@ export function createPanZoomController(
   }
 
   /** Composes a zoom by `factor` around a point onto the pending target. */
+  /**
+   * A drag maps the pointer to a position from where it started, at that scale; the library can't
+   * re-anchor it for a transform of ours, so a zoom or key pan during a drag would snap back on
+   * the next move. Ours wait for the drag to end.
+   */
+  function dragging() {
+    return library()?.instance.isPanning === true
+  }
+
   function composeZoom(scaleOf: (scale: number) => number, point: Point) {
     const { content, range } = options()
     const base = pending ?? submitted ?? current()
-    if (!content || !base) {
+    if (!content || !base || dragging()) {
       return
     }
     pending = boundedTransform(base, scaleOf(base.scale), point, stageSize(), content, range)
@@ -551,7 +560,7 @@ export function createPanZoomController(
     const { content, disabled } = options()
     const transform = current()
     let pan: string | undefined
-    if (library()?.instance.isPanning) {
+    if (dragging()) {
       pan = 'dragging'
     } else if (!disabled && content && transform) {
       const size = stageSize()
@@ -584,7 +593,7 @@ export function createPanZoomController(
   function step(direction: 1 | -1) {
     const { content, levels, range } = options()
     const from = current()
-    if (!content || !from || options().disabled) {
+    if (!content || !from || options().disabled || dragging()) {
       return
     }
     discardPending()
@@ -605,13 +614,21 @@ export function createPanZoomController(
 
   function fit() {
     const ref = library()
-    if (!ref || options().disabled) {
+    if (!ref || options().disabled || dragging()) {
       return
     }
     discardPending()
     // The reset may also fire the library's zoom pair; the zoom settles once both have ended.
     const end = begin()
-    void own(ref.resetTransform(STEP_MS)).then(end)
+    const { state, animation } = ref.instance
+    const atRawStart = state.scale === 1 && state.positionX === 0 && state.positionY === 0
+    // From the library's raw start the reset does nothing (1293–1297), not even stop a step under
+    // way; staying put with a transform of our own stops it.
+    const reset =
+      atRawStart && animation != null
+        ? ref.setTransform(0, 0, 1, INSTANT_MS)
+        : ref.resetTransform(STEP_MS)
+    void own(reset).then(end)
   }
 
   function key(event: KeyboardEvent): boolean {
@@ -648,6 +665,9 @@ export function createPanZoomController(
     const from = current()
     if (disabled || !content || !from || !canMove(from, stageSize(), content, direction)) {
       return false
+    }
+    if (dragging()) {
+      return true
     }
     discardPending()
     void apply(panStep(from, direction, stageSize(), content), PAN_MS)

@@ -864,6 +864,16 @@ test('a document starts at its top, and Fit is offered whenever it has left ther
   }
 })
 
+test('a document page shorter than the stage starts centred, not at its top', () => {
+  const restore = stubLayout(1200, { width: 200, height: 460 })
+  try {
+    render(<EvidenceViewer batchId="b" evidence={[photoPage(900, 1600)]} />)
+    expect(latestLibrary().props.initialPositionY).toBeUndefined()
+  } finally {
+    restore()
+  }
+})
+
 test('the image is never dragged as an image', () => {
   const restore = stubLayout(1200, { width: 900, height: 460 })
   try {

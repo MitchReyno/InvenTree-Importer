@@ -105,10 +105,13 @@ export function clampPosition(scale: number, x: number, y: number, stage: Size, 
   }
 }
 
-/** Where a picture starts and where Fit returns it: centred, or at the top of a document. */
+/**
+ * Where a picture starts and where Fit returns it: centred, or at the top of a document taller
+ * than the stage. The library re-centres a shorter one on its first alignment (1286–1292).
+ */
 export function startPlacement(stage: Size, content: Size, alignTop: boolean): Transform {
   const centred = clampPosition(1, 0, 0, stage, content)
-  return { scale: 1, x: centred.x, y: alignTop ? 0 : centred.y }
+  return { scale: 1, x: centred.x, y: alignTop && content.height > stage.height ? 0 : centred.y }
 }
 
 export function isStartPlacement(transform: Transform, start: Transform): boolean {

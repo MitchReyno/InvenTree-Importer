@@ -2,7 +2,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { libraries, latestLibrary, type LibraryStub, type StubCall } from '#/test/pan-zoom-library'
-import { boundedTransform, panStep, startPlacement, stepZoom, type Transform } from '#/media/zoom'
+import {
+  boundedTransform,
+  clampPosition,
+  panStep,
+  startPlacement,
+  stepZoom,
+  type Transform,
+} from '#/media/zoom'
 import type { Size } from '#/media/photo-frame'
 import { PanZoomStage, type PanZoomHandle } from './PanZoomStage'
 
@@ -529,6 +536,22 @@ describe('settling (design D3)', async () => {
     expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
   })
 
+  test('Fit pressed before a step’s first frame, at the library’s raw start, stops the step', async () => {
+    const { handle, onSettle } = setup()
+    const rawStart = { scale: 1, positionX: 0, positionY: 0 }
+    act(() => {
+      latestLibrary().start = rawStart
+      latestLibrary().align(rawStart)
+    })
+    act(() => handle.current?.step(1))
+    act(() => handle.current?.fit())
+    expect(latestLibrary().animating).toBe(true)
+    await finish()
+    await nextFrame()
+    expect(latestLibrary().state.scale).toBe(1)
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
   test('a double-click inside Fit’s zoom pair settles where the double-click ends', async () => {
     const { handle, onSettle } = setup()
     place({ scale: 2, x: -250, y: -175 })
@@ -658,18 +681,52 @@ describe('settling (design D3)', async () => {
     expect(onSettle).toHaveBeenCalledExactlyOnceWith(1.003)
   })
 
-  test('a step whose animation a drag’s release drops still settles', async () => {
+  test('a step whose animation the library drops without resolving still settles', async () => {
     const { handle, onSettle } = setup()
     place({ scale: 2, x: -250, y: -175 })
-    act(() => latestLibrary().fire('onPanningStart'))
-    place({ scale: 2, x: -230, y: -175 })
     act(() => handle.current?.step(1))
-    // Released 20 px from where it started: the library drops the animation without settling it.
-    act(() => latestLibrary().fire('onPanningStop'))
-    expect(latestLibrary().animating).toBe(false)
+    // A drag's release drops the animation it overtook, and resolves it only on the next cancel.
+    act(() => latestLibrary().drop())
     await nextFrame()
     await nextFrame()
     expect(onSettle).toHaveBeenCalledExactlyOnceWith(2)
+  })
+
+  test('a ctrl+scroll during a drag zooms nothing, so the drag keeps its anchor', async () => {
+    const { onSettle } = setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => latestLibrary().fire('onPanningStart'))
+    const event = wheel(picture(), { deltaY: -100, ctrlKey: true, gap: 1000 })
+    expect(event.defaultPrevented).toBe(true)
+    await nextFrame()
+    await wait(GAP + 50)
+    expect(latestLibrary().calls).toEqual([])
+    expect(onSettle.mock.calls.every(([zoom]) => zoom === 2)).toBe(true)
+  })
+
+  test('keys and buttons move nothing during a drag, whose anchor a transform of ours would break', () => {
+    const { handle } = setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => latestLibrary().fire('onPanningStart'))
+    act(() => handle.current?.step(1))
+    act(() => handle.current?.fit())
+    // Kept from the page, since the picture could move that way.
+    expect(fireEvent.keyDown(stage(), { key: 'ArrowLeft' })).toBe(false)
+    expect(latestLibrary().calls).toEqual([])
+  })
+
+  test('a drag that starts before a ctrl+scroll’s frame drops that frame’s zoom', async () => {
+    const { onSettle } = setup()
+    place({ scale: 2, x: -250, y: -175 })
+    wheel(picture(), { deltaY: -100, ctrlKey: true, gap: 1000 })
+    act(() => latestLibrary().fire('onPanningStart'))
+    await nextFrame()
+    expect(latestLibrary().calls).toEqual([])
+    act(() => latestLibrary().fire('onPanningStop'))
+    await wait(GAP + 50)
+    await nextFrame()
+    expect(onSettle).toHaveBeenLastCalledWith(2)
+    expect(onSettle.mock.calls.every(([zoom]) => zoom === 2)).toBe(true)
   })
 
   test('a pinch that ends during a long fling settles once the fling has ended', async () => {
@@ -686,20 +743,6 @@ describe('settling (design D3)', async () => {
     await finish()
     await nextFrame()
     expect(onSettle).toHaveBeenCalledExactlyOnceWith(2)
-  })
-
-  test('a still press released during a step leaves the step to finish and settle', async () => {
-    const { handle, onSettle } = setup()
-    place({ scale: 2, x: -250, y: -175 })
-    act(() => latestLibrary().fire('onPanningStart'))
-    act(() => handle.current?.step(1))
-    act(() => latestLibrary().fire('onPanningStop'))
-    expect(latestLibrary().animating).toBe(true)
-    await nextFrame()
-    expect(onSettle).not.toHaveBeenCalled()
-    await finish()
-    await nextFrame()
-    expect(onSettle).toHaveBeenCalledExactlyOnceWith(2.5)
   })
 
   test('a run of one-pixel ctrl+wheel movements zooms from Fit', async () => {
@@ -961,7 +1004,6 @@ describe('seeded random sequences', () => {
       })
       const log: string[] = []
       let pinching = false
-      let doubleClicking = false
       let panning = false
       let safariOpen = false
       let key = 0
@@ -991,10 +1033,6 @@ describe('seeded random sequences', () => {
         if (pinching) {
           pinching = false
           act(() => latestLibrary().fire('onPinchStop'))
-        }
-        if (doubleClicking) {
-          doubleClicking = false
-          act(() => latestLibrary().fire('onZoomStop'))
         }
         if (panning) {
           panning = false
@@ -1073,13 +1111,22 @@ describe('seeded random sequences', () => {
         },
         () => {
           log.push('double-click')
-          // The library ignores a double-click while the last one's stop timer runs (2483–2491).
-          if (doubleClicking) {
-            return
-          }
-          doubleClicking = true
-          act(() => latestLibrary().fire('onZoomStart'))
-          libraryZoomTo(latestLibrary().state.scale > 1.5 ? 1 : 2)
+          const library = latestLibrary()
+          const from = transformOf(library)
+          const target =
+            from.scale > 1.5
+              ? 'fit'
+              : asStub(
+                  boundedTransform(
+                    from,
+                    2,
+                    { x: nextInt(500), y: nextInt(400) },
+                    STAGE,
+                    LANDSCAPE,
+                    RANGE,
+                  ),
+                )
+          act(() => library.doubleClick(target))
         },
         async () => {
           log.push('window blur')
@@ -1091,17 +1138,9 @@ describe('seeded random sequences', () => {
           await nextFrame()
         },
         () => {
-          log.push('double-click frame')
-          if (doubleClicking) {
-            libraryZoomTo(1 + nextInt(2001) / 1000)
-          }
-        },
-        () => {
-          log.push('double-click end')
-          if (doubleClicking) {
-            doubleClicking = false
-            act(() => latestLibrary().fire('onZoomStop'))
-          }
+          const progress = (1 + nextInt(9)) / 10
+          log.push(`animation frame ${progress}`)
+          act(() => latestLibrary().frame(progress))
         },
         () => {
           log.push('drag')
@@ -1110,7 +1149,15 @@ describe('seeded random sequences', () => {
             act(() => latestLibrary().fire('onPanningStart'))
           }
           const from = transformOf(latestLibrary())
-          place({ ...from, x: from.x - nextInt(40), y: from.y - nextInt(40) })
+          // A drag stays inside the bounds: no padding with `centerZoomedOut`.
+          const to = clampPosition(
+            from.scale,
+            from.x - nextInt(40),
+            from.y - nextInt(40),
+            STAGE,
+            LANDSCAPE,
+          )
+          place({ ...from, ...to })
         },
         () => {
           log.push('drag end')
@@ -1149,7 +1196,6 @@ describe('seeded random sequences', () => {
           log.push('new content')
           key += 1
           pinching = false
-          doubleClicking = false
           panning = false
           safariOpen = false
           rerenderWith({ contentKey: `content-${key}` })
@@ -1166,7 +1212,7 @@ describe('seeded random sequences', () => {
           const settles = onSettle.mock.calls.length
           await steps[nextInt(steps.length)]()
           // The rule behind every settle: never while an input it can see is still under way.
-          if (pinching || doubleClicking || safariOpen) {
+          if (pinching || latestLibrary().doubleClicking || safariOpen) {
             expect(onSettle.mock.calls.length).toBe(settles)
           }
           const scale = latestLibrary().state.scale
