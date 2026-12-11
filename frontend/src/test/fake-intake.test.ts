@@ -711,6 +711,28 @@ test('without a database, a write meets the guards before its body is read, then
   expect(problemsOf(intake)).toMatch(/invalid request: POST \/api\/v1\/batches invalid_json/)
 })
 
+test('a write whose media type has no server parser is refused before its handler', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  let handled = 0
+  intake.on('POST /api/v1/connection-status/check', () => {
+    handled += 1
+    return raw({}, 200)
+  })
+
+  const send = (headers: Record<string, string>, body?: string) =>
+    intake.fetch(`${origin}/api/v1/connection-status/check`, {
+      method: 'POST',
+      headers: { 'x-intake-csrf': csrf, [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL), ...headers },
+      body,
+    })
+
+  await send({})
+  expect(handled).toBe(1)
+  await send({ 'content-type': 'application/x-www-form-urlencoded' }, 'a=1').catch(() => undefined)
+  expect(handled).toBe(1)
+  expect(problemsOf(intake)).toMatch(/application\/x-www-form-urlencoded has no parser \(415\)/)
+})
+
 test('a read with a JSON content type and no body is not parsed, as the server reads none', async () => {
   const intake = fakeIntake()
   const health = await intake.fetch(`${origin}/api/v1/health`, {

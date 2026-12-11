@@ -423,6 +423,20 @@ test('processingJob builds an unclaimed row with no attempt, and refuses one giv
   )
 })
 
+test('every builder given a Capture read applies the Capture rules to it', () => {
+  const capture = twoLots()
+  const badTime = { ...capture, updated_at: 'yesterday' }
+  const processing = processingSnapshot(capture)
+  const later = nextCapture(capture, { events: 1 })
+  assert.throws(
+    () => nextProcessing(processing, { events: 1, capture: { ...later, updated_at: 'yesterday' } }),
+    /CaptureSnapshot refuses the built value: \/updated_at yesterday is not an ISO time/,
+  )
+  assert.doesNotThrow(() => nextProcessing(processing, { events: 1, capture: later }))
+  assert.throws(() => processingSnapshot(badTime), /\/updated_at yesterday is not an ISO time/)
+  assert.throws(() => batchRecords(badTime), /\/updated_at yesterday is not an ISO time/)
+})
+
 test('processingSnapshot refuses a previous read passed as overrides, as it sets those fields', () => {
   const capture = captureSnapshot()
   const previous = processingSnapshot(capture)
@@ -758,7 +772,11 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
 
   const processing = processingSnapshot(lots, { jobs: [processingJob()] })
   // Right batch and cursor, but a revision older than the read it follows.
-  const rewound = { ...nextCapture(lots, { events: 1 }), revision: '1' }
+  const rewound = {
+    ...nextCapture(lots, { events: 1 }),
+    revision: String(BigInt(lots.revision) - 1n),
+  }
+  assert.notEqual(rewound.revision, '1')
   assert.throws(
     () => nextProcessing(processing, { events: 1, capture: rewound }),
     /processing_step_capture/,

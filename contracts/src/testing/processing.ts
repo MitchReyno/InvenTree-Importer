@@ -1,6 +1,7 @@
 import type { CaptureSnapshotDto } from '../capture.ts'
 import type { ProcessingJobDto, ProcessingSnapshotDto } from '../processing.ts'
 import { ProcessingJob } from '../processing.ts'
+import { checkedCapture } from './capture.ts'
 import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
@@ -52,7 +53,7 @@ export function processingSnapshot(
   overrides: Partial<Omit<ProcessingSnapshotDto, 'cursor' | 'capture_revision' | 'batch_id'>> = {},
 ): ProcessingSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
-  checked('CaptureSnapshot', capture)
+  checkedCapture(capture)
   checkedArgument('ProcessingSnapshot', overrides)
   // The read's batch, revision and cursor are always Capture's, so an override may not set them.
   const owned = PROCESSING_OWNED.find((field) => Object.hasOwn(overrides, field))
@@ -200,6 +201,9 @@ export function nextProcessing(
   // Every value the caller supplies is checked before anything is derived from it.
   checked('ProcessingSnapshot', before)
   checkedPart('ProcessingStep', ProcessingStepInput, step)
+  if (step.capture) {
+    checkedCapture(step.capture)
+  }
   const jobs = step.jobs ?? {}
   checkEvents(step.events, Object.keys(jobs).length > 0)
   const known = new Set(before.jobs.map((job) => job.id))

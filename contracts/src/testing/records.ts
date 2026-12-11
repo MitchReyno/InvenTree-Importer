@@ -5,6 +5,7 @@ import { BatchMatch } from '../match.ts'
 import { FillSource, type BatchRecordsDto } from '../records.ts'
 import { projectRecords, type RecordsInput } from '../records-projection.ts'
 import { Id, PositivePk } from '../scalars.ts'
+import { checkedCapture } from './capture.ts'
 import { checked, checkedArgument, checkedPart } from './checked.ts'
 
 const LotGroup = Type.Object({ lot: Id, ids: Type.Array(Id) })
@@ -48,7 +49,7 @@ export function batchRecords(
   input: Partial<Omit<RecordsInput, 'capture'>> = {},
 ): BatchRecordsDto {
   // Every value the caller supplies is checked before anything is derived from it.
-  checked('CaptureSnapshot', capture)
+  checkedCapture(capture)
   // `lotGroups` is a `Map`, which is not JSON data; it is checked on its own below.
   checkedArgument('RecordsOptions', input)
   checkedPart(

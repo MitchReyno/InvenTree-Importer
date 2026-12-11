@@ -2529,3 +2529,32 @@ Two rounds in a row found gaps of the same class: an input path not covered by t
 
 - **`checkedArgument`.** It is read by every builder and by `checkedPart` for object schemas.
 - **`processingJob`.** It is read by the tests and the frontend fixtures. Its claimed-state output is unchanged.
+
+### PR-E round 34 (2026-12-12, GPT-6.2 Sol, reviewed `83830d01c`)
+
+Two blocking findings, both fixed. Round 33's fixes were confirmed.
+
+- **#1, unsupported media types.** The fake handled a form-encoded POST to a route with no body schema, where the server answers 415. Fastify (`handle-request.js`) refuses a media type with no parser on body methods, and also a body with no media type. The server's parsers are its JSON parser and Fastify's default `text/plain`; `application/octet-stream` exists only in the media upload scope, whose routes the fake refuses to serve.
+  - The fake now refuses those requests before the handler.
+  - With no database, this check still runs after the guards, in the same place as the JSON refusal.
+- **#2, partly checked Capture reads.** `nextProcessing` accepted a Capture read with a malformed `updated_at`.
+  - The cause was shared: `processingSnapshot`, `batchRecords` and `nextProcessing`'s `step.capture` checked their Capture read against the contract only, while the Capture steps ran `checkedCapture`.
+  - The rule now lives in one helper: every Capture read a builder takes goes through `checkedCapture`, now exported internally from `capture.ts`, not from the package index.
+  - The sibling search was `grep -rn "checked('CaptureSnapshot'" contracts/src/testing`. It found three input sites, all changed, and one result check inside `nextCapture`, which ends in `checkedCapture` anyway.
+  - One existing test's rewinding read was itself impossible, at revision 1 with subjects. It now rewinds to a valid earlier revision.
+
+Removing each fix, one at a time across the three Capture input sites and the 415 rule, made a test fail.
+
+This is the third round in a row with an input path missing a shared rule. The new test calls every builder that takes a Capture read with one malformed read, so a builder that skips `checkedCapture` fails it.
+
+### PR-E adversarial pass before round 35
+
+- **Frontend fixtures passing hand-built Capture reads to `processingSnapshot` or `batchRecords`.** The full frontend suite was run.
+- **A POST with `text/plain` and no schema.** It is accepted, as on the server.
+- **A bodiless POST with no media type.** It is accepted.
+- **A JSON POST.** It is unchanged.
+
+### PR-E impact check before round 35
+
+- **`checkedCapture`.** It is read by the Capture steps, `processingSnapshot`, `batchRecords` and `nextProcessing`.
+- **The fake's request refusal.** Its readers are all the users of the fake, covered by the full frontend suite.

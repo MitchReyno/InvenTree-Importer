@@ -98,7 +98,7 @@ export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDt
  * `checked`, refusing subjects at the creation revision, and refusing two lots with one contribution key, which the database refuses for one
  * source (`capture_lots`' unique key in `intake-server/migrations/0002_capture.sql`).
  */
-function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
+export function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   // The contract first, so a malformed field is named before the rules below read it.
   checked('CaptureSnapshot', value)
   refuseRepeatedRows(value)

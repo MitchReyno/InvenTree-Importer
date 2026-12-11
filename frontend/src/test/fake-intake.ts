@@ -154,6 +154,12 @@ function recorded(error: unknown): object {
   return marked
 }
 
+/**
+ * The media types the server parses on every route: its own JSON parser and Fastify's default
+ * `text/plain`. Only the media upload scope adds `application/octet-stream`, and the fake does not
+ * serve those routes.
+ */
+const PARSED_MEDIA = new Set(['application/json', 'text/plain'])
 /** The methods Fastify parses a body for; GET, HEAD and TRACE are never parsed. */
 const BODY_METHODS = new Set(['DELETE', 'OPTIONS', 'PATCH', 'PUT', 'POST', 'QUERY'])
 /** The server's JSON body limit in bytes (`bodyLimit` in `installContracts`). */
@@ -494,12 +500,19 @@ export function fakeIntake(
 
     const operation = template ? clientOperation(method, template) : undefined
     const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    // The server parses a JSON body on any method Fastify reads bodies for, refusing with 400
-    // before any handler (`installContracts`); online it then checks the route's request schema.
-    // With no database its guards run first and only bodiless setup routes exist, so a parsed
-    // body that passes meets the 404.
-    const parseRefused =
-      BODY_METHODS.has(method) && media === 'application/json' ? sent.refused : undefined
+    // On a method Fastify reads bodies for, a media type with no parser, or a body with no
+    // media type, is refused with 415, and a JSON body the server's parser refuses with 400, before
+    // any handler (`installContracts`, Fastify's `handle-request.js`). Online the route's request
+    // schema is then checked. With no database the guards run first and only bodiless setup routes
+    // exist, so a parsed body that passes meets the 404.
+    const unparsed = media === undefined ? request.body !== undefined : !PARSED_MEDIA.has(media)
+    const parseRefused = !BODY_METHODS.has(method)
+      ? undefined
+      : media === 'application/json'
+        ? sent.refused
+        : unparsed
+          ? `content-type ${media ?? 'absent'} has no parser (415)`
+          : undefined
     const schemaRefused = !operation?.requestSchema
       ? undefined
       : request.body === undefined && media === undefined
