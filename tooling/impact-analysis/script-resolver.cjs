@@ -44,7 +44,8 @@ function namespaceReExports(text) {
 function scriptSpecifiers(text) {
   const info = compiler().preProcessFile(text, true, true)
   const specifiers = info.importedFiles.map((file) => file.fileName)
-  if (/\bexport\s*\*\s*as\b/.test(text)) {
+  // A cheap prefilter; the syntax tree decides, so comments and `type` between the words are fine.
+  if (/\bexport\b/.test(text) && /\*\s*as\b/.test(text)) {
     specifiers.push(...namespaceReExports(text))
   }
   for (const pattern of EXTRA_SPECIFIERS) {

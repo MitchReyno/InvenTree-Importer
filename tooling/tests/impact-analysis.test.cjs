@@ -223,6 +223,20 @@ test('removed exports include inline type exports and whole-module re-exports', 
   const symbols = changedSymbols('index.ts', before, after, hunks)
   assert.deepEqual(symbols.removedExports, ['ViewLayout'])
   assert.deepEqual(symbols.removedReExports, ['./Picker'])
+  const typeOnly = changedSymbols(
+    'index.ts',
+    "export * from './x'\n",
+    "export type * from './x'\n",
+    null,
+  )
+  assert.deepEqual(typeOnly.removedReExports, ['./x'], 'a wildcard that became type-only')
+  const stillType = changedSymbols(
+    'index.ts',
+    "export type * from './x'\n",
+    "export type * from './x'\n",
+    null,
+  )
+  assert.deepEqual(stillType.removedReExports, [])
 })
 
 test('changed symbols name the enclosing declarations and removed exports', () => {
@@ -495,6 +509,8 @@ test('script imports resolve as the compiler does, ignoring comments and strings
     'web/src/shared.ts': 'export const shared = 1\n',
     'web/src/multi.ts': "import {\n  shared,\n} from '~/shared'\n\nexport const multi = shared\n",
     'web/src/barrel.ts': "export * as everything from './shared'\n",
+    'web/src/typed-barrel.ts': "export type * as types from './shared'\n",
+    'web/src/noted-barrel.ts': "export /* all */ * as noted from './shared'\n",
     'web/src/load.mts':
       "import { createRequire } from 'node:module'\nconst shared = createRequire(import.meta.url)('./shared.ts')\n",
     'web/src/quoted.ts':
@@ -503,7 +519,7 @@ test('script imports resolve as the compiler does, ignoring comments and strings
   const importers = impact(['importers', 'web/src/shared.ts'])
   assert.match(
     importers,
-    /Direct \(3\):\n {2}web\/src\/barrel\.ts\n {2}web\/src\/load\.mts\n {2}web\/src\/multi\.ts\n/,
+    /Direct \(5\):\n {2}web\/src\/barrel\.ts\n {2}web\/src\/load\.mts\n {2}web\/src\/multi\.ts\n {2}web\/src\/noted-barrel\.ts\n {2}web\/src\/typed-barrel\.ts\n/,
   )
   assert.doesNotMatch(importers, /quoted/)
 })

@@ -76,6 +76,9 @@ function exportDeclarationSurface(ts, statement, surface) {
   const source = statement.moduleSpecifier?.text
   if (!statement.exportClause) {
     surface.stars.add(source)
+    if (!statement.isTypeOnly) {
+      surface.runtimeStars.add(source)
+    }
     return
   }
   if (ts.isNamespaceExport(statement.exportClause)) {
@@ -135,13 +138,20 @@ function commonJsSurface(ts, statement, surface) {
 }
 
 /**
- * `{ names, runtime, aliases, stars }`: importable names, those that exist at run time (not
- * type-only), local name to exported names, and the specifiers of `export * from` statements.
+ * `{ names, runtime, aliases, stars, runtimeStars }`: importable names, those that exist at run
+ * time (not type-only), local name to exported names, the specifiers of `export * from`
+ * statements, and those of them that are not `export type *`.
  */
 function scriptSurface(path, text) {
   const ts = compiler()
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false)
-  const surface = { names: new Set(), runtime: new Set(), aliases: new Map(), stars: new Set() }
+  const surface = {
+    names: new Set(),
+    runtime: new Set(),
+    aliases: new Map(),
+    stars: new Set(),
+    runtimeStars: new Set(),
+  }
   for (const statement of file.statements) {
     if (ts.isExportDeclaration(statement)) {
       exportDeclarationSurface(ts, statement, surface)

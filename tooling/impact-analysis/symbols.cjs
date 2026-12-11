@@ -96,10 +96,25 @@ function pythonSurface(text) {
       names.add(name)
     }
   }
-  return { names, runtime: names, aliases: new Map(), stars: new Set() }
+  return { names, runtime: names, aliases: new Map(), stars: new Set(), runtimeStars: new Set() }
 }
 
-const EMPTY_SURFACE = { names: new Set(), runtime: new Set(), aliases: new Map(), stars: new Set() }
+const EMPTY_SURFACE = {
+  names: new Set(),
+  runtime: new Set(),
+  aliases: new Map(),
+  stars: new Set(),
+  runtimeStars: new Set(),
+}
+
+/** `export *` sources gone from the module, and runtime ones that became `export type *`. */
+function removedReExports(before, after) {
+  const gone = [...before.stars].filter((source) => !after.stars.has(source))
+  const nowTypeOnly = [...before.runtimeStars].filter(
+    (source) => after.stars.has(source) && !after.runtimeStars.has(source),
+  )
+  return [...gone, ...nowTypeOnly].sort()
+}
 
 /** Exports gone from the module, and runtime exports that became type-only, which JavaScript loses. */
 function removedExports(before, after) {
@@ -192,7 +207,7 @@ function changedSymbols(path, oldText, newText, hunks) {
     reachable: [...reachable].sort(),
     removedExports: removedExports(before, after),
     addedExports: [...after.names].filter((name) => !before.names.has(name)).sort(),
-    removedReExports: [...before.stars].filter((source) => !after.stars.has(source)).sort(),
+    removedReExports: removedReExports(before, after),
   }
 }
 
