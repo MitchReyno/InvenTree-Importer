@@ -78,6 +78,44 @@ None yet.
 
     The specs will describe the library's behaviour rather than exact thresholds. The round 2 findings are reassessed against the trimmed design, not patched one at a time.
 
+- **2026-12-11T15:58+11:00, proof of fit (task 1) and the trimmed plan.**
+  - **Method:**
+    - a throwaway page on a local scratch branch: a bare `TransformWrapper` sized as design D1 says, with a capture-phase wheel listener in front and a log of the library's callbacks;
+    - Playwright scripts outside the repository, sending trusted wheel, mouse, keyboard and CDP touch input in headless Chrome, and wheel, mouse and keyboard input in Playwright's WebKit;
+    - images served from the fixtures folder. The Vite config has `publicDir: false`, so a first run's images were HTML fallbacks. Only the image-swap check depended on them, and it was rerun.
+  - **Results:** design's O1–O16. The ones that changed the plan:
+    - the library's ctrl-wheel zoom is too coarse (O5);
+    - its keyboard consumes arrows at Fit (O12);
+    - an instant `setTransform` loses to a running animation, but a 1 ms one cancels it (O9, O10);
+    - `releaseAtBounds` hands a Fit touch to the page (O13);
+    - the browser swaps a sharper image without a blank frame (O15);
+    - after a drag released outside the stage, the click lands on a common ancestor (O8).
+  - **Trim:** dropped from the design:
+    - the touch, double-click and double-tap, and click-suppression adapters;
+    - the window holder for panning;
+    - `useLoadedSource`.
+
+    The keys stay ours, a departure from the trim Mitch chose, because O12 shows the library's keys would break the dialog's picture navigation.
+  - **Round 2 findings, reassessed against the trimmed design:**
+    - **1 (target against pointer):** an event now belongs to the element it targets (O6). Only ctrl-wheel has a window holder.
+    - **2 (non-cancelable):** such events are `native`; a pinch right after a page scroll is a manual check.
+    - **3 (touch lifecycle):** touch is the library's; its pan start and stop came in pairs (O13).
+    - **4 (promises):** zoom sequence numbers; 1 ms transforms cancel animations; an interrupted zoom settles where it stopped (O10, O11).
+    - **5 (click suppressor):** removed (O8).
+    - **6 (Safari):** kept small, with the real order a manual check.
+    - **7 (keys and Fit):** the dialog's rules are stated per case; Fit returns to the starting placement.
+    - **8 (citations):** replaced by observations.
+    - **9 (document scenario):** given explicit positions.
+    - **10 (first responsive image):** no preloader (O15).
+    - **11 (proof of fit):** done, with the image swap checked.
+- **2026-12-11T15:58+11:00, pre-review checks for plan round 3.**
+  - **Impact check:** searched the change for `useLoadedSource`, `preload`, `adapter`, `double-tap`, `click suppress`, `5 px`, `holder`, `releaseAtBounds`, `keyboard` and `D8`/`D9`/`D10`. Proposal, design, tasks and specs now agree with D1–D7: no preloader, the library's touch, double-click and click suppression, a holder only for ctrl-wheel, and our keys.
+  - **Adversarial pass:**
+    - **Wheel pan during a mouse drag:** the library rejects it (`isWheelPanningAllowed`), so D2's `pan` owner prevents the default itself and the page doesn't scroll.
+    - **Settling across the library's double-click and our step:** sequence numbers order them. `onZoomStop` is timer-based (O16), so a superseded double-click doesn't settle.
+    - **Whole photo changing the content size:** the library re-aligns on resize, without a remount.
+    - **Dialog arrows above Fit with no room:** D5 says nothing happens, matching today's dialog.
+
 ## Open items
 
 - Pen input follows the library's mouse handling; manual check only (design risks).

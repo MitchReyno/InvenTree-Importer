@@ -9,7 +9,7 @@
 
 ### Requirement: Zoomable previews zoom with a pinch, ctrl+scroll or a double-click
 
-The evidence viewer and the question picture dialog SHALL zoom with a trackpad pinch, ctrl+scroll, a touch pinch or a double-click over their stage (the area the picture is shown in, including any margin around it, but not controls laid over it), within each preview's existing zoom range. Each zoom SHALL keep the point under the pointer or pinch in place where the picture allows. A pinch or ctrl+scroll SHALL follow the gesture in proportion to its movement, alike for a trackpad and a notched mouse wheel, and a double-click or double-tap SHALL ease to its new size rather than jump. Switching the dialog between the picture and Whole photo SHALL keep the zoom. A pinch or ctrl+scroll that starts over the stage SHALL zoom the picture and never the browser page, even straight after a page scroll. A plain scroll SHALL NOT zoom.
+The evidence viewer and the question picture dialog SHALL zoom with a trackpad pinch, ctrl+scroll, a touch pinch or a double-click over their stage (the area the picture is shown in, including any margin around it, but not controls laid over it), within each preview's existing zoom range. Each zoom SHALL keep the point under the pointer or pinch in place where the picture allows. A pinch or ctrl+scroll SHALL follow the gesture in proportion to its movement, alike for a trackpad and a notched mouse wheel, so one wheel notch never jumps across the range. A double-click or double-tap SHALL ease between Fit and 200 % rather than jump. Switching the dialog between the picture and Whole photo SHALL keep the zoom. A pinch or ctrl+scroll that starts over the stage SHALL zoom the picture and never the browser page, even straight after a page scroll. A plain scroll SHALL NOT zoom.
 
 #### Scenario: Zoom in on a marking
 
@@ -33,7 +33,7 @@ The evidence viewer and the question picture dialog SHALL zoom with a trackpad p
 
 - **GIVEN** the evidence viewer at Fit on a landscape photo
 - **WHEN** the operator double-clicks a point on the photo, and then double-clicks again
-- **THEN** the photo eases to 200 % around that point, and the second double-click eases it back to Fit. A double-tap on a touch screen does the same, but a swipe followed by a single tap does not zoom.
+- **THEN** the photo eases to 200 % around that point, and the second double-click eases it back to Fit. A double-tap on a touch screen does the same.
 
 #### Scenario: Touch pinch
 
@@ -51,11 +51,11 @@ The evidence viewer and the question picture dialog SHALL zoom with a trackpad p
 
 - **GIVEN** the evidence viewer at Fit
 - **WHEN** the operator double-clicks the photo, or presses +
-- **THEN** the photo passes through intermediate sizes and reaches its new zoom within 300 ms, rather than changing size in a single frame. A slow trackpad pinch changes the size a little with each movement rather than in fixed steps.
+- **THEN** the photo passes through intermediate sizes and reaches its new zoom within 300 ms, rather than changing size in a single frame. A slow trackpad pinch changes the size a little with each movement, and one notch of a mouse wheel with ctrl held changes it by a fraction of the range, not all of it.
 
 ### Requirement: A wheel gesture keeps one owner
 
-Each wheel gesture SHALL have one owner, chosen at its start. A pinch or ctrl+scroll gesture that starts over a preview's stage SHALL belong to the preview. A plain gesture, vertical or sideways, that starts over the stage SHALL pan the picture if it can move that way, and otherwise SHALL scroll the page. A plain gesture that pans SHALL stop at the picture's edge without running on into the page, even if the pointer leaves the stage. A plain gesture that started elsewhere SHALL keep scrolling as it began.
+Each wheel gesture SHALL have one owner, chosen at its start. A pinch or ctrl+scroll gesture that starts over a preview's stage SHALL belong to the preview. A plain gesture, vertical or sideways, that starts over the stage SHALL pan the picture if it can move that way, and otherwise SHALL scroll the page. A plain gesture that pans SHALL stop at the picture's edge without running on into the page while the pointer stays over the stage; once the pointer leaves the stage, its events are the page's. A pinch or ctrl+scroll gesture that the preview owns SHALL NOT zoom the browser page even if the pointer drifts off the stage. A plain gesture that started elsewhere SHALL keep scrolling as it began.
 
 #### Scenario: Wheel at Fit scrolls the page
 
@@ -65,9 +65,9 @@ Each wheel gesture SHALL have one owner, chosen at its start. A pinch or ctrl+sc
 
 #### Scenario: Reading a tall document with the wheel
 
-- **GIVEN** a 1240 × 3200 slip page at Fit, which is taller than the stage, showing its top
-- **WHEN** the operator turns the wheel backward in one gesture, then forward in a second gesture
-- **THEN** the first gesture moves the page up inside the stage to show its lower part, and the second moves it back to its top. A third, backward gesture started once its lower edge shows scrolls the browser page instead, and so does a forward gesture started at its top.
+- **GIVEN** a 1240 × 3200 slip page at Fit in a stage 460 px high, showing its top
+- **WHEN** the operator turns the wheel backward three notches in one gesture
+- **THEN** the slip page moves up inside the stage by those notches, and the browser page doesn't scroll. When the slip page has been moved to show its lower edge, a new backward gesture scrolls the browser page instead; when it shows its top, so does a new forward gesture.
 
 #### Scenario: Zooming out does not run on into the page
 
@@ -95,7 +95,7 @@ Each wheel gesture SHALL have one owner, chosen at its start. A pinch or ctrl+sc
 
 ### Requirement: Zoomable previews pan by dragging
 
-Dragging a zoomable preview's picture with the mouse, or with one finger on a touch screen, SHALL pan it whenever it is larger than its stage, with a grabbing hand while a mouse drags. A released drag SHALL carry on with momentum and ease to a stop within the picture's edges. Only the primary mouse button SHALL pan. A drag SHALL NOT start the browser's own image drag or select text, and after a drag of more than 5 px the click it ends with SHALL NOT reach anything, inside or outside the stage. A press released within 5 px of where it started SHALL act as an ordinary press. A touch drag that the picture cannot follow in either direction of its movement, as at Fit, SHALL scroll the page.
+Dragging a zoomable preview's picture with the mouse, or with one finger on a touch screen, SHALL pan it whenever it is larger than its stage, with a grabbing hand while a mouse drags. A released drag SHALL carry on with momentum and ease to a stop within the picture's edges. Only the primary mouse button SHALL pan. A drag SHALL NOT start the browser's own image drag or select text, and the click it ends with SHALL NOT press a control, inside or outside the stage. A press without a drag SHALL focus the stage. A one-finger touch drag that the picture cannot follow, as at Fit, SHALL scroll the page.
 
 #### Scenario: Drag to pan
 
@@ -118,8 +118,8 @@ Dragging a zoomable preview's picture with the mouse, or with one finger on a to
 #### Scenario: A still press focuses the picture
 
 - **GIVEN** the question picture dialog at 200 %
-- **WHEN** the operator presses and releases on the picture without moving, then presses the right arrow key
-- **THEN** nothing pans on the press, the picture takes focus, and the arrow key pans the picture rather than showing the next one.
+- **WHEN** the operator clicks the picture without dragging, then presses the right arrow key
+- **THEN** the picture takes focus, and the arrow key pans the picture rather than showing the next one.
 
 #### Scenario: Releasing a drag over a control
 
@@ -141,7 +141,7 @@ Dragging a zoomable preview's picture with the mouse, or with one finger on a to
 
 ### Requirement: Zoom buttons step from any zoom
 
-A zoomable preview's − and + buttons SHALL step to the next fixed level from any zoom, Fit SHALL return to the fitted size, and a zoom within half a percentage point of either end SHALL settle on that end. Each button SHALL ease the picture to its new zoom around the stage's centre. On a focused stage, the arrow keys SHALL move the picture when it can move that way, and otherwise SHALL do what they would without it; + and − SHALL step and 0 SHALL fit, by the same levels.
+A zoomable preview's − and + buttons SHALL step to the next fixed level from any zoom, Fit SHALL return to the fitted size, and a zoom within half a percentage point of either end SHALL settle on that end. The − and + buttons SHALL ease the picture to its new zoom around the stage's centre, and Fit SHALL ease it back to where it started: centred, or at the top of a document. On a focused stage, the arrow keys SHALL move the picture when it can move that way. Otherwise the viewer's arrow keys SHALL do what they would without it, the dialog's SHALL change picture at Fit, and above Fit they SHALL do nothing. + and − SHALL step and 0 SHALL fit, by the same levels.
 
 #### Scenario: Buttons after a wheel zoom
 
@@ -151,9 +151,9 @@ A zoomable preview's − and + buttons SHALL step to the next fixed level from a
 
 #### Scenario: Arrow keys after a wheel zoom
 
-- **GIVEN** the question picture dialog zoomed to 172 % by ctrl+scroll, with the picture focused
+- **GIVEN** the question picture dialog on its second picture, a landscape one, zoomed to 172 % by ctrl+scroll over its centre, with the picture focused
 - **WHEN** the operator presses the left arrow key
-- **THEN** the picture pans left. After Fit, the left arrow key shows the previous picture.
+- **THEN** the picture moves to show more of its left side, and stays on the second picture. After the operator presses Fit, the left arrow key shows the first picture.
 
 #### Scenario: Arrow keys in the viewer
 

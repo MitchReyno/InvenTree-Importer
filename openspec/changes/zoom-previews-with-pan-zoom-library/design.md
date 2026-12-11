@@ -6,30 +6,53 @@
   - the evidence viewer (`components/operator/EvidenceViewer.tsx`) sizes its image to `fit × zoom` inside an `overflow: auto` scroller;
   - the question picture dialog (`components/processing/QuestionFigureDialog.tsx`) sizes its canvas by `--zoom` inside an `overflow: auto` stage.
 - **Shared code:**
-  - `media/usePanZoom.ts` binds the wheel, the Safari pinch (with ctrl-wheel twin suppression, lines 343–396) and the drag;
-  - `media/wheel-gesture.ts` tracks the window's one wheel gesture with a passive bubble listener;
+  - `media/usePanZoom.ts` binds the wheel, the Safari pinch (with ctrl-wheel twin suppression) and the drag;
+  - `media/wheel-gesture.ts` tracks the window's one wheel gesture;
   - `media/zoom.ts` holds the pure rules;
+  - `media/useSettledZoom.ts` settles the zoom after 500 ms of quiet;
   - `components/ui/pan-cursor.ts` turns `data-pan` into a hand.
-- **Today's Whole photo** toggles the content without changing the zoom (`QuestionFigureDialog.tsx`, `setWhole`). The browser check on #621 recorded "Whole photo keeps 200 %".
-- **The library:** `react-zoom-pan-pinch` 4.4.0 renders a wrapper and a content element, and moves the content with a CSS transform. The facts this design relies on come from the published `dist/index.esm.js`:
+- **Today's Whole photo** toggles the content without changing the zoom (`setWhole`).
+- **The library:** `react-zoom-pan-pinch` 4.4.0 renders a wrapper and a content element, and moves the content with a CSS transform.
+- **How this design was reached.** Two plan reviews found that a design built from a reading of the library's source kept missing cases where our code meets the library. Mitch chose to prototype first, then trim. A throwaway page (a `TransformWrapper` with a capture-phase listener in front) was driven with trusted input in headless Chrome and Playwright's WebKit. This design is built on what it observed, below. The scripts and results are outside the repository; the results are in `notes.md` and go on the PR.
 
-| Area | What the library does | Where |
-| --- | --- | --- |
-| Wheel | Zoom (`isWheelAllowed`) rejects `deltaY === 0`. Trackpad panning (`isWheelPanningAllowed`) rejects `ctrlKey`, an active drag, and any event the wheel zoom would take. Both handlers call `preventDefault` before checking whether anything changes. With `wheel.disabled`, every plain wheel goes to panning. Shift turns a vertical delta sideways, and the pan delta is normalised by `deltaMode`. | 2046–2097, 2109–2125, 2804–2835 |
-| Wheel zoom | `smooth` multiplies the step by the raw `abs(deltaY)`, without normalising `deltaMode`, and applies the scale per event rather than animating it. | 2267–2296 |
-| Scale | A zoom may overshoot `minScale`/`maxScale` by `zoomAnimation.size` (0.4 by default) and bounce back. `setTransform` doesn't clamp the target it is given. | 405–414, 1010, 1418–1431, 2162–2293 |
-| Wrapper size | The wrapper defaults to `fit-content` in both dimensions, and bounds are measured from it. `initialPositionX`/`initialPositionY` apply after centring and again on reset. | 3756 |
-| Mouse | Panning starts on `mousedown`, follows the pointer from its first move, and uses window `mousemove`/`mouseup`. Middle- and right-button panning are options. A click is suppressed after a move beyond 5 px only when it lands inside the wrapper. | 970–983, 2650–2668, 2860–2977 |
-| Touch | It listens for `touchstart`, `touchmove` and `touchend` on the wrapper, but not `touchcancel`. `releaseAtBounds` judges only the first move's dominant direction. Double-tap is timed between `touchstart`s, whatever happened between them. | 2690–2705, 2940–3087 |
-| Keyboard (opt-in) | Arrows, `+`, `−` and `0`, with additive 0.25 zoom steps, on the wrapper and its descendants. It consumes arrows even when there's no room to move. | 1808–1851 |
-| Double-click | `step: 1` takes scale 1 to 2, and `toggle` resets from above it. | 1087–1102, 2483–2520 |
-| Size changes | A size observer re-aligns the content when the wrapper or content resizes (`handleSizeChange`). | 2030–2044 |
-| Safari | No `gesturestart`/`gesturechange` handling. | No match in the file |
-| Teardown | Window listeners and animations are cleaned up on unmount. | 2658–2705 |
+### Observed in the prototype
 
-- **Complexity:** moderate.
-  - **The library owns:** rendering, panning, drag momentum, touch pan and pinch, and animation.
-  - **Thin adapters own:** every input where the app needs an exact contract that the library doesn't give.
+Each row was run in Chrome and, unless marked, in WebKit, with the stage 500 × 400 and the page scrolled to 400 px.
+
+| # | Check | Observed | Design consequence |
+| --- | --- | --- | --- |
+| O1 | Mount under React 19 StrictMode | No console errors in either browser | Usable as is |
+| O2 | Wrapper sized `100%` of the stage | Wrapper 500 × 400 for every shape. A 300 × 400 portrait is centred (left 100). A landscape is centred vertically (top 12.5). A document with `initialPositionY: 'top'` starts at its top. | D1's sizing |
+| O3 | Plain wheel at Fit, our listener stopping propagation | The page scrolled (400 → 520) | Native events are stopped before the library |
+| O4 | Plain wheel over a tall document | It panned inside (top 0 → −300, then −890 at the bottom bound) and the page stayed. A new gesture at the bottom scrolled the page (400 → 500). | `trackPadPanning` pans; D2 hands over on a new gesture |
+| O5 | The library's own ctrl-wheel zoom | Two mouse-wheel notches went from 100 % to the 300 % maximum | The library's wheel zoom is too coarse: ctrl-wheel stays ours (D2) |
+| O6 | Pointer leaving the stage mid-gesture | The later events targeted the page and scrolled it (400 → 580); our stage listener never saw them | An event belongs to the element it targets; no window holder for panning (D2) |
+| O7 | Library double-click (`toggle`, `step: 1`) | 100 % → 200 % at the pointer, eased over 14 frames; a second double-click eased back to Fit (Chrome) | Use the library's double-click |
+| O8 | A drag inside the stage, released over a button outside it | The click landed on the elements' common ancestor, not the button; the next deliberate click worked. A drag released inside the stage had its click suppressed. (Chrome) | No click suppressor of our own |
+| O9 | An instant (`0` ms) `setTransform` during a running animation | The animation's next frame overwrote it (final scale 2, not 3) | Our transforms use a 1 ms animation, which does cancel (O10) |
+| O10 | A 1 ms animated `setTransform` during a running animation | It cancelled the running one, whose promise resolved early at 1.09; the final scale was 3 | D3 and D4 |
+| O11 | A mouse press during an animated zoom | The animation stopped and its promise resolved at the scale reached (1.4) (Chrome) | A settled zoom is the scale read when its input ends (D3) |
+| O12 | The library's keyboard | It needs focus on its own wrapper. `+` steps by 0.25. An arrow at Fit or at an edge is consumed, so the page doesn't scroll. | Keys stay ours (D5): the dialog's arrows must change picture at Fit |
+| O13 | Touch, one finger up over a Fit photo (Chrome's touch emulation) | Without `releaseAtBounds` the library took it and the page stayed. With it, the page scrolled (400 → 599). The library's pan start and stop came in pairs either way. | Use `releaseAtBounds` |
+| O14 | Touch pinch | It zoomed to the maximum, with `onPinchStart` and `onPinchStop` (Chrome) | Settle on `onPinchStop` |
+| O15 | Changing an `img`'s `src`, or only its `sizes`, to a slower, larger image | Both browsers kept painting the old picture until the new one decoded, then swapped it | No preloader: the browser's own swap is flash-free |
+| O16 | Library callbacks for its double-click | `onZoomStart` when it starts; `onZoomStop` once its animation time has passed (`dist/index.esm.js` 1104–1121, 2483–2520) | D3 |
+
+Not observable headless, so checked by hand and listed in the PR:
+- a real trackpad's pinch and two-finger pan;
+- whether a pinch straight after a page scroll is cancelable;
+- Safari's real pinch;
+- a phone or tablet;
+- a pen.
+
+- **Complexity:** small to moderate.
+  - **The library owns:** rendering, panning, drag momentum, touch pan and pinch, the double-click and double-tap, and click suppression.
+  - **We keep:**
+    - the wheel rule (D2);
+    - the Safari pinch (D2);
+    - when a zoom has settled (D3);
+    - the buttons and keys (D4, D5);
+    - the stepped image request (D6).
 
 ## Goals and constraints
 
@@ -37,181 +60,103 @@
 - **Unchanged:**
   - the fit sizes (`viewerFit`, the dialog's stage height and ratio);
   - the zoom ranges and button levels;
-  - Fit;
   - Whole photo keeping the zoom;
   - the rail;
   - one announcement per settled zoom.
 
 ## Decisions and alternatives
 
-### D1. `components/ui/PanZoomStage.tsx`, with pure rules in `media/`
+### D1. `components/ui/PanZoomStage.tsx`
 
-`PanZoomStage` is the one component both previews use. It renders the stage element, which is labelled, has an explicit `tabIndex` and holds the adapters' listeners. Inside the stage it renders `TransformWrapper` and `TransformComponent`.
+`PanZoomStage` is the one component both previews use. It renders the stage element, which is labelled, has a `tabIndex` and holds our listeners. Inside the stage it renders `TransformWrapper` and `TransformComponent`.
 
-- **Sizes:**
-  - the wrapper fills the stage (`wrapperStyle`: `width: 100%`, `height: 100%`), so the hit area and the bounds are the stage, margins included;
-  - the content is the fitted box (`fit.width × fit.height`), and its child fills it.
-- **Alignment:** `initialPositionY` is `'top'` for a document and centred otherwise. The library applies it after centring and again on reset.
-- **Scale:** `minScale` and `maxScale` come from the range. `zoomAnimation.size: 0` turns off overshoot, so the transform never leaves the range.
-- **Fitting and bounds:** `limitToBounds` and `centerZoomedOut` are on.
-- **Wheel:** `wheel.disabled: true` with `trackPadPanning` enabled, so every plain wheel pans (D2).
-- **Panning:** `allowMiddleClickPan` and `allowRightClickPan` are off. `velocityAnimation` stays at the defaults, tuned only if the browser check finds it off.
-- **Turned off in the library:** `doubleClick` (D5) and `keyboard` (D6). Touch pinch stays on.
-- **Remounting:** a `contentKey` (another page, a retry, another picture) keys the wrapper, so new content remounts it. Remounting ends any drag, momentum or animation, since the library follows a drag with window listeners and its unmount cleans them up.
-- **Whole photo** is not a new `contentKey`. Its content resizes, and the library re-aligns at the same scale.
-- **What it exposes:** `step(direction)` and `fit()` (D4). It also reports the shown and settled zoom (D3).
-
-**Where the code lives:**
-
-- **Pure rules in `media/zoom.ts`:** `wheelOwner`, `wheelZoom` (normalised by `deltaMode`), `stepZoom`, `settle`, `requestZoom` and `boundedTransform`.
-- **Adapters:** hooks in `media/`.
-- **The component:** under `components/`, as the frontend guidelines require.
-
-**Rejected:**
-
-- **Using the library directly in each surface:** it duplicates every adapter.
-- **Driving the library's scale from React state on every frame:** it fights the library's own animation.
-
-### D2. The wheel adapter owns every wheel event over the stage
-
-A capture-phase, non-passive `wheel` listener on the stage element runs before the library's listeners on the wrapper. It handles each wheel event in four steps.
-
-**1. Track first.** It calls `startsGesture(event)` from `media/wheel-gesture.ts` before anything else, so the tracker sees the event even when the adapter then stops it. The tracker caches the answer per event, so the window's bubble listener agrees with it.
-
-**2. Choose an owner** on a gesture's first moving event, with `wheelOwner`:
-
-| Gesture starts... | Owner |
-| --- | --- |
-| outside the stage, on a control laid over it, with alt or meta, or with a first event that isn't cancelable | native |
-| with ctrl (a trackpad pinch or ctrl+scroll) | zoom |
-| plain, when the content can move in the library's direction for that delta (Shift turns vertical sideways, as the library does) | pan |
-| plain, otherwise | native |
-
-"Can move" is read from the content's and the stage's rectangles, with half a pixel of tolerance. A diagonal delta pans if the content can move along either of its components.
-
-**3. Act on the owner**, for this event and every later event of the gesture:
-
-- **Native:** `stopPropagation`, never `preventDefault`. The library never sees the event, and the page scrolls.
-- **Zoom:** `preventDefault` and `stopPropagation`. The adapter applies `wheelZoom(scale, deltaY normalised by deltaMode)` around the pointer through `boundedTransform` and an unanimated `setTransform`. Sideways and zero-`deltaY` ctrl events are prevented and change nothing.
-- **Pan:** `preventDefault`, then the event goes on to the library's trackpad panning. Reaching an edge mid-gesture stops the picture, and the page doesn't scroll until a new gesture.
-- **Either preview owner** also refreshes the window holder. Its non-passive window listener prevents this gesture's events outside the stage. It is removed 200 ms after the last moving event, the same gap that ends a gesture.
-
-**4. Still events** (zero on both axes) never choose an owner, as in BI-047.
-
-**Rejected:**
-
-- **Letting the library zoom on ctrl-wheel:** it doesn't normalise `deltaMode`, and its `smooth` step depends on the device. Our `wheelZoom` already normalises. Owning the zoom also keeps one owner per gesture alongside the Safari twins (D7).
-- **Toggling the library's `disabled` flags from state:** the flags apply a render late, so a gesture's first event would go to the wrong owner.
-
-### D3. A zoom lifecycle decides when a zoom has settled
-
-The library owns the transform. `PanZoomStage` reports two values:
-
-- **The shown zoom:** the library's scale, from `onTransform`, coalesced to one update per animation frame. It drives the percentage label and the buttons' disabled state.
-- **The settled zoom:** set by an explicit lifecycle, not by a quiet period. One zoom is in progress at a time:
-
-| Zoom input | Starts | Settles |
+| Setting | Value | Why |
 | --- | --- | --- |
-| Ctrl-wheel | The wheel adapter's zoom gesture starts | The gesture's ownership expires, 200 ms after its last moving event |
-| Touch pinch | `onPinchStart` | `onPinchStop`, or `touchcancel` (D8) |
-| Safari pinch | `gesturestart` | `gestureend`, or unmount |
-| Buttons, keys, double-click, double-tap | The animated `setTransform` or `resetTransform` call | The call's promise resolves; a newer zoom supersedes it |
+| `wrapperStyle` | `width: 100%; height: 100%` | The hit area and bounds are the stage (O2) |
+| Content | The fitted box, `fit.width × fit.height` | As today |
+| `centerOnInit`, `centerZoomedOut`, `limitToBounds` | On | Centred when smaller than the stage, bounded when larger (O2) |
+| `initialPositionY` | `'top'` for a document | A document starts at its top (O2); reset returns there |
+| `minScale`, `maxScale` | The preview's range | |
+| `zoomAnimation.size` | `0` | No overshoot past the range |
+| `wheel.disabled`, `trackPadPanning` | On, on | Plain wheels pan; ctrl-wheel is ours (O4, O5) |
+| `panning` | Primary button only; `releaseAtBounds` on | Touch at Fit scrolls the page (O13) |
+| `doubleClick` | `mode: 'toggle'`, `step: 1` | Fit ↔ 200 %, eased (O7) |
+| `keyboard` | Off | Keys are ours (O12) |
+| `pinch` | On | Touch pinch (O14) |
+| `velocityAnimation` | Defaults | Tuned only if the browser check finds it off |
 
-**Rules:**
+- **Remounting:** a `contentKey` (another page, a retry, another picture) keys the wrapper, so new content remounts it, which ends any drag or animation. Whole photo changes the content's size without a new key, so it keeps the zoom; the library re-aligns on a size change.
+- **The picture:** `draggable={false}` and `user-select: none`, so a drag never starts the browser's image drag. The library shows a grab cursor.
+- **Focus:** the library prevents the default on `mousedown`, which also stops focus. A still press therefore focuses the stage itself (`focus({ preventScroll: true })`), so the keys work after a click.
+- **Interface:** `PanZoomStage` takes the range, the fit, the `contentKey`, `alignTop`, `disabled`, the label, and `onZoom(shown)` and `onSettle(settled)`. It exposes `step(direction)` and `fit()` through a ref.
 
-- **Movement isn't zoom:** a pan, a fling or a resize alignment changes the transform without starting a zoom, so it never moves the settled zoom.
-- **Snapping at the ends:** when a zoom settles within half a percentage point of an end, `settle` snaps the library's transform to that end through `setTransform`. The settled value, the label and the actual transform then agree, so the dialog's Fit behaviour (D6) never acts on a transform that is still slightly above Fit.
-- **Readers:**
-  - the viewer's `requestZoom(settled)` (D9);
-  - the dialog's tab stop and keys (D6);
-  - the live announcement. It reads the settled zoom directly instead of through `useSettledZoom`'s 500 ms timer, so there is one announcement policy.
-- **Remounts:** a `contentKey` change discards any pending settle.
+### D2. The wheel rule and the Safari pinch are ours
 
-### D4. Buttons step to bounded targets
+A non-passive, capture-phase `wheel` listener on the stage sees every wheel event aimed at the stage before the library does. It tracks gestures with `media/wheel-gesture.ts`: a moving event starts a new gesture after a 200 ms gap or when `ctrlKey` changes, and a still event (both deltas 0) never starts one.
 
-- **`step(direction)`** moves to `stepZoom(settled, levels, direction)` around the stage's centre.
-- **`fit()`** calls `resetTransform`.
-- **Bounds:** `setTransform` doesn't clamp, so `boundedTransform(scale, anchor, stage, content)` works out the position that keeps the anchor point still and clamps it into bounds. The pure function is tested at both ends and for centred content.
-- **Animation:** both ease over 200 ms (`zoomAnimation.animationTime`).
+At the start of each gesture over the stage, `wheelOwner` in `media/zoom.ts` chooses its owner:
 
-### D5. Double-click and double-tap toggle Fit and 200 %
+| Event | Owner | What happens |
+| --- | --- | --- |
+| Not cancelable, or `altKey`/`metaKey` | `native` | `stopPropagation`; the browser scrolls or zooms as it would anyway |
+| `ctrlKey` | `zoom` | `preventDefault`, `stopPropagation`; our zoom (below) |
+| Plain, and the picture can move in the gesture's direction | `pan` | `preventDefault`; the library pans |
+| Plain, and it can't | `native` | `stopPropagation`; the page scrolls |
 
-The library's `doubleClick` is off, because its touch double-tap times `touchstart`s regardless of what happened between them (D8). Our adapter takes its place:
+- **Direction:** the gesture's direction is the sign of each delta. With Shift and no `deltaX`, `deltaY` counts as sideways, as the library does. A diagonal is the preview's if either part can move. "Can move" compares the content's rectangle with the stage's, so it holds for any library position.
+- **Later events of a gesture** keep its owner. A `pan` gesture that reaches an edge keeps preventing the page's scroll until it ends (O4). A `zoom` gesture keeps zooming in both directions, and past Fit it is prevented and does nothing.
+- **Leaving the stage:** later events target the page (O6) and are the page's. A plain gesture then scrolls the page. While a `zoom` gesture is under way, a non-passive window listener prevents ctrl-wheel events outside the stage, so a pinch that drifts off the preview never zooms the browser. It is bound from the gesture's first event until its 200 ms gap ends.
+- **Our zoom:** `wheelZoom` turns `deltaY` into a factor: `exp(−deltaY × k)`, with `deltaY` first converted to pixels by `deltaMode` (line × 16, page × the stage height). So a trackpad and a mouse wheel zoom alike in proportion to their movement. The new transform keeps the point under the pointer and is clamped to the range by `boundedTransform`. It is applied with a 1 ms animated `setTransform`, which cancels any running animation (O9, O10).
+- **Safari pinch:** `gesturestart`, `gesturechange` and `gestureend` on the stage are prevented. Each `gesturechange` zooms by the change in `scale` through the same path. From `gesturestart` until a 200 ms gap after `gestureend`, ctrl-wheel events over the stage are prevented and ignored, so a pinch never zooms twice. Safari's real event order isn't observable headless: it is a manual check, and a Safari pinch is described as such in the PR.
+- **Disabled** (a failed image): every event is `native`, and the Safari events aren't prevented.
 
-- **Mouse:** the adapter listens for `dblclick` on the stage.
-- **Touch:** a double-tap is two taps within 300 ms. Each tap is a contact that is the only finger down, ends within 250 ms and moves less than 10 px.
+### D3. A zoom settles when its input ends
 
-From Fit, either one eases to 200 % around the point; from any zoom above Fit, it eases back to Fit. Both use D4's bounded transform.
+The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading the library's actual scale when the latest zoom input ends:
 
-**Rejected: one level per double-click.** Going from 100 % to 150 % gains too little for the gesture, and map and photo viewers toggle.
+| Zoom input | Starts | Ends |
+| --- | --- | --- |
+| Ctrl-wheel | Its gesture's first event | The gesture's 200 ms gap |
+| Safari pinch | `gesturestart` | `gestureend` |
+| Touch pinch | `onPinchStart` | `onPinchStop` |
+| Library double-click or double-tap | `onZoomStart` | `onZoomStop` (O16) |
+| A button, a key or Fit | Our `setTransform` or `resetTransform` call | Its promise resolving |
 
-### D6. The keyboard is ours
+- **Only the latest input settles.** Each start takes a new sequence number. An end settles only if its number is still the latest, so an interrupted button zoom doesn't settle after a ctrl-wheel has begun.
+- **An interrupted zoom settles where it stopped.** A press or pan that cuts an animation short resolves its promise at the scale reached (O11). That is the actual zoom, so it is the settled one.
+- **Pans don't settle.** They don't change the scale.
+- **Snapping:** a settled zoom within half a percentage point of either end snaps to that end with a 1 ms `setTransform`.
+- **A remount** resets both zooms to 1.
 
-The library's keyboard is off. It consumes arrows when there's no room to move, steps by an additive 0.25 rather than our levels, and decides its tab stop from mutable setup during render.
+### D4. Buttons step and fit
 
-- **Tab stop:** the stage's `tabIndex` is explicit:
-  - `0` in the viewer;
-  - in the dialog, `0` above Fit and `-1` at Fit, read from the settled zoom.
-- **Arrows**, on the focused stage only (not its descendants or the toolbar):
-  - with room to move, they pan 10 % of the stage through a bounded, animated `setTransform`;
-  - with no room, they do nothing and aren't prevented, so the page scrolls in the viewer, and at Fit in the dialog its existing handler changes picture.
-- **`+` and `−`** call `step`, and **`0`** calls `fit`, using the app's levels.
-- **Focus:** a still press focuses the stage (D8).
+- **− and +** step to the next level from the shown zoom (`stepZoom`), so `+` from 172 % goes to 200 %. Rapid presses step from where the previous animation has reached, which is the shown zoom. The target is bounded by `boundedTransform` and eased over 200 ms around the stage's centre.
+- **Fit** calls `resetTransform` (200 ms), which returns to the starting placement: centred, or the top of a document.
 
-### D7. The Safari pinch stays ours, with twin suppression
+### D5. Keys are ours
 
-The library has no `gesturestart`/`gesturechange` handling, so the adapter keeps BI-047's behaviour:
+The stage handles `keydown` only when the stage itself is the target, so keys from the toolbar or a descendant are ignored.
 
-- **`gesturestart`** over the stage records the starting scale and is prevented.
-- **`gesturechange`** zooms by the change in scale around the pinch through `boundedTransform`, without animation.
-- **Twins:** while a Safari pinch is active, the wheel adapter prevents the ctrl-wheel twins and stops them before the library, so one gesture never zooms twice.
-- **Ending:** `gestureend`, the preview becoming disabled, a `contentKey` change or an unmount ends the pinch and settles it (D3).
+- **Arrows** pan by 10 % of the stage, eased, when the picture can move that way. Otherwise they aren't handled, and the page or the dialog uses them as it would without a preview. The dialog changes picture with them only at Fit, as today. Above Fit an arrow with nowhere to move does nothing.
+- **`+`, `−` and `0`** step and fit as the buttons do.
+- **Tab stop:** the viewer's stage is always focusable. The dialog's stage is focusable only above Fit, so at Fit Tab moves straight to the picture buttons, as today.
 
-### D8. Mouse and touch: what the library owns, and our adapters
+### D6. The sharper image follows the settled zoom
 
-**Mouse.** The library owns primary-button drags, momentum and following the pointer. Our adapter guarantees the rest:
+`requestZoom(settled)` rounds up to the next 0.5 step, as today, and sets the viewer's `sizes` and its full-resolution choice. The browser keeps painting the image it has until the new one decodes (O15), so no preloader is needed.
 
-- **No browser image drag:** the image is `draggable={false}`.
-- **No text selection:** the stage's content has `user-select: none`.
-- **Still press:** a press released within 5 px of where it started acts as an ordinary press and focuses the stage. The library's `mousedown` `preventDefault` would otherwise stop the focus.
-- **Jitter:** the library follows the pointer from the first pixel, so jitter under 5 px moves the picture by that much. This is accepted: it's how map viewers feel, and it never suppresses a click.
-- **Clicks after a drag:** after a drag beyond 5 px, a capture-phase window `click` listener suppresses the next click anywhere within 300 ms. This covers a release over an adjacent control, which the library misses.
-- **Other buttons:** right and middle buttons never pan.
-- **Cursor:** `grab` while the content overflows, and `grabbing` while dragging, from the library's panning callbacks.
+### D7. What stays, and what goes
 
-**Touch.** The library owns one-finger pan with momentum, and the two-finger pinch. A touch adapter on the stage decides each touch sequence on its first `touchmove`, as the wheel adapter does:
-
-- **Native:** when the content can't move along either component of the movement (as at Fit), the adapter stops the sequence's events before the library without cancelling them, so the page scrolls.
-- **Preview:** otherwise the library takes the sequence. A second finger always makes it the preview's.
-- **`touchcancel`:** ends the library's pan by delivering a `touchend` to the wrapper with no touches, settles any pinch (D3) and clears the adapter's state.
-
-`releaseAtBounds` is not used.
-
-### D9. A sharper image commits only for its own request
-
-`media/useLoadedSource.ts` takes the request for the current page, retry and settled step: either the `srcSet` and `sizes` for `fit.width × requestZoom(settled)`, or the full-resolution URL when `needsFullResolution` says so.
-
-- **Generations:** each request gets a generation number. A new page or retry starts a new sequence, and the image is keyed by both.
-- **Preload:** the hook preloads with an `Image()` and `decode()`.
-- **Commit:** only the latest generation commits, and it commits the exact URL the preload decoded (`currentSrc`). An older completion that arrives out of order is dropped.
-- **Failure:** a failed preload keeps the shown source and reports nothing, because the image already shown is still valid.
-- **First load:** a page's first source has nothing to keep, so it renders directly, with the usual `onError`.
-
-### D10. What stays custom, and what goes
-
-**Stays:**
-
-- `zoom.ts`: `wheelOwner`, `wheelZoom`, `stepZoom`, `settle`, `requestZoom` and `boundedTransform`;
-- `wheel-gesture.ts`;
-- the wheel, touch, keyboard, double-click and Safari adapters;
-- `useLoadedSource`.
-
-**Deleted:**
-
-- `usePanZoom.ts`;
-- `anchorScroll` and the anchor effect;
-- `components/ui/pan-cursor.ts`;
-- `useSettledZoom.ts`, replaced by D3's lifecycle.
+- **Stays:**
+  - `zoom.ts`: `stepZoom`, `settle` and `requestZoom`;
+  - `zoom.ts`, rewritten: `wheelOwner`;
+  - `zoom.ts`, new: `wheelZoom` and `boundedTransform`;
+  - `wheel-gesture.ts`.
+- **Deleted:**
+  - `usePanZoom.ts`;
+  - `anchorScroll`;
+  - `components/ui/pan-cursor.ts`;
+  - `useSettledZoom.ts`, replaced by D3.
 
 ## State, authority and failure behavior
 
@@ -219,86 +164,57 @@ No server, contract or stored state changes. Client state:
 
 | State | Meaning | Set by | Cleared by | Read by | Invariant |
 | --- | --- | --- | --- | --- | --- |
-| Library transform | What the stage shows | The library (pan, drag, fling, touch pinch, alignment) and the adapters' bounded `setTransform` | A `contentKey` remount | The browser; `onTransform` | Scale within the range, with no overshoot; position within bounds when the content overflows, centred when it doesn't |
-| Shown zoom | The latest scale | `onTransform`, once per frame | The remount | The label and the buttons | Equals the library's scale as of the last frame |
-| Zoom in progress | Which zoom input is running (D3) | The start of a zoom input | Its settle event; a newer zoom; the remount | D3 | At most one at a time |
-| Settled zoom | The zoom after its input ended, snapped at the ends | D3's settle events | Reset to 1 on the remount | `requestZoom`, the dialog's tab stop and keys, the announcement | Equals the actual transform's scale once settled |
-| Gesture owner and timing | As in BI-047, now with `native`, `zoom` and `pan` | A gesture's first moving event, observed before any stop | A new gesture; a late still event | The wheel adapter; the holder | One owner per gesture; native events never reach the library; preview events are always prevented |
-| Window holder | The non-passive window listener for a preview-owned gesture | Each preview-owned moving event | 200 ms after the last moving event; unmount | Events outside the stage | Bound only while a preview owns a gesture |
-| Touch owner | `native` or `preview` for the current touch sequence | The first `touchmove`, or a second finger | `touchend` with no touches left; `touchcancel`; unmount | The touch adapter | Native sequences never reach the library |
-| Tap record | The last tap's time and point | A qualifying tap (D5) | The next touch that isn't a tap; 300 ms passing | The double-tap adapter | A double-tap needs two qualifying taps |
-| Safari pinch | The scale at `gesturestart` | `gesturestart` over the stage | `gestureend`; disabled; the remount; unmount | `gesturechange`; the twin rule | Zooms only while enabled; one zoom path per gesture |
-| Drag moved | Whether the library's drag passed 5 px | The library's panning callbacks | 300 ms after release | The click suppressor; still-press focus | A suppressed click always follows a real drag |
-| Image request generation | The latest requested source for the page and retry | A settled zoom crossing a step; a new page or retry | Superseded | `useLoadedSource` | Only the latest generation commits; once loaded, the shown image is never blank |
+| Library transform | What the stage shows | The library (pan, fling, touch, double-click); our 1 ms and eased `setTransform`, and `resetTransform` | A `contentKey` remount | The browser; `onTransform` | Scale within the range; position within bounds when larger than the stage, centred when smaller |
+| Shown zoom | The latest scale | `onTransform` | The remount | The label; the buttons | Equals the library's scale as of the last frame |
+| Zoom sequence | The number of the latest zoom input | Each start in D3 | The remount | D3's ends | Only the latest input's end settles |
+| Settled zoom | The zoom after the latest input ended, snapped at the ends | D3's ends | Reset to 1 on the remount | `requestZoom`; the announcement; the dialog's tab stop | Equals the library's scale when it was set |
+| Wheel gesture | Owner and last moving time | A gesture's first moving event over the stage | A new gesture | D2 | One owner per gesture; `native` events never reach the library; `zoom` and `pan` events are always prevented |
+| Zoom holder | The window listener while a ctrl-wheel gesture is the preview's | The gesture's first event | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage | Bound only during a `zoom` gesture |
+| Safari pinch | The scale at `gesturestart`; the twin window | `gesturestart` | 200 ms after `gestureend`; disabled; unmount | `gesturechange`; D2's ctrl-wheel path | One zoom path per pinch |
 
 **Failure behavior:**
 
-- **A missing or failed image:** the viewer disables `PanZoomStage`, so the adapters return early, the wheel and touch pass through, and the placeholder shows.
-- **A library error before mount:** the adapters ignore events until the content is laid out.
+- **A missing or failed image:** the viewer disables `PanZoomStage`; wheels pass to the page, the library's panning is disabled and the placeholder shows.
+- **The library's promise never resolving** (unmount mid-animation): the sequence number is dropped with the component.
 
 ## Verification strategy
 
 - **Pure rules (`zoom.ts`):**
-  - table tests for `wheelOwner` over the D2 rows, including Shift, diagonals, zero deltas and modifiers;
+  - `wheelOwner` over D2's rows, including Shift, diagonals, zero deltas and modifiers;
   - `wheelZoom` for each `deltaMode`;
-  - `boundedTransform` at both ends, centred and anchored;
+  - `boundedTransform` at both ends;
   - the existing `stepZoom`, `settle` and `requestZoom` tests.
-- **Adapters, in jsdom.** The library is stubbed at the module boundary with a recorder for `setTransform`, `resetTransform` and the events that reach the wrapper. Each behaviour the stub models cites the lines in the table above. The tests cover:
-  - **Wheel:**
-    - native events reaching the tracker but not the library;
-    - preview events always prevented, including ctrl at Fit both ways and sideways or zero-`deltaY` ctrl;
-    - the holder preventing events outside the stage, then unbinding;
-    - the edge handoff happening only on a new gesture;
-    - native scroll entering and leaving the stage;
-    - preview ownership going out and back.
-  - **Touch:**
-    - native or preview decided by the first move, including diagonals, a second finger and `touchcancel`;
-    - a swipe then a tap not counting as a double-tap.
+- **`PanZoomStage`, in jsdom.** The library is stubbed at the module boundary. The stub records `setTransform` and `resetTransform`, resolves their promises when the test says, and lets the test fire the callbacks. Each behaviour it models cites its O-row or source lines. The tests cover:
+  - **Wheel:** native events not reaching the library; zoom and pan events always prevented; the holder preventing outside ctrl-wheels and unbinding; the edge handoff only on a new gesture.
   - **Safari:** the twins.
-  - **Keys:** with and without room, and the dialog's tab stop.
-  - **Mouse:**
-    - click suppression after a drag released outside the stage;
-    - a still press focusing the stage.
-- **Seeded sequence test:** BI-047's test, adapted.
-  - **Generated events:** wheels (plain, ctrl, Shift, still and sideways), pointer moves across the stage edge, touches, Safari gestures, button presses and `contentKey` changes, with events injected between the adapter's steps.
+  - **D3:** each input's end settling; an older input's end not settling; snapping; a pan not settling.
+  - **Keys:** with and without room; keys from descendants ignored.
+  - **Focus:** a still press focusing the stage.
+- **Seeded sequence test:** BI-047's, adapted.
+  - **Generated events:** wheels (plain, ctrl, Shift, still, sideways, outside the stage), Safari gestures, button presses, promise resolutions, pinch and double-click callbacks, and `contentKey` changes.
   - **Invariants:**
     - one owner per gesture;
     - native events never reach the library;
-    - preview events are always prevented;
-    - the holder is bound only while a preview owns a gesture;
-    - the settled zoom equals the stub's scale after each settle;
-    - at most one zoom is in progress.
+    - zoom and pan events are prevented;
+    - the holder is bound only during a zoom gesture;
+    - the settled zoom equals the stub's scale whenever the latest input has ended.
   - **Seeds:** twenty.
-- **Lifecycle and image source:**
-  - a pause inside one wheel gesture doesn't settle it;
-  - a pan straight after a zoom doesn't move the settled zoom;
-  - preload completions out of order commit only the latest;
-  - a page changes during a decode;
-  - a failed preload keeps the shown source;
-  - a real candidate change: 100 % to 250 % at a device pixel ratio of 3 on a 345 px fit.
 - **Surfaces, in jsdom:**
   - the props passed;
   - the label following the shown zoom;
   - `sizes` and the full-resolution choice following only the settled zoom;
-  - the dialog's arrow keys at Fit changing picture;
-  - Whole photo keeping the zoom, the marks setting and focus, in both directions.
-- **Real library, in headless Chrome on the fixture pages** (captures and a demo recording on the PR):
-  - the wrapper and content rectangles, a document's top alignment, and the margins;
-  - eased buttons and double-click;
+  - the dialog's arrows at Fit changing picture;
+  - Whole photo keeping the zoom, the marks setting and focus.
+- **Real library, in headless Chrome and WebKit on the fixture pages:** O2–O15 again on the real previews, plus:
+  - eased buttons and Fit;
   - momentum;
-  - the wheel pan handover;
   - a page scroll passing a preview;
-  - ctrl-wheel at Fit;
-  - the keys;
+  - the keys in both previews;
   - Whole photo;
-  - touch with Chrome's emulation: Fit scroll, pan, diagonal, pinch, double-tap, and a swipe then a tap;
-  - the sharper image swapping in.
-- **Safari:** in Playwright's WebKit, with `gesture*` events dispatched and interleaved with ctrl-wheel twins. This is a gate in task 1.
-- **Manual on real hardware** (listed in the PR):
-  - a trackpad pinch and two-finger pan;
-  - Safari's real pinch;
-  - a phone or tablet;
-  - a pen.
+  - touch pan and double-tap.
+
+  Captures and a demo recording go on the PR.
+- **Manual on real hardware:** the checks listed above, in the PR.
 
 ## Migration, rollout and recovery
 
@@ -308,9 +224,9 @@ No server, contract or stored state changes. Client state:
 
 ## Risks and open decisions
 
-- **Risk: the library's behaviour differs from my reading of its source.** Task 1 proves fit before anything is deleted. If the core model fails (StrictMode, wrapper sizing, the capture adapters keeping events from the library, or bounded `setTransform`), the change stops and this design is revised with Mitch.
+- **Risk: real trackpads and Safari differ from what headless input shows.** Real hardware checks are listed in the PR. A failure there is fixed in PR-A before merge, or recorded as a known issue if it's minor.
 - **Risk: no native scrollbars while zoomed.** Accepted with the library.
-- **Risk: jitter under 5 px moves the picture** (D8). Accepted.
-- **Risk: the bundle grows.** Measured in task 1 and recorded in the PR.
-- **Accepted from BI-047:** the two clocks for one gesture gap.
+- **Risk: a click from a drag released outside the stage lands on a common ancestor** (O8). The dialog ignores a press that starts inside it and ends on its backdrop (`Dialog.test.tsx`), and neither preview's ancestors act on a plain click. Accepted.
+- **Accepted trims (decided by Mitch, 2026-12-11):** the library's double-tap timing and touch handling are used as they are. A touch that starts a pan and only later meets an edge stays the library's.
+- **Risk: the bundle grows.** Measured in PR-A and recorded in the PR.
 - **Deferred limit: pen input** follows the library's mouse handling and gets a manual check only.
