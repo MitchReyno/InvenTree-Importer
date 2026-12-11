@@ -101,6 +101,26 @@ export async function replaceDurably(path: string, bytes: string): Promise<void>
   }
 }
 
+/**
+ * The gate's witness journal as a writer accepts it: a private gate directory holding a private
+ * `witnesses/` directory of private, regular `<intent id>.json` files. Returns the intent ids.
+ */
+export async function privateWitnesses(root: string): Promise<string[]> {
+  await privatePath(root, true)
+  await privatePath(join(root, 'witnesses'), true)
+  const intentIds: string[] = []
+  for (const name of await readdir(join(root, 'witnesses'))) {
+    if (!name.endsWith('.json')) {
+      throw new Error('external_witness_corrupt')
+    }
+    const intentId = name.slice(0, -5)
+    id(intentId)
+    await privatePath(join(root, 'witnesses', name), false)
+    intentIds.push(intentId)
+  }
+  return intentIds
+}
+
 export interface Activation {
   enabled: boolean
   deploymentId: string
@@ -155,16 +175,8 @@ export class ExternalGate {
       throw new Error('external_epoch_mismatch')
     }
     await requireCutoverWriter(pool, plan)
-    await privatePath(join(this.root, 'witnesses'), true)
-    for (const name of await readdir(join(this.root, 'witnesses'))) {
-      if (!name.endsWith('.json')) {
-        throw new Error('external_witness_corrupt')
-      }
-      const intentId = name.slice(0, -5)
-      id(intentId)
-      const path = join(this.root, 'witnesses', name)
-      await privatePath(path, false)
-      const bytes = await readFile(path, 'utf8')
+    for (const intentId of await privateWitnesses(this.root)) {
+      const bytes = await readFile(join(this.root, 'witnesses', `${intentId}.json`), 'utf8')
       const stockWitness = `
         SELECT i.request_digest,a.deployment_id,a.plan_digest
         FROM executor_intent i JOIN executor_run r ON r.id=i.run_id

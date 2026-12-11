@@ -2,11 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import {
+  chmod,
   copyFile,
   mkdir,
   readFile,
   readdir,
   rename,
+  rmdir,
   symlink,
   unlink,
   writeFile,
@@ -246,9 +248,11 @@ test(
       )
 
       const after = await activationState(fixture)
+      const evidenceAfter = await gateEvidence()
       const rerun = await activate(fixture)
       assert.deepEqual(rerun, { ...result, outcome: 'already_active' })
       assert.deepEqual(await activationState(fixture), after, 'a rerun changes nothing')
+      assert.deepEqual(await gateEvidence(), evidenceAfter, 'nor any witness byte or the claim')
 
       // The earlier /2 run keeps its verification through the verify-only runner.
       const settled = await run(fixture, runId)
@@ -734,6 +738,118 @@ test(
       assert.deepEqual(await activationState(fixture), before)
     } finally {
       await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'an invocation on another database refuses though the target lock is held there by an activation of the configured database',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const restored = await manualFixture({ records: true })
+    const holder = await fixture.db.pool.connect()
+    try {
+      await settledRun(fixture)
+      // An activation of the configured database holds its target lock.
+      await holder.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [
+        `bench-effects-activation:${fixture.identity.target}`,
+      ])
+      const before = await activationState(fixture)
+      const restoredBefore = await restored.db.pool.query('SELECT * FROM executor_effects_cutover')
+      assert.equal(
+        await refusalCode(
+          activateEffectsDeployment(restored.db.pool, activationInput(fixture), { enabled: true }),
+        ),
+        'effects_runner_database_mismatch',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+      assert.deepEqual(
+        (await restored.db.pool.query('SELECT * FROM executor_effects_cutover')).rows,
+        restoredBefore.rows,
+      )
+    } finally {
+      holder.release(true)
+      await restored.dispose()
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a scheduler URL reaching another database is refused before the fence',
+  {
+    timeout: 180000,
+  },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const elsewhere = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const config = join(fixture.root, 'runner-other-scheduler.json')
+      await writeFile(
+        config,
+        JSON.stringify({
+          ...fixture.runnerConfig,
+          schedulerDatabaseUrl: elsewhere.runnerConfig.schedulerDatabaseUrl,
+        }),
+        { mode: 0o600 },
+      )
+      const before = await activationState(fixture)
+      assert.equal(
+        await refusalCode(activate(fixture, { runnerConfigPath: config })),
+        'effects_runner_database_mismatch',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+    } finally {
+      await elsewhere.dispose()
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a witnesses directory the writer would refuse is refused before the fence: symlinked, loose or missing',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const witnesses = join(fixture.gateRoot, 'witnesses')
+      const noFence = async () =>
+        assert.equal(
+          (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_effects_cutover'))
+            .rows[0].n,
+          0,
+        )
+
+      await rename(witnesses, join(fixture.root, 'witnesses-real'))
+      await symlink(join(fixture.root, 'witnesses-real'), witnesses)
+      assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+      await noFence()
+      await unlink(witnesses)
+      await rename(join(fixture.root, 'witnesses-real'), witnesses)
+
+      await chmod(witnesses, 0o755)
+      assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+      await noFence()
+      await chmod(witnesses, 0o700)
+    } finally {
+      await fixture.dispose()
+    }
+
+    // A fresh gate, with nothing sent, missing witnesses/ altogether.
+    const fresh = await manualFixture({ records: true })
+    try {
+      await rmdir(join(fresh.gateRoot, 'witnesses'))
+      assert.equal(await refusalCode(activate(fresh)), 'effects_gate_volume_mismatch')
+      assert.equal(
+        (await fresh.db.pool.query('SELECT count(*)::int AS n FROM executor_effects_cutover'))
+          .rows[0].n,
+        0,
+      )
+    } finally {
+      await fresh.dispose()
     }
   },
 )

@@ -569,6 +569,33 @@ RED: findings 1, 2, 3 and 5 failed first (each was not refused, and the case pai
 - **Ordering.** Reading the runner configuration, the output resolution and the lock come first; the database check runs under the lock, then the state snapshot (deployment, cutover, inventory, gate, outputs), the fence, the switch, the gate recheck, publication and the configurations, then the lock is released.
 - **Set and cleared.** The lock is set before the first database read and cleared in a `finally`, or by the session ending. The aside's lifecycle is the step table above.
 
+### Review round 4 (`fb685b4b`, 2026-12-11)
+
+Four blocking findings under the round-4 bar; the deferred output-parent race stays deferred (a Low known issue at merge). RED first: the two-database test refused with the wrong code (`earlier_runner_configuration_mismatch`, after the old target-keyed probe had passed), the scheduler and witness-directory tests weren't refused, and the strengthened rerun assertion passed, as the code already kept the bytes.
+
+1. **A second activation could make the wrong database pass the identity check.** The target lock alone named the same key in every database, so a probe reaching database A saw A's own activation's lock and passed an invocation running on B. `targetActivationLock` now also takes `bench-effects-activation-identity:<random uuid>` on the same session, and `requireRunnerDatabase` probes that key, which no other invocation can hold. Release takes both with `pg_advisory_unlock_all`. Regression: with A's target lock held by another session of A, an invocation on database B with A's runner configuration refuses (`effects_runner_database_mismatch`) and neither database gains a fence.
+2. **A malformed witness directory passed preflight.** The writer's check of the journal (a private gate, a private real `witnesses/` directory, private regular `<intent id>.json` files) is now `privateWitnesses` in `execution/ownership.ts`; `ExternalGate.check` uses it, and `requireGateWitnesses` in `cutover-bind.ts` calls it first, so the bind and the activation's preflight refuse what the writer would. Regressions: a symlinked `witnesses/`, a `0755` one, and a fresh gate with none, each refused as `effects_gate_volume_mismatch` with no fence.
+3. **The scheduler URL wasn't checked.** `requireRunnerDatabase` now probes `schedulerDatabaseUrl` too: the supported topology puts the scheduler in the application's database (`intake-server/README.md`, coherent archive). Regression: a configuration where only that URL reaches another database is refused before the fence.
+4. **The rerun assertion missed witness bytes.** The happy-path test now takes the byte-and-claim snapshot immediately before and after the rerun as well.
+
+**Other connections and paths the emitted configurations carry** (the fields of `ManualRunnerConfig`, `review/runner.ts`, and its `profile`):
+
+- `runnerDatabaseUrl`, `applyDatabaseUrl`, `schedulerDatabaseUrl`: probed against this database (findings 1 and 3).
+- `gateRoot`: resolved to the bound claim location, with its activation, witnesses and journal shape checked (rounds 1–4).
+- `deploymentId`, `profile.origin`, `profile.effectsCapability`: the `/3` values this command provisions, or the earlier ones it checked against the deployment row.
+- `profile.targetId` and `profile.contextId`: checked against the deployment row and the target's current context.
+- `mediaBlobRoot`: **not validated; listed.** It is copied unchanged from the configuration the earlier runner already runs with, and the runner's child opens it with `BlobStore.initialize` against the database's store identity before any media read (`execution/worker-main.ts`), so a wrong root refuses there. Checking it here would mean opening the store, whose initialisation can create it.
+- `profile.credential` and `profile.protectedOrigins`: **not validated; listed.** Copied unchanged; only a request to the inventory could test the credential, and the transport checks the protected origins on every send.
+
+**Impact check of the fixes.**
+
+- **Readers of the witness journal** (`grep -rn "witnesses'" src`): `ExternalGate.check` (now through `privateWitnesses`, the same checks in the same order after its activation check), `ExternalGate.witness` (writes, unchanged), `requireGateWitnesses` (bind and activation; now also refuses a malformed journal, a stricter refusal for the bind that matches what its writer would do), `operations/quiescence.ts` `requireDisabledGate` (maintenance; its own private-directory check, unchanged), and `designate.ts` (creates a new gate's empty journal). No reader was loosened.
+- **Siblings of the identity probe:** `retained-apply-main.ts` and the bind still don't probe; as noted in round 3, a mismatch there only leaves the runner refusing.
+- **Ordering.** The identity key is taken right after the target lock and before the probes; both are released together in the `finally`. `privateWitnesses` runs before any witness content is compared.
+- **Set and cleared.** The identity key lives exactly as long as the target lock's session hold; a crash releases both.
+
+Checks on the fix: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1808 of 1809; the one failure was `raw-output-capture.test.ts` "a partial line is counted when the turn is cancelled", outside this change, which passed 3 of 3 runs alone (a timing flake under load). The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, executor, and process effects-activation) passed 79 of 79.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).

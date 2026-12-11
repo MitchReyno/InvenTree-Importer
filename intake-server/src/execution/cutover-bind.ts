@@ -10,7 +10,7 @@ import {
   retainedDeployment,
   writerClaimHeld,
 } from './cutover-policy.ts'
-import { ExternalGate } from './ownership.ts'
+import { ExternalGate, privateWitnesses } from './ownership.ts'
 import { executorDeployments } from './schema.ts'
 import { executorTransaction } from './transaction.ts'
 
@@ -93,6 +93,8 @@ export async function requireGateWitnesses(
   gateRoot: string,
   options: { inFlight: boolean },
 ) {
+  // The journal must be one a writer accepts before its contents are compared.
+  await privateWitnesses(gateRoot)
   // proven_not_sent never reached the send; a null outcome is a create with no result yet.
   const sentFilter = options.inFlight
     ? "x.outcome IS DISTINCT FROM 'proven_not_sent'"

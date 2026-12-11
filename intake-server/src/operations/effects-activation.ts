@@ -109,7 +109,7 @@ export async function activateEffectsDeployment(
   // session's, so a crashed command releases it.
   const lock = await targetActivationLock(pool, earlier.profile.targetId)
   try {
-    await requireRunnerDatabase(earlier, lock.key)
+    await requireRunnerDatabase(earlier, lock.identityKey)
     return await activateHolding(pool, input, options, earlier, outputs)
   } finally {
     await lock.release()
@@ -170,9 +170,14 @@ function requireEarlierRunner(earlier: ManualRunnerConfig) {
   }
 }
 
-/** Held on a dedicated session; a second invocation for the target refuses rather than waits. */
+/**
+ * Held on a dedicated session: the target's lock, so a second invocation for the target refuses
+ * rather than waits, and a key no other invocation can name, which proves the runner's roles reach
+ * this session's database.
+ */
 async function targetActivationLock(pool: Pool, targetId: string) {
   const key = `bench-effects-activation:${targetId}`
+  const identityKey = `bench-effects-activation-identity:${randomUUID()}`
   const client: PoolClient = await pool.connect()
   const held = await client
     .query<{ held: boolean }>('SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS held', [key])
@@ -187,7 +192,7 @@ async function targetActivationLock(pool: Pool, targetId: string) {
 
   async function release() {
     try {
-      await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [key])
+      await client.query('SELECT pg_advisory_unlock_all()')
       client.release()
     } catch {
       // Ending the session releases its advisory locks.
@@ -195,17 +200,28 @@ async function targetActivationLock(pool: Pool, targetId: string) {
     }
   }
 
-  return { key, release }
+  await client
+    .query('SELECT pg_advisory_lock(hashtextextended($1,0))', [identityKey])
+    .catch(async (error: unknown) => {
+      await release()
+      throw error
+    })
+  return { identityKey, release }
 }
 
 /**
- * The runner's roles must reach the database this command switches, or its configurations would
- * point at one where the `/3` deployment doesn't exist. Advisory locks are per database, so the
- * lock this command holds is unavailable to their sessions only when they share its database; no
- * grant or stored identity is needed, and a restore of the same data elsewhere is told apart.
+ * The runner's roles and its scheduler must reach the database this command switches, or its
+ * configurations would point at one where the `/3` deployment doesn't exist. Advisory locks are
+ * per database, and the key is this invocation's own random one, so it is unavailable to their
+ * sessions only when they share this session's database; no grant or stored identity is needed,
+ * and a restore of the same data elsewhere is told apart.
  */
 async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
-  for (const url of [earlier.runnerDatabaseUrl, earlier.applyDatabaseUrl]) {
+  for (const url of [
+    earlier.runnerDatabaseUrl,
+    earlier.applyDatabaseUrl,
+    earlier.schedulerDatabaseUrl,
+  ]) {
     const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
     try {
       await client.connect()
