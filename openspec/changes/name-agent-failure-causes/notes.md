@@ -1088,7 +1088,7 @@ GREEN: the same files, 42 of 42 fast and 17 of 17 PG and process.
 
 Open items:
 
-- #531 (Medium): journal detail recovery after a dropped connection is tested only against the process tier's inline guest peer, not a real paired guest (task 6.6, the design's deferred limit).
+- #531 (Medium): journal detail recovery after a dropped connection is tested only against an inline guest peer (`intake-server/tests/integration/pg/agents/shared-vm-lost-report`), not a real paired guest (task 6.6, the design's deferred limit).
 
 Mutation evidence (each applied to a copy-backed source, the named test run, the source restored from the backup and confirmed with `cmp`):
 
@@ -2534,3 +2534,57 @@ These ran on the merged working tree:
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | The seven PG and process files, plus #629's `db-relax`, `raw-output-connection` and `raw-output-storage`, at their new paths, each under `timeout 900` | 106 of 106 |
 | `pnpm test:intake` | left to CI: the load average stayed between 16 and 51 from other worktrees |
+
+## 2026-12-11 — PR-D review round 20 (at b0fafccb)
+
+Two blocking test-placement findings, plus this change's own wording from the review's Low list. There was no runtime problem. `shared-vm-terminal`'s older cases, which also start no worker, are already on `main`; the coordinator filed them separately, and they are left alone.
+
+### Findings and fixes
+
+1. **The lost-report regressions were in the process tier but start no worker.**
+   - The three cases and their helpers (`ROUTES`, `settledFrom`, `lostReport`, `retained`, `rateLimit`) moved to `intake-server/tests/integration/pg/agents/shared-vm-lost-report.test.ts`. They run the runner and bridge in the test process against real PostgreSQL, with inline TLS peers.
+   - `system/process/agents/shared-vm-terminal.test.ts` keeps `main`'s cases. This PR's only change there is the lost-ACK test reading the probe's `deadline_ms` and answering with `probeAnswer`. Its imports are back to `main`'s, apart from `recordedEnd` and `probeAnswer`.
+   - Tasks 6 and 6.2.2, the verification line, the design's test and deferred-limit text, the open item above and issue #531's area now name the new file.
+2. **The deadline unit cases were collected only as integration tests.**
+   - The three `detailDeadline` and `settledBy` cases moved to `intake-server/tests/unit/local/agents/shared-vm-detail-deadline.test.ts`.
+   - The held clock (`detailClock`, `ioSettled`) moved from `tests/support/detail-clock.ts` into `tests/support/held-clock.ts`, which imports no filesystem module, so a unit file can use it. `detail-clock.ts` re-exports both for the integration files.
+   - The unit file passes under the placement guard, and `pnpm lint:tests` reports placement ok.
+3. **Wording.**
+   - The design's and task 6's journal tests are now called integration tests: they use a temporary directory.
+   - Task 6's README reference now links the "Lost turn acknowledgement" heading, not line numbers.
+
+### Every test this PR adds, by kind
+
+By `TESTING.md`'s rule, each test sits at the lowest kind that can observe its rule.
+
+| File | Tests this PR adds | Kind and tier | Why |
+| --- | --- | --- | --- |
+| `unit/local/agents/shared-vm-detail-deadline` | the three deadline and `settledBy` cases | unit, local | values, promises and a held clock only |
+| `unit/local/agents/shared-vm-turn-end-codec` | envelope fields, an outcome-only probe answer, the injected combined-field answer | unit, local | pure decoding |
+| `integration/local/agents/shared-vm-detail-budget` | the 25 remaining cases: publication stalls, no-wait cases, transit, finalization order, setup failure, near-deadline turns, the greeting check, coordinator budgets, the read side | integration, local | the real guest and coordinator over paired TLS sockets, and real journal files |
+| `integration/local/agents/shared-vm-journal` | 27 cases on the entry and record, the probe wait, and the crash tests | integration, local | real files in a temporary directory; the crash tests and the Node type-stripping test start a short-lived Node child, not a worker |
+| `integration/local/agents/shared-vm-raw-output` | the probe and replay of a capturing turn | integration, local | the real guest over TLS |
+| `integration/local/agents/shared-vm-turn-end` | six cases on the memory kill across worker and guest, the probe wait, the abandoned probe, the resent command, the replayed admission timeout, and the abort's microtask | integration, local | the real guest, tool worker and coordinator in process |
+| `integration/pg/agents/startup-timeouts` | the recovered and the replayed admission timeout | integration, PG | the runner's settlement and requeue in real PostgreSQL |
+| `integration/pg/agents/shared-vm-lost-report` | the three lost-report probe answers | integration, PG | the runner and bridge in process, with the stored failure in PostgreSQL; no worker |
+| `system/process/agents/shared-vm-terminal` | none added; the lost-ACK test changed | system, process (`main`'s placement) | unchanged placement, filed separately |
+
+### Impact check
+
+- **Production code** is unchanged.
+- **`detailClock` and `ioSettled`** have the same behaviour. Every importer of `detail-clock.ts` gets them through the re-export.
+- **No test was lost in the moves.** `shared-vm-detail-budget` had 35 cases and now has 32, with the other three in `shared-vm-detail-deadline`. The process file lost three cases, which are now in `shared-vm-lost-report`.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| `unit/local/agents/shared-vm-detail-deadline`, under the placement guard | 3 of 3 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` (`integration/local/agents/`) | 32, 31, 29 and 17 of each, all passing every time |
+| `unit/local/agents/shared-vm-turn-end-codec`, `integration/local/agents/shared-vm-guest-claim`, `policy/local/agents/session-failures` and `integration/local/agents/raw-output-capture` | 66 of 68, then 67 of 68, at load averages of about 20 to 30. All three failures were in `raw-output-capture`, twice the cancelled-partial-line case (#641) and once the queued-byte limit case; that file is unchanged by this PR, and the #641 case passed alone three times |
+| `pnpm lint:tests` (placement check) and `intake-server`'s `test:unit` | placement ok; 616 of 616 |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| `integration/pg/agents/shared-vm-lost-report`, the seven PG and process files, and #629's three, each under `timeout 900` | 106 of 106 (the three lost-report cases now count in their new file) |
+| `pnpm test:intake` | left to CI: the load average stayed between 18 and 39 |
