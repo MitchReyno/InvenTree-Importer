@@ -71,6 +71,8 @@ test(
     const port = await freePort()
     const { child, output } = web({
       INTAKE_LOG_LEVEL: 'error',
+      // A short key that occurs inside the ready line's fixed text.
+      INTAKE_DEV_API_KEY: 'local',
       INTAKE_ORIGIN: `http://127.0.0.1:${port}`,
     })
     const deadline = Date.now() + 30000
@@ -79,8 +81,11 @@ test(
       assert(Date.now() < deadline, 'web readiness timeout')
       await new Promise((resolve) => setTimeout(resolve, 25))
     }
-    const [ready] = records(output.stdout)
-    assert.equal(ready!.event, 'web_ready')
+    // The ready line is fixed text, unchanged even when a credential collides with it.
+    assert.equal(
+      output.stdout,
+      '{"event":"web_ready","mode":"restricted_local","web":"unavailable"}\n',
+    )
     child.kill('SIGTERM')
     const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
     assert.equal(code, 0)

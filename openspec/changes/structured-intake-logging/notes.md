@@ -414,3 +414,28 @@ What was tried and found:
 - **Framework records.** The adapter drops `req` and `res`, so no header reaches a record. Request IDs are UUIDs, so `reqId` bindings survive.
 
 Fast suites on the task 3 tree: `pnpm test:intake` 2084 tests, 2083 passed. The one failure, `tests/agent-child.test.ts` "a reader that falls behind…", is a timing test in code PR-A does not touch; it passed alone three times (16 of 16). `pnpm test:frontend` (run first by `pnpm test`) had load timeouts in 10 tests while lint ran alongside; the failing files passed alone, and this branch changes no frontend file.
+
+## 2026-12-11 — PR-A review round 1 (GPT-6.2 Sol, at b0f4ff2ca): 6 blocking
+
+Bar: the delivery bar in the review brief (a real user or caller reaches it in normal use; rarer routes become known issues).
+
+1. **Critical: a registered value holding an escape survived redaction.** Known values were matched only in the fully unquoted view, where a literal `\t` in a password becomes a tab. Every detector now also runs on the original text, and known values are searched with up to four JSON-escape layers. Regression: a password with `\t` in a URL, and a key with a backslash and a newline in an escaped header error, raw and JSON-escaped. It fails against the previous redactor.
+2. **Important: redaction changed `web_ready`.** With the key `local`, `restricted_local` became `restricted_[redacted: api key]`. `web_ready`'s values are all fixed text, so it is now a `writeMarker` line. The process test starts with the key `local` and asserts the whole stdout line; it fails with `writeResult`.
+3. **Important: unusable upstream answers were refused without a cause.** A 502 or a wrong-shaped check answer now throws `ProbeAnswerUnusable` with `{status, json, body}` or `{status, list}` context, logged as `credential_probe_failed`. A catalogue answer's failure status is in `InvalidCatalogueResponse`'s context; the shape checks are named by its stack. No body text is logged; the public answers are unchanged.
+4. **Important: the saved-token test couldn't see load-time registration.** The process test now restarts the web process after saving, so its failures run with the token loaded from disk. No real error path in the web process quotes the token (the transport refuses echoes), so a fast test checks the wiring directly: a loaded token is redacted from a diagnostic that quotes it, and the test fails without the registration in `parseSaved`.
+5. **Minor: legacy JSON entered the envelope renderer.** One `isEnvelope` check (an event, a known level and a role) now gates the record's own clock, the hidden role and multi-line errors. Regression: a legacy line with `time` and a typed object keeps the launcher clock and one line; it fails against the previous renderer.
+6. **Minor: Rule 2 named inputs the recorder doesn't use.** The design now lists `finish` and `close` (a response error and a request abort both end in `close`), the upgrade candidate's `readable` watch, and close ownership moving at handoff, not marking.
+7. **Minor, non-blocking: a generation superseded during settlement counted as settled.** Fixed: the observer reports what the settlement transaction committed (`discarded` is superseded). A request another sweep settled is still counted as settled when read back from storage, since storage keeps no reason; the count is informational.
+
+Found while fixing 4: the `sk-` key shape matched inside words (`disk-0123…`). The three self-identifying shapes are now anchored to the start of a word, with a regression.
+
+### Impact check of the round 1 fixes
+
+- Redactor: its only users are the logging layer (`events/log.ts`, `interface-lines.ts`); the capture redactor is separate. Searched `rg "new LogRedactor|processRedactor\(\)" src`: `secrets.ts`, `log.ts` (3), `interface-lines.ts`. Running detectors on the original text adds spans only where the original text holds a secret form; the keeps-detail test and the 300-seed property test pass.
+- Anchoring: all three self-identifying shapes take the same anchor; JWT spans come from the shared engine, which bounds them already.
+- `web_ready`: `rg "writeResult\(|writeMarker\(" src` finds no other `writeResult` caller in PR-A.
+- `requirePartList` is called only from `answersPartList`; `invalid()`'s 16 call sites keep their behaviour, with context only on the status and deadline branches.
+- Renderer: role hiding had the same condition before; error rendering and the record clock now need it too.
+- Settle outcome: the sweep's `leave` takes `settled` or `superseded` as before.
+
+Rerun after the fixes: the seven fast files (101 passed), the operations secret-scan test with the restart, and four sweep tests against the test server, all passed.

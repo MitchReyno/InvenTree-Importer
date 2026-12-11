@@ -809,10 +809,12 @@ export async function settlePendingSearches(
         continue
       }
       const result = await search(request)
-      outcomes.push(
-        await transaction(pool, (client) => settleInTransaction(client, config, request, result)),
+      const settled = await transaction(pool, (client) =>
+        settleInTransaction(client, config, request, result),
       )
-      onOutcome({ ...key, kind: 'settled' })
+      outcomes.push(settled)
+      // A newer request can replace this one while it searched; the transaction says which.
+      onOutcome({ ...key, kind: settled === 'discarded' ? 'superseded' : 'settled' })
     } catch (error) {
       failure ??= error
       onOutcome({ ...key, kind: 'failed', error })

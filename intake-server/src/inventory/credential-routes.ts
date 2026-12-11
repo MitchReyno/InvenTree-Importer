@@ -1,3 +1,4 @@
+import { IntakeError } from '#/errors/intake-error.ts'
 import type { FastifyInstance } from 'fastify'
 import {
   MAX_INVENTORY_TOKEN_LENGTH,
@@ -84,22 +85,40 @@ function isPart(entry: unknown) {
   return typeof pk === 'number' && Number.isSafeInteger(pk) && pk > 0
 }
 
+/** The check's answer proves nothing; the context says why, never what the body held. */
+class ProbeAnswerUnusable extends IntakeError {
+  readonly code = 'probe_answer_unusable'
+}
+
+/** Whether the answer is the part list in full; when it isn't, the reason is logged. */
 async function answersPartList(response: Response, log: EventLog) {
+  try {
+    await requirePartList(response)
+    return true
+  } catch (error) {
+    // The refusal carries none of this, so the cause is logged here.
+    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
+    return false
+  }
+}
+
+async function requirePartList(response: Response) {
   const json = /^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')
   // Exactly 200: a 206 or other 2xx is not a whole answer.
   if (response.status !== 200 || !json || !response.body) {
     // The answer is already unusable; a failed cancel cannot change that.
     await response.body?.cancel().catch(() => undefined)
-    return false
+    throw new ProbeAnswerUnusable('probe_answer_unusable', {
+      context: { status: response.status, json, body: response.body !== null },
+    })
   }
-  try {
-    const bytes = await readBoundedBody(response.body, MAX_CHECK_BODY_BYTES, CHECK_BODY_DEADLINE_MS)
-    const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-    const results = Array.isArray(body) ? body : (body as { results?: unknown } | null)?.results
-    return Array.isArray(results) && results.every(isPart)
-  } catch (error) {
-    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
-    return false
+  const bytes = await readBoundedBody(response.body, MAX_CHECK_BODY_BYTES, CHECK_BODY_DEADLINE_MS)
+  const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  const results = Array.isArray(body) ? body : (body as { results?: unknown } | null)?.results
+  if (!Array.isArray(results) || !results.every(isPart)) {
+    throw new ProbeAnswerUnusable('probe_answer_not_part_list', {
+      context: { status: 200, list: Array.isArray(results) },
+    })
   }
 }
 

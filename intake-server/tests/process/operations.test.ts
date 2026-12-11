@@ -222,6 +222,9 @@ test(
         body: JSON.stringify({ token }),
       })
       assert.equal(saved.status, 200, await saved.text())
+      // Restarted, so the token in use is the one loaded from the secrets directory.
+      await fixture.stopWeb()
+      await fixture.startWeb({ INTAKE_SECRETS_DIR: join(parent, 'secrets') })
 
       // A forced 500: the next edit's revision is already taken.
       const created = await fixture.http('/batches', { title: 'Logged failures', note: 'ops' })

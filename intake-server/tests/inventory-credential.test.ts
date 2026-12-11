@@ -25,6 +25,8 @@ import { pathToFileURL } from 'node:url'
 import { MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { recordingLog } from '#/events/log.ts'
+import { processRedactor } from '#/redaction/secrets.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
 import { bootstrap, devConfig } from '#/config.ts'
 import { connectionStatus } from '#/header/connection.ts'
@@ -736,6 +738,54 @@ test('a candidate token its probe error quotes is redacted from the probe failur
   const line = log.lines.find((text) => text.includes('credential_probe_failed'))!
   assert.equal(line.includes(candidate), false)
   assert.match(line, /connect ECONNREFUSED while checking \[redacted: /)
+})
+
+test('an unusable check answer logs why, by status or shape, and still answers 503', async (t) => {
+  const answers: Array<[string, () => Response, Record<string, unknown>]> = [
+    [
+      'a proxy error',
+      () => new Response('<html>bad gateway</html>', { status: 502 }),
+      { status: 502, json: false, body: true },
+    ],
+    [
+      'JSON of the wrong shape',
+      () =>
+        new Response('{"detail":"not a list"}', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      { status: 200, list: false },
+    ],
+  ]
+  for (const [label, answer, context] of answers) {
+    const log = recordingLog()
+    const server = await credentialServer({
+      secretsDir: await secretsDir(t),
+      log,
+      probeWith: async () => answer(),
+    })
+    const response = await server.replace(PLANTED)
+    assert.equal(response.statusCode, 503, label)
+    const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
+    assert.equal(failed.length, 1, label)
+    assert.deepEqual((failed[0]!.error as ErrorRecord).context, context, label)
+    assert.equal(JSON.stringify(failed[0]).includes('not a list'), false, label)
+  }
+})
+
+test('a token loaded from the secrets directory is redacted from any record that quotes it', async (t) => {
+  const directory = await secretsDir(t)
+  const token = 'loaded-from-disk-0123456789abcdef'
+  await saveCredential(directory, token, TARGET)
+  const diagnostic = `reading parts failed with ${token} in use`
+  assert.equal(processRedactor().redact(diagnostic), diagnostic, 'not registered before loading')
+
+  assert.equal((await loadSavedCredential(directory, TARGET))?.token, token)
+
+  assert.equal(
+    processRedactor().redact(diagnostic),
+    'reading parts failed with [redacted: inventory token] in use',
+  )
 })
 
 test('a refused token, an unreachable InvenTree or a rotated context writes nothing', async (t) => {

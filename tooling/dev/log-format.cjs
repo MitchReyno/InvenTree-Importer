@@ -222,24 +222,32 @@ function jsonRecord(line) {
   }
   const fields = fieldsFrom(Object.keys(value), value, usedAsMessage)
   const explicit = normalizeLevel(value.level ?? value.lvl)
+  // Only the server's envelope gets its own clock, a hidden role and error rendering; every
+  // other JSON line renders as it always has.
+  const envelope = isEnvelope(value, event, explicit)
   const errors = []
-  for (const [key, field] of Object.entries(fields)) {
-    if (isErrorRecord(field)) {
-      errors.push(field)
-      fields[key] = errorSummary(field)
+  if (envelope) {
+    for (const [key, field] of Object.entries(fields)) {
+      if (isErrorRecord(field)) {
+        errors.push(field)
+        fields[key] = errorSummary(field)
+      }
     }
-  }
-  // The service label already names the process, so an envelope's role adds nothing.
-  if (event !== null && explicit !== null && typeof value.role === 'string') {
+    // The service label already names the process, so an envelope's role adds nothing.
     delete fields.role
   }
   return {
     level: explicit ?? inferLevel(event ?? '', fields),
     message,
     fields,
-    time: recordTime(value.time),
+    time: envelope ? recordTime(value.time) : null,
     errors,
   }
+}
+
+/** The server's log envelope: an event, a known level and a role. */
+function isEnvelope(value, event, level) {
+  return event !== null && level !== null && typeof value.role === 'string'
 }
 
 /** A record's own ISO time, or null when it has none. */

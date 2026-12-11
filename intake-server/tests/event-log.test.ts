@@ -369,6 +369,33 @@ test('the logging policy keeps detail that holds no credential, byte for byte', 
   }
 })
 
+test('a key shape inside a longer word is not a key', () => {
+  const redactor = new LogRedactor()
+  const text = 'risk-0123456789abcdef0123 and disk-inv-abcdefgh-20261231 stay'
+  assert.equal(redactor.redact(text), text)
+  assert.equal(redactor.redact('key sk-0123456789abcdef0123'), 'key [redacted: api key]')
+})
+
+test('a known value holding an escape is redacted raw and JSON-escaped', () => {
+  const password = 'pa\\tss-word'
+  const key = 'dev\\key\nline-two'
+  const redactor = new LogRedactor([
+    { value: password, kind: 'database password' },
+    { value: key, kind: 'api key' },
+  ])
+  const startup = `could not connect to postgresql://intake:${password}@db.internal/intake`
+  const header = `Invalid character in header content ["x-api-key": ${JSON.stringify(key)}]`
+  for (const text of [startup, JSON.stringify(startup), header, JSON.stringify(header)]) {
+    const redacted = redactor.redact(text)
+    for (const secret of [password, key]) {
+      assert.equal(redacted.includes(secret), false, redacted)
+      assert.equal(redacted.includes(JSON.stringify(secret).slice(1, -1)), false, redacted)
+    }
+    assert.match(redacted, /\[redacted: /)
+  }
+  assert.match(redactor.redact(startup), /db\.internal\/intake$/)
+})
+
 test('the logging policy removes credentials by value, by shape and after a credential word', () => {
   const redactor = new LogRedactor([{ value: 'ready', kind: 'api key' }])
   assert.equal(

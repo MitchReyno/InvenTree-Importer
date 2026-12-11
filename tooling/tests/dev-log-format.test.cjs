@@ -161,6 +161,18 @@ test('an error record shows its type and message on the line, then detail, cause
   ])
 })
 
+test('a legacy JSON line keeps the launcher clock and one line, even with a time and a typed object', () => {
+  const line = JSON.stringify({
+    time: new Date(2026, 11, 8, 9, 30, 15).toISOString(),
+    event: 'legacy_event',
+    detail: { type: 'Shape', message: 'kept inline' },
+  })
+  const rendered = plain(line, 'api')
+  assert.equal(rendered.includes('\n'), false)
+  assert.match(rendered, /^12:48:01 /)
+  assert.match(rendered, /detail=/)
+})
+
 test('a line that merely contains an equals sign stays prose', () => {
   assert.equal(
     plain('Defaults used: INTAKE_VM_NAME=bench-agent', 'dev'),

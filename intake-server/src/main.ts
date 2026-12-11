@@ -55,7 +55,7 @@ import { configureReadTarget, readTargetBinding } from './inventory/read-target.
 import { registerInventoryCredential } from './inventory/credential-routes.ts'
 import { IntakeError } from './errors/intake-error.ts'
 import { failureRun } from './events/failure-run.ts'
-import { writeResult } from './events/interface-lines.ts'
+import { writeMarker } from './events/interface-lines.ts'
 import {
   InvalidLogLevel,
   processLog,
@@ -339,12 +339,16 @@ async function main(log: EventLog) {
       port: devListenPort(config.origin, process.env),
       ...LISTEN_TEXT,
     })
-    // The launcher waits for this exact line on stdout.
-    writeResult('stdout', {
-      event: 'web_ready',
-      mode: 'restricted_local',
-      web: webAccess(process.env.INTAKE_PROCESSING_PROFILE),
-    })
+    // The launcher waits for this exact line on stdout. Every value is fixed text, so it is a
+    // marker, never redacted.
+    writeMarker(
+      'stdout',
+      JSON.stringify({
+        event: 'web_ready',
+        mode: 'restricted_local',
+        web: webAccess(process.env.INTAKE_PROCESSING_PROFILE),
+      }),
+    )
   } catch (error) {
     // Best-effort teardown of a start that already failed; that failure is the one reported.
     await server?.close().catch(() => undefined)
