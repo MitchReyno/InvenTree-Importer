@@ -518,3 +518,27 @@ The fixes change tests, a README paragraph and two TODO comments; no product cod
 - `targetHealthReport` is the same code moved: it is still built once per `main()` and passed to `scopedConnectionStatus`, so its failure state lives as long as the web process, as before. `main.ts` no longer imports `failureRun`.
 - Process-test cleanup only kills a child that has not exited, and the deadline rejection only fires while the child is still running, so a passing run is unaffected (4 tests, 6.4 s).
 - The serializer test logs at `error` through the request's child; the adapter keeps the cause, so the record matches what a real route failure writes.
+
+## 2026-12-11 — PR-A review round 5 (GPT-6.2 Sol, at 922abed48): 11 blocking, loop not converging
+
+Round 5 confirmed the round 4 fixes and found no ordinary-path credential leak. Its 11 blocking findings:
+
+- **Findings 1–8: tests that stay green under a mutation of the behaviour they name.** This is the same class as rounds 2, 3 and 4. They cover:
+  - the redaction property test, which shares the redactor's own decoder;
+  - per-request record identity in the request tests;
+  - the target-health poll-to-reporter wiring;
+  - keyed Match recovery and its causes;
+  - the process secret scan;
+  - writer cap steps and payloads;
+  - launcher spawn forwarding and the full record limit;
+  - several error-record and refusal assertions.
+- **Finding 9: status.** A malformed upgrade's record has `status: null`, where the spec and design say it has no status.
+- **Finding 10: design text.** It says Rule 1 applies to the whole line, but the code redacts each value; it also cites a fallback exception the spec doesn't name.
+- **Finding 11: fixture cleanup.** The env-file launcher test leaves its fixture behind.
+
+Non-blocking:
+
+- The renderer treats a legacy `lvl: "warning"` line as an envelope (Low).
+- A static file stream that fails after its headers loses its cause (Medium).
+
+Rounds 2–5 each found new cases of the test-strength class, so patching one case at a time is not converging. Mitch was asked how to proceed before more fixes.
