@@ -93,3 +93,46 @@ test('the drift check fails a fixture whose views and recorded group both swap t
   }
   assert.throws(() => sameGroupOrder(swapped, 'swapped'), /another order/)
 })
+
+test('the drift check fails a fixture whose peers are swapped and given join times to match', async () => {
+  const original = await stored()
+  const fixture = JSON.parse(JSON.stringify(original)) as unknown as {
+    groups: { anchor: string; members: { job_id: string; joined_at: string }[] }[]
+  }
+  // Swap the two peers after the anchor in every view of the group.
+  let first = ''
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) {
+      const lots = value as Lot[]
+      if (
+        lots.length === 3 &&
+        lots.every(
+          (lot) =>
+            typeof lot === 'object' && lot !== null && 'job_id' in lot && 'membership' in lot,
+        ) &&
+        lots.some(
+          (lot) => lot.job_id === fixture.groups.find((g) => g.members.length === 3)?.anchor,
+        )
+      ) {
+        ;[lots[1], lots[2]] = [lots[2], lots[1]]
+        first = lots[1].job_id
+      }
+      value.forEach(visit)
+    } else if (value !== null && typeof value === 'object') {
+      Object.values(value).forEach(visit)
+    }
+  }
+  visit(fixture)
+  assert.ok(first, 'swapped a group')
+  // Give the now-first peer an earlier join time, so the order rule alone accepts the swap.
+  const group = fixture.groups.find((entry) =>
+    entry.members.some((member) => member.job_id === first),
+  )!
+  const anchorTime = group.members.find((member) => member.job_id === group.anchor)!.joined_at
+  group.members.find((member) => member.job_id === first)!.joined_at = new Date(
+    Date.parse(anchorTime) - 1,
+  ).toISOString()
+  assert.doesNotThrow(() => sameGroupOrder(fixture, 'retimed'))
+  // The peers joined in one claim, at one time: the comparison sees the tie broken and fails.
+  assert.notDeepEqual(fixtureShape(fixture), fixtureShape(original))
+})

@@ -57,13 +57,56 @@ function namedIds(captured: Captured) {
   return names
 }
 
-/** The capture with its named IDs replaced, and times and digests replaced at their fields. */
+/**
+ * Each array of objects with its time fields replaced by their dense rank among that array's
+ * values of the same field (equal instants share a rank), so the order and ties that matter (a
+ * group's members' join times, attempts' queue times, questions' ask times) must agree; any other
+ * time becomes one token, since when a run's unrelated events land isn't stable.
+ */
+function rankTimes(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const items = value.map(rankTimes)
+    const fields = new Set(
+      items.flatMap((item) =>
+        item !== null && typeof item === 'object' && !Array.isArray(item)
+          ? Object.keys(item).filter((field) => TIME_FIELD.test(field))
+          : [],
+      ),
+    )
+    for (const field of fields) {
+      const instants = [
+        ...new Set(
+          items.flatMap((item) => {
+            const time = (item as Record<string, unknown>)?.[field]
+            return typeof time === 'string' ? [Date.parse(time)] : []
+          }),
+        ),
+      ].sort((left, right) => left - right)
+      for (const item of items) {
+        const record = item as Record<string, unknown>
+        if (record && typeof record[field] === 'string') {
+          record[field] = `rank:${instants.indexOf(Date.parse(record[field] as string))}`
+        }
+      }
+    }
+    return items
+  }
+  if (value === null || typeof value !== 'object') {
+    return value
+  }
+  return Object.fromEntries(Object.entries(value).map(([field, item]) => [field, rankTimes(item)]))
+}
+
+/**
+ * The capture with its named IDs replaced, each time not already ranked (`rankTimes`) replaced by
+ * one token, and each digest by a token.
+ */
 function named(value: unknown, names: ReadonlyMap<string, string>, key = ''): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => named(item, names, key))
   }
   if (typeof value === 'string') {
-    if (TIME_FIELD.test(key)) {
+    if (TIME_FIELD.test(key) && !value.startsWith('rank:')) {
       return 'TIME'
     }
     if (DIGEST_FIELD.test(key)) {
@@ -137,12 +180,15 @@ export function fixtureShape(captured: unknown) {
   }
   const tokens = new Map<string, string>()
   return JSON.parse(
-    JSON.stringify(sorted(named(captured, namedIds(captured as Captured)))).replace(UUID, (id) => {
-      if (!tokens.has(id)) {
-        tokens.set(id, `id:${tokens.size + 1}`)
-      }
-      return tokens.get(id)!
-    }),
+    JSON.stringify(sorted(named(rankTimes(captured), namedIds(captured as Captured)))).replace(
+      UUID,
+      (id) => {
+        if (!tokens.has(id)) {
+          tokens.set(id, `id:${tokens.size + 1}`)
+        }
+        return tokens.get(id)!
+      },
+    ),
   )
 }
 

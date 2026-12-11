@@ -1853,3 +1853,23 @@ Two Medium findings introduced by this change; no runtime change.
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 23 (at 780eea6b)
+
+One Medium test finding introduced by this change; no runtime change.
+
+### Finding and decision
+
+**The comparison erased join-time ties.** Lots a claim takes together are inserted in one transaction with one `now()`, so the server lists them by ascending job ID. The drift comparison replaced every time with one token, so a fixture whose peers were swapped and given join times to match compared equal. It now replaces, in each array of objects, each time field by its dense rank among that array's values of the field (`rankTimes`): equal instants share a rank and order is kept, so a fresh capture and a stored one must agree on which members' join times tie and in what order, and likewise for attempts' queue times and questions' ask times. A first try ranked every time across the whole capture; that drifted between runs (unrelated events landed in a different order), so ranks are kept within each array, and a time outside any array becomes one token. `sameGroupOrder` still works the order out from the recorded sort keys. Negative test: swapping the peers in every view and giving the now-first peer an earlier join time passes the order rule but fails the comparison with the original. Mutation T23 (ranks back to one token) fails that test. Two runs in a row of the group capture tests, and one of the lead capture test, passed the ranked comparison against the stored files, which needed no regeneration (the stored times already kept their order and ties).
+
+### Fields the normalizer rewrites
+
+| Field | Stored file (`stableFixture`) | Comparison (`fixtureShape`) | Does the frontend or a sort depend on it? |
+| --- | --- | --- | --- |
+| Every UUID, in any field or text | Mapped in the raw IDs' own sorted order, the same stable ID everywhere | Batch, lots, jobs and attempts named from the capture (lot label, stage); every other ID a token by first appearance, the same everywhere | Yes: the frontend joins on them (lots to labels, jobs to attempts, rows to members) and the server breaks member join ties by job ID. Both kept: references stay consistent in both forms, and the stored mapping keeps ID order. Arrays the server orders by random ID compare as sets |
+| Times (`*_at`, `at`, `*_since`, `*_time`, including `joined_at`, `queued_at`, `asked_at`, `state_since`) | Mapped to fixed times in their original order, ties kept | In an array of objects, dense rank among that array's values of the field, ties kept; elsewhere one token | Yes: the frontend sorts attempts by `queued_at` and questions by `asked_at`, and the server orders group members by `joined_at`; each of those sorts runs within one array, where the rank keeps order and ties. A time outside an array (an `observed_at`, a row's `state_since`) feeds no sort |
+| Digests (`*sha256*`, `*digest*`) | Mapped by first appearance, the same token for the same digest | One token | Only by equality (an answer echoes its question's `input_sha256`) and debug display; no sort reads them. Equality is kept in the stored file |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
