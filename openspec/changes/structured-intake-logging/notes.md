@@ -707,3 +707,12 @@ PR #737 conflicted with `main`, so CI could not start. Merging `origin/main` (15
 - **#687's `dev/local-writer.ts`.** It writes generated runner and apply role passwords into `CREATE`/`ALTER ROLE` SQL, which the credential guard refused. `dev/` is task 4's, so the file joins the guard's pending list, and task 4.3 and the design's registration table now name it.
 - **#712's impact analysis hook.** It is now required before each commit, and this merge records a pass.
 - `capture/part-spec.ts`: `main`'s draft imports are kept alongside `IntakeError`.
+
+## 2026-12-11 — PR-A review round 19 (GPT-6.2 Sol, merge commit bc2d42002): 0 blocking
+
+The moved tests run under their tiers, and their paths resolve. Four Low findings:
+
+1. `PartSpecError` drops the contract `CatalogueDraftError` it translates (`capture/part-spec.ts`). Filed as #739.
+2. `integration/pg/events/log-error-record` has one HTTP case (functional), and `integration/local/events/event-log` holds two source-text guards (policy). Filed as #740.
+3. The process test's migration-refusal check looks for the fixture owner's database URL, not the web child's API URL. Filed as #741.
+4. The design said the guard exempts four sites; it now names the pending list without a count. Fixed.

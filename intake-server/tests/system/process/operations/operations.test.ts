@@ -190,6 +190,7 @@ test(
       const errors = fixture.webDiagnostic
       assert.ok(errors.includes('web_startup_refused'))
       assert.equal(errors.includes(fixture.config.apiKey), false)
+      // TODO(#741): the web child gets fixture.api.url; check that URL and its password.
       assert.equal(errors.includes(fixture.db.url), false)
       assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
     } finally {

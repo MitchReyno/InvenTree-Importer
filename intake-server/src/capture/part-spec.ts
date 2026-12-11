@@ -52,6 +52,7 @@ export function validatePartSpec(
     checkPartSpecDrafts(spec, drafts)
   } catch (error) {
     if (error instanceof CatalogueDraftError) {
+      // TODO(#739): the contract error is dropped; keep it as the cause.
       throw new PartSpecError(error.code)
     }
     throw error
