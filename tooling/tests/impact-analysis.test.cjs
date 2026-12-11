@@ -234,6 +234,29 @@ test('a file Prettier ignores keeps its exact bytes, so reformatting it is a rea
   write('app/generated/table.ts', 'export const table = [1, 2]\n')
   git('add', '-A')
   assert.match(impact(['gate'], 1), /M app\/generated\/table\.ts/)
+  // The staged ignore rules decide, not an unstaged edit to them.
+  write('.prettierignore', '')
+  assert.match(impact(['status']), /needs {3}M app\/generated\/table\.ts/)
+})
+
+test('an OpenSpec delta is read by the overlap check, while plan notes stay exempt', (t) => {
+  const { write, git, impact } = repository(t, {
+    ...BASE_FILES,
+    'openspec/changes/x/notes.md': '# Notes\n',
+    'openspec/changes/x/specs/cap/spec.md': '## ADDED Requirements\n',
+    'openspec/changes/archive/old/specs/cap/spec.md': '## ADDED Requirements\n',
+  })
+  write('openspec/changes/x/notes.md', '# Notes, more\n')
+  write('openspec/changes/x/specs/cap/spec.md', '## ADDED Requirements\n\nMore.\n')
+  write('openspec/changes/archive/old/specs/cap/spec.md', '## ADDED Requirements\n\nMore.\n')
+  git('add', '-A')
+  const status = impact(['status'])
+  assert.match(status, /exempt {2}M openspec\/changes\/x\/notes\.md/)
+  assert.match(status, /exempt {2}M openspec\/changes\/archive\/old\/specs\/cap\/spec\.md/)
+  assert.match(
+    status,
+    /needs {3}M openspec\/changes\/x\/specs\/cap\/spec\.md \(read by location by tooling\/openspec\/overlap\.mjs/,
+  )
 })
 
 test('Python whitespace is meaningful, so a re-indent needs analysis', (t) => {
@@ -328,6 +351,20 @@ test('a merge needs analysis only where the result matches neither side', (t) =>
   )
   assert.match(status, /needs {3}M app\/src\/price\.ts/)
   impact(['gate'], 1)
+})
+
+test('a merge that drops a file the merged branch kept is not taken from that branch', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  git('checkout', '--quiet', '-b', 'topic')
+  write('app/src/price-copy.ts', BASE_FILES['app/src/price.ts'])
+  git('add', '-A')
+  git('commit', '--quiet', '-m', 'copy')
+  git('checkout', '--quiet', 'main')
+  write('docs/guide.md', '# Guide, edited on main\n')
+  git('commit', '--quiet', '-am', 'main')
+  git('merge', '--quiet', '--no-commit', '--no-ff', 'topic')
+  git('rm', '--quiet', 'app/src/price.ts')
+  assert.match(impact(['status']), /needs {3}R app\/src\/price-copy\.ts/)
 })
 
 test('the report lists importers, references, docs, tests and removed exports', (t) => {

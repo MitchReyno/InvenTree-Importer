@@ -109,6 +109,13 @@ function entryAt(root, commit, path) {
   return { blob, mode }
 }
 
+/** Text of a tracked file in the source (the index or a commit), or null when it is not there. */
+function readTrackedText(root, source, path) {
+  const spec = source.kind === 'index' ? `:${path}` : `${source.head}:${path}`
+  const result = runGit(root, ['cat-file', 'blob', spec], { allowStatus: [0, 128] })
+  return result.status === 0 ? result.stdout : null
+}
+
 /** Every tracked file in the source, as `{ path, blob }`. Conflict stages are left out. */
 function trackedFiles(root, source) {
   if (source.kind === 'index') {
@@ -239,6 +246,7 @@ module.exports = {
   searchTracked,
   parseRawDiff,
   readBlobs,
+  readTrackedText,
   repositoryRoot,
   runGit,
   stagedSource,

@@ -253,7 +253,7 @@ function renderFile(file, limits) {
   const { symbols } = file
   if (symbols.removedExports.length > 0) {
     lines.push(
-      `**Removed exports:** ${symbols.removedExports.map(code).join(', ')}. Every remaining reference below is a caller to update.`,
+      `**Removed exports:** ${symbols.removedExports.map(code).join(', ')}. Each match below is a candidate caller to check: the search matches whole words, not uses.`,
     )
   }
   if (symbols.addedExports.length > 0) {

@@ -3,9 +3,11 @@
 // Which staged changes need an impact analysis. A change is exempt only when nothing else can
 // depend on it; docs/impact-analysis.md lists the rules for readers.
 
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
 const { join, posix } = require('node:path')
 
-const { entryAt, readBlobs, searchTracked } = require('./git.cjs')
+const { entryAt, readBlobs, readTrackedText, searchTracked } = require('./git.cjs')
 
 // Instructions that steer agents or define behaviour: always analysed, even though they are Markdown.
 const ALWAYS_ANALYSED = [
@@ -16,6 +18,17 @@ const ALWAYS_ANALYSED = [
   /^openspec\/specs\//,
   /^openspec\/schemas\//,
   /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/,
+]
+
+// Locations a tool reads as data about other files, found by location rather than by name, so no
+// file names them. A tool that only checks a file's own content (a linter, a formatter, the test
+// placement check) is not listed: it runs in the hooks or CI either way. Add a row when a tool
+// starts reading docs, plans or tests this way; docs/impact-analysis.md records the audit.
+const LOCATION_READERS = [
+  {
+    pattern: /^openspec\/changes\/(?!archive\/)[^/]+\/specs\//,
+    reader: 'tooling/openspec/overlap.mjs (pnpm openspec:overlap)',
+  },
 ]
 
 const PLAN = /^openspec\/changes\//
@@ -54,8 +67,13 @@ const EXEMPT_REASONS = {
 }
 
 /** The kind of leaf file `path` is, or null. A leaf is exempt unless something names it. */
+/** The tool that reads `path` by location as data about other files, or null. */
+function locationReader(path) {
+  return LOCATION_READERS.find((entry) => entry.pattern.test(path))?.reader ?? null
+}
+
 function leafKind(path) {
-  if (ALWAYS_ANALYSED.some((pattern) => pattern.test(path))) {
+  if (ALWAYS_ANALYSED.some((pattern) => pattern.test(path)) || locationReader(path)) {
     return null
   }
   if (PLAN.test(path)) {
@@ -174,6 +192,11 @@ function mergeExemption(root, source, change) {
   if (!source.mergeHead) {
     return false
   }
+  const renamedAway = change.oldPath && change.oldPath !== change.path && change.status === 'R'
+  if (renamedAway && entryAt(root, source.mergeHead, change.oldPath)) {
+    // The merged branch kept the old path, so removing it is this resolution's own change.
+    return false
+  }
   const incoming = entryAt(root, source.mergeHead, change.path)
   if (!incoming) {
     return change.newBlob === null
@@ -181,19 +204,40 @@ function mergeExemption(root, source, change) {
   return incoming.blob === change.newBlob && incoming.mode === change.newMode
 }
 
-/** Files Prettier leaves alone (generated output, fixtures, migrations) keep their exact bytes. */
-async function prettierIgnores(root, path) {
-  const info = await formatter().getFileInfo(join(root, path), {
-    ignorePath: join(root, '.prettierignore'),
-  })
-  return info.ignored || info.inferredParser === null
+/**
+ * Prettier's ignore rules as the snapshot has them, not as the working tree does, so `status` and
+ * the hook (which stashes unstaged edits) agree. Prettier matches patterns relative to the ignore
+ * file, so the snapshot's copy goes in a scratch directory and paths are asked for under it.
+ */
+function snapshotIgnores(root, source) {
+  let directory = null
+  return {
+    async ignores(path) {
+      if (directory === null) {
+        directory = mkdtempSync(join(tmpdir(), 'impact-analysis-ignore-'))
+        writeFileSync(
+          join(directory, '.prettierignore'),
+          readTrackedText(root, source, '.prettierignore') ?? '',
+        )
+      }
+      const info = await formatter().getFileInfo(join(directory, path), {
+        ignorePath: join(directory, '.prettierignore'),
+      })
+      return info.ignored || info.inferredParser === null
+    },
+    close() {
+      if (directory !== null) {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    },
+  }
 }
 
-async function formattingExemption(root, change, blobs) {
+async function formattingExemption(change, blobs, ignoreRules) {
   if (change.status !== 'M' || change.oldMode !== change.newMode) {
     return false
   }
-  if (!PRETTIER_FORMATTED.test(change.path) || (await prettierIgnores(root, change.path))) {
+  if (!PRETTIER_FORMATTED.test(change.path) || (await ignoreRules.ignores(change.path))) {
     return false
   }
   const oldText = blobs.get(change.oldBlob)
@@ -227,14 +271,19 @@ async function classifyChanges(root, source, changes) {
     root,
     changes.flatMap((change) => [change.oldBlob, change.newBlob]),
   )
-  const classified = []
-  for (const change of changes) {
-    classified.push(await classifyChange(root, source, change, readers, blobs))
+  const ignoreRules = snapshotIgnores(root, source)
+  try {
+    const classified = []
+    for (const change of changes) {
+      classified.push(await classifyChange(root, source, change, { readers, blobs, ignoreRules }))
+    }
+    return classified
+  } finally {
+    ignoreRules.close()
   }
-  return classified
 }
 
-async function classifyChange(root, source, change, readers, blobs) {
+async function classifyChange(root, source, change, { readers, blobs, ignoreRules }) {
   if (mergeExemption(root, source, change)) {
     return { ...change, exempt: true, rule: 'merge', reason: EXEMPT_REASONS.merge }
   }
@@ -253,7 +302,11 @@ async function classifyChange(root, source, change, readers, blobs) {
       reason: `named by ${first.path}:${first.line}${more}`,
     }
   }
-  if (await formattingExemption(root, change, blobs)) {
+  const locatedBy = changePaths(change).map(locationReader).find(Boolean)
+  if (locatedBy) {
+    return { ...change, exempt: false, rule: null, reason: `read by location by ${locatedBy}` }
+  }
+  if (await formattingExemption(change, blobs, ignoreRules)) {
     return { ...change, exempt: true, rule: 'formatting', reason: EXEMPT_REASONS.formatting }
   }
   return { ...change, exempt: false, rule: null, reason: null }
