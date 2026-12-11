@@ -599,3 +599,13 @@ On 2026-12-11, intake-server code imported 175 distinct files from other modules
 - Size: Unknown — 175 cross-module import targets on 2026-12-11; many clear as BI-052's owner PRs move code behind services.
 - Prerequisites: [BI-052](../openspec/changes/intake-services-and-repositories/) PR-I, not yet satisfied. It finishes moving every module that reaches the database behind services and extends BI-052's per-module ESLint setup to every module, which this item builds on.
 - OpenSpec: [module-public-surfaces](../openspec/changes/module-public-surfaces/)
+
+#### BI-054 — Read configuration only at the edges
+
+Fifteen intake-server files read `process.env` although they are neither `config.ts` nor a `main.ts` or `*-main.ts` entry point, for example `agents/shared-vm/tool-client.ts`, `media/decoder-runner.ts` and `execution/supervisor.ts`. This hides settings from tests and from the configuration that `config.ts` validates. The shared guidelines already require dependencies and configuration to be passed explicitly. Only `config.ts` and entry points read the environment, and other code receives settings as arguments, with an ESLint `no-restricted-properties` rule on `process.env` to keep it that way.
+
+- Change: `read-config-at-the-edges`
+- Status: Proposed
+- Size: Unknown — 15 files on 2026-12-11, four of them development tooling under `src/dev/`.
+- Prerequisites: None. Coordinates with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files: whichever touches a file second adapts.
+- OpenSpec: [read-config-at-the-edges](../openspec/changes/read-config-at-the-edges/)
