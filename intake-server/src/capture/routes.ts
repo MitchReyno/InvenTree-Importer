@@ -1,4 +1,4 @@
-import { batchContext, wrapForeign } from '#/errors/foreign.ts'
+import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -79,8 +79,7 @@ export function registerCapture(
       if (!(error instanceof CaptureError) && !conflict) {
         throw wrapForeign(
           error,
-          (cause) =>
-            new CaptureFailed('capture_failed', { cause, context: batchContext(req.params) }),
+          (cause) => new CaptureFailed('capture_failed', { cause, context: routeIdContext(req) }),
         )
       }
       const code = conflict ? 'payload_conflict' : (error as CaptureError).code

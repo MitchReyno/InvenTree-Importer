@@ -1,5 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
-import { batchContext, wrapForeign } from '#/errors/foreign.ts'
+import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { readPreparationIssues } from './preparation-issues.ts'
 import type { ManualAttachmentRead } from './part-attachments.ts'
@@ -78,8 +78,7 @@ export function registerManual(
       if (!known && !safeCodes.has(code)) {
         throw wrapForeign(
           error,
-          (cause) =>
-            new ReviewFailed('review_failed', { cause, context: batchContext(request.params) }),
+          (cause) => new ReviewFailed('review_failed', { cause, context: routeIdContext(request) }),
         )
       }
       reply.code(known ? error.statusCode : 409).send({

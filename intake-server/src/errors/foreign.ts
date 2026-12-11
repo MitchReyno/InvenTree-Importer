@@ -17,7 +17,24 @@ export function wrapForeign(error: unknown, wrap: (cause: unknown) => IntakeErro
 }
 
 /** The `batch_id` a route's `:id` names, as context for a wrapped error. */
-export function batchContext(params: unknown) {
-  const id = (params as { id?: unknown } | null)?.id
-  return typeof id === 'string' ? { batch_id: id } : undefined
+/** What each route's `:id` names, by the path segment before it. */
+const ID_NAMES: Readonly<Record<string, string>> = {
+  batches: 'batch_id',
+  preparations: 'preparation_id',
+  'preparation-issue-pages': 'preparation_issue_page_id',
+  runs: 'run_id',
+}
+
+/**
+ * The route's `:id`, named for the entity it identifies; none for a route whose `:id` names
+ * something not listed, so a record never calls one entity's ID another's.
+ */
+export function routeIdContext(request: {
+  params: unknown
+  routeOptions: { url?: string | undefined }
+}) {
+  const id = (request.params as { id?: unknown } | null)?.id
+  const entity = request.routeOptions.url?.match(/^\/api\/v1\/([a-z-]+)\/:id(?:\/|$)/)?.[1]
+  const name = entity === undefined ? undefined : ID_NAMES[entity]
+  return typeof id === 'string' && name ? { [name]: id } : undefined
 }
