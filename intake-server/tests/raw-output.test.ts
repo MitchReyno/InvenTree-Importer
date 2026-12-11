@@ -743,14 +743,17 @@ test('cut JSON with a reasoning field name is withheld; other cut JSON and whole
   // Quoted JSON's brackets read as open, so a quoted object with such a key is withheld too.
   line(rec, codex.command(JSON.stringify('{"type":"message","text":"ordinary"}')))
   line(rec, codex.command(JSON.stringify('{"status":"ok"}')))
+  // So is whole JSON with such a key beside a stray bracket.
+  line(rec, codex.command('{"text":"ok"}\nerror: unterminated character class ['))
   const record = await finish(rec)
-  const [cutText, cutOther, sortedWhole, quotedText, quotedOther] = lines(record).map(
+  const [cutText, cutOther, sortedWhole, quotedText, quotedOther, strayBracket] = lines(record).map(
     (text) => JSON.parse(text).params.item.aggregatedOutput as string,
   )
   assert.match(cutText, /reasoning not separable/)
   assert.equal(cutOther, '{"status":"ok","count":3,"items":["a"')
   assert.match(quotedText, /reasoning not separable/)
   assert.equal(quotedOther, '"{\\"status\\":\\"ok\\"}"')
+  assert.match(strayBracket, /reasoning not separable/)
   assert.ok(sortedWhole.includes('2026-12-10T09:00:00.000Z'))
   assert.ok(!sortedWhole.includes('rollout summary reasoning'))
 })
