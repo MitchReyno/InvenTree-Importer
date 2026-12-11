@@ -602,7 +602,7 @@ On 2026-12-11, intake-server code imported 175 distinct files from other modules
 
 #### BI-054 — Read configuration only at the edges
 
-Fifteen intake-server files read `process.env` although they are neither `config.ts` nor a `main.ts` or `*-main.ts` entry point, for example `agents/shared-vm/tool-client.ts`, `media/decoder-runner.ts` and `execution/supervisor.ts`. This hides settings from tests and from the configuration that `config.ts` validates. The shared guidelines already require dependencies and configuration to be passed explicitly. Only `config.ts` and entry points read the environment, and other code receives settings as arguments, with an ESLint `no-restricted-properties` rule on `process.env` to keep it that way.
+Fifteen intake-server files read `process.env` although they are neither `config.ts` nor a `main.ts` or `*-main.ts` entry point, for example `agents/shared-vm/tool-client.ts`, `media/decoder-runner.ts` and `execution/supervisor.ts`. This hides settings from tests and from the configuration that `config.ts` validates. The shared guidelines already require dependencies and configuration to be passed explicitly. The goal is to read `process.env` only in `config.ts` and process entry points, pass settings to other code as arguments, and keep it that way with an ESLint `no-restricted-properties` rule. The count goes by file name, so it includes a few entry points with other names, such as `dev/setup.ts`; the plan settles the list.
 
 - Change: `read-config-at-the-edges`
 - Status: Proposed
