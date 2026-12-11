@@ -2786,3 +2786,24 @@ The first attempt hung waiting on stdin until it timed out. The rerun closed std
   - `SEQUENCE_SEED=197` still fails with `an identity cites d,a,b, not a,d`;
   - tsc is clean.
 - **Siblings.** I searched for `settledViolations(` and found the six call sites above, which are all of them. `SEQUENCE_STEPS` is now read only by the legacy loop.
+
+### PR-F review round 2 (GPT-6.2 Sol, on `e3f31facb`)
+
+1. **Blocking: the #721 skip was wider than the mechanism.** It skipped the lot's whole citation comparison and the `/6` estimate check, so a write that left out a valid citation passed. This is the same class as round 1's finding: how wide a test-only exemption should be.
+   - **Fixed.** Each proposal now records `unseenEdits`, the exact readings it cites that were edited after the lead's last read. The fast-check comparison removes only those IDs from the stated citations. The estimate check runs as before.
+   - **Probe.** A fault that records only the unseen-edited citation on the replay's write now fails with `an identity cites b, not a`, and the unmodified replay passes.
+2. **Low: `explicit-agent-turn-state` task 1's verification command named the deleted file.** It now names `synthetic-lead-*.test.ts`. That glob already includes the resume file, so its separate path was dropped.
+
+### PR-F adversarial pass before round 3
+
+- **The rule.** In the fast-check test only, an identity may cite readings it cited after an unseen edit, on top of exactly the citable members. Nothing else is exempt.
+- **What I tried, and what happened:**
+  - dropping a valid citation fails, as the probe above shows;
+  - citing a non-member is still refused at write time by the per-write check;
+  - the estimate check now runs on these lots too, and two `deep` fast-check runs (1,500 cases per variant each) pass;
+  - an edited reading never becomes citable again (`edited` is never cleared), so exempting it cannot hide a citation that should be there.
+- **Readers.** `unseenEdits` is set only when a proposal is created and read only by `settledViolations`. Under `/7` it is always empty, because `unseenEdit` requires `/6`.
+- **Checks run on the fix:**
+  - the full sequence file passes 32 of 32 under `ci`;
+  - the three legacy tuples equal the baseline;
+  - tsc is clean.

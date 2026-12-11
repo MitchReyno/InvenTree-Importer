@@ -69,8 +69,8 @@ interface WorldProposal {
   stale: boolean
   // Made stale by a removal Review undid before the lead looked again, which `/6` cannot see (#393).
   raced?: string
-  // Cites a reading edited after the lead's last read, which `/6` accepts.
-  unseenEdit?: boolean
+  // Readings it cites that were edited after the lead's last read, which `/6` accepts.
+  unseenEdits: string[]
 }
 
 /**
@@ -320,7 +320,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       kind,
       cited,
       notes: notes.map((note) => String(note.note_id)),
-      unseenEdit: cited.some(unseenEdit),
+      unseenEdits: cited.filter(unseenEdit),
       value,
       stale: false,
     })
@@ -423,11 +423,11 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       if (quiet.has(lot)) {
         continue
       }
-      // TODO(#721): a later read shows the edit, but the lead does not restate this lot.
-      if (skipUnseenEdit && identity.unseenEdit) {
-        continue
-      }
-      if ([...identity.cited].sort().join() !== [...citableMembers].sort().join()) {
+      // TODO(#721): a later read shows the edit, but the lead does not drop the citation.
+      const stated = identity.cited.filter(
+        (id) => !(skipUnseenEdit && identity.unseenEdits.includes(id)),
+      )
+      if ([...stated].sort().join() !== [...citableMembers].sort().join()) {
         found.push(
           `an identity cites ${identity.cited.map(photoOf).join(',')}, not ${citableMembers.map(photoOf).join(',')}`,
         )

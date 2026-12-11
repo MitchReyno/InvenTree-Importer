@@ -51,7 +51,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Prerequisites: None.
 - Acceptance: design, verification, "Synthetic lead".
 - TDD approach: characterization, not RED/GREEN. The tests must pass on today's code. To show they discriminate, temporarily remove one `checkpoint()` call and confirm the failure-injection test fails, restoring from a backup copy, not `git checkout`.
-- Verification: `pnpm --filter @invimport/intake-server exec tsx --test tests/integration/local/agents/synthetic-lead.test.ts tests/integration/local/agents/synthetic-lead-resume.test.ts`; the fast suite.
+- Verification: `pnpm --filter @invimport/intake-server exec tsx --test tests/integration/local/agents/synthetic-lead-*.test.ts`; the fast suite.
 - Risks and decisions: the reference batch must be small enough to run once per write call quickly; keep it to the cases listed.
 
 - [x] 1.1 Read the guidelines listed in the plan context. List every `checkpoint()` call and every in-memory change saved later, and check them against the design's event list.
