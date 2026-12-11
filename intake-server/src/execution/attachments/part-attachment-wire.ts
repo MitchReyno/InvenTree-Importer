@@ -9,6 +9,8 @@ export interface PartAttachmentWire {
   version: MediaPlanEvidence
   /** A datasheet fill's "Datasheet"; other Part attachments name their artifact. */
   comment?: string
+  /** A `/4` stock attachment names `stockitem`; `partPk` is then the stock item's PK. */
+  modelType?: 'stockitem'
 }
 export interface PartAttachmentMetadata {
   pk: string
@@ -54,7 +56,11 @@ export function partAttachmentMultipart(wire: PartAttachmentWire, bytes: Buffer)
   if (!boundary) {
     throw new Error('multipart_boundary_unavailable')
   }
-  const fields = { model_type: 'part', model_id: wire.partPk, comment: partAttachmentComment(wire) }
+  const fields = {
+    model_type: wire.modelType ?? 'part',
+    model_id: wire.partPk,
+    comment: partAttachmentComment(wire),
+  }
   const chunks: Buffer[] = []
   for (const [name, value] of Object.entries(fields)) {
     chunks.push(
@@ -86,7 +92,7 @@ export function partAttachmentMetadata(
   const row = responseObject(bytes)
   if (
     responsePk(row.pk) !== expectedPk ||
-    row.model_type !== 'part' ||
+    row.model_type !== (wire.modelType ?? 'part') ||
     responsePk(row.model_id) !== wire.partPk ||
     String(row.file_size) !== wire.version.byteSize ||
     row.filename !== partAttachmentFilename(wire) ||
