@@ -50,6 +50,10 @@
  *
  * A test decides when an animation advances (`frame`) or finishes (`finish`), and drives the
  * library's own gestures (`move`, `fire`, `doubleClick`, `fling`).
+ *
+ * Left out: a wheel pan doesn't move the content (2843–2846) and doesn't stop propagation (2831);
+ * a test places the content itself. The order of events at the boundary with the library is
+ * tested against the real 4.4.0 in `PanZoomStage.library.test.tsx`.
  */
 import { act } from '@testing-library/react'
 import {
@@ -520,7 +524,7 @@ function bindWrapper(stub: LibraryStub, element: HTMLDivElement) {
 
   function handleWheel(event: WheelEvent) {
     stub.reached.push(event)
-    const panning = stub.props.trackPadPanning?.disabled === false
+    const panning = stub.props.trackPadPanning?.disabled === false && !stub.props.disabled
     if (!panning || event.ctrlKey || stub.panning) {
       return
     }

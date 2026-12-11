@@ -158,6 +158,10 @@ test('reports unavailable snapshots and retries only the selected failed preview
   expect(screen.getByRole('img')).toHaveAttribute('src', source)
 })
 
+function imageSource() {
+  return (screen.getByRole('img') as HTMLImageElement).src
+}
+
 test('an upgrade that fails after a load keeps the image at the level that loaded', async () => {
   const photo: MediaVersionDto = {
     ...original,
@@ -170,20 +174,61 @@ test('an upgrade that fails after a load keeps the image at the level that loade
   try {
     const user = userEvent.setup()
     render(<EvidenceViewer batchId="batch" evidence={[{ ...evidence, versions: [photo] }]} />)
-    fireEvent.load(screen.getByRole('img'))
     expect(screen.getByRole('img')).toHaveAttribute('sizes', '900px')
+    const decoded = screen.getByRole('img').getAttribute('src')
+    fireEvent.load(screen.getByRole('img'))
     await user.click(screen.getByRole('button', { name: 'Zoom in' }))
     await settleLibrary()
     expect(screen.getByRole('img')).toHaveAttribute('sizes', '1350px')
     fireEvent.error(screen.getByRole('img'))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('img')).toHaveAttribute('sizes', '900px')
+    // Back on the source the browser decoded, with no choice of others left to the browser.
+    expect(imageSource()).toBe(new URL(String(decoded), location.href).href)
+    expect(screen.getByRole('img')).not.toHaveAttribute('srcset')
     // It stops upgrading for this page and retry.
     await user.click(screen.getByRole('button', { name: 'Zoom in' }))
     await settleLibrary()
     expect(screen.getByText('200%')).toBeVisible()
-    expect(screen.getByRole('img')).toHaveAttribute('sizes', '900px')
+    expect(imageSource()).toBe(new URL(String(decoded), location.href).href)
   } finally {
+    restore()
+  }
+})
+
+test('a full page that fails after a move to a denser screen keeps the image that loaded', () => {
+  const photo: MediaVersionDto = {
+    ...original,
+    media_type: 'image/jpeg',
+    pages: [
+      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
+    ],
+  }
+  const ratio = window.devicePixelRatio
+  const restore = stubLayout(1200, { width: 900, height: 460 })
+  const full = '/api/v1/batches/batch/media/previews/80000000-0000-4000-8000-000000000008'
+  try {
+    window.devicePixelRatio = 2
+    const view = render(
+      <EvidenceViewer batchId="batch" evidence={[{ ...evidence, versions: [photo] }]} />,
+    )
+    // 900 px at 2× fits the 2048 px view size.
+    expect(screen.getByRole('img')).toHaveAttribute('src', `${full}?size=view`)
+    fireEvent.load(screen.getByRole('img'))
+    // At 3× the same zoom needs the full page.
+    window.devicePixelRatio = 3
+    view.rerender(
+      <EvidenceViewer batchId="batch" evidence={[{ ...evidence, versions: [photo] }]} />,
+    )
+    expect(screen.getByRole('img')).toHaveAttribute('src', full)
+    fireEvent.error(screen.getByRole('img'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(imageSource()).toBe(new URL(`${full}?size=view`, location.href).href)
+    expect(screen.getByRole('img')).not.toHaveAttribute('srcset')
+    // If the kept image fails too, the page has failed.
+    fireEvent.error(screen.getByRole('img'))
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded')
+  } finally {
+    window.devicePixelRatio = ratio
     restore()
   }
 })

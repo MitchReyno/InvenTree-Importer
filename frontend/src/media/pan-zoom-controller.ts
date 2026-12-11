@@ -274,7 +274,7 @@ export function createPanZoomController(
 
   /**
    * A wheel pan leaves the library a timer that aligns to the bounds it cached at the pan's scale
-   * (2358–2365); our transform is already in its own bounds. Clearing it also makes the next wheel
+   * (2358–2365); our transforms, and the library's own zooms, are already in their own bounds. Clearing it also makes the next wheel
    * pan start a sequence, which recalculates the bounds (2342–2350).
    */
   function retireWheelAlignment() {
@@ -383,7 +383,16 @@ export function createPanZoomController(
       holding = true
     }
     clearTimeout(holderTimer)
-    holderTimer = setTimeout(release, GESTURE_GAP_MS)
+    holderTimer = setTimeout(expireHolder, GESTURE_GAP_MS)
+  }
+
+  /** The holder's gap has passed: kept while a Safari pinch is open, whose end restarts it. */
+  function expireHolder() {
+    if (safari) {
+      holderTimer = setTimeout(expireHolder, GESTURE_GAP_MS)
+      return
+    }
+    release()
   }
 
   function release() {
@@ -761,6 +770,8 @@ export function createPanZoomController(
         reportTransform({ scale: state.scale, x: state.positionX, y: state.positionY })
       },
       onZoomStart: () => {
+        // The library's own zoom leaves the pan's cached bounds behind too (its reset, 1286).
+        retireWheelAlignment()
         libraryPairs.push(begin())
       },
       onZoomStop: () => {

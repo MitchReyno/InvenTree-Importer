@@ -95,7 +95,9 @@ const AT_FIT: ZoomState = { shown: 1, atStart: true, settled: 1 }
 interface LoadedLevel {
   key: string
   level: number
-  /** An upgrade past it failed, so the request stays at it. */
+  /** The source the browser decoded, which a failed upgrade falls back to. */
+  src: string
+  /** An upgrade past it failed, so the image stays on `src`. */
   capped: boolean
 }
 
@@ -206,17 +208,20 @@ export function EvidenceViewer({
     setZoom((current) => ({ ...current, settled }))
   }
 
-  function handleLoad() {
+  function handleLoad(event: React.SyntheticEvent<HTMLImageElement>) {
+    const image = event.currentTarget
+    const src = image.currentSrc || image.src
     setLoaded((current) =>
       current?.key === contentKey && current.capped
         ? current
-        : { key: contentKey, level: requested, capped: false },
+        : { key: contentKey, level: requested, src, capped: false },
     )
   }
 
   function handleError() {
-    // An upgrade that fails keeps the image that loaded; only a page that never loaded fails.
-    if (loadedLevel && page) {
+    // An upgrade that fails keeps the image that loaded; only a page that never loaded, or whose
+    // kept image fails too, fails.
+    if (loadedLevel && !loadedLevel.capped && page) {
       setLoaded({ ...loadedLevel, capped: true })
     } else if (page) {
       setFailedPreview(page.preview_id)
@@ -379,14 +384,16 @@ export function EvidenceViewer({
                       style={{ width: fit.width, height: fit.height }}
                       decoding="async"
                       draggable={false}
-                      {...(needsFullResolution(page, fit.width, requested, density)
-                        ? fullPreview(batchId, page)
-                        : previewImage(
-                            batchId,
-                            page,
-                            'viewer',
-                            fit.width ? `${Math.ceil(fit.width * requested)}px` : undefined,
-                          ))}
+                      {...(loadedLevel?.capped
+                        ? { src: loadedLevel.src }
+                        : needsFullResolution(page, fit.width, requested, density)
+                          ? fullPreview(batchId, page)
+                          : previewImage(
+                              batchId,
+                              page,
+                              'viewer',
+                              fit.width ? `${Math.ceil(fit.width * requested)}px` : undefined,
+                            ))}
                       alt={`${labels.versions.get(version.id) ?? source.label} · page ${page.page}`}
                       onLoad={handleLoad}
                       onError={handleError}

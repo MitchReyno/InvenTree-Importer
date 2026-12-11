@@ -422,6 +422,15 @@ describe('Safari’s pinch (design D2)', async () => {
     expect(trailing.defaultPrevented).toBe(true)
   })
 
+  test('a twin off the stage after a long pause in an open pinch is still prevented', async () => {
+    setup()
+    gesture('gesturestart', 1)
+    gesture('gesturechange', 1.2)
+    await wait(GAP + 100)
+    const twin = wheel(document.body, { deltaY: -40, ctrlKey: true, gap: GAP + 100 })
+    expect(twin.defaultPrevented).toBe(true)
+  })
+
   test('a twin that arrives before gesturestart zooms, and the pinch carries on from there', async () => {
     const { start } = setup()
     wheel(picture(), { deltaY: -40, ctrlKey: true, gap: 1000 })
@@ -753,6 +762,21 @@ describe('settling (design D3)', async () => {
       x: target?.positionX,
       y: target?.positionY,
     })
+  })
+
+  test('a double-click back to Fit just after a scroll pan isn’t cut short by the pan’s alignment', async () => {
+    const { onSettle } = setup()
+    place({ scale: 2, x: -250, y: 0 })
+    wheel(picture(), { deltaX: 40, gap: 1000 })
+    act(() => latestLibrary().doubleClick('fit'))
+    // Part-way to Fit, the picture is below the top bound the pan cached at 200%.
+    act(() => latestLibrary().frame(0.5))
+    await wait(150)
+    await finish()
+    await wait(GAP)
+    await nextFrame()
+    expect(transformOf(latestLibrary()).scale).toBe(1)
+    expect(onSettle).toHaveBeenLastCalledWith(1)
   })
 
   test('a still release a quarter pixel past a bound aligns, and settles once aligned', async () => {

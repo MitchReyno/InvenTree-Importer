@@ -161,7 +161,7 @@ The stage handles `keydown` only when the stage itself is the target, so keys fr
 `requestZoom(settled)` rounds up to the next 0.5 step, as today, and sets the viewer's `sizes` and its full-resolution choice. The browser keeps painting the image it has until the new one decodes (O15), so no preloader is needed.
 
 - **The real transition:** crossing the threshold changes the image from `src` + `srcSet` + `sizes` (`previewImage`) to `src` alone (`fullPreview`), and back. O15 covered `src` and `sizes` changes. PR-A checks both directions of this exact change, with a slow upgrade and with a zoom or page change superseding it.
-- **A failed upgrade keeps the good image.** Today `onError` marks the whole preview failed. The viewer now records the request level of the last source that loaded for the page and retry. An error after that falls back to that level and stops upgrading for the page and retry, so the last good image stays. Only an error before any load shows the placeholder.
+- **A failed upgrade keeps the good image.** Today `onError` marks the whole preview failed. The viewer now records the request level and the decoded source (`currentSrc`) of the last load for the page and retry. An error after that shows that exact source, with no `srcset` the browser could re-pick from after a density change, and stops upgrading for the page and retry, so the last good image stays. An error before any load, or of the kept source itself, shows the placeholder.
 
 ### D7. What stays, and what goes
 
@@ -192,7 +192,7 @@ No server, contract or stored state changes. Client state:
 | Settled zoom | The applied zoom once every activity has ended, snapped at the ends | D3's settle | Reset to 1 on the remount, kept per mount like the shown zoom | `requestZoom`; the announcement | Equals the library's scale when it was published |
 | Wheel gesture | Owner and last moving time | A gesture's first moving event over the stage | A new gesture; new content marks it spent | D2 | One owner per gesture; `native` events never reach the library; `zoom` and `pan` events are always prevented; a spent gesture's events are prevented and applied to nothing |
 | Zoom holder | The window listener while a ctrl-wheel gesture or a Safari pinch is the preview's | The gesture's first event; `gesturestart` | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage, which also put off the gesture's settle; a Safari pinch's twin wheel events | Bound only during a `zoom` or `spent` gesture or a Safari pinch; the gesture settles once, after its last event wherever it lands; a spent gesture's events zoom nothing |
-| Safari pinch | The scale at `gesturestart`; the twin window | `gesturestart` | 200 ms after `gestureend`; disabled; unmount | `gesturechange`; D2's ctrl-wheel path | One zoom path per pinch |
+| Safari pinch | The scale at `gesturestart`; the twin window | `gesturestart` | 200 ms after `gestureend`; disabled; unmount | `gesturechange`; D2's ctrl-wheel path; the holder, which stays bound while it is open | One zoom path per pinch |
 
 **Failure behavior:**
 
@@ -223,6 +223,9 @@ No server, contract or stored state changes. Client state:
     - the settled zoom equals the stub's scale once every input has ended;
     - nothing settles while a double-click, a pinch or a Safari pinch is under way.
   - **Seeds:** twenty.
+- **Against the real library, in jsdom** (`PanZoomStage.library.test.tsx`): the stage and content sizes stubbed, fake timers (including `Date`) driving 4.4.0's frames. The order of events at the boundary with the library is tested here, where a stand-in can't be trusted:
+  - hand-written regressions for each boundary finding of the review loop;
+  - a seeded sequence test of mouse presses, moves and releases, plain, sideways and ctrl wheels, double-clicks, buttons, Fit, keys, window blur and time, checking after every event that the scale stays in range, every settle equals the scale applied when it was published, and the scale doesn't change while the library drags; and after a quiet spell, that the last settle is the picture's zoom and the hand is open. Twenty seeds by default; 300 for a search.
 - **Surfaces, in jsdom:**
   - the props passed;
   - the label following the shown zoom;

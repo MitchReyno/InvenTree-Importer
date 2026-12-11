@@ -282,6 +282,20 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *`retireWheelAlignment`* runs in `own()`, so for every animation of ours: frame zooms, steps, key pans, Fit, the snap and Fit's raw-start `setTransform` (`grep -n "own(" pan-zoom-controller.ts`). It clears only the wheel-pan alignment; the library's wheel zoom, which also uses the timer, is off.
   - *The stub's cached bounds* change when alignment fires. Every stub test file passes.
 
+- **2026-12-11T18:55+11:00, PR-A review round 7 (1de05c50, Codex GPT-6.2-Sol):** three blocking findings and one out of scope.
+  1. **A wheel pan's alignment could cut short a double-click back to Fit.** The library's reset doesn't store its bounds (1286). Round 6's handoff now also runs when the library's own zoom starts: `onZoomStart` retires the alignment.
+  2. **The stub's wheel pan doesn't move the content** (the sixth stub-fidelity finding in a row).
+  3. **After a move to a denser screen, a failed full page could leave the viewer on the failed source.** The cap kept the level but not the source, and the new density re-picked the full page. The viewer now keeps the decoded `currentSrc` and shows it alone (D6). An error of the kept source shows the placeholder, as main does for any error.
+  4. *(Out of scope, fixed anyway, being two lines)* The holder could expire during a long Safari pinch. Its timer now re-arms while the pinch is open; `gestureend` restarts the trailing gap.
+- **Decision: test the boundary against the real library.** Stub-fidelity findings came in rounds 2–7, and the audit after round 5 didn't end them. A spike showed that 4.4.0 runs in jsdom with stubbed layout sizes and fake timers that include `Date`. `PanZoomStage.library.test.tsx` now holds the boundary regressions and a seeded sequence test against the real library (design, test strategy).
+  - Its 300-seed search passes on the fix. It fails 207 seeds on 736d53fc's controller and 274 on a406fb13's, so it would have found rounds 3–5's boundary defects.
+  - Its hand-written regressions for round 6's ctrl+scroll after a scroll pan and round 7's double-click fail on 8c646f68 and 1de05c50 respectively.
+  - The stub stays for the controller's own logic. Its header now says what it leaves out (a wheel pan's movement and propagation), and that the boundary is tested against the real library. frontend/TESTING.md lists both.
+- **2026-12-11T18:55+11:00, pre-review impact check for round 8:**
+  - *`retireWheelAlignment` in `onZoomStart`* runs for every library zoom pair: a double-click, its inner reset, and Fit's reset, whose `own()` also retires it. Clearing twice is harmless.
+  - *The kept source.* `LoadedLevel.src` is set only by `handleLoad` and read only while `capped`. Cleared with the record on a new `contentKey` (a page or a retry). `handleError` now fails the page when the kept source fails.
+  - *`expireHolder`* is the holder's timer callback; `release()` stays unconditional for unbind, which runs before `forgetActivities` clears `safari`.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.
