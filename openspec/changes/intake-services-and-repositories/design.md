@@ -27,8 +27,8 @@ This change adds no runtime behaviour. Its complexity is in the size of the move
 
 | File | May | May not | Named |
 | --- | --- | --- | --- |
-| `<aggregate>.repository.ts` | Run statements on its own module's tables, as functions that take the caller's `client` and return rows. Lock rows, but only in a function named for the lock it takes (`lockBatch`, `lockLotsInOrder`). Map rows to row types, with bigint revisions as decimal strings where they are today. | Open or end a transaction. Call `appendEvent`, idempotency or other `db/authority.ts` functions. Validate input, make domain decisions or build contract DTOs. Import any service or route. | After the aggregate root whose tables it holds: `lots.repository.ts` holds `capture_lot`, `capture_lot_retirement` and `capture_lot_lineage` |
-| `<aggregate or workflow>.service.ts` | Run a use case: open the transaction or take the caller's, call repository functions in a visible order, validate, decide, publish events, return DTOs. Call other modules' services. | Contain SQL text or import Drizzle table values. | After its aggregate (`lots.service.ts`), or after its workflow where the use case spans aggregates (`currentness.service.ts`, `examine-trigger.service.ts`) |
+| `<aggregate>.repository.ts` | Run statements on its own module's tables, as functions that take the caller's `client` and return rows. Lock rows, but only in a function named for the lock it takes (`lockBatch`, `lockLotsInOrder`). Map rows to row types, with bigint revisions as decimal strings where they are today. | Open or end a transaction, or run transaction control (`BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `SET TRANSACTION`). Call `appendEvent`, idempotency or other `db/authority.ts` functions. Validate input, make domain decisions or build contract DTOs. Import any service or route. | After the aggregate root whose tables it holds: `lots.repository.ts` holds `capture_lot`, `capture_lot_retirement` and `capture_lot_lineage` |
+| `<aggregate or workflow>.service.ts` | Run a use case: open the transaction or take the caller's, call repository functions in a visible order, validate, decide, publish events, return DTOs. Call other modules' services. | Contain SQL text other than transaction control, or import Drizzle table values. A service owns its transaction, so it runs `BEGIN`, isolation settings, savepoints and `COMMIT` or `ROLLBACK` itself, or through `db/database.ts`'s `transaction`, in the order the use case needs. Archive backup's repeatable-read snapshot (`operations/archive.ts`) and Operator Review's preview savepoint (`operator-review/repository.ts`) become service code this way, in PR-B and PR-C. | After its aggregate (`lots.service.ts`), or after its workflow where the use case spans aggregates (`currentness.service.ts`, `examine-trigger.service.ts`) |
 | Plain module | Pure logic: planners, projections, policy, parsing, constants. | Touch the database. | As today (`stock-details.ts`, `policy.ts`) |
 
 `routes.ts`, workers' `*-main.ts` and the HTTP and channel modules keep their names and call services.
@@ -166,7 +166,7 @@ The test checks both conditions for every module in the map's `migratedModules` 
 - It compares entries by fingerprint and count, not file, so moving a statement to another file is allowed.
 - It fails when a fingerprint's total count in `legacy` or `exempt` rises, or a fingerprint appears there that the base lacked.
 - It treats `joined` as transfers. Every added `joined` occurrence must match one removed legacy occurrence with the same fingerprint in the same PR, one for one by count. So a second occurrence under an existing fingerprint is a new exception and fails.
-- It compares `fragments` edges by identity. An edge may be removed, or have its file paths change; an edge identity the base lacked fails.
+- It compares `fragments` edges by identity. An edge may be removed, or have its file paths change. An edge whose consumer changes module is allowed only as a one-for-one transfer: the consuming statement keeps its fingerprint and moves in the same PR, as when the media sweep's `DELETE … USING` moves to a processing repository with its `versionRemovedSql()` splice. Any other edge identity the base lacked fails.
 
 PR-A adds this script to the lint workflow for pull requests, with the PR's base SHA. A base without the map, which is PR-A's own base, passes. The script is transitional: PR-Z removes it once the legacy list is gone.
 
@@ -174,10 +174,12 @@ New code never adds legacy entries. A branch that adds SQL for a table before it
 
 **Privilege and ownership commands** are exempt by keyword wherever they are: `GRANT`, `REVOKE`, `ALTER DEFAULT PRIVILEGES`, `ALTER … OWNER TO` and `COMMENT ON`. They name relations without touching data. The test classifies each command of a literal separately, so a data statement in the same literal is still checked. BI-033's restore step also changes ownership and writes a database comment, which these keywords cover; any other command it adds that names a mapped relation is classified like any other statement, not exempted by module.
 
+**Catalogue references** are exempt by rule too: a mapped relation name that appears only inside a string argument to a catalogue function (`to_regclass`, `has_table_privilege`, `has_schema_privilege`, `pg_relation_size` and similar), as in `review/grants.ts`, names the relation without reading its data. Each command is still classified on its own, so a data command in the same literal is checked. BI-033's provisioning check falls under this rule and needs no entries.
+
 **Exempt entries** cover the few other statements that name tables without querying their data on an owner's behalf. Each is listed by file and fingerprint with a reason:
 
 - the archive tooling's lock over a list of relations it builds at run time (`operations/archive.ts`). The list is not a literal, so the test cannot see the tables;
-- any statement PR-A finds that names tables only as DDL or catalogue input, each with its reason.
+- any other DDL-only statement PR-A finds, each with its reason.
 
 The migration runner's statements on `schema_migration` need no entry: `operations` owns that table, so they move into an `operations` repository in PR-B like any other owner's statements.
 
@@ -188,7 +190,7 @@ Archive's other statements are not exempt. It pages through `media_blob`, which 
 - The scan covers `intake-server/src`. Tests and the standalone `scripts/*.cjs` setup tools may name any table: tests set up and inspect state, and the scripts provision grants.
 - A table name held in a variable or passed to `sql.identifier` is not seen, nor is SQL assembled at run time.
 - Fragments are seen where they are written, as statements of their producer. A consumer command whose relations all come from a spliced fragment is not classified itself: for example the `FOR UPDATE OF r SKIP LOCKED` claim in `media/figure-renders.ts`, whose tables come from `REQUEUE_CANDIDATES`. The `fragments` edges hold its imports; review checks where it lives.
-- Table-free database effects, such as advisory locks (`media/commands.ts`) and savepoints, are repository work by the layer rules, but the check cannot see them. Review checks that they moved into repositories.
+- Table-free database effects are not seen. By the layer rules, advisory locks (`media/commands.ts`) are repository work, named for the lock, and transaction control is service work. Each owner PR's adversarial pass checks where they moved.
 - A literal that only mentions a table in prose with an uppercase keyword before it would be a false positive. It is fixed by rewording or by an exempt entry with a reason.
 
 Reviewers check the gaps; the test documents them in its header.
@@ -196,8 +198,9 @@ Reviewers check the gaps; the test documents them in its header.
 **ESLint** (root `eslint.config.mjs`, run by `pnpm lint:readability`) gives editor feedback for the import rules. It uses `@typescript-eslint/no-restricted-imports` with `allowTypeImports`, and reads `migratedModules`, `joined` and `fragments` from the map:
 
 - Files matching `src/**/*.repository.ts` may not import `transaction` from `#/db/database.ts`, anything from `#/db/authority.ts` apart from its types, any `*.service.ts` file, or any `routes.ts`.
-- For each migrated module, files outside it may not import its `*.repository.ts` files, apart from listed fragment producers. Within it, only `*.repository.ts` files may import table values from its `schema.ts`.
-- A file named in a `joined` entry may import the foreign table constants that entry names. ESLint cannot check per-constant limits, so the policy test does.
+- For each migrated module, files outside it may not import its `*.repository.ts` files, apart from `db`'s repositories and listed fragment producers.
+- Within a migrated module, only `*.repository.ts` files may import table values from its own `schema.ts`.
+- Imports of **another** module's table values are left to the policy test until PR-I. Their allowances come from `joined` entries and from legacy statements that stay in place between owner PRs, such as the media worker's claim importing `captureBatches` after PR-D and before PR-E. ESLint cannot follow per-statement allowances. PR-I, with the legacy list gone, adds that rule to ESLint using the `joined` entries' files.
 - Flat config replaces a rule's options rather than merging them, so the config builds one rule entry per module.
 
 The list grows by one module per owner PR, so ESLint never fails code that has not moved yet. The policy test is the gate; ESLint is feedback only.

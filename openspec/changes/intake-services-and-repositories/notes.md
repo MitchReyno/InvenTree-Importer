@@ -112,3 +112,21 @@ Impact check before round 4:
 - Readers of the removed trace: the owner gates, the standard move, Task 1, the verification table, the evidence list, Task 10, the proposal and the index entry. A search for `trace` now matches only the optional-evidence paragraph and this history.
 - `entries-shrink.cjs`'s `fragments` rule changed from fingerprint transfer to edge identity; Task 1.7's tooling tests now cover relocation (allowed) and a new consumer (fails).
 - Task 1's checklist was renumbered after removing 1.7; no other section cites those numbers.
+
+### Round 4 (2026-12-11, GPT-6.2 Sol, reviewed `18a7eb97`, option B bar)
+
+Six blocking findings and one minor one, all consistency or deliverability problems left by the option B rewrite, plus one count. All fixed:
+
+1. A joined write moving to its written table's owner changes its fragment consumer's module. Edges may now transfer one for one with their consuming statement.
+2. ESLint could not honour legacy allowances for foreign table imports. That rule is left to the policy test until PR-I, and the `db` exception is explicit in ESLint.
+3. Transaction control is now service work (archive's snapshot, Operator Review's savepoint); table-free locks stay repository work.
+4. Catalogue-only references (`to_regclass('public.…')`) are exempt by rule, so BI-033 needs no new exempt entries.
+5. The proposal now says three of the 81 joined templates write; the others were locking reads.
+6. Task 1's outcome no longer promises a proof tool.
+7. The owner gates now name the base and head dispatches, the binding and connection checks, and PR-I's expected policy-case difference.
+
+Impact check before round 5:
+- The service rule "no SQL text" had two readers: the layer table and the check's gaps. Both now carve out transaction control.
+- The fragment transfer touches `entries-shrink.cjs` and Task 1.7's tests; both are updated.
+- The ESLint change touches the design's ESLint list and PR-I; Task 9 says ESLint is turned on for every module, and the design names the rule PR-I adds.
+- The catalogue rule sits beside the privilege rule; both classify per command.

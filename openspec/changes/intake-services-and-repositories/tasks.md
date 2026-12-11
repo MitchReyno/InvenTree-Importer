@@ -52,9 +52,9 @@ Every owner PR (PR-B to PR-I) merges only when all of these hold on its exact he
 - The policy test passes with the owner in the map's `migratedModules`, which checks [the owner's legacy conditions](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint): legacy entries naming the owner's tables remain only as joined statements in modules that move later, and the owner's own files keep only carry-overs.
 - `entries-shrink.cjs` passes against the PR's base.
 - The fast tier, `pnpm typecheck`, `pnpm lint` and `pnpm test:policy` pass locally. So do the PG and process files that cover the owner's module, run file by file.
-- In CI, the full PG and process tiers pass. Tests are preserved as [the design](design.md#tests-move-with-their-code-into-the-test-kinds-layout) sets out: per-tier names with outcomes equal the base, every collected file maps through the rename map, and sequence-harness tuples under `TEST_PROFILE=ci` are unchanged. The PG and process comparison uses all seven reports against BI-041's tier-baseline workflow on the exact base.
+- In CI, the full PG and process tiers pass. Tests are preserved as [the design](design.md#tests-move-with-their-code-into-the-test-kinds-layout) sets out: per-tier names with outcomes equal the base, every collected file maps through the rename map, and sequence-harness tuples under `TEST_PROFILE=ci` are unchanged. The PG and process comparison uses BI-041's tier-baseline workflow dispatched for the exact base and for the exact head, with all seven shard manifests on each side verified to name its SHA. Ordinary PR CI tests the merge ref and stays green as a separate gate. PR-I's expected difference is the new policy case for a reintroduced `legacy` key, which its body lists by name.
 - No tracked Markdown outside archives cites a removed path.
-- An adversarial pass is recorded in `notes.md`: each service function compared with the code it replaced, covering lock order, transaction bounds, intent, send and checkpoint order, and event publication.
+- An adversarial pass is recorded in `notes.md`: each service function compared with the code it replaced, covering lock order, transaction bounds and savepoints, the connection or pool each statement runs on, the bindings of every moved statement (including parameter arrays outside the literal), intent, send and checkpoint order, and event publication.
 - Independent exact-head review finds no blocking problem the PR introduced.
 
 ### Standard owner move
@@ -74,7 +74,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 1. Rules, ownership map and check
 
 - PR delivery: PR-A.
-- Outcome: The rules are written down; every table has a recorded owner; a policy test enforces ownership with a legacy list that can only shrink; and the tool that proves SQL is unchanged exists.
+- Outcome: The rules are written down; every table has a recorded owner; a policy test enforces ownership with a legacy list that can only shrink; and the shrink check keeps the lists from growing. Behaviour evidence stays with the owner PR gates.
 - Scope and approach:
   - `intake-server/table-ownership.json` with `owners`, `migratedModules` (empty), `exempt`, `joined` (empty), `fragments` and `legacy`.
   - `intake-server/tests/policy/local/db/table-ownership.test.ts` and its fixtures, built on the TypeScript compiler API as [the check](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) describes.
@@ -106,7 +106,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 1.4 GREEN: implement the check. Generate the `legacy` list from `main` and confirm the test passes on the real tree.
 - [ ] 1.5 Mutate each failing fixture's cause away and confirm the case notices. Record the results for the PR body.
 - [ ] 1.6 Add the ESLint layer rules and fixture-based tooling tests for them; confirm `pnpm lint:readability` passes on the real tree.
-- [ ] 1.7 Add `entries-shrink.cjs` with tooling tests for an added legacy or exempt fingerprint, a raised count, a second occurrence under an existing joined fingerprint, a new fragment consumer, an unreadable base (fails), a legacy statement moved to another file (allowed), a relocated fragment consumer (allowed) and a legacy-to-joined move (allowed); wire it into the lint workflow with the PR's base SHA.
+- [ ] 1.7 Add `entries-shrink.cjs` with tooling tests for an added legacy or exempt fingerprint, a raised count, a second occurrence under an existing joined fingerprint, a new fragment consumer, an unreadable base (fails), a legacy statement moved to another file (allowed), a relocated fragment consumer (allowed), a fragment edge transferred with its consuming statement to another module (allowed) and a legacy-to-joined move (allowed); wire it into the lint workflow with the PR's base SHA.
 - [ ] 1.8 Write the guideline and architecture sections, including where new SQL goes before its owner's PR. Search for documents that state the old rule and update them.
 - [ ] 1.9 Run `pnpm test`, `pnpm lint`, `pnpm typecheck` and `pnpm test:tooling`, and record the results in the PR body.
 
@@ -279,7 +279,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.
 - [ ] 9.3 Move the remaining consumer reads to owner services or listed joined-read repositories.
 - [ ] 9.4 RED: add the `legacy`-key fixture and see it fail. Then GREEN: remove `legacy` from the map and the check.
-- [ ] 9.5 Turn ESLint on for every module, and update the guideline section to drop the migration-period instructions.
+- [ ] 9.5 Turn ESLint on for every module, add its rule restricting other modules' table imports to the `joined` entries' files, and update the guideline section to drop the migration-period instructions.
 - [ ] 9.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 10. Sync specs and archive
