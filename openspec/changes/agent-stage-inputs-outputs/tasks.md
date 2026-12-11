@@ -354,7 +354,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - [x] 17.1 Read the guidelines and the design's "Cutover" and "State for the cutover". Map every boundary that creates or requeues a `/3` attempt.
 - [x] 17.2 RED: write the fence, settlement-branch, completion-check, admission, parking, sequence and launcher tests.
 - [x] 17.3 GREEN: implement the setting at both children, the persisted fence and its checks at every boundary and settlement branch, the completion check, the admission check at both switched starts, parking with its independent pass and the launcher's drain phase.
-- [ ] 17.4 Run the checks, including the sequence test's seed search.
+- [x] 17.4 Run the checks, including the sequence test's seed search.
 
 ## 18. Upgrade action and switched-actor guards
 

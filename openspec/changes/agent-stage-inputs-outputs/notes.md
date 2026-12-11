@@ -928,6 +928,28 @@ Mapped on `main` at `c799fb60`, by searching `createSessionAttempt(`, `createAtt
 - **Tests live under `tests/functional/pg/agents/`:** the scenario test archives a batch over HTTP, and the sequence test edits, removes and restores lots through it.
 - **The sequence test can't inject inside the settle transaction.** Its events land at the claim, at the provider send, between every tool call and between turns. Settlement's requeue decisions and the fence setter are ordered by the drain key's advisory lock, which a single connection can't interleave; the scenario tests cover each settlement branch under the fence. Restarts are modelled as the fence being set or not; the process tests cover real restarts.
 
+### Adversarial pass (on `2b6c9c9b`)
+
+What each part does, and what was tried against it:
+
+- **Fence setter against every boundary.** Each boundary reads the fence holding the drain key shared to its commit (Start and replacement as their command's first step, the trigger after locking the lead row, `onLeadIdentity` before the settings read, `queueSessionResume` after the batch share lock, the claim after the batch share lock, settlement after the session lock, `createSessionAttempt` last). The setter takes the key exclusively and holds no other lock, so it can't deadlock with them and lands only between their transactions. Gaps tried: fence set between a claim's commit and its settle (settle reads it and doesn't requeue); between the resume sweep's queued scan and the workflow's claim (the claim still runs a retained attempt, or refuses a parked one); between a Start's capture lock and its insert (the setter waits).
+- **Claim parking.** Tried: a parked attempt whose attempt is then cancelled (`settleCancelledIdleSessions` settles it `cancelled`; the mark stays and counts for nothing); a cancelled or superseded attempt on a paused batch (not parked, so the claim's own cancellation still settles it); unpause after parking (stays parked, regression test).
+- **Parking pass.** Each candidate is decided again under its batch row (`FOR NO KEY UPDATE`, which the claim's `FOR SHARE`, pause's `FOR UPDATE` and archive's update all wait on) and the session row, so a claim that won leaves the session `running` and the pass skips it. Found and accepted: an Inventory attempt whose Research or Images result lands just after the pass decided the gate shut is parked though it could now run. That is the plan's outcome for a gated Inventory under the drain, and task 18 restarts it on `/4`.
+- **Settlement.** Every branch that set `queued` reads the fence first; unstarted and admission-timeout turns are put back then parked only when the put-back left them `queued` (a cancellation since stays a cancellation).
+- **Completion and admission.** The check counts actor-wide through `command.actor_id`. Tried: a `cancelling` session with an unconfirmed reap and a held slot (incomplete until freed); a crash-left `running` session with no slot (the worker's `interruptRunningSessions` runs before the check, so it doesn't block forever); a fresh actor on each role's pool (admits).
+- **Not covered, out of scope:** a mixed launch (a `/4` API beside a `/3` worker, or a drain API started while a switched worker is past its check) can create `/3` work after admission; `pnpm dev` starts both children with one profile, so a normal launch can't reach it.
+- **Sequence test checks.** Mutation runs on this commit: removing the settle `pending` fence failed seed 6 of 12; removing the claim's parked check failed seed 3 of 12. Both restored from a backup copy. Added after review of the generator: a cancelled attempt's session counted as claimable at the fence (fixed in the oracle with one `claimable` rule) and chat to an archived batch, which Review refuses (now recorded, not thrown). The inbox-loss invariant was added in this pass; no new event types were needed.
+
+### Checks (17.4)
+
+On `2b6c9c9b`, with the disposable test PostgreSQL (`bench-intake-test-pg`):
+
+- `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tests`, `pnpm format:check`, `pnpm lint:markdown`, `pnpm test:known-issues`, `git diff --check`: passed.
+- `pnpm test:intake` (fast suite): passed. `pnpm test:dev` (launcher): 443 passed.
+- PG, individually: `vm-agent-drain.test.ts` (18), `vm-agent-drain-sequence.test.ts` (8 seeds by default; a 12-seed search passed), `examine-trigger`, `session-slots`, `stable-identity`, `session-replacement`, `startup-timeouts`, `turn-capacity`: 72 passed.
+- Process: `tests/system/process/agents/vm-agent-drain.test.ts`: 4 passed.
+- Not run locally: the full PG and process tiers, left to CI.
+
 ### Follow-ups
 
 - **Docs for the setting** (`docs/development.md`, `.env.example`): deferred to task 11. The setting refuses on this build, so documenting it now would point operators at a refusal.
