@@ -1025,3 +1025,12 @@ PR-F review round 1 (GPT-6.2 Sol, at `563354112`): three findings, all fixed.
 3. P3: "capture work SHALL run after settlement" held only on the host. The capture requirement now separates the live copy-and-count from finalization, which runs after settlement on the host and after the terminal frame on a VM.
 
 Impact check: the delta and the main spec got the same text. Search `git grep "after settlement\|after the turn's settlement commits"` over docs, ARCHITECTURE files and main specs found two more claims in `agents/ARCHITECTURE.md`, both fixed the same way. No code changed.
+
+PR-F review round 2 (GPT-6.2 Sol, at `f0b3008c4`): one P2 and three P3, all fixed.
+
+1. P2: the rollout refreshed only the coordinator's grants; the API role needs its read grant too, or the dialog can't open. The guide now names both roles.
+2. P3: "still sweeps" held only while the raw output connection stays open (a timed-out check can lose it). The guide, the requirement and its scenario now say so.
+3. P3: the debug-off exception in debug-mode and ui-design-system named failed sessions; Raw output is offered on failed attempts, earlier ones included. Both now say attempts.
+4. P3: "deleted by a sweep 14 days after capture" merged the read cutoff and deletion. The requirement now states each.
+
+Impact check: delta and main specs got the same text (`openspec validate --specs` passes). Search for other "failed session" raw output wording: `git grep -n "failed session" openspec/specs/{debug-mode,ui-design-system,agents-overview}` — the remaining matches are scenarios about a failed session's current attempt, which stay true. No code changed.
