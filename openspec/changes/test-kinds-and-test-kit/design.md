@@ -522,6 +522,13 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
 
 ## Risks and open decisions
 
+- **Builders model only the server rules they cite (deferred limit, owned by task 7).** The builders and the fake model the server rules they cite, and no others. Server derivations they do not model are left to the test that builds the read. These include:
+  - per-attempt currency other than archiving (stale inputs, media availability, dependency readiness);
+  - question and proposal projection;
+  - the eligibility rules for Start fresh;
+  - the receipt-replay exemption on the operator inbox.
+
+Task 7 owns this limit. Its migrations meet these reads first. Where a migrated fixture needs one of these rules, task 7 either adds it to the builders, with a citation and a parity or unit test, or sets the field by hand with a citation.
 - **Classification errors.** Some files will land in the wrong kind. The runtime guard catches every process, socket or file write in a unit or policy file, the budgets catch real waits, and the static check catches a database in a local file. Cheaper mistakes are fixed when found. A tier that looks wrong is recorded, not changed, during the move.
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.

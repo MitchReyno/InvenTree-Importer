@@ -109,6 +109,16 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
   })
 }
 
+/** Fields an edit's content leaves out: the counters, and observations, which raise no revision. */
+const UNREVISIONED = new Set(['revision', 'cursor', 'observations', 'evidence_observations'])
+
+/** The read without its counters and observations: what only a revisioned edit changes. */
+function contentOf(read: CaptureSnapshotDto): string {
+  return JSON.stringify(read, (key: string, value: unknown) =>
+    UNREVISIONED.has(key) ? undefined : value,
+  )
+}
+
 /**
  * What one step commits on the batch's stream. The step names its events and revision raises;
  * neither is worked out from the other, because the server moves them separately:
@@ -196,6 +206,11 @@ export function nextCapture(
     kept(stepped.parts, after.parts)
   if (!owned) {
     throw new Error('capture_step_owns_revisions: set revisions and the cursor through the step')
+  }
+  // Every edit to the batch's content raises its revision under an event; an observation moves
+  // only the cursor (`capture/repository.ts`).
+  if (!step.batch && contentOf(after) !== contentOf(before)) {
+    throw new Error('capture_step_edit_unraised: an edit to the batch needs a batch raise')
   }
   // A note written by the step shares its transaction's `now()` with `updated_at` (`note` and the
   // revision update in `capture/repository.ts`).

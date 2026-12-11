@@ -51,6 +51,8 @@ PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
 
 ## Open items
 
+A deferred limit of PR-E, owned by task 7: the builders model only the server rules they cite. See design.md, "Risks and open decisions".
+
 Known issues left in merged PR-A code, all Low:
 
 - #633: the placement guard misses files written from native code.
@@ -1818,3 +1820,39 @@ Four blocking findings and one Low; all are fixed here. Two of the four repeat r
 - **`nextProcessing` callers** (from a search for `nextProcessing(`): the contracts tests and `ProcessingSessionRows`'s `startedFresh`. The latter adds no job and takes no Capture read. Both pass.
 - **The fake's `fetch` wrapper and `check`.** The only consumer is `fake-intake.test.ts`, with 32 passing.
 - **`fail(...)` callers.** Unchanged.
+
+### PR-E round 8 (2026-12-12, GPT-6.2 Sol, reviewed `eb8d8a950`)
+
+Three blocking findings and one Low; all are fixed here, each as a whole rule:
+
+- **#1, abort.** The server keeps handling a request the client aborted. The fake now keeps it in flight until its reply is checked, and the abort only rejects the client's fetch. A regression test aborts, checks (still in flight), then releases an invalid reply and sees it recorded.
+- **#2, the Processing projection.** `processingProblem` adds two rules:
+  - an unclaimed job has no attempt fields and no proposals (`read.ts`, the `waiting` rows);
+  - on an archived batch, every claimed job is `superseded` (`inputCurrency`, `job-state.ts`).
+
+  The impossible positive control now uses `superseded`.
+- **#3, Capture edits.** Any change to a read's content outside its counters and observations needs a batch raise (`capture_step_edit_unraised`). An observation-only step is the control. Two older tests used an unraised step to reach a later refusal; they now raise the batch, or expect the new refusal.
+- **Low, the read-only POST.** `updateRequired()` on the records lookup is refused, as `READ_ONLY_POST` exempts it.
+
+Removing each of the five new checks failed a test.
+
+**The loop is not converging on one class.** Rounds 5 to 8 each found a server derivation the builders did not model. Making the builders a full model of the server is out of proportion to this PR. I decided (the user asked me to decide such points myself in this session):
+- **Blocking from round 9:** only a defect in a rule the builders or the fake claim to enforce, where it is wrong or can be got round on an ordinary path.
+- **Not blocking:** derivations they don't claim to model. These are a deferred limit, owned by task 7 (design.md, "Risks and open decisions"; the open items; the PR body).
+
+### PR-E adversarial pass before round 9
+
+- **The content rule.**
+  - Changing `updated_at` alone counts as content and needs a raise. The server bumps `updated_at` only with a revision.
+  - A Part revision raise without a batch raise is now refused when the Part's content changes. The server raises the batch with a Part edit, so this matches.
+  - A lot-only step (`lots` without `batch`) that changes lot content is refused. Every lot edit raises the batch too, per the repository.
+- **Callers.** The `nextCapture` callers (BatchReload, useBatchRecords, ProcessingSessionRows, the builder tests, PG parity) pass.
+- **`processingProblem` with an unclaimed job that has questions.** It is allowed, as the server projects questions for unclaimed jobs.
+- **Abort before the handler starts.** The body read is still pending, the request stays in flight, and `serve` settles normally.
+
+### PR-E impact check before round 9
+
+- **The `nextCapture` content rule.** Readers are found by a search for `nextCapture(`: the four frontend test files, the builder tests and PG parity. All pass.
+- **The `processingProblem` additions.** Readers: `processingSnapshot`, `nextProcessing` and the tests.
+- **The fake.** Its only consumer is its own test file.
+- **The docs** match the code.

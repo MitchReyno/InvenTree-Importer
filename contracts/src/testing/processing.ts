@@ -51,8 +51,8 @@ export function processingSnapshot(
 /**
  * Why `read` is not the Processing read the server builds from `capture`, or undefined. The server
  * reads both in one transaction (`processingSnapshot`, `processing/read.ts`): the batch, revision and
- * cursor are Capture's, a job's subject is one of its lots or Parts, and nothing on an archived batch
- * can be cancelled (`canCancelProcessingAttempt`, `processing/state.ts`).
+ * cursor are Capture's, a job's subject is one of its lots or Parts, an unclaimed job carries no attempt, and
+ * on an archived batch nothing can be cancelled and every attempt is superseded (`canCancelProcessingAttempt`, `processing/state.ts`).
  */
 export function processingProblem(
   read: ProcessingSnapshotDto,
@@ -71,9 +71,29 @@ export function processingProblem(
   if (stranger) {
     return `job ${stranger.id} subject is not in the batch`
   }
-  const cancellable = read.jobs.find((job) => job.can_cancel)
-  if (capture.archived && cancellable) {
-    return `job ${cancellable.id} can be cancelled on an archived batch`
+  // An unclaimed lot has a job and no attempt yet (`read.ts`, the `waiting` rows).
+  const halfClaimed = read.jobs.find(
+    (job) =>
+      (job.state === 'unclaimed') !== (job.attempt_id === undefined) ||
+      (job.state === 'unclaimed' &&
+        (job.input_sha256 !== undefined ||
+          job.attempt_number !== undefined ||
+          job.qualification !== undefined ||
+          job.proposals.length > 0)),
+  )
+  if (halfClaimed) {
+    return `job ${halfClaimed.id} mixes unclaimed and attempt fields`
+  }
+  if (capture.archived) {
+    const cancellable = read.jobs.find((job) => job.can_cancel)
+    if (cancellable) {
+      return `job ${cancellable.id} can be cancelled on an archived batch`
+    }
+    // Archiving makes every attempt's input stale (`inputCurrency`, `processing/job-state.ts`).
+    const live = read.jobs.find((job) => job.state !== 'unclaimed' && job.state !== 'superseded')
+    if (live) {
+      return `job ${live.id} is ${live.state} on an archived batch, not superseded`
+    }
   }
   return undefined
 }

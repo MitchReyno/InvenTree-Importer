@@ -140,7 +140,7 @@ test('a snapshot refuses lots at the creation revision, as the server never publ
   assert.throws(
     () =>
       nextCapture(captureSnapshot(), { events: 1 }, (read) => ({ ...read, lots: [captureLot()] })),
-    /revision holds subjects at creation/,
+    /capture_step_edit_unraised/,
   )
 })
 
@@ -159,10 +159,14 @@ test('lots get distinct contribution keys, and a snapshot refuses a repeated one
   )
   assert.throws(
     () =>
-      nextCapture(captureSnapshot({ revision: '2', lots: [a] }), { events: 1 }, (read) => ({
-        ...read,
-        lots: [a, shared],
-      })),
+      nextCapture(
+        captureSnapshot({ revision: '2', lots: [a] }),
+        { events: 1, batch: 1 },
+        (read) => ({
+          ...read,
+          lots: [a, shared],
+        }),
+      ),
     /contribution_key .* repeats/,
   )
 })
@@ -282,12 +286,50 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
   assert.doesNotThrow(() =>
     nextProcessing(processing, { events: 1, capture: archived }, (read) => ({
       ...read,
-      jobs: read.jobs.map((job) => ({ ...job, can_cancel: false })),
+      jobs: read.jobs.map((job) => ({ ...job, state: 'superseded' as const, can_cancel: false })),
     })),
   )
   assert.equal(
     processingProblem(processingSnapshot(lots), archived),
     "batch, revision and cursor are not the Capture read's",
+  )
+})
+
+test('a step that edits the batch must raise it; an observation moves only the cursor', () => {
+  const lots = twoLots()
+  assert.throws(
+    () => nextCapture(lots, { events: 0 }, (read) => ({ ...read, title: 'Renamed' })),
+    /capture_step_edit_unraised/,
+  )
+  assert.throws(
+    () => nextCapture(lots, { events: 1 }, (read) => ({ ...read, title: 'Renamed' })),
+    /capture_step_edit_unraised/,
+  )
+  assert.doesNotThrow(() =>
+    nextCapture(lots, { events: 1, batch: 1 }, (read) => ({ ...read, title: 'Renamed' })),
+  )
+  assert.doesNotThrow(() =>
+    nextCapture(lots, { events: 1 }, (read) => ({ ...read, observations: [...read.observations] })),
+  )
+})
+
+test('a Processing read refuses an unclaimed job with attempt fields, and a live attempt once archived', () => {
+  const lots = twoLots()
+  const unclaimed = { ...processingJob(), state: 'unclaimed' as const }
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [unclaimed] }),
+    /mixes unclaimed and attempt fields/,
+  )
+  const { attempt_id, input_sha256, attempt_number, qualification, ...waiting } = unclaimed
+  ;(void attempt_id, void input_sha256, void attempt_number, void qualification)
+  assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
+  const archived = nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
+    ...read,
+    archived: true,
+  }))
+  assert.throws(
+    () => processingSnapshot(archived, { jobs: [processingJob({ can_cancel: false })] }),
+    /is queued on an archived batch, not superseded/,
   )
 })
 

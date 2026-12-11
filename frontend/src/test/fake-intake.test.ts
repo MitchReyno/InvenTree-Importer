@@ -260,17 +260,39 @@ test('a request still in flight fails the check unless the test abandons it', as
   expect(() => intake.check()).toThrow(/handler returned undefined/)
 })
 
-test('a request the app aborts rejects as a browser fetch does, and is no longer in flight', async () => {
+test('an abort rejects the fetch as a browser does, but the server reply is still checked', async () => {
   const intake = fakeIntake({ check: 'manual' })
-  intake.on('GET /api/v1/batches/{id}', () => new Promise(() => undefined))
+
+  let release: (value: never) => void = () => undefined
+
+  intake.on('GET /api/v1/batches/{id}', () => new Promise((resolve) => (release = resolve)))
   const controller = new AbortController()
 
   const pending = intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`, {
     signal: controller.signal,
   })
+  await vi.waitFor(() => expect(intake.requests).toHaveLength(1))
   controller.abort()
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
-  intake.check()
+  expect(() => intake.check()).toThrow(/still in flight/)
+
+  release({ ...captureSnapshot(), revision: '0' } as never)
+  await vi.waitFor(() =>
+    expect(() => intake.check()).toThrow(/invalid reply: GET .*CaptureSnapshot/),
+  )
+})
+
+test('the read-only records lookup is never refused as update-required', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/records/existing/lookup', () => updateRequired())
+
+  await intake
+    .fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}/records/existing/lookup`, {
+      method: 'POST',
+      body: '{}',
+    })
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(/update_required needs updateRequired\(\) on a write/)
 })
 
 test('a checked reply goes out under the success status its route declares, and no other', async () => {

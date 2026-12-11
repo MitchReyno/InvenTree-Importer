@@ -91,7 +91,15 @@ export function updateRequired(): Reply {
  * Why a checked reply's update-required mark is one the server would not send, or undefined. The
  * server marks every `update_required` refusal, and only those, which only writes can get.
  */
-function updateRequiredProblem(method: string, reply: Reply, extra: Record<string, string>) {
+/** The POST that only reads, which a client of any level may send (`api/client-level.ts`). */
+const READ_ONLY_POST = '/api/v1/batches/{id}/records/existing/lookup'
+
+function updateRequiredProblem(
+  method: string,
+  template: string | undefined,
+  reply: Reply,
+  extra: Record<string, string>,
+) {
   const mark = Object.entries(extra).find(([name]) => name.toLowerCase() === UPDATE_REQUIRED_HEADER)
   const body = reply.body as { code?: string; recovery?: string } | undefined
   const refused = body?.code === 'update_required'
@@ -103,7 +111,8 @@ function updateRequiredProblem(method: string, reply: Reply, extra: Record<strin
     refused &&
     reply.status === 409 &&
     body?.recovery === 'refresh' &&
-    !['GET', 'HEAD'].includes(method)
+    !['GET', 'HEAD'].includes(method) &&
+    template !== READ_ONLY_POST
   return shaped ? undefined : 'update_required needs updateRequired() on a write'
 }
 
@@ -407,7 +416,7 @@ export function fakeIntake(
     if (owned) {
       refuse(`header ${owned} is the server's own`)
     }
-    const marked = reply.raw ? undefined : updateRequiredProblem(method, reply, extra)
+    const marked = reply.raw ? undefined : updateRequiredProblem(method, template, reply, extra)
     if (marked) {
       refuse(marked)
     }
@@ -456,8 +465,8 @@ export function fakeIntake(
     })
   }
 
-  // A request counts as in flight from `fetch` until its reply is checked, or until the app aborts
-  // it, which rejects as a browser's fetch does.
+  // A request counts as in flight from `fetch` until its reply is checked. The app's abort rejects
+  // the fetch, as a browser's does, but does not stop the server.
   const fakeFetch: typeof fetch = async (input, init) => {
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
     signal?.throwIfAborted()
@@ -467,11 +476,14 @@ export function fakeIntake(
     const aborted = new Promise<never>((_, reject) => {
       signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
     })
-    try {
-      return await Promise.race([serve(input, init), aborted])
-    } finally {
-      inFlight.delete(key)
-    }
+    // The server keeps handling a request the client gave up on, so it stays in flight until its
+    // reply is checked.
+    const served = serve(input, init)
+    served.then(
+      () => inFlight.delete(key),
+      () => inFlight.delete(key),
+    )
+    return Promise.race([served, aborted])
   }
 
   const intake: FakeIntake = {
