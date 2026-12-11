@@ -168,6 +168,12 @@ export function continuationFor(
   view: Pick<ContinuationVectorView, 'session_state' | 'attempt_state' | 'current'> &
     Partial<Pick<ContinuationVectorView, 'paused' | 'archived'>>,
 ): SessionContinuationDto {
+  // Only an absent flag defaults; `null` or another value is refused.
+  for (const field of ['paused', 'archived'] as const) {
+    if (view[field] !== undefined && typeof view[field] !== 'boolean') {
+      throw new Error(`continuationFor refuses the built value: /${field}`)
+    }
+  }
   const full: ContinuationVectorView = {
     session_state: view.session_state,
     attempt_state: view.attempt_state,

@@ -2340,3 +2340,28 @@ Removing each fix made a test fail.
 - **`records.ts`.** Adds `LotGroup`.
 - **`fake-intake.ts`.** `bodyOf` was replaced by `sentOf`. Its only reader is `serve`.
 - **Checks run.** The full frontend suite and contracts.
+
+### PR-E round 26 (2026-12-12, GPT-6.2 Sol, reviewed `185df041e`)
+
+Two blocking findings and two Low ones, all fixed.
+
+- **#1, server's JSON parser.** The fake parsed request bodies with `JSON.parse`, so it accepted a repeated key that the server refuses.
+  - It now uses the server's parser: fatal UTF-8 decoding, then `strictJson` with its 256 KiB default limit, as `installContracts` does.
+  - A refused body fails the check as `invalid_json` on any route with a request schema.
+- **#2, step baseline.** `nextCapture` now runs all of `checkedCapture` on its starting snapshot. Before, a revision-1 baseline holding a lot could step to a valid-looking result.
+- **#3 (Low, fake-edge).** A consumed `Request` with a replacement body in `init` is no longer cloned.
+- **#4 (Low, fidelity).** `checkedArgument` now requires a plain object, so a `Date` is refused. `continuationFor` refuses a non-boolean `paused` or `archived`.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 27
+
+- **Strict parsing on every route.** Valid bodies parse the same as before, and a body on a route with no request schema stays unchecked.
+- **Baselines in existing tests.** Every existing `nextCapture` baseline passes `checkedCapture`, and the contracts suite passes.
+- **App fixtures.** The full frontend suite was run to find any app fixture whose JSON the strict parser refuses.
+
+### PR-E impact check before round 27
+
+- **`checked.ts`.** `checkedArgument` is read by the override builders, which the builder tests cover.
+- **`continuation.ts`.** `continuationFor` is read by the builder tests and the session tests.
+- **`fake-intake.ts`.** `sentOf` is read only by `serve`.

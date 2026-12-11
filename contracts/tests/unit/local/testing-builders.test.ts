@@ -339,6 +339,26 @@ test('batchRecords refuses a misspelt option and a lot group that is not a Map',
   )
 })
 
+test('nextCapture refuses a baseline no server holds, even when the step would hide it', () => {
+  const lot = captureLot()
+  const baseline = { ...captureSnapshot({ revision: '2', lots: [lot] }), revision: '1' }
+  assert.throws(
+    () => nextCapture(baseline, { events: 1, batch: 1 }),
+    /\/revision holds subjects at creation/,
+  )
+  assert.doesNotThrow(() =>
+    nextCapture(captureSnapshot({ revision: '2', lots: [lot] }), { events: 1, batch: 1 }),
+  )
+})
+
+test('continuationFor refuses a flag that is present but not a boolean', () => {
+  const view = { session_state: 'failed', attempt_state: 'failed', current: false } as const
+  assert.throws(
+    () => continuationFor({ ...view, paused: null as never }),
+    /continuationFor refuses the built value: \/paused/,
+  )
+})
+
 test('a builder refuses an overrides or options argument that is not an object', () => {
   const capture = twoLots()
   const refusals: [string, () => unknown][] = [
@@ -349,6 +369,7 @@ test('a builder refuses an overrides or options argument that is not an object',
     ['ProcessingJob', () => processingJob([] as never)],
     ['ProcessingSnapshot', () => processingSnapshot(capture, null as never)],
     ['SessionHistoryAttempt', () => sessionAttempt(null as never)],
+    ['Bootstrap', () => bootstrapReply(new Date() as never)],
   ]
   for (const [label, build] of refusals) {
     assert.throws(build, new RegExp(`^Error: ${label} refuses the built value: / is not an object`))

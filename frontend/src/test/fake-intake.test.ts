@@ -680,3 +680,30 @@ test('without a database, a bootstrap reply other than a 200 body fails the chec
   await intake.fetch(`${origin}/api/v1/bootstrap`).catch(() => undefined)
   expect(() => intake.check()).toThrow(/bootstrap 503 with no database, not a 200 Bootstrap/)
 })
+
+test('a JSON body the server parser refuses fails the check, as a repeated key does', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches', () => captureSnapshot())
+
+  const send = (body: string) =>
+    intake.fetch(`${origin}/api/v1/batches`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    })
+
+  await send('{"title":"Packets","note":""}')
+  expect(() => intake.check()).not.toThrow()
+  await send('{"title":"Packets","title":"Again","note":""}')
+  expect(() => intake.check()).toThrow(
+    /invalid request: POST \/api\/v1\/batches BatchCreate invalid_json/,
+  )
+})
+
+test('a consumed Request can be sent again with a replacement body, as fetch allows', async () => {
+  const intake = fakeIntake()
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+  const original = new Request(EDIT, editBody)
+  await original.text()
+  expect((await intake.fetch(original, { body: editBody.body })).status).toBe(200)
+})

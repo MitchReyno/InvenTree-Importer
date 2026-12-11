@@ -229,10 +229,9 @@ export function nextCapture(
   change: (read: CaptureSnapshotDto) => CaptureSnapshotDto = (read) => read,
 ): CaptureSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
-  checked('CaptureSnapshot', before)
+  // The whole of `checkedCapture`, before the callback could hide a bad baseline from the result's check.
+  checkedCapture(before)
   checkedPart('CaptureStep', CaptureStepInput, step)
-  // Before the callback, which could drop a repeat and hide it from the result's check.
-  refuseRepeatedRows(before)
   const lots = step.lots ?? {}
   const parts = step.parts ?? {}
   checkEvents(

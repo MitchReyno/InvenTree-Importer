@@ -27,7 +27,9 @@ const partValidators = new WeakMap<TSchema, ValidateFunction>()
  * primitive is named rather than spread as no overrides.
  */
 export function checkedArgument<T>(label: string, value: T): T {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  const prototype =
+    value === null || typeof value !== 'object' ? undefined : Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) {
     throw new Error(`${label} refuses the built value: / is not an object`)
   }
   return value

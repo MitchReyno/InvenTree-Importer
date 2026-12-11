@@ -1,3 +1,4 @@
+import { strictJson } from '@invimport/contracts/json'
 import {
   CLIENT_LEVEL,
   CLIENT_LEVEL_HEADER,
@@ -232,17 +233,23 @@ function noDatabaseReply(method: string, path: string): Reply {
 async function sentOf(
   input: RequestInfo | URL,
   init?: RequestInit,
-): Promise<{ body: unknown; headers: Headers }> {
+): Promise<{ body: unknown; headers: Headers; refused?: string }> {
+  // A replacement body leaves the input's own unread, so only a reused body needs the clone.
   const request =
-    input instanceof Request ? new Request(input.clone(), init) : new Request(input, init)
-  const text = await request.text()
-  if (!text) {
-    return { body: undefined, headers: request.headers }
+    input instanceof Request && init?.body === undefined
+      ? new Request(input.clone(), init)
+      : new Request(input, init)
+  const bytes = new Uint8Array(await request.arrayBuffer())
+  const { headers } = request
+  if (bytes.length === 0) {
+    return { body: undefined, headers }
   }
+  // The server's JSON parser: fatal UTF-8, then `strictJson` (`installContracts`).
   try {
-    return { body: JSON.parse(text), headers: request.headers }
-  } catch {
-    return { body: text, headers: request.headers }
+    return { body: strictJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), headers }
+  } catch (error) {
+    const text = new TextDecoder().decode(bytes)
+    return { body: text, headers, refused: `invalid_json (${String(error)})` }
   }
 }
 
@@ -468,9 +475,9 @@ export function fakeIntake(
       // The server parses only JSON bodies; any other media type is refused with 400 (`installContracts`).
       const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
       const refused =
-        media === 'application/json'
-          ? contractProblem(operation.requestSchema, request.body)
-          : `content-type ${media ?? 'absent'}, not application/json`
+        media !== 'application/json'
+          ? `content-type ${media ?? 'absent'}, not application/json`
+          : (sent.refused ?? contractProblem(operation.requestSchema, request.body))
       if (refused) {
         problems.push(
           `invalid request: ${method} ${template} ${operation.requestSchema} ${refused}`,
