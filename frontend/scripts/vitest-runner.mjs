@@ -53,11 +53,52 @@ vi.spyOn = (target, key, ...rest) => {
   return spyOn(target, key, ...rest)
 }
 
+// The globals a fake clock replaces, as they are before any test. A spy taken on a fake timer
+// restores the fake one, even after `vi.useRealTimers()`, so once the clock is off these are
+// put back.
+const CLOCK_KEYS = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'queueMicrotask',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'requestIdleCallback',
+  'cancelIdleCallback',
+  'Date',
+  'performance',
+]
+const realClock = new Map(
+  CLOCK_KEYS.filter((key) => key in globalThis).map((key) => [
+    key,
+    Object.getOwnPropertyDescriptor(globalThis, key),
+  ]),
+)
+
+function putBackRealClock() {
+  if (vi.isFakeTimers()) {
+    return
+  }
+  for (const [key, descriptor] of realClock) {
+    if (descriptor && globalThis[key] !== (descriptor.value ?? descriptor.get?.call(globalThis))) {
+      try {
+        Object.defineProperty(globalThis, key, descriptor)
+      } catch {
+        // A property that cannot be redefined was not replaced by a clock either.
+      }
+    }
+  }
+}
+
 function restore() {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   putBack()
+  putBackRealClock()
 }
 
 function concurrentTasks(tasks) {

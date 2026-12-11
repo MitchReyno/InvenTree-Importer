@@ -131,10 +131,16 @@ function callerFrames() {
     })
 }
 
+// Vitest's matchers are bundled with its runner, so `expect(fn).toThrow()` calls `fn` from a
+// Vitest frame. A Vitest call is the runner's only when no project file is on the stack.
+const VITEST_FRAME = /[\\/]node_modules[\\/](?:vitest|@vitest[\\/][^\\/]+)[\\/]/
+const DEPENDENCY_FRAME = /[\\/]node_modules[\\/]/
+
 function fromToolchain() {
-  for (const frame of callerFrames()) {
+  const frames = callerFrames()
+  for (const frame of frames) {
     if (RUNNER_FRAME.test(frame)) {
-      return true
+      return !VITEST_FRAME.test(frame) || frames.every((other) => DEPENDENCY_FRAME.test(other))
     }
     if (!TOOL_FRAME.test(frame)) {
       return false

@@ -1588,6 +1588,58 @@ afterAll(() => {
   assert.equal(report.numPassedTests, 1, output)
 })
 
+test('Vitest: a spy on a fake timer does not bring the fake clock back after teardown', () => {
+  const source = `
+import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+const realSetTimeout = globalThis.setTimeout
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+test('spies on the fake clock', () => {
+  vi.spyOn(globalThis, 'setTimeout')
+  vi.spyOn(globalThis, 'clearTimeout')
+})
+
+test('starts on a fresh fake clock and still sees real timers once it ends', () => {
+  vi.useRealTimers()
+  expect(globalThis.setTimeout).toBe(realSetTimeout)
+  vi.useFakeTimers()
+})
+
+afterAll(() => {
+  if (globalThis.setTimeout !== realSetTimeout || vi.isFakeTimers()) {
+    throw new Error('a fake clock outlived its teardown')
+  }
+})
+`
+  for (const project of ['unit', 'unit-dom']) {
+    const { status, report, output } = runVitestProbe(source, { project })
+    assert.equal(status, 0, `${project}: ${output}`)
+    assert.equal(report.numPassedTests, 2, `${project}: ${output}`)
+  }
+})
+
+test('Vitest: a guarded call made from inside an assertion is still refused', () => {
+  const { status, output } = runVitestProbe(`
+import { expect, test } from 'vitest'
+import { rmSync } from 'node:fs'
+
+test('expects a bound removal to throw', () => {
+  const remove = rmSync.bind(null, '/tmp/placement-probe-does-not-exist')
+  expect(remove).toThrow(expect.objectContaining({ code: 'ENOENT' }))
+})
+`)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: fs-write/)
+})
+
 test('Vitest: cases asking to run concurrently fail the file, whatever the syntax', () => {
   const { status, output } = runVitestProbe(`
 import { test } from 'vitest'

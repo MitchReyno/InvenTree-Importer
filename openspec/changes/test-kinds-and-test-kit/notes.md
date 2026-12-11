@@ -749,3 +749,19 @@ Two blocking findings: one closed by a design change and one fixed. One out-of-s
 3. **Out of scope, Low: `inspector.open()` starts a native listener past the guard.** Reaching it requires enabling a debugger on purpose. To be filed as a Low known issue after merge.
 
 Impact check: the placement check passes on the repository, and all 11 smoke scripts parse.
+
+
+### PR-A round 31 (2026-12-11, GPT-6.2 Sol, reviewed `ac6c9a04`)
+
+Decision (Mitch, 2026-12-11): from this round, a finding blocks only if a file, script or workflow in the repository today, or a task planned for a later PR of this change, would hit it. Hypothetical layouts, syntax and flag combinations are Low known issues, filed after merge. The loop stops at the first round with no blocker under this bar. Every round is preceded by a recorded adversarial pass.
+
+Two blocking findings under that bar, both fixed:
+
+1. **A spy on a fake timer brought the fake clock back after teardown.** `BatchSettingsPanel.test.tsx` installs fake timers, spies on `setTimeout` and `clearTimeout`, and calls `vi.useRealTimers()` in `afterEach`. Restoring the spy then reinstated the fake `setTimeout`. Fixed: the runner records the real clock globals (`setTimeout`, `Date`, `performance` and the rest) when it loads. After each cleanup, if Vitest reports no fake timers, it puts back any of them that is not the real one. A test that leaves fake timers on keeps them. The regression runs in `unit` and `unit-dom`. It failed against `ac6c9a04`.
+2. **A guarded call made from inside a Vitest matcher was taken for runner work.** Vitest bundles its matchers with its runner. `expect(boundRemove).toThrow(expect.objectContaining(...))` therefore called `rmSync` with a Vitest frame nearest. Fixed: a Vitest frame exempts a call only when no project file is on the stack. Runner-owned work runs under no test frame; a matcher called from a test always has one. `tsx` keeps the nearest-frame rule, because its compile cache is written from inside a test file's `require`. A probe of three `toThrow` forms in both DOM and non-DOM projects found all six refused. The regression uses the form that slipped through. It failed against `ac6c9a04`.
+
+Adversarial pass before round 32:
+- Timer fix: no setup file (`test-setup.ts`, the guard setup) replaces a clock global, so none is reverted. The real globals are captured after the DOM environment is installed; the `unit-dom` run of the regression confirms this.
+- Guard fix: both runner files (`tooling/test-placement/vitest-runner.mjs`, `frontend/scripts/vitest-runner.mjs`) sit outside `node_modules`. Neither calls a guarded API. No frontend test uses snapshots, which Vitest writes during a run. The full frontend run below checks for any runner-owned call that is now refused.
+
+The round 31 full local run had seven frontend failures (timeouts and slow renders) while the load average was 20 to 26. The four files involved (`ProcessingSessionRows`, `BatchRevision`, `HeaderStatus`, `App.media`) passed 94 of 94 when run alone. Each test file runs in its own process, so the runner change would fail the same way alone.
