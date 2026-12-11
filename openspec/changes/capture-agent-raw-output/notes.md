@@ -1043,3 +1043,13 @@ PR-F review round 3 (GPT-6.2 Sol, at `ffadfa3ba`): three P3 and one non-blocking
 4. Non-blocking: the delivery checklist in `tasks.md` still had PR-E turning retention on. It now lists PR-E and PR-F apart, and task 7.6 and the overlap check are ticked.
 
 Rounds 2 and 3 both found wording that said more or less than the code does. The shared rule: each sentence PR-F adds states only what the code does, conditions included. Audit against it of every sentence PR-F adds (the constant's comment, `agents/ARCHITECTURE.md`, `docs/agent-sessions.md`, the guide, the spec additions): two more fixed. The constant's comment named only a lack of room, though a failed logging check also stops storage. The guide implied the two limits were the whole logging check, which also refuses `auto_explain`, pgAudit and non-UTF-8 encodings.
+
+Decision (Mitch, 2026-12-11, during PR-F's review): raw output records will keep the provider's readable reasoning, still through secret, known-value and base64 redaction, with encrypted reasoning kept only as a size marker. The rule against keeping reasoning was carried over from the agent-led intake plan's default ("private reasoning stay unretained, as today") with no reason of its own, and reasoning is often what explains a turn when debugging. A follow-up change after PR-F makes the switch and settles the stdout budgets, so that reasoning can't crowd the failure out of the tail. It supersedes #664 and #665, and likely #666, #429 and #430.
+
+PR-F review round 4 (GPT-6.2 Sol, at `16030cb76`): two P3 and one non-blocking item, all fixed.
+
+1. The capture requirement promised that an oversized first line is kept cut. The head takes lines by raw size, so an opening line too big for it goes to the tail ring and can be left out with the gap (`keep`, `buildTail`). The requirement now says how the two parts are chosen.
+2. "A capture failure SHALL only mark the record incomplete" held only for the live tap. A finalization that fails or misses its wait leaves no record (`take`). The requirement now says both.
+3. Non-blocking: section 7's delivery lines in `tasks.md` still gave PR-E the switch and the sync.
+
+Rounds 2 to 4 were all wording; each round found fewer and smaller cases (4, 3, 2). The follow-up change above rewrites the capture requirement's budget sentence anyway.

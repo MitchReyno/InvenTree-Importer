@@ -238,8 +238,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
 ## 7. Retention on
 
-- PR delivery: PR-E (split from PR-D on 2026-12-11, Mitch's decision, so PR-D shipped the reads and UI with retention still off).
-- Outcome: retention is switched on only once capture work, raw output's connection and its events meet the stated bounds in `design.md` ("Turning retention on safely (PR-E)"), with the remaining windows named under its accepted limits. The main specs are synced in the same PR.
+- PR delivery: PR-E, tasks 7.1–7.5 (split from PR-D on 2026-12-11, Mitch's decision, so PR-D shipped the reads and UI with retention still off), and PR-F, tasks 7.6–7.7 (split from PR-E on 2026-12-11, Mitch's decision).
+- Outcome: retention is switched on only once capture work, raw output's connection and its events meet the stated bounds in `design.md` ("Turning retention on safely (PR-E)"), with the remaining windows named under its accepted limits. PR-F switches it on and syncs the main specs.
 - Scope and approach: `design.md`, "Turning retention on safely (PR-E)".
 - Prerequisites: PR-D merged (#572). #532 and #534 merged, from their own PRs.
 - Acceptance: the change's delta specs, all synced into the main specs.
