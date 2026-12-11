@@ -168,7 +168,7 @@ async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCa
     await editLotEvidence(fixture, batchId, members[position].lot_id)
   }
   if (facts.left !== null) {
-    // TODO(#735): a failed group's evidence edit can requeue this lot, so the turn's attempt is stale.
+    // TODO(#735): the fixture's claim sweep after a POST requeues a failed group's lots; this attempt is stale.
     const leaving = members[facts.left]
     const cancelled = await fixture.http(
       `/batches/${batchId}/processing/${leaving.job_id}/cancellation`,

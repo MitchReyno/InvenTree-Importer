@@ -61,6 +61,17 @@ Known issues left in merged PR-A code, all Low:
 - #638: the speed report decodes a character reference written in a test name.
 - #639: a Vitest case that skips itself is left out of its file's time.
 
+Known issues PR-D leaves, all Low:
+
+- #721, #722 and #664's second case: defects on `main` that `deep` finds.
+- #726: unowned turns and teardowns outside #425's file list.
+- #727: a filtered groups-continuation run records how many cases started, not which.
+- #729: `check`'s replay after an `fc.pre` skip-budget failure is unusable.
+- #732: the `killedGroup` tests report a failed spawn twice.
+- #735: under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
+
+PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
+
 ## Review rounds
 
 ### Round 1 (2026-12-11, GPT-6.2 Sol, reviewed `4a37134b`)
@@ -1444,6 +1455,6 @@ No blocking findings, so the loop has converged. It made two Low findings:
   - PG shard 2/4 failed once on `provider-status.test.ts:146`. A late reply to a timed-out warm-up request landed after the replay step cleared its list. This is #426's step with a second symptom; the step is unchanged here, and the failure is noted on #426. The shard was rerun.
 - **The first CI `deep` run.**
   - Frontend fails only on `ChatGPTSignIn` (#722). The local tiers fail only on seed 197 (#721) and seed 437 (#664).
-  - The groups harness failed cases 12 and 28 of seed 491. They are the only cases with a `failed` outcome, a lot that leaves, and earlier evidence edits. The cancellation returned `412 stale_attempt`: the evidence edit most likely requeued the lots, so the harness's attempt ID was stale.
+  - The groups harness failed cases 12 and 28 of seed 491. They are the only cases with a `failed` outcome, a lot that leaves, and earlier evidence edits. The cancellation returned `412 stale_attempt`. After each POST, the fixture runs `claimLotGroups` (`tests/support/processing.ts`). That sweep settles the failed group (`processing/lot-claim.ts`) and requeues its unfinished lots, clearing `current_attempt_id` (`processing/lot-work.ts`). The harness then sent a fresh revision with the turn's original attempt ID. Round 9 confirmed there is no product defect: Review sends both values from one snapshot.
   - `ci`'s cases never generate this combination. It is filed as #735 (Testing, Low), with a TODO at the cancellation.
   - The 4.8 departure now covers four known issues: #721, #722, #664's second case and #735.
