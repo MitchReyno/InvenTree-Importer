@@ -7,7 +7,10 @@ export type StreamRead = { cursor: LiveCursorDto } & ({ id: string } | { batch_i
 
 const batchOf = (read: StreamRead) => ('batch_id' in read ? read.batch_id : read.id)
 
-/** The `changed` frame announcing the window that ends at `read`'s cursor. */
+/**
+ * The `changed` frame announcing the window that ends at `read`'s cursor. The server sends no
+ * progress yet, so no window's status is covered (`intake-server/src/live/routes.ts`).
+ */
 export function liveChanged(
   read: StreamRead,
   topics: readonly LiveTopicDto[],
@@ -22,7 +25,7 @@ export function liveChanged(
     reset: false,
     topics: [...topics],
     progress_count: options.progress_count ?? 0,
-    status_covered: options.status_covered ?? true,
+    status_covered: options.status_covered ?? false,
   })
 }
 

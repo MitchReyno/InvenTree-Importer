@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { projectRecords, validate } from '../../../src/index.ts'
+import { LIVE_PROTOCOL, projectRecords, validate } from '../../../src/index.ts'
 import {
   batchRecords,
   bootstrapReply,
@@ -47,11 +47,43 @@ test('an override the contract refuses throws, naming the contract and the field
   assert.throws(() => captureSnapshot({ title: '' }), /CaptureSnapshot.*title/)
   assert.throws(() => captureSnapshot({ revision: '0' }), /CaptureSnapshot.*revision/)
   assert.throws(
-    () => processingSnapshot(captureSnapshot(), { jobs: [processingJob({ revision: '-1' })] }),
+    () => processingSnapshot(captureSnapshot(), { jobs: [{ ...processingJob(), revision: '-1' }] }),
     /ProcessingSnapshot.*revision/,
   )
   assert.throws(() => bootstrapReply({ csrf_token: 'short' }), /Bootstrap.*csrf_token/)
   assert.throws(() => liveChanged(captureSnapshot(), []), /LiveFrame/)
+  assert.throws(() => captureLot({ label: '' }), /CaptureLot.*label/)
+  assert.throws(() => processingJob({ revision: '-1' }), /ProcessingJob.*revision/)
+})
+
+test('lots get distinct contribution keys, and a snapshot refuses a repeated one', () => {
+  const [a, b] = twoLots().lots
+  assert.notEqual(a.contribution_key, b.contribution_key)
+  const shared = captureLot({ id: lotB, contribution_key: a.contribution_key })
+  assert.throws(() => captureSnapshot({ lots: [a, shared] }), /contribution_key .* repeats/)
+  assert.throws(
+    () =>
+      nextCapture(captureSnapshot({ lots: [a] }), { events: 1 }, (read) => ({
+        ...read,
+        lots: [a, shared],
+      })),
+    /contribution_key .* repeats/,
+  )
+})
+
+test('a changed frame says no status is covered, as the server sends it', () => {
+  const capture = captureSnapshot()
+  assert.deepEqual(liveChanged(capture, ['capture']), {
+    type: 'changed',
+    protocol: LIVE_PROTOCOL,
+    batch_id: capture.id,
+    stream_id: capture.cursor.stream_id,
+    sequence: capture.cursor.sequence,
+    reset: false,
+    topics: ['capture'],
+    progress_count: 0,
+    status_covered: false,
+  })
 })
 
 test('an event advances the cursor by one, however many revisions the same step raises', () => {

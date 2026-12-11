@@ -50,12 +50,16 @@ const saved = captureSnapshot({
   ],
   cursor,
 })
-// The answer's edits commit under one event, raising the batch and the lot it set.
-const answered = nextCapture(saved, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
-  ...read,
-  title: 'Packet questions, answered',
-  lots: read.lots.map((lot) => ({ ...lot, quantity: { mode: 'set', value: '37' } })),
-}))
+// Two committed edits, each raising the batch under its own event: the quantity answer, which
+// also raises its lot (`lot` in `capture/repository.ts`), then a title edit (`settings`).
+const answered = nextCapture(
+  nextCapture(saved, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
+    ...read,
+    lots: read.lots.map((lot) => ({ ...lot, quantity: { mode: 'set', value: '37' } })),
+  })),
+  { events: 1, batch: 1 },
+  (read) => ({ ...read, title: 'Packet questions, answered' }),
+)
 
 function question(id: string, prompt: string) {
   return {

@@ -1,12 +1,13 @@
 import type { CaptureSnapshotDto } from '../capture.ts'
 import type { ProcessingJobDto, ProcessingSnapshotDto } from '../processing.ts'
-import { checked } from './checked.ts'
+import { ProcessingJob } from '../processing.ts'
+import { checked, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { checkEvents, checkRaise, raised } from './steps.ts'
 
 /** A queued Research job for the default lot. */
 export function processingJob(overrides: Partial<ProcessingJobDto> = {}): ProcessingJobDto {
-  return {
+  return checkedPart('ProcessingJob', ProcessingJob, {
     id: TEST_IDS.job,
     subject_id: TEST_IDS.lot,
     stage: 'research',
@@ -19,7 +20,7 @@ export function processingJob(overrides: Partial<ProcessingJobDto> = {}): Proces
     proposals: [],
     questions: [],
     ...overrides,
-  }
+  })
 }
 
 /**

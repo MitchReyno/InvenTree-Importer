@@ -1,6 +1,6 @@
 import { HISTORY_HEADER } from '@invimport/contracts'
 import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
-import { captureSnapshot, TEST_IDS } from '@invimport/contracts/testing'
+import { bootstrapReply, captureSnapshot, TEST_IDS } from '@invimport/contracts/testing'
 import { expect, test } from 'vitest'
 import { fail, fakeIntake, raw } from './fake-intake'
 
@@ -63,9 +63,18 @@ test('an error reply must be an ErrorDto, and reaches the client as its typed er
   expect(refused).toBeInstanceOf(IntakeRequestError)
   expect(refused).toMatchObject({ status: 409, code: 'stale_revision' })
   intake.check()
+})
 
-  expect(() => fail(200, 'stale_revision', 'refresh')).toThrow(/fake_intake_error_status/)
-  expect(() => fail(409, 'Not A Code', 'refresh')).toThrow(/ErrorDto/)
+test('an invalid error reply fails the test even when the app catches the rejection', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () => fail(409, 'Not A Code', 'refresh'))
+  intake.on('GET /api/v1/batches', () => fail(200, 'stale_revision', 'refresh'))
+  const client = captureClient(origin, csrf, intake.fetch)
+
+  await client.read(TEST_IDS.batch).catch(() => undefined)
+  expect(() => intake.check()).toThrow(/invalid reply: GET \/api\/v1\/batches\/\{id\} 409 ErrorDto/)
+  await client.list().catch(() => undefined)
+  expect(() => intake.check()).toThrow(/invalid reply: GET \/api\/v1\/batches 200 CaptureList/)
 })
 
 test('a raw reply reaches the client unvalidated, and the failure output lists it', async () => {
@@ -81,6 +90,16 @@ test('a raw reply reaches the client unvalidated, and the failure output lists i
 
   await intake.fetch(`${origin}/api/v1/unknown`).catch(() => undefined)
   expect(() => intake.check()).toThrow(/raw replies: GET \/api\/v1\/batches\/\{id\} 200/)
+})
+
+test('a raw Response is returned untouched, so its clones behave as the test built them', async () => {
+  const intake = fakeIntake()
+  const built = new Response('{"mode":', { status: 200, headers: { 'x-built': 'yes' } })
+  intake.on('GET /api/v1/bootstrap', () => raw(built))
+
+  const reply = await intake.fetch(`${origin}/api/v1/bootstrap`)
+  expect(reply).toBe(built)
+  expect(intake.raws).toEqual(['GET /api/v1/bootstrap 200'])
 })
 
 test('a request body its contract refuses fails the check', async () => {
@@ -110,9 +129,37 @@ test('online, every reply names the history the server serves', async () => {
   expect(bootstrap.history_id).toBe(TEST_IDS.history)
 })
 
+test('each phase names its own history, and a reply keeps the one its request arrived under', async () => {
+  const historyB = '10000000-0000-4000-8000-0000000000b0'
+  const historyC = '10000000-0000-4000-8000-0000000000c0'
+  const intake = fakeIntake({ history: historyB })
+
+  let release = () => {}
+
+  let reached = () => {}
+
+  const arrived = new Promise<void>((resolve) => (reached = resolve))
+  intake.on('GET /api/v1/bootstrap', async (request) => {
+    reached()
+    await new Promise<void>((resolve) => (release = resolve))
+    return bootstrapReply({ history_id: request.history ?? undefined })
+  })
+
+  const pending = intake.fetch(`${origin}/api/v1/bootstrap`)
+  await arrived
+  intake.setPhase('online', { history: historyC })
+  release()
+  const reply = await pending
+  expect(reply.headers.get(HISTORY_HEADER)).toBe(historyB)
+  expect(await reply.json()).toMatchObject({ history_id: historyB })
+
+  const later = await intake.fetch(`${origin}/api/v1/health`)
+  expect(later.headers.get(HISTORY_HEADER)).toBe(historyC)
+})
+
 test('without a database, the server answers health and bootstrap only, and 404 elsewhere', async () => {
   const intake = fakeIntake({ phase: 'no_database' })
-  // A routed read is not served: the server registers no such route without a database.
+  // A routed read is expected but not served: the server registers no such route without a database.
   intake.on('GET /api/v1/batches', () => ({ batches: [], truncated: false }))
   const client = intakeClient(origin, intake.fetch)
 
@@ -138,6 +185,26 @@ test('without a database, the server answers health and bootstrap only, and 404 
     '/api/v1/batches',
     '/api/v1/batches',
   ])
+})
+
+test('without a database, an unexpected request gets the 404 and fails the check', async () => {
+  const intake = fakeIntake({ phase: 'no_database', check: 'manual' })
+  await captureClient(origin, csrf, intake.fetch)
+    .read(TEST_IDS.batch)
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(/unrouted with no database: GET \/api\/v1\/batches\//)
+})
+
+test('without a database, a routed setup route answers, so a test can defer bootstrap', async () => {
+  const intake = fakeIntake({ phase: 'no_database' })
+  intake.on('GET /api/v1/bootstrap', async (request) => {
+    expect(request.history).toBeNull()
+    await Promise.resolve()
+    return bootstrapReply({}, { database: false })
+  })
+  const reply = await intake.fetch(`${origin}/api/v1/bootstrap`)
+  expect(reply.headers.get(HISTORY_HEADER)).toBe('none')
+  expect(await reply.json()).not.toHaveProperty('history_id')
 })
 
 test('the phase can change mid-test, as a restore or a database loss does', async () => {

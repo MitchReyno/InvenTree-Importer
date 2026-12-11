@@ -17,7 +17,9 @@ export function checked<T>(name: ContractName, value: T): T {
 /** `checked` for a shape that is part of a contract but not a named one. */
 export function checkedPart<T>(label: string, schema: TSchema, value: T): T {
   if (!Value.Check(schema, value)) {
-    const fields = [...Value.Errors(schema, value)].map((error) => error.path || '/').join(', ')
+    const fields = [
+      ...new Set([...Value.Errors(schema, value)].map((error) => error.path || '/')),
+    ].join(', ')
     throw new Error(`${label} refuses the built value: ${fields}`)
   }
   return value

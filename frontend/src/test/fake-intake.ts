@@ -1,7 +1,6 @@
 import { HISTORY_HEADER, validationIssues } from '@invimport/contracts'
 import {
   bootstrapReply,
-  checked,
   clientOperation,
   clientRoutes,
   errorReply,
@@ -27,32 +26,46 @@ export interface FakeRequest {
   params: Record<string, string>
   query: URLSearchParams
   body: unknown
+  /** The history the server serves this request under; null with no database. */
+  history: string | null
 }
 
-type Reply = { kind: 'reply'; status: number; body: unknown; raw: boolean }
+type Reply =
+  | { kind: 'reply'; status: number; body: unknown; raw: false }
+  | { kind: 'reply'; status: number; body: unknown; raw: true; response?: Response }
 type Answer = Reply | object
 type Handler = (request: FakeRequest) => Answer | Promise<Answer>
 
-/** An error reply, checked as an `ErrorDto`; the client turns it into its typed error. */
+/**
+ * An error reply. The fake checks its status and `ErrorDto` body when it sends it, and records a
+ * refusal as a problem; the client turns a valid one into its typed error.
+ */
 export function fail(
   status: number,
   code: string,
   recovery: 'refresh' | 'wait' | 'review' | 'none',
   message = 'Refused by the test.',
 ): Reply {
-  if (!Number.isInteger(status) || status < 400 || status > 599) {
-    throw new Error('fake_intake_error_status')
+  return {
+    kind: 'reply',
+    status,
+    body: { code, message, recovery, correlation_id: 'req-1' },
+    raw: false,
   }
-  return { kind: 'reply', status, body: errorReply(code, message, recovery), raw: false }
 }
 
 /**
  * A reply sent as given, unchecked: only for a test of the app's own handling of a reply the
- * contract forbids. The fake lists each one in its failure output.
+ * contract forbids. A `Response` is returned untouched, so its body and clones behave as built.
+ * The fake lists each raw reply in its failure output.
  */
 export function raw(body: unknown, status = 200): Reply {
-  return { kind: 'reply', status, body, raw: true }
+  return body instanceof Response
+    ? { kind: 'reply', status: body.status, body: undefined, raw: true, response: body }
+    : { kind: 'reply', status, body, raw: true }
 }
+
+/** A handler's throw reaches the caller as a failed `fetch`, as a network failure does. */
 
 const isReply = (answer: Answer): answer is Reply =>
   'kind' in answer && (answer as Reply).kind === 'reply'
@@ -92,6 +105,12 @@ function templateOf(method: string, path: string): string | undefined {
  * What `intake-server/src/main.ts` serves with no database (`api/server.ts`): health, bootstrap
  * without a history, readiness refused with 503, and the not-found handler's 404 for the rest.
  */
+const SETUP_ROUTES = new Set([
+  'GET /api/v1/health',
+  'GET /api/v1/bootstrap',
+  'GET /api/v1/readiness',
+])
+
 function noDatabaseReply(method: string, path: string): Reply {
   const route = `${method} ${path}`
   if (route === 'GET /api/v1/health') {
@@ -141,9 +160,14 @@ async function bodyOf(input: RequestInfo | URL, init?: RequestInit): Promise<unk
 
 export interface FakeIntake {
   fetch: typeof fetch
-  /** Answers `METHOD /api/v1/template/{param}`; a later route for the same template replaces it. */
+  /**
+   * Answers `METHOD /api/v1/template/{param}`; a later route for the same template replaces it.
+   * With no database, a routed setup route (health, bootstrap, readiness) still answers, and any
+   * other routed request gets the server's 404 without calling the handler.
+   */
   on(route: string, handler: Handler): FakeIntake
-  setPhase(phase: FakePhase): void
+  /** Switches phase, as a restart does; a request already received keeps the phase it arrived in. */
+  setPhase(phase: FakePhase, options?: { history?: string }): void
   readonly requests: readonly FakeRequest[]
   /** Each raw reply sent, as `METHOD template status`. */
   readonly raws: readonly string[]
@@ -152,26 +176,40 @@ export interface FakeIntake {
 }
 
 /**
- * A fake intake server. Online it answers health and bootstrap itself unless a route does, and
- * names the fixture history on every reply, as the server's `onSend` hook does. It checks itself
- * when the test finishes; `check: 'manual'` is for the fake's own tests.
+ * A fake intake server. Online it answers health and bootstrap itself unless a route does. Each
+ * reply names its phase's history, fixed for the life of a server (`main.ts` reads it once at
+ * start, and `api/server.ts`'s `onSend` hook sends it, or `none` with no database). It checks
+ * itself when the test finishes; `check: 'manual'` is for the fake's own tests.
  */
 export function fakeIntake(
-  options: { phase?: FakePhase; check?: 'on_finish' | 'manual' } = {},
+  options: { phase?: FakePhase; history?: string; check?: 'on_finish' | 'manual' } = {},
 ): FakeIntake {
-  let phase = options.phase ?? 'online'
+  type Generation = { phase: FakePhase; history: string | null }
+
+  const generationOf = (phase: FakePhase, history: string = TEST_IDS.history): Generation => ({
+    phase,
+    history: phase === 'no_database' ? null : history,
+  })
+
+  let generation = generationOf(options.phase ?? 'online', options.history)
   const routes: Route[] = []
   const requests: FakeRequest[] = []
   const raws: string[] = []
   const problems: string[] = []
 
   const answer = async (request: FakeRequest): Promise<Reply> => {
-    if (phase === 'no_database') {
-      return noDatabaseReply(request.method, request.path)
-    }
     const route = routes.find(
       (each) => each.method === request.method && each.pattern.test(request.path),
     )
+    if (request.history === null) {
+      const setup = SETUP_ROUTES.has(`${request.method} ${request.path}`)
+      if (!setup && !route) {
+        problems.push(`unrouted with no database: ${request.method} ${request.path}`)
+      }
+      if (!setup || !route) {
+        return noDatabaseReply(request.method, request.path)
+      }
+    }
     if (route) {
       const match = route.pattern.exec(request.path) ?? []
       request.params = Object.fromEntries(
@@ -184,7 +222,12 @@ export function fakeIntake(
       return { kind: 'reply', status: 200, body: healthReply(), raw: false }
     }
     if (request.method === 'GET' && request.path === '/api/v1/bootstrap') {
-      return { kind: 'reply', status: 200, body: bootstrapReply(), raw: false }
+      return {
+        kind: 'reply',
+        status: 200,
+        body: bootstrapReply(request.history ? { history_id: request.history } : {}),
+        raw: false,
+      }
     }
     const problem = `unrouted: ${request.method} ${request.path}`
     problems.push(problem)
@@ -207,6 +250,7 @@ export function fakeIntake(
       params: {},
       query: url.searchParams,
       body: await bodyOf(input, init),
+      history: generation.history,
     }
     requests.push(request)
 
@@ -222,23 +266,34 @@ export function fakeIntake(
 
     const reply = await answer(request)
     const label = `${method} ${template ?? url.pathname} ${reply.status}`
+
+    const refuse = (problem: string): never => {
+      problems.push(`invalid reply: ${label} ${problem}`)
+      throw new Error(`fake_intake_invalid_reply: ${label}`)
+    }
+
     if (reply.raw) {
       raws.push(label)
-    } else if (reply.status < 400 && operation) {
-      const refused = contractProblem(operation.responseSchema, reply.body)
-      if (refused) {
-        problems.push(`invalid reply: ${label} ${operation.responseSchema} ${refused}`)
-        throw new Error(`fake_intake_invalid_reply: ${label}`)
+      if (reply.response) {
+        return reply.response
       }
     } else if (reply.status >= 400) {
-      checked('ErrorDto', reply.body)
+      const refused = contractProblem('ErrorDto', reply.body)
+      if (!Number.isInteger(reply.status) || reply.status > 599 || refused) {
+        refuse(`ErrorDto ${refused || 'status out of range'}`)
+      }
+    } else if (operation) {
+      const refused = contractProblem(operation.responseSchema, reply.body)
+      if (refused) {
+        refuse(`${operation.responseSchema} ${refused}`)
+      }
     }
 
     return new Response(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body), {
       status: reply.status,
       headers: {
         'content-type': 'application/json',
-        [HISTORY_HEADER]: phase === 'no_database' ? 'none' : TEST_IDS.history,
+        [HISTORY_HEADER]: request.history ?? 'none',
       },
     })
   }
@@ -259,8 +314,8 @@ export function fakeIntake(
       }
       return intake
     },
-    setPhase(next) {
-      phase = next
+    setPhase(next, change = {}) {
+      generation = generationOf(next, change.history)
     },
     requests,
     raws,

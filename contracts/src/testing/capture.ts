@@ -1,27 +1,49 @@
 import type { CaptureSnapshotDto } from '../capture.ts'
-import { checked } from './checked.ts'
+import { CaptureSnapshot } from '../capture.ts'
+import { checked, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { checkEvents, checkRaise, raised } from './steps.ts'
 
 export type CaptureLotDto = CaptureSnapshotDto['lots'][number]
 
+/** The default lot's key, or one derived from another lot's ID, so two lots never share one. */
+function contributionKeyOf(lotId: string): string {
+  return lotId === TEST_IDS.lot ? TEST_IDS.contribution : `c0000000${lotId.slice(8)}`
+}
+
 /** One active operator lot with inherited quantity and location. */
 export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDto {
-  return {
-    id: TEST_IDS.lot,
+  const id = overrides.id ?? TEST_IDS.lot
+  return checkedPart('CaptureLot', CaptureSnapshot.properties.lots.items, {
+    id,
     label: 'Packet A',
     revision: '1',
-    contribution_key: TEST_IDS.contribution,
+    contribution_key: contributionKeyOf(id),
     part_subject_id: null,
     quantity: { mode: 'inherit' },
     location: { mode: 'inherit' },
     ...overrides,
+  })
+}
+
+/**
+ * `checked`, and refusing two lots with one contribution key, which the database refuses for one
+ * source (`capture_lots`' unique key in `intake-server/migrations/0002_capture.sql`).
+ */
+function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
+  const keys = value.lots.map((lot) => lot.contribution_key)
+  const repeated = keys.find((key, index) => keys.indexOf(key) !== index)
+  if (repeated) {
+    throw new Error(
+      `CaptureSnapshot refuses the built value: /lots contribution_key ${repeated} repeats`,
+    )
   }
+  return checked('CaptureSnapshot', value)
 }
 
 /** A Capture read the contract accepts; overrides replace whole top-level fields. */
 export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): CaptureSnapshotDto {
-  return checked('CaptureSnapshot', {
+  return checkedCapture({
     id: TEST_IDS.batch,
     source_id: TEST_IDS.source,
     title: 'Test batch',
@@ -96,5 +118,5 @@ export function nextCapture(
   if (!owned) {
     throw new Error('capture_step_owns_revisions: set revisions and the cursor through the step')
   }
-  return checked('CaptureSnapshot', after)
+  return checkedCapture(after)
 }

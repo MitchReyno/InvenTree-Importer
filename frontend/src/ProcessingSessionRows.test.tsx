@@ -655,11 +655,13 @@ test('a retired lot’s reason holds while the Processing read shows a running a
 })
 
 /**
- * The Processing read after another tab's Start fresh: replacing the session raises the job's
- * revision and commits one event (`intake-server/src/processing/session-replacement.ts`).
+ * The Processing read after another tab's Start fresh and the worker's claim. Each commits one
+ * event and raises the job's revision: the replacement queues the new attempt
+ * (`processing/session-replacement.ts`), and the claim marks it running (`session-runner.ts`).
+ * A running session cannot be replaced (`start-fresh-eligibility.ts`).
  */
 function startedFresh(attemptId: string): ProcessingSnapshotDto {
-  return nextProcessing(snapshotWith(failedJob()), { events: 1, jobs: { [H.job]: 1 } }, (read) => ({
+  return nextProcessing(snapshotWith(failedJob()), { events: 2, jobs: { [H.job]: 2 } }, (read) => ({
     ...read,
     jobs: read.jobs.map((job) => ({
       ...job,
@@ -668,6 +670,7 @@ function startedFresh(attemptId: string): ProcessingSnapshotDto {
       earlier_sessions: 3,
       state: 'running' as const,
       session_state: 'running' as const,
+      start_fresh: { allowed: false, reason: 'session_not_replaceable' as const },
     })),
   }))
 }

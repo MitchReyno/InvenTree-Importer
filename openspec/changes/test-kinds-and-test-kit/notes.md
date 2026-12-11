@@ -1535,7 +1535,7 @@ All five pass on the builders. In the Map -> Records test the payload is now `ba
 - `pnpm --filter @invimport/contracts test`: 355 passed.
 - `intake-server` `pnpm test:unit`: 628 passed.
 - The full frontend Vitest run: 287 files, 3,193 passed, 1 expected failure.
-- `tests/functional/pg/capture/builder-parity.test.ts` alone against the test PostgreSQL: passed.
+- `tests/integration/pg/capture/builder-parity.test.ts` alone against the test PostgreSQL: passed.
 - `tsc --noEmit` in contracts, frontend and intake-server: clean.
 - `lint:readability`, `lint:tests` (placement ok), `lint:unused`, `lint:frontend` and `lint:markdown`: clean.
 
@@ -1555,3 +1555,37 @@ What I tried, and what I found:
 - **Production reach.** `@invimport/contracts/testing` is absent from the frontend bundle; grep of `dist` for its error strings finds nothing.
 
 Nothing found needed a change.
+
+### PR-E round 1 (2026-12-11, GPT-6.2 Sol, reviewed `f1c0a9c37`)
+
+Eight blocking findings and one non-blocking. All are fixed in this PR:
+
+1. **An invalid `fail(...)` threw inside the handler, so nothing recorded it.** `fail` now only builds the reply. The fake checks every error reply's status and `ErrorDto` when it sends it, and records a refusal as a problem. A test returns an invalid `fail` and catches the rejection, and the check still fails.
+2. **One fixed history for every reply.** Each phase now has its own history (`fakeIntake({ history })`, `setPhase(phase, { history })`). A request takes it when it arrives and keeps it for the bootstrap default and the header, as a server keeps its history for its lifetime (`main.ts`, `api/server.ts`). Handlers read it as `request.history`. A test covers a deferred reply across a history change.
+3. **`raw(...)` re-serialized a prepared `Response`.** It now returns a `Response` untouched, and still logs it as raw.
+4. **The no-database phase hid unexpected requests.** A routed setup route now answers, so bootstrap can be deferred. Another routed request gets the server's 404. An unrouted request gets the 404 and is recorded.
+5. **The #522 Start fresh read skipped the worker's claim.** It is now two events and two job raises: the queued replacement, then the claim. The running session reads `start_fresh: { allowed: false, reason: 'session_not_replaceable' }`, as `start-fresh-eligibility.ts` gives it.
+6. **The #523 read changed the title and a lot's quantity under one batch revision.** It is now two committed edits: the quantity answer, which raises the lot, then the title edit.
+7. **`liveChanged` defaulted to `status_covered: true`.** The default is now `false`, as `live/routes.ts` sends it, and a test asserts the whole frame.
+8. **`captureLot` and `processingJob` were unchecked.** Both now check against their item schemas. A lot's default contribution key now comes from its ID, and a snapshot that repeats a key throws, as the database's `UNIQUE(source_id, contribution_key)` refuses it.
+9. **Non-blocking: the parity test was not functional.** It calls the repository directly, so it moved to `tests/integration/pg/capture/`.
+
+Mutation checks on the fake: dropping the no-database record, taking the header from the current phase, and skipping the `ErrorDto` check each failed their new test. Each time the file was restored from a copy, and `diff` with the copy is empty.
+
+### PR-E impact check before round 2
+
+- **`fail` no longer throws when built.** The only callers are `fake-intake.test.ts`; `rg "fail\(" frontend/src/test` lists no others. The fake's send path now checks every error reply.
+- **`setPhase` takes options, and `FakeRequest` has `history`.** The only consumer is `fake-intake.test.ts`.
+- **`captureLot` now checks its result and derives contribution keys.** `rg "captureLot\(" frontend contracts intake-server` lists `BatchReload.test.tsx`, which passes an explicit key, `useBatchRecords.test.tsx` (defaults) and the builder test. All pass.
+- **`processingJob` now checks its result.** `rg "processingJob\("` finds only the builder test.
+- **`liveChanged`'s default changed.** `rg "liveChanged\("` finds only the builder test.
+- **The parity test moved.** `rg builder-parity` lists `contracts/TESTING.md` and these notes, both updated; placement is ok.
+
+### PR-E adversarial pass before round 2
+
+- **Throwing handler.** It is not recorded, so it simulates a network failure; documented.
+- **Routed setup route with no database.** Its handler answers, and its reply is checked against the route's contract, so a deferred no-database bootstrap must be built with `database: false`. A test covers it.
+- **A routed non-setup request with no database.** It gets the 404, the handler is not called, and nothing is recorded, because the test said it expects that read.
+- **`raw(Response)` and the history header.** The response keeps the headers the test built, including any history header; that is deliberate for raw replies.
+- **`fail(200, ...)`.** A status under 400 goes down the success path and is checked against the route's response schema, so an `ErrorDto` body is refused there. The test covers it.
+- **The derived key.** It replaces the first ID segment with `c0000000`. Two lot IDs that differ only in their first segment would collide, and the snapshot then throws, naming the key. That is visible, not silent.
