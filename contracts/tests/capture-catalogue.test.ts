@@ -506,3 +506,47 @@ test('leaving a draft needs the base it was left from, as choosing one does', ()
   refusal(() => recategorise(), 'record_base_missing')
   recategorise(draftRef(50, 'category'))
 })
+
+test('mapping a template across Parts refuses a Part whose parameter uses a draft link unless it is left out', () => {
+  const onDraftLink = {
+    ...mappedSpec(),
+    parameters: [
+      {
+        template: mapped(903, 'parameter_template'),
+        category_mapping: draftRef(52, 'category_parameter'),
+        value: '1%',
+      },
+    ],
+  }
+  const linkOnObserved = [
+    link(52, mapped(901, 'category'), mapped(903, 'parameter_template')),
+    ...drafts.filter((draft) => draft.kind === 'manufacturer'),
+  ]
+  const other = id(11)
+  const base = snapshotWith(onDraftLink)
+  const snapshot = {
+    ...base,
+    parts: [...base.parts, { id: other, choice: { mode: 'create', spec: mappedSpec() } }],
+    lots: [...base.lots, { id: id(101), part_subject_id: other }],
+    catalogue_drafts: linkOnObserved,
+  }
+  const map = (exclude: string[]) =>
+    applyRecordChange(snapshot, {
+      kind: 'record',
+      target: { kind: 'parameter_template', pk: '201' },
+      operation: {
+        op: 'map_template',
+        template: mapped(903, 'parameter_template'),
+        category_mappings: [mapped(905, 'category_parameter')],
+        exclude_parts: exclude,
+      },
+    })
+  refusal(() => map([]), 'record_base_missing')
+  // Left out, it keeps its draft link while the other Part takes the mapping.
+  const result = map([partId])
+  assert.equal(result.specs.get(partId), undefined)
+  assert.deepEqual(
+    result.specs.get(other)?.parameters.map((item) => item.category_mapping),
+    [mapped(905, 'category_parameter')],
+  )
+})

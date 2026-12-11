@@ -338,3 +338,11 @@ Minor findings, all fixed:
 - What moved: both checks run in the locked edit phase (`applyLockedCaptureEdit`) that every Capture edit, settings saves included, goes through, so no other save lands between a check and its write.
 - Set and cleared: draft edits are local to the editor, set by typing and cleared by a successful save, Take, or the saved value catching up; none outlive the page.
 
+### Review round 2 (PR-C, reviewed head `e011d26b`), 2026-12-11T12:57+11:00
+
+Clean against the bar, with one minor finding, fixed in a new commit:
+
+- **`map_template` could replace a draft link without a base.** A Part whose parameter for the template uses a link draft (as the "Link X to this Part's category" offer makes) took the observed mapping, and neither side checked a base. Review's template editor now leaves such a Part out, checked and disabled with the reason, as it does a Part in a draft category. `applyRecordChange` refuses one that isn't left out with `record_base_missing`, so the rule holds whoever sends the edit. Tests: `capture-catalogue.test.ts` (refused, and applied with the Part left out; confirmed by mutation) and `DraftOffers.test.tsx`.
+
+**Pre-review impact check.** `grep -rn "map_template" contracts/src frontend/src intake-server/src`: `contracts/src/records.ts` (schema and apply), `TemplateEditor.tsx` (the only sender); no server or agent sender. The new refusal reaches only a Part whose parameter names a draft, which no edit before this PR could make.
+

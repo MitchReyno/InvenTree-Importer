@@ -408,3 +408,78 @@ describe('mapping a template across Parts', () => {
     })
   })
 })
+
+describe('mapping a template a Part uses through a link draft', () => {
+  it('leaves that Part out and says why, so its draft link is never replaced without a base', async () => {
+    const user = userEvent.setup()
+    const otherPart = id(11)
+    const base = batchWith()
+    const batch = {
+      ...base,
+      observations: [
+        ...base.observations,
+        observation(904, 'Ohms', 'parameter_template', '202', {
+          kind: 'parameter_template',
+          model_type: 'part.part',
+          enabled: true,
+        }),
+        observation(906, 'Resistors · Ohms', 'category_parameter', '302', {
+          kind: 'category_parameter',
+          category_id: '81',
+          template_id: '202',
+        }),
+      ],
+      catalogue_drafts: [
+        ...base.catalogue_drafts!,
+        draft(56, 'category_parameter', { category: resistors, template: resistance }),
+      ],
+      parts: [
+        ...base.parts,
+        {
+          id: otherPart,
+          label: 'Strip',
+          revision: '1',
+          choice: {
+            mode: 'create',
+            spec: {
+              ...spec,
+              name: 'Strip',
+              parameters: [
+                {
+                  template: resistance,
+                  category_mapping: draftRef(56, 'category_parameter'),
+                  value: '1k',
+                },
+              ],
+            },
+          },
+        },
+      ],
+    } as unknown as CaptureSnapshotDto
+    const save = show(batch, {
+      ...partRecord(),
+      key: 'parameter_template:201',
+      type: 'parameter_template',
+      label: 'Resistance',
+      target: { kind: 'parameter_template', pk: '201' },
+      part_ids: [partId, otherPart],
+    } as unknown as BatchRecordDto)
+    const strip = screen.getByRole('checkbox', { name: 'Exclude Strip' })
+    expect(strip).toBeChecked()
+    expect(strip).toBeDisabled()
+    expect(screen.getByText(/Left out: Strip\. Its parameter uses a new link/)).toBeVisible()
+    await pickOption(user, 'Use another template', 'Ohms')
+    await pickOption(user, 'Mapping in Resistors', 'Resistors · Ohms')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'record',
+      target: { kind: 'parameter_template', pk: '201' },
+      operation: {
+        op: 'map_template',
+        template: ref(904, 'parameter_template', '202'),
+        category_mappings: [ref(906, 'category_parameter', '302')],
+        exclude_parts: [otherPart],
+      },
+    })
+  })
+})

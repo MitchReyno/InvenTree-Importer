@@ -875,6 +875,12 @@ export function applyRecordChange(
         if (operation.exclude_parts.includes(partId)) {
           break
         }
+        // Leaving a draft link needs the parameter as read, which a mapping across Parts can't
+        // carry, so a Part whose parameter uses one must be left out.
+        const own = spec.parameters.find((item) => pkOf(item.template) === target.pk)
+        if (own && parameterNamesDraft(own)) {
+          throw new RecordEditError('record_base_missing', partId)
+        }
         const template = operation.template
         if (
           template.pk !== target.pk &&
