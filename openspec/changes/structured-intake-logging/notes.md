@@ -692,3 +692,9 @@ Adversarial pass (by hand): text only; each claim was rechecked against the cite
 5. The startup paragraph still said the guarded catch replaces the error with `new Error(code)`; it now says the catch rethrows `WebStartupRefused` with the original as its cause.
 
 Adversarial pass (by hand): text only; checked against `sourceFiles`, `createLineWriter`, `web-process-logging.test.ts`'s `local` key and `main.ts`'s guarded catch.
+
+## 2026-12-11 — PR-A review round 18 (GPT-6.2 Sol, at fd1e4f645): 1 wording nit, no runtime defect
+
+The launcher paragraph now says the writer emits nonempty complete lines and flushes a nonempty remainder at stream end.
+
+**Loop closed.** Rounds 11 to 18 found no runtime blocker, only wording drift that each rewrite partly renewed. Mitch decided that wording mismatches in plan text and comments are non-blocking from round 18. This round's one nit is fixed in the same batch, and the change goes to a PR.
