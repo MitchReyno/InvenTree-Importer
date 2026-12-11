@@ -1437,3 +1437,13 @@ No blocking findings, so the loop has converged. It made two Low findings:
 
 - **The profile docs still said "every CI test job".** `test.yml`'s Backend job and `lint.yml`'s audits set no profile. The wording in `TESTING.md`, `design.md` and `tasks.md` now names the profiled jobs: `test.yml`'s Frontend and Intake contracts and HTTP jobs, and `intake-database.yml`. This is a docs-only fix.
 - **The `sleeper` fallback reports a failed spawn twice.** Filed as #732 (Testing, Low).
+
+### PR-D CI (2026-12-11, `bef85757`)
+
+- **Required checks.**
+  - PG shard 2/4 failed once on `provider-status.test.ts:146`. A late reply to a timed-out warm-up request landed after the replay step cleared its list. This is #426's step with a second symptom; the step is unchanged here, and the failure is noted on #426. The shard was rerun.
+- **The first CI `deep` run.**
+  - Frontend fails only on `ChatGPTSignIn` (#722). The local tiers fail only on seed 197 (#721) and seed 437 (#664).
+  - The groups harness failed cases 12 and 28 of seed 491. They are the only cases with a `failed` outcome, a lot that leaves, and earlier evidence edits. The cancellation returned `412 stale_attempt`: the evidence edit most likely requeued the lots, so the harness's attempt ID was stale.
+  - `ci`'s cases never generate this combination. It is filed as #735 (Testing, Low), with a TODO at the cancellation.
+  - The 4.8 departure now covers four known issues: #721, #722, #664's second case and #735.
