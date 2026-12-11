@@ -337,50 +337,50 @@ scenarios() {
       local vm_case='with VM capacity binding, an extra session stays queued without claiming'
       local relay_case='with relay lanes binding, an extra session claims and is requeued without a command'
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched vm-bound test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched vm-bound test_file --test-name-pattern='VM capacity' tests/system/process/agents/shared-vm-capacity.test.ts
       passed vm-bound normal "$vm_case"
       start_relay 2
-      INTAKE_TEST_VM_CONTROL=0 watched relay-bound test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched relay-bound test_file --test-name-pattern='relay lanes' tests/system/process/agents/shared-vm-capacity.test.ts
       passed relay-bound normal "$relay_case"
       # Each control lifts its case's limit, so the case's first assertion must fail.
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=1 watched vm-control test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched vm-control test_file --test-name-pattern='VM capacity' tests/system/process/agents/shared-vm-capacity.test.ts
       passed vm-control control "$vm_case"
       start_relay "$INTAKE_TEST_VM_SESSION_LIMIT"
-      INTAKE_TEST_VM_CONTROL=1 watched relay-control test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched relay-control test_file --test-name-pattern='relay lanes' tests/system/process/agents/shared-vm-capacity.test.ts
       passed relay-control control "$relay_case"
       ;;
     admission)
       local gate_case='a second turn starts no guest until the first turn held at admission reports its start'
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched admission test_file tests/process/shared-vm-admission.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched admission test_file tests/system/process/agents/shared-vm-admission.test.ts
       passed admission normal 'a CLI always too slow to admit is requeued for each counted retry, then fails for admission' 'a CLI too slow to admit once is requeued once, then finishes' "$gate_case"
-      INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='second turn starts no guest' tests/process/shared-vm-admission.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='second turn starts no guest' tests/system/process/agents/shared-vm-admission.test.ts
       passed admission-bypass control "$gate_case"
       ;;
     gate-cancel)
       local gate_case='a turn cancelled at the startup gate settles cancelled while its sibling holds the gate'
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched gate-cancel test_file tests/process/shared-vm-gate-cancel.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched gate-cancel test_file tests/system/process/agents/shared-vm-gate-cancel.test.ts
       passed gate-cancel normal "$gate_case"
-      INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/process/shared-vm-gate-cancel.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/system/process/agents/shared-vm-gate-cancel.test.ts
       passed gate-bypass control "$gate_case"
       ;;
     raw-output)
       local claude_case='a Claude VM tool turn stores its record without the token it started with or either saved during it'
       local codex_case='a Codex VM subscription tool turn stores a withheld record'
       start_relay 2
-      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=claude INTAKE_TEST_VM_CONTROL=0 watched raw-output-claude test_file tests/process/shared-vm-raw-output-vm.test.ts
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=claude INTAKE_TEST_VM_CONTROL=0 watched raw-output-claude test_file tests/system/process/agents/shared-vm-raw-output-vm.test.ts
       passed raw-output-claude normal "$claude_case"
       # The Codex subscription relay offers the `codex tools` route.
       export INTAKE_VM_CLAUDE_SUBSCRIPTION=0 INTAKE_VM_CODEX_SUBSCRIPTION=1
       start_relay 2
-      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=codex INTAKE_TEST_VM_CONTROL=0 watched raw-output-codex test_file tests/process/shared-vm-raw-output-vm.test.ts
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=codex INTAKE_TEST_VM_CONTROL=0 watched raw-output-codex test_file tests/system/process/agents/shared-vm-raw-output-vm.test.ts
       passed raw-output-codex normal "$codex_case"
       ;;
     greeting-cancel)
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched greeting-cancel test_file tests/system/process/agents/shared-vm-greeting-cancel.test.ts
       passed greeting-cancel normal 'a turn cancelled while its guest is held before greeting has its containers removed'
       ;;
   esac
@@ -506,12 +506,12 @@ run_body() {
   if [[ $lifecycle == controlled ]]; then
     "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
     sibling=$!
-    "${test_node[@]}" --import tsx --test tests/process/shared-vm-cancellation.test.ts
+    "${test_node[@]}" --import tsx --test tests/system/process/agents/shared-vm-cancellation.test.ts
     check_launches
     exit
   fi
-  "${test_node[@]}" --import tsx --test tests/process/shared-vm.test.ts
-  "${test_node[@]}" --import tsx --test --test-name-pattern="the session worker runs a synthetic session" tests/process/session-worker.test.ts
+  "${test_node[@]}" --import tsx --test tests/system/process/agents/shared-vm.test.ts
+  "${test_node[@]}" --import tsx --test --test-name-pattern="the session worker runs a synthetic session" tests/system/process/agents/session-worker.test.ts
   count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)
   test "$count" -eq 4
   check_launches
