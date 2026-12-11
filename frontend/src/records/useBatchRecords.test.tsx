@@ -583,10 +583,17 @@ test('values read before a latch that fires while Records is closed are there wh
 
 test('useBatchRecords polls at the retained interval when a truncated live channel skips an older batch', async () => {
   vi.useFakeTimers()
-  const payload = batchRecords(batchBase)
+  // Creating the batch and each of its seven revisions committed an event (`appendEvent`).
+  const polled = { ...batchBase, cursor: { ...batchBase.cursor, sequence: '7' } }
+  const payload = batchRecords(polled)
   // Another tab adds a lot; the truncated channel never tells this page, which still holds revision 7.
+  const lot = captureLot()
   const later = batchRecords(
-    nextCapture(batchBase, { events: 1, batch: 1 }, (read) => ({ ...read, lots: [captureLot()] })),
+    nextCapture(polled, { events: 1, batch: 1 }, (read) => ({
+      ...read,
+      updated_at: '2026-11-03T00:05:00Z',
+      lots: [lot],
+    })),
   )
   const read = vi
     .fn<() => Promise<BatchRecordsDto>>()
@@ -611,6 +618,7 @@ test('useBatchRecords polls at the retained interval when a truncated live chann
   })
   expect(read).toHaveBeenCalledTimes(2)
   // The poll shows what changed since the first read, not just that the timer fired.
-  expect(later).not.toEqual(payload)
   expect(result.current.data).toEqual(later)
+  expect(result.current.data?.revision).toBe('8')
+  expect(result.current.data?.records.map((record) => record.key)).toContain(`stock_item:${lot.id}`)
 })

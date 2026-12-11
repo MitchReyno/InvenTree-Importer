@@ -6,9 +6,16 @@ import { checkEvents, checkRaise, raised } from './steps.ts'
 
 export type CaptureLotDto = CaptureSnapshotDto['lots'][number]
 
-/** The default lot's key, or one derived from another lot's ID, so two lots never share one. */
+/**
+ * A contribution key derived one-to-one from a lot ID, so distinct lots never share one: each hex
+ * digit is complemented, except the version and variant digits the `Id` pattern fixes.
+ */
 function contributionKeyOf(lotId: string): string {
-  return lotId === TEST_IDS.lot ? TEST_IDS.contribution : `c0000000${lotId.slice(8)}`
+  return [...lotId]
+    .map((char, index) =>
+      char === '-' || index === 14 || index === 19 ? char : (15 - parseInt(char, 16)).toString(16),
+    )
+    .join('')
 }
 
 /** One active operator lot with inherited quantity and location. */

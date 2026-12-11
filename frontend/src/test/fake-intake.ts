@@ -33,7 +33,7 @@ export interface FakeRequest {
 type Reply =
   | { kind: 'reply'; status: number; body: unknown; raw: false }
   | { kind: 'reply'; status: number; body: unknown; raw: true; response?: Response }
-type Answer = Reply | object
+type Answer = Reply | { [NETWORK_FAILURE]: string } | object
 type Handler = (request: FakeRequest) => Answer | Promise<Answer>
 
 /**
@@ -65,7 +65,16 @@ export function raw(body: unknown, status = 200): Reply {
     : { kind: 'reply', status, body, raw: true }
 }
 
-/** A handler's throw reaches the caller as a failed `fetch`, as a network failure does. */
+const NETWORK_FAILURE = Symbol('network failure')
+
+/**
+ * A transport failure: `fetch` rejects with a `TypeError`, as a browser's does, and nothing is
+ * recorded. Any other throw from a handler is recorded as a problem, so a builder's refusal inside a
+ * handler fails the test even when the app catches the rejection.
+ */
+export function networkFailure(message = 'Failed to fetch'): { [NETWORK_FAILURE]: string } {
+  return { [NETWORK_FAILURE]: message }
+}
 
 const isReply = (answer: Answer): answer is Reply =>
   'kind' in answer && (answer as Reply).kind === 'reply'
@@ -162,8 +171,9 @@ export interface FakeIntake {
   fetch: typeof fetch
   /**
    * Answers `METHOD /api/v1/template/{param}`; a later route for the same template replaces it.
-   * With no database, a routed setup route (health, bootstrap, readiness) still answers, and any
-   * other routed request gets the server's 404 without calling the handler.
+   * With no database, a routed setup route (health, bootstrap, readiness) is awaited to defer the
+   * phase's own reply, which is sent unless it returns `raw(...)`; any other routed request gets
+   * the server's 404 without calling the handler.
    */
   on(route: string, handler: Handler): FakeIntake
   /** Switches phase, as a restart does; a request already received keeps the phase it arrived in. */
@@ -201,21 +211,45 @@ export function fakeIntake(
     const route = routes.find(
       (each) => each.method === request.method && each.pattern.test(request.path),
     )
+    const label = `${request.method} ${request.template ?? request.path}`
+
+    const handle = async (handler: Handler): Promise<Answer> => {
+      const match = route?.pattern.exec(request.path) ?? []
+      request.params = Object.fromEntries(
+        (route?.names ?? []).map((name, index) => [name, decodeURIComponent(match[index + 1])]),
+      )
+      try {
+        return await handler(request)
+      } catch (error) {
+        problems.push(`handler threw: ${label}: ${String(error)}`)
+        throw error
+      }
+    }
+
+    const transport = (given: Answer) => {
+      if (NETWORK_FAILURE in given) {
+        throw new TypeError(given[NETWORK_FAILURE])
+      }
+    }
+
     if (request.history === null) {
       const setup = SETUP_ROUTES.has(`${request.method} ${request.path}`)
       if (!setup && !route) {
         problems.push(`unrouted with no database: ${request.method} ${request.path}`)
       }
-      if (!setup || !route) {
-        return noDatabaseReply(request.method, request.path)
+      // A routed setup route only defers the phase's own reply; `raw(...)` is the one way past it.
+      if (setup && route) {
+        const given = await handle(route.handler)
+        transport(given)
+        if (isReply(given) && given.raw) {
+          return given
+        }
       }
+      return noDatabaseReply(request.method, request.path)
     }
     if (route) {
-      const match = route.pattern.exec(request.path) ?? []
-      request.params = Object.fromEntries(
-        route.names.map((name, index) => [name, decodeURIComponent(match[index + 1])]),
-      )
-      const given = await route.handler(request)
+      const given = await handle(route.handler)
+      transport(given)
       return isReply(given) ? given : { kind: 'reply', status: 200, body: given, raw: false }
     }
     if (request.method === 'GET' && request.path === '/api/v1/health') {
@@ -240,6 +274,8 @@ export function fakeIntake(
       .join(', ')
 
   const fakeFetch: typeof fetch = async (input, init) => {
+    // The server that receives the request answers it, whatever happens after this point.
+    const { history } = generation
     const url = new URL(input instanceof Request ? input.url : String(input))
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const template = templateOf(method, url.pathname)
@@ -250,7 +286,7 @@ export function fakeIntake(
       params: {},
       query: url.searchParams,
       body: await bodyOf(input, init),
-      history: generation.history,
+      history,
     }
     requests.push(request)
 

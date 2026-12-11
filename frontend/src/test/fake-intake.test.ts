@@ -2,7 +2,7 @@ import { HISTORY_HEADER } from '@invimport/contracts'
 import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
 import { bootstrapReply, captureSnapshot, TEST_IDS } from '@invimport/contracts/testing'
 import { expect, test } from 'vitest'
-import { fail, fakeIntake, raw } from './fake-intake'
+import { fail, fakeIntake, networkFailure, raw } from './fake-intake'
 
 const origin = 'http://intake.test'
 const csrf = 'c'.repeat(64)
@@ -90,6 +90,35 @@ test('a raw reply reaches the client unvalidated, and the failure output lists i
 
   await intake.fetch(`${origin}/api/v1/unknown`).catch(() => undefined)
   expect(() => intake.check()).toThrow(/raw replies: GET \/api\/v1\/batches\/\{id\} 200/)
+})
+
+test('a builder refusing inside a handler fails the test even when the app catches it', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('GET /api/v1/batches/{id}', () => captureSnapshot({ title: '' }))
+
+  await captureClient(origin, csrf, intake.fetch)
+    .read(TEST_IDS.batch)
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(
+    /handler threw: GET \/api\/v1\/batches\/\{id\}: .*CaptureSnapshot/,
+  )
+})
+
+test('networkFailure rejects the fetch as a transport failure, and records nothing', async () => {
+  const intake = fakeIntake()
+  intake.on('GET /api/v1/batches/{id}', () => networkFailure())
+
+  await expect(intake.fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}`)).rejects.toThrow(
+    TypeError,
+  )
+})
+
+test('a request keeps the history of the server it reached, even before its handler runs', async () => {
+  const historyC = '10000000-0000-4000-8000-0000000000c0'
+  const intake = fakeIntake()
+  const pending = intake.fetch(`${origin}/api/v1/health`)
+  intake.setPhase('online', { history: historyC })
+  expect((await pending).headers.get(HISTORY_HEADER)).toBe(TEST_IDS.history)
 })
 
 test('a raw Response is returned untouched, so its clones behave as the test built them', async () => {
@@ -195,16 +224,23 @@ test('without a database, an unexpected request gets the 404 and fails the check
   expect(() => intake.check()).toThrow(/unrouted with no database: GET \/api\/v1\/batches\//)
 })
 
-test('without a database, a routed setup route answers, so a test can defer bootstrap', async () => {
+test('without a database, a routed setup route defers the phase reply but cannot replace it', async () => {
   const intake = fakeIntake({ phase: 'no_database' })
+  let deferred = false
   intake.on('GET /api/v1/bootstrap', async (request) => {
     expect(request.history).toBeNull()
     await Promise.resolve()
-    return bootstrapReply({}, { database: false })
+    deferred = true
+    // An online reply: the fake still sends the no-database bootstrap.
+    return bootstrapReply()
   })
+  intake.on('GET /api/v1/readiness', () => ({ status: 'ready' }))
+
   const reply = await intake.fetch(`${origin}/api/v1/bootstrap`)
+  expect(deferred).toBe(true)
   expect(reply.headers.get(HISTORY_HEADER)).toBe('none')
   expect(await reply.json()).not.toHaveProperty('history_id')
+  expect((await intake.fetch(`${origin}/api/v1/readiness`)).status).toBe(503)
 })
 
 test('the phase can change mid-test, as a restore or a database loss does', async () => {

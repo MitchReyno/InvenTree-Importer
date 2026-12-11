@@ -833,6 +833,9 @@ export function proofSnapshot(withSessions: boolean): ProcessingSnapshotDto {
 /** The Agents list read the proof serves. */
 export const proofSessions = (supported: boolean) => fixtureSessions(supported)
 
+/** The proof's Pause and Pause all, as its controls call them. */
+export const proofPause = pauseClient
+
 /** The failure details read, as `failure` serves it. */
 export const proofFailure = () => shownFailure()
 

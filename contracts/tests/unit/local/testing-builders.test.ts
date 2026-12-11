@@ -17,6 +17,7 @@ import {
   processingSnapshot,
   sessionAttempt,
   TEST_IDS,
+  testId,
 } from '../../../src/testing/index.ts'
 
 const lotA = TEST_IDS.lot
@@ -59,6 +60,11 @@ test('an override the contract refuses throws, naming the contract and the field
 test('lots get distinct contribution keys, and a snapshot refuses a repeated one', () => {
   const [a, b] = twoLots().lots
   assert.notEqual(a.contribution_key, b.contribution_key)
+  assert.equal(captureLot().contribution_key, TEST_IDS.contribution)
+  assert.notEqual(
+    captureLot({ id: testId('a', 1) }).contribution_key,
+    captureLot({ id: testId('b', 1) }).contribution_key,
+  )
   const shared = captureLot({ id: lotB, contribution_key: a.contribution_key })
   assert.throws(() => captureSnapshot({ lots: [a, shared] }), /contribution_key .* repeats/)
   assert.throws(

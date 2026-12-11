@@ -50,10 +50,11 @@ const saved = captureSnapshot({
   ],
   cursor,
 })
-// Two committed edits, each raising the batch under its own event: the quantity answer, which
-// also raises its lot (`lot` in `capture/repository.ts`), then a title edit (`settings`).
+// The quantity answer publishes its Capture edit, which raises the batch and its lot (`lot` in
+// `capture/repository.ts`), and a `processing_changed` event (`processing/answers.ts`); a title
+// edit (`settings`) then commits one more.
 const answered = nextCapture(
-  nextCapture(saved, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
+  nextCapture(saved, { events: 2, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
     ...read,
     lots: read.lots.map((lot) => ({ ...lot, quantity: { mode: 'set', value: '37' } })),
   })),
@@ -473,8 +474,8 @@ test('an untracked older batch on a truncated live channel polls Capture every 1
     )
     expect(adopted).toEqual(answered)
     // The poll adopts the server's later read: its revision and its stream head both moved.
-    expect(BigInt(adopted!.revision)).toBeGreaterThan(BigInt(saved.revision))
-    expect(BigInt(adopted!.cursor.sequence)).toBeGreaterThan(BigInt(saved.cursor.sequence))
+    expect(BigInt(adopted!.revision)).toBe(BigInt(saved.revision) + 2n)
+    expect(BigInt(adopted!.cursor.sequence)).toBe(BigInt(saved.cursor.sequence) + 3n)
   } finally {
     vi.useRealTimers()
   }

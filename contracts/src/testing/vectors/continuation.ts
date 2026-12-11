@@ -90,6 +90,75 @@ export const CONTINUATION_VECTORS: readonly ContinuationVector[] = [
     view: view('waiting_for_login', 'waiting_for_login', true),
     continuation: { action: 'fresh', needs: ['sign_in'], stopped: 'waiting_for_login' },
   },
+  // Each unpaused view above, paused, as a fixture's Pause serves it.
+  {
+    view: view(null, 'queued', true, { paused: true }),
+    continuation: { action: 'none', needs: [] },
+  },
+  {
+    view: view('queued', 'queued', true, { paused: true }),
+    continuation: { action: 'queued', needs: ['resume_agents'] },
+  },
+  {
+    view: view('running', 'running', true, { paused: true }),
+    continuation: { action: 'running', needs: [] },
+  },
+  {
+    view: view('running', 'failed', false, { paused: true }),
+    continuation: { action: 'replaced', needs: [] },
+  },
+  {
+    view: view('finished', 'ready', true, { paused: true }),
+    continuation: { action: 'message', needs: ['resume_agents'] },
+  },
+  {
+    view: view('finished', 'superseded', true, { paused: true }),
+    continuation: { action: 'history', needs: [] },
+  },
+  {
+    view: view('interrupted', 'interrupted', true, { paused: true }),
+    continuation: { action: 'message', needs: ['resume_agents'] },
+  },
+  {
+    view: view('interrupted', 'superseded', true, { paused: true }),
+    continuation: { action: 'history', needs: [] },
+  },
+  {
+    view: view('interrupted', 'superseded', false, { paused: true }),
+    continuation: { action: 'replaced', needs: [] },
+  },
+  {
+    view: view('failed', 'failed', true, { paused: true }),
+    continuation: { action: 'fresh', needs: [], stopped: 'failed' },
+  },
+  {
+    view: view('failed', 'failed', false, { paused: true }),
+    continuation: { action: 'replaced', needs: [] },
+  },
+  {
+    view: view('failed', 'running', false, { paused: true }),
+    continuation: { action: 'replaced', needs: [] },
+  },
+  {
+    view: view('failed', 'superseded', false, { paused: true }),
+    continuation: { action: 'replaced', needs: [] },
+  },
+  {
+    view: view('cancelled', 'cancelled', true, { paused: true }),
+    continuation: { action: 'fresh', needs: [], stopped: 'cancelled' },
+  },
+  {
+    view: view('cancelled', 'cancelled', false, { paused: true }),
+    continuation: { action: 'replaced', needs: [] },
+  },
+  {
+    view: view('resume_unavailable', 'interrupted', true, { paused: true }),
+    continuation: { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
+  },
+  {
+    view: view('waiting_for_login', 'waiting_for_login', true, { paused: true }),
+    continuation: { action: 'fresh', needs: ['sign_in'], stopped: 'waiting_for_login' },
+  },
 ]
 
 const VIEW_FIELDS = ['session_state', 'attempt_state', 'current', 'paused', 'archived'] as const
