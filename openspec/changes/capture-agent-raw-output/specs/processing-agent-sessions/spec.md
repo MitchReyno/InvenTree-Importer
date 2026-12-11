@@ -72,7 +72,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 - **GIVEN** a turn whose reply or tool output quotes lines of a Codex rollout file holding `agent_reasoning` or `agent_reasoning_raw_content` events, their deltas, a `Reasoning` turn item with `summary_text` and `raw_content`, or a `reasoning` item with its summary and content parts
 - **WHEN** its raw output record is read
-- **THEN** none of that reasoning text is kept: a line that parses keeps everything but its reasoning, and a line cut short inside its reasoning keeps only the tool output's size.
+- **THEN** none of that reasoning text is kept, whatever order the line's keys are in: a line that parses keeps everything but its reasoning, and a line cut short inside its reasoning keeps only the tool output's size.
 
 #### Scenario: A line that can't be inspected safely
 

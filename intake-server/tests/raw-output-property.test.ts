@@ -467,16 +467,28 @@ function reasoningShape(random: Random, text: string): Record<string, unknown> {
     () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [text], raw_content: [] }),
     () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [], raw_content: [text] }),
     () => ({ type: 'reasoning', id: 'rs_1', summary: [text], content: [] }),
+    // The pinned serializer drops content holding a `reasoning_text` part, so only `text` parts.
     () => ({
       type: 'reasoning',
       summary: [{ type: 'summary_text', text }],
-      content: [{ type: 'reasoning_text', text }],
+      content: [{ type: 'text', text }],
       encrypted_content: null,
     }),
     () => ({ type: 'summary_text', text }),
-    () => ({ type: 'reasoning_text', text }),
   ]
   return random.pick(shapes)()
+}
+
+/** A value with every object's keys sorted, as `jq -S` prints it. */
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortedKeys)
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+    return Object.fromEntries(entries.map(([key, item]) => [key, sortedKeys(item)]))
+  }
+  return value
 }
 
 /** A shape bare, as a rollout line, or as a turn item event, with its property names spelled. */
@@ -503,7 +515,10 @@ function quotedReasoning(random: Random, text: string) {
       },
     }),
   ]
-  return JSON.stringify(random.pick(wrappings)(), null, random.pick([0, 2]))
+  const wrapped = random.pick(wrappings)()
+  // A third of lines have their keys sorted, which can put the reasoning before its `type`.
+  const ordered = random.int(3) === 0 ? sortedKeys(wrapped) : wrapped
+  return JSON.stringify(ordered, null, random.pick([0, 2]))
 }
 
 type QuotingRoute =

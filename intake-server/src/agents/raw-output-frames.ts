@@ -131,7 +131,8 @@ const REASONING_FIELDS = new Map<string, readonly string[]>([
   ['signature_delta', ['signature']],
   // Codex response item and v2 thread item.
   ['reasoning', ['summary', 'content', 'text', 'encrypted_content']],
-  // A Codex reasoning item's summary and content parts.
+  // A Codex reasoning item's summary and content parts. The pinned serializer drops content
+  // holding a `reasoning_text` part, but the generated types allow it, so it is matched too.
   ['summary_text', ['text']],
   ['reasoning_text', ['text']],
   // Codex rollout events and their streamed deltas.
@@ -285,7 +286,80 @@ function bracketSpans(text: string, from: number, spans: [number, number][]) {
 
 function hasReasoningResidue(text: string) {
   const read = readings(text)
-  return read === undefined || read.some((reading) => REASONING_RESIDUE.test(reading))
+  if (read === undefined) {
+    return true
+  }
+  return read.some((reading) => REASONING_RESIDUE.test(reading) || cutBeforeType(reading))
+}
+
+/** Every property name that holds reasoning text in a registered shape or notification. */
+const REASONING_TEXT_FIELDS = new Set([...[...REASONING_FIELDS.values()].flat(), 'delta'])
+
+/** One JSON object or array still open in a reading. */
+interface OpenValue {
+  object: boolean
+  /** Whether its `type` has been read. */
+  typed: boolean
+  /** Whether a reasoning field came before any `type`. */
+  untypedReasoning: boolean
+}
+
+/**
+ * Whether a reading ends inside a JSON object that held a reasoning field before any `type`: JSON
+ * cut short after its keys were reordered, as `jq -S` sorts them, so the type that marks it as
+ * reasoning was never printed. An object that closed printed its type, which `REASONING_RESIDUE`
+ * checks. Strings count only inside brackets, as in `jsonSpans`. One pass.
+ */
+function cutBeforeType(reading: string) {
+  const open: OpenValue[] = []
+  let at = 0
+  while (at < reading.length) {
+    const char = reading[at]!
+    if (char === '{' || char === '[') {
+      open.push({ object: char === '{', typed: false, untypedReasoning: false })
+      at += 1
+      continue
+    }
+    if (char === '}' || char === ']') {
+      open.pop()
+      at += 1
+      continue
+    }
+    if (char !== '"' || !open.length) {
+      at += 1
+      continue
+    }
+    const end = stringEnd(reading, at + 1)
+    const value = open.at(-1)!
+    if (value.object && followedByColon(reading, end + 1)) {
+      const name = reading.slice(at + 1, end)
+      if (name === 'type') {
+        value.typed = true
+      } else if (!value.typed && REASONING_TEXT_FIELDS.has(name)) {
+        value.untypedReasoning = true
+      }
+    }
+    at = end + 1
+  }
+  return open.some((value) => value.untypedReasoning)
+}
+
+/** Where a JSON string whose content starts at `from` closes, or the reading's end. */
+function stringEnd(reading: string, from: number) {
+  let at = from
+  while (at < reading.length && reading[at] !== '"') {
+    at += reading[at] === '\\' ? 2 : 1
+  }
+  return Math.min(at, reading.length)
+}
+
+/** Whether only whitespace stands between `from` and a colon, so the string before is a key. */
+function followedByColon(reading: string, from: number) {
+  let at = from
+  while (at < reading.length && /\s/.test(reading[at]!)) {
+    at += 1
+  }
+  return reading[at] === ':'
 }
 
 /**

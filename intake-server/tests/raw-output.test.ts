@@ -685,6 +685,46 @@ test('a Codex rollout reasoning line cut short in tool output is withheld', asyn
   }
 })
 
+/** A value with every object's keys sorted, as `jq -S` prints it. */
+function keysSorted(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(keysSorted)
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+    return Object.fromEntries(entries.map(([key, item]) => [key, keysSorted(item)]))
+  }
+  return value
+}
+
+test('reasoning cut short before its type, as sorted keys print it, is withheld', async () => {
+  const thinking = { type: 'thinking', thinking: 'sorted thinking reasoning', signature: 's' }
+  const reasoning = [...codexRolloutReasoning, 'sorted thinking reasoning']
+  for (const entry of [...Object.values(codexRollout), thinking]) {
+    const sorted = JSON.stringify(keysSorted(entry))
+    const text = reasoning.find((candidate) => sorted.includes(candidate))!
+    const cut = sorted.slice(0, sorted.indexOf(text) + text.length)
+    const rec = recorder({ provider: 'codex' })
+    line(rec, codex.command(`jq -cS . rollout.jsonl | head -c 200:\n${cut}`))
+    const record = await finish(rec)
+    assert.ok(!record.stdout.text.includes(text), cut)
+    assert.match(record.stdout.text, /reasoning not separable/, cut)
+  }
+})
+
+test('cut JSON that read its type first, and whole sorted JSON, keep their text', async () => {
+  const rec = recorder({ provider: 'codex' })
+  line(rec, codex.command('{"type":"message","text":"ordinary output'))
+  line(rec, codex.command(JSON.stringify(keysSorted(codexRollout.agentReasoning))))
+  const record = await finish(rec)
+  const [cutTyped, sortedWhole] = lines(record).map(
+    (text) => JSON.parse(text).params.item.aggregatedOutput as string,
+  )
+  assert.equal(cutTyped, '{"type":"message","text":"ordinary output')
+  assert.ok(sortedWhole.includes('2026-12-10T09:00:00.000Z'))
+  assert.ok(!sortedWhole.includes('rollout summary reasoning'))
+})
+
 test('a plain-text transcript excerpt in tool output is kept, as the documented limit', async () => {
   const rec = recorder()
   const excerpt = 'I should check the label first, then compare the datasheet.'
