@@ -191,10 +191,19 @@ describe('wheelZoom', () => {
     expect(wheelZoom(wheelZoom(1, -100, VIEWER), -100, VIEWER)).toBeLessThan(1.5)
   })
 
-  test('stays within range and settles at the ends', () => {
+  test('stays within the range', () => {
     expect(wheelZoom(1.1, 1000, VIEWER)).toBe(1)
     expect(wheelZoom(2.9, -1000, VIEWER)).toBe(3)
     expect(wheelZoom(3, -100, VIEWER)).toBe(3)
+  })
+
+  test('a run of one-pixel movements adds up from Fit, as a trackpad pinch sends them', () => {
+    let zoom = 1
+    for (let i = 0; i < 10; i += 1) {
+      zoom = wheelZoom(zoom, -1, VIEWER)
+    }
+    // Ten pixels is 1.2^(10/100), about 1.0184: snapping is the settle's, not each event's.
+    expect(zoom).toBeCloseTo(1.0184, 4)
   })
 })
 

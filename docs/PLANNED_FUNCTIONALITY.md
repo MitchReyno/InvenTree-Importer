@@ -516,7 +516,7 @@ The evidence viewer and the question picture dialog zoom only by their buttons a
 The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drags stop dead, the page and the preview fight over the wheel, and there is no double-click or touch. Switch the evidence viewer and the question picture dialog to `react-zoom-pan-pinch`, so they get eased buttons and double-click, drag momentum and touch, with thin adapters of our own where the app needs exact behaviour. A plain scroll moves around a zoomed picture and hands over to the page at its edge, while a pinch or ctrl+scroll zooms. The stepped sharper-image requests, the button levels and the settled announcement are kept.
 
 - Change: `zoom-previews-with-pan-zoom-library`
-- Status: In progress. The plan merged in #676. PR-A (both previews on the library) is in progress.
+- Status: In review. The plan merged in #676. PR-A (both previews on the library) is in local review.
 - Size: M — a library wrapper and wheel guard wired into two previews, replacing the custom gesture hook, with a proof of fit first.
 - Prerequisites: BI-047 (Done, satisfied).
 - OpenSpec: [zoom-previews-with-pan-zoom-library](../openspec/changes/zoom-previews-with-pan-zoom-library/)

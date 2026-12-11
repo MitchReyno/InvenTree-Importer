@@ -662,13 +662,53 @@ describe('settling (design D3)', async () => {
     const { handle, onSettle } = setup()
     place({ scale: 2, x: -250, y: -175 })
     act(() => latestLibrary().fire('onPanningStart'))
+    place({ scale: 2, x: -230, y: -175 })
     act(() => handle.current?.step(1))
-    // The release drops the running animation without settling its promise.
+    // Released 20 px from where it started: the library drops the animation without settling it.
     act(() => latestLibrary().fire('onPanningStop'))
     expect(latestLibrary().animating).toBe(false)
     await nextFrame()
     await nextFrame()
     expect(onSettle).toHaveBeenCalledExactlyOnceWith(2)
+  })
+
+  test('a pinch that ends during a long fling settles once the fling has ended', async () => {
+    const { onSettle } = setup()
+    act(() => latestLibrary().fire('onPinchStart'))
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => latestLibrary().fire('onPinchStop'))
+    act(() => latestLibrary().fling({ scale: 2, positionX: -300, positionY: -175 }))
+    // An 800 ms fling is about 100 frames at 120 Hz.
+    for (let i = 0; i < 100; i += 1) {
+      await nextFrame()
+    }
+    expect(onSettle).not.toHaveBeenCalled()
+    await finish()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(2)
+  })
+
+  test('a still press released during a step leaves the step to finish and settle', async () => {
+    const { handle, onSettle } = setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => latestLibrary().fire('onPanningStart'))
+    act(() => handle.current?.step(1))
+    act(() => latestLibrary().fire('onPanningStop'))
+    expect(latestLibrary().animating).toBe(true)
+    await nextFrame()
+    expect(onSettle).not.toHaveBeenCalled()
+    await finish()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(2.5)
+  })
+
+  test('a run of one-pixel ctrl+wheel movements zooms from Fit', async () => {
+    setup()
+    for (let i = 0; i < 10; i += 1) {
+      wheel(picture(), { deltaY: -1, ctrlKey: true, gap: i === 0 ? 1000 : 16 })
+      await nextFrame()
+    }
+    expect(latestLibrary().lastCall?.target.scale).toBeCloseTo(1.0184, 4)
   })
 
   test('a wheel pan that cuts a step short settles where the step stopped', async () => {
@@ -1033,10 +1073,12 @@ describe('seeded random sequences', () => {
         },
         () => {
           log.push('double-click')
-          if (!doubleClicking) {
-            doubleClicking = true
-            act(() => latestLibrary().fire('onZoomStart'))
+          // The library ignores a double-click while the last one's stop timer runs (2483–2491).
+          if (doubleClicking) {
+            return
           }
+          doubleClicking = true
+          act(() => latestLibrary().fire('onZoomStart'))
           libraryZoomTo(latestLibrary().state.scale > 1.5 ? 1 : 2)
         },
         async () => {

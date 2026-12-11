@@ -68,8 +68,6 @@ const PAN_MS = 150
  * frame; a nonzero one cancels it (design O9, O10).
  */
 const INSTANT_MS = 1
-/** The most frames to wait for the library's animation to end before settling anyway. */
-const MAX_IDLE_FRAMES = 60
 /** Scales closer than this are the same: an animation's last step can land a float's width off. */
 const SAME_SCALE = 1e-6
 
@@ -184,16 +182,14 @@ export function createPanZoomController(
   /** Settles after the library's last frame, unless another activity begins first. */
   function settleWhenIdle() {
     cancelSettle()
-    let frames = 0
 
     function settleIfIdle() {
       settleFrame = null
       if (!stage || activities.size > 0) {
         return
       }
-      const running = library()?.instance.animation != null
-      if (running && frames < MAX_IDLE_FRAMES) {
-        frames += 1
+      // Every library animation ends and clears itself; a fling can run 800 ms (623–626).
+      if (library()?.instance.animation != null) {
         settleFrame = requestAnimationFrame(settleIfIdle)
         return
       }

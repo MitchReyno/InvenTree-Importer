@@ -162,9 +162,12 @@ export function settle(zoom: number, range: ZoomRange): number {
   return zoom
 }
 
-/** The zoom after a wheel movement of `deltaY` pixels; negative zooms in. */
+/**
+ * The zoom after a wheel movement of `deltaY` pixels; negative zooms in. Only clamped: snapping
+ * each event would swallow a trackpad's one-pixel movements near an end, so the settle snaps.
+ */
 export function wheelZoom(zoom: number, deltaY: number, range: ZoomRange): number {
-  return settle(zoom * Math.exp(-deltaY * ZOOM_PER_WHEEL_PIXEL), range)
+  return Math.min(range.max, Math.max(range.min, zoom * Math.exp(-deltaY * ZOOM_PER_WHEEL_PIXEL)))
 }
 
 /** The next fixed level above or below a zoom, which need not be a level itself. */

@@ -233,6 +233,18 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *The snap* begins an activity, so any input during it defers the settle. `snapping` is cleared by every other `begin()` and by `forgetActivities`, so a later quiet spell can snap again.
   - *A spent gesture.* Set only by `forgetActivities` while a gesture is owned. Cleared by the next gesture's first event, which chooses a new owner. Read by the stage and holder handlers, which prevent and drop its events.
 
+- **2026-12-11T18:03+11:00, PR-A review round 4 (b8c57fa8, Codex GPT-6.2-Sol):** three blocking findings and two non-blocking.
+  1. **Small ctrl-wheel deltas never moved the picture off Fit.** `wheelZoom` snapped every event, so a trackpad's one-pixel events each landed back on 100%. It now only clamps; the settle snaps (D3).
+  2. **The stub dropped our animation on every drag release.** The library keeps it running when the release is within 5 px of the press (`handlePanningEnd`, 814–823), and a pinch start cancels it (2992–2994). The stub now does both. The drop regression moves the picture 20 px, and a still-press control checks that the step finishes.
+  3. **The seeded double-click zoomed for a second double-click the library ignores** while the stop timer runs (2483–2491). The second one now does nothing.
+  4. *(Non-blocking, fixed)* The idle wait gave up after 60 frames, about 500 ms at 120 Hz, against an 800 ms fling. It now waits for the library to have no animation. The library clears every one itself, so no cap is needed. A long-fling regression fails on b8c57fa8.
+  5. *(Non-blocking, fixed)* The index said In progress, and the D3 and holder rows omitted the silent drop, the snap and Safari's twins. The index now says In review, and D3 and the state table are updated.
+  - **Class check.** 2 and 3 are the same class as rounds 2–3: a fake library behaving unlike the real one. The stub's header cites 4.4.0 for each behaviour it models. In this round, each behaviour the stub gained was checked against the cited lines before its test was written.
+- **2026-12-11T18:03+11:00, pre-review impact check for round 5:**
+  - *`wheelZoom`* has one caller: `composeZoom`'s wheel path (`grep -rn "wheelZoom(" frontend/src`). Its result is applied mid-gesture and never published unsettled, since only `settleNow` publishes.
+  - *The stub's release and pinch start* change what every test that pans during an animation sees (`grep -n "onPanningStop\|onPinchStart" PanZoomStage.test.tsx`). The full file and 300 seeds × 300 steps pass.
+  - *The uncapped idle wait.* It is read only by `settleWhenIdle`. Cancelled by any `begin()`, `forgetActivities` and unbind. The library clears `animation` at each animation's end, on cancel and on a drag's release (807–848, 1107–1124).
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

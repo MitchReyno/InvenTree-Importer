@@ -125,10 +125,11 @@ The **shown zoom** follows `onTransform`. The **settled zoom** is set by reading
 | Safari pinch | `gesturestart` | `gestureend` |
 | Touch pinch | `onPinchStart` | `onPinchStop`, or a touch cancel |
 | A library zoom pair (a double-click or double-tap, its inner reset, Fit's reset) | `onZoomStart` | Its `onZoomStop`, which comes on a timer (O16) |
-| A button or key step, or Fit | Our `setTransform` or `resetTransform` call | Its promise resolving |
+| A button or key step, or Fit | Our `setTransform` or `resetTransform` call | Its promise resolving, or the first frame the library has no animation (a drag's release drops one without resolving it) |
+| The end snap | A settle near an end | The same as a step; the settle is published when it ends |
 | A library zoom with no start we heard | A frame that changes the scale while nothing is under way | The next frame |
 
-- **One settle per quiet spell.** When the last open activity ends, the zoom settles on the frame after the library's animation finishes, unless another activity begins first. Overlapping inputs (a ctrl+scroll begun during a double-click's ease, a double-click inside Fit's pair) therefore settle once, at the end of the last. An end can't settle twice, and an activity from before new content ends into nothing.
+- **One settle per quiet spell.** When the last open activity ends, the zoom settles on the first frame the library has no animation (a fling can run 800 ms), unless another activity begins first. Overlapping inputs (a ctrl+scroll begun during a double-click's ease, a double-click inside Fit's pair) therefore settle once, at the end of the last. An end can't settle twice, and an activity from before new content ends into nothing.
 - **Touch cancel** ends a touch pinch (D1).
 - **An interrupted zoom settles where it stopped.** A press or pan that cuts an animation short resolves its promise at the scale reached (O11). That is the actual zoom, so it is the settled one.
 - **Pans don't settle.** They don't change the scale.
@@ -186,7 +187,7 @@ No server, contract or stored state changes. Client state:
 | Zoom activities | The zoom activities under way (D3) | Each begin in D3 | Each end in D3; the remount and unbind end them all without settling | The settle | The zoom settles only when none is under way, once per quiet spell |
 | Settled zoom | The applied zoom once every activity has ended, snapped at the ends | D3's settle | Reset to 1 on the remount, kept per mount like the shown zoom | `requestZoom`; the announcement | Equals the library's scale when it was published |
 | Wheel gesture | Owner and last moving time | A gesture's first moving event over the stage | A new gesture; new content marks it spent | D2 | One owner per gesture; `native` events never reach the library; `zoom` and `pan` events are always prevented; a spent gesture's events are prevented and applied to nothing |
-| Zoom holder | The window listener while a ctrl-wheel gesture is the preview's | The gesture's first event | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage, which also put off the gesture's settle | Bound only during a `zoom` gesture; the gesture settles once, after its last event wherever it lands |
+| Zoom holder | The window listener while a ctrl-wheel gesture or a Safari pinch is the preview's | The gesture's first event; `gesturestart` | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage, which also put off the gesture's settle; a Safari pinch's twin wheel events | Bound only during a `zoom` or `spent` gesture or a Safari pinch; the gesture settles once, after its last event wherever it lands; a spent gesture's events zoom nothing |
 | Safari pinch | The scale at `gesturestart`; the twin window | `gesturestart` | 200 ms after `gestureend`; disabled; unmount | `gesturechange`; D2's ctrl-wheel path | One zoom path per pinch |
 
 **Failure behavior:**

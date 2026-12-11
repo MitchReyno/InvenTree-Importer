@@ -20,13 +20,15 @@
  *   at once with no events only from the raw initial state, scale 1 at (0, 0) with our props
  *   (`createState`, 1039–1053; 1290–1297), not from the centred start it animates to;
  * - a pan start cancels the running animation, resolving its promise (`onPanningStart`, 2853–2882);
- *   a drag's release drops it without resolving (`handlePanningEnd`, 807–848); a window blur
+ *   a release more than 5 px from where the pan started drops it without resolving, and a shorter
+ *   one leaves it running (`handlePanningEnd`, 807–848; `CLICK_DISTANCE`, 459); a window blur
  *   ends the pan with no `onPanningStop` (`handleWindowBlur`, 3110–3118); `isPanning` says
  *   whether a pan is under way;
  * - an accepted wheel pan with a delta cancels the running animation first (2338–2353, 2835);
  * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086), each
  *   stop firing only for a gesture under way (`onPanningStop`'s `isPanning`, 2913–2928); a pinch
- *   that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`);
+ *   that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`), and
+ *   cancels the running animation (2992–2994);
  * - unmounting cancels the animation and resolves its promise (2608–2611, 2674–2679).
  *
  * A test decides when an animation finishes (`finish`) and drives the library's own gestures
@@ -91,6 +93,7 @@ export class LibraryStub {
   content: { width: number; height: number } | null = null
   pinching = false
   panning = false
+  private panStart: StubTransform | null = null
   mounted = true
   private subscribers = new Set<(state: StubTransform) => void>()
   private running: Animation | null = null
@@ -174,6 +177,12 @@ export class LibraryStub {
     running?.resolve()
   }
 
+  /** Starts an animation of the library's own, such as a fling; `finish` or `drop` ends it. */
+  fling(target: StubTransform) {
+    this.cancel()
+    this.running = { target, resolve: () => undefined }
+  }
+
   /** Drops the running animation without settling its promise, as a drag's release does. */
   drop() {
     this.running = null
@@ -224,12 +233,22 @@ export class LibraryStub {
     if (name === 'onPanningStart') {
       this.cancel()
       this.panning = true
+      this.panStart = { ...this.state }
     } else if (name === 'onPanningStop') {
       this.panning = false
-      this.drop()
+      const start = this.panStart
+      this.panStart = null
+      const moved = start
+        ? Math.hypot(this.state.positionX - start.positionX, this.state.positionY - start.positionY)
+        : 0
+      if (moved > 5) {
+        this.drop()
+      }
     } else if (name === 'onPinchStart') {
       this.pinching = true
       this.panning = false
+      this.panStart = null
+      this.cancel()
     } else if (name === 'onPinchStop') {
       this.pinching = false
     }
