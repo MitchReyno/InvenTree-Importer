@@ -13,7 +13,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --max-opt=1 --import tsx --test tests/*.test.ts",
+    "test": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs ${TEST_JUNIT:+--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$TEST_JUNIT} --test tests/*.test.ts 'tests/policy/**/*.test.ts'",
+    "test:policy": "node --max-opt=1 --import tsx --import ../tooling/test-placement/guard.mjs --test 'tests/policy/**/*.test.ts'",
     "generate": "node scripts/generate.cjs",
     "check:generated": "node scripts/generate.cjs --check"
   },

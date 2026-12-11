@@ -5,7 +5,9 @@ import type { Duplex } from 'node:stream'
 import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
 import type { RawOutputSource } from '#/agents/raw-output.ts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
-import { Frames, frameLimit } from './frames.ts'
+import { Frames, frameLimit, parseFrame } from './frames.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { nextCaptureUnit } from '#/agents/raw-output.ts'
 
 /** How long a receiver waits for the trailer after the terminal frame. */
 export const RAW_OUTPUT_TRAILER_WAIT_MS = 500
@@ -25,7 +27,7 @@ export type TrailerDrop =
 
 /** Logs a dropped record as a fixed event; nothing of the record is logged. */
 export function reportTrailerDrop(hop: TrailerHop, reason: TrailerDrop) {
-  process.stderr.write(JSON.stringify({ event: 'raw_output_dropped', hop, reason }) + '\n')
+  rawOutputEvents.emit({ event: 'raw_output_dropped', hop, reason })
 }
 
 /** A turn's selection, as far as the route check needs it. */
@@ -121,26 +123,65 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
+  let expired = false
+  // At the deadline or on abort the socket closes at once, whatever this reader is waiting for.
   const given = new Promise<'late'>((resolve) => {
-    timer = setTimeout(() => resolve('late'), limit)
-    onAbort = () => resolve('late')
+    const expire = () => {
+      expired = true
+      wait.socket.destroy()
+      resolve('late')
+    }
+
+    timer = setTimeout(expire, limit)
+    onAbort = expire
     wait.signal?.addEventListener('abort', onAbort, { once: true })
   })
-  const read = wait.frames.read().then(
-    (frame) => frame,
-    () => 'unreadable' as const,
+
+  const late = () => expired || now() >= deadline || Boolean(wait.signal?.aborted)
+
+  /** Runs `work` as a capture unit of its own, unless the wait ends first. */
+  const inUnit = async <T>(work: () => T): Promise<T | 'late' | 'unreadable'> => {
+    const turn = await Promise.race([nextCaptureUnit().then(() => 'turn' as const), given])
+    if (turn === 'late' || late()) {
+      return 'late'
+    }
+    try {
+      return work()
+    } catch {
+      return 'unreadable'
+    }
+  }
+
+  // Reading the bytes only copies them; parsing them and checking the record are units.
+  // Each chunk's copy waits for a capture unit and stops once the wait has ended.
+  const paced = async () => {
+    await nextCaptureUnit()
+    if (late()) {
+      throw new Error('raw_output_trailer_late')
+    }
+  }
+
+  const read = wait.frames.readBytes(undefined, paced).then(
+    (bytes) => bytes,
+    () => (late() ? ('late' as const) : ('unreadable' as const)),
   )
   try {
-    const result = await Promise.race([read, given])
-    if (result === 'late' || result === 'unreadable') {
-      reportTrailerDrop(wait.hop, result)
+    const bytes = await Promise.race([read, given])
+    if (bytes === 'late' || bytes === 'unreadable') {
+      reportTrailerDrop(wait.hop, bytes)
       return undefined
     }
-    if (now() >= deadline || wait.signal?.aborted) {
-      reportTrailerDrop(wait.hop, 'late')
+    const frame = await inUnit(() => parseFrame(bytes))
+    if (frame === 'late' || frame === 'unreadable') {
+      reportTrailerDrop(wait.hop, frame)
       return undefined
     }
-    return readTrailer(result, wait.route, wait.hop)
+    const record = await inUnit(() => readTrailer(frame, wait.route, wait.hop))
+    if (record === 'late' || record === 'unreadable') {
+      reportTrailerDrop(wait.hop, record)
+      return undefined
+    }
+    return record
   } finally {
     clearTimeout(timer)
     if (onAbort) {
@@ -150,14 +191,50 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
   }
 }
 
-/** A sink's source for a record another process captured and this hop is reading. */
+/**
+ * A sink's source for a record another process captured and this hop reads. Nothing is read or
+ * parsed until the sink is taken, which happens only after this hop has settled or sent its own
+ * terminal frame. A sink discarded first closes the socket without reading it.
+ */
 export function trailerSource(
   provider: RawOutputProvider,
-  trailer: Promise<RawOutputCaptureDto | undefined>,
+  read: () => Promise<RawOutputCaptureDto | undefined>,
+  socket: { destroy(): void },
+  discarded: AbortSignal,
+  /** The capture cutoff on the `performance.now()` clock; a socket still unread then is closed. */
+  cutoff: number,
 ): RawOutputSource {
+  let started = false
+  let expiry: ReturnType<typeof setTimeout> | undefined
+
+  const close = () => {
+    clearTimeout(expiry)
+    discarded.removeEventListener('abort', close)
+    if (!started) {
+      started = true
+      socket.destroy()
+    }
+  }
+
+  if (discarded.aborted) {
+    close()
+  } else {
+    discarded.addEventListener('abort', close, { once: true })
+    // A settlement that runs past the cutoff can no longer use the record: nothing waits for it.
+    expiry = setTimeout(close, Math.max(0, cutoff - performance.now()))
+    expiry.unref()
+  }
   return {
     provider,
-    finalize: () => trailer,
+    finalize: () => {
+      if (started) {
+        return Promise.resolve(undefined)
+      }
+      started = true
+      clearTimeout(expiry)
+      discarded.removeEventListener('abort', close)
+      return read()
+    },
   }
 }
 

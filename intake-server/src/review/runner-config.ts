@@ -7,6 +7,7 @@ import {
   type EffectsCapability,
 } from '#/execution/effects/effects-plan.ts'
 import { isDesignatedOrigin } from '#/inventory/transport.ts'
+import { capabilityAdmits, capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { id } from '#/execution/plan.ts'
 import type { ManualRunnerConfig } from './runner.ts'
@@ -102,9 +103,12 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
   } else if (profile.kind !== 'owned-disposable' || !ownedLoopbackOrigin(profile.origin)) {
     throw new Error('apply_runner_profile_refused')
   }
-  const effects = effectsCapable(profile.effectsCapability as string | undefined)
-    ? (profile.effectsCapability as EffectsCapability)
-    : null
+  const capability = profile.effectsCapability as string | undefined
+  const effects =
+    effectsCapable(capability) &&
+    capabilityHeldBy(capability, designated ? 'designated-inventree' : 'owned-disposable')
+      ? (capability as EffectsCapability)
+      : null
   if (!designated && profile.effectsCapability !== undefined && !effects) {
     throw new Error('unsupported_effects_capability')
   }
@@ -115,8 +119,16 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
   if (media && (typeof value.mediaBlobRoot !== 'string' || !value.mediaBlobRoot.trim())) {
     throw new Error('media_storage_configuration_required')
   }
-  if (!media && value.mediaBlobRoot !== undefined) {
+  // `/4` uploads approved bytes through `/api/attachment/`, so it reads them without owned media.
+  const blobs = media || capabilityAdmits(capability, 'stock_attachment')
+  if (!blobs && value.mediaBlobRoot !== undefined) {
     throw new Error('media_capability_required')
+  }
+  if (
+    value.mediaBlobRoot !== undefined &&
+    (typeof value.mediaBlobRoot !== 'string' || !value.mediaBlobRoot.trim())
+  ) {
+    throw new Error('media_storage_configuration_required')
   }
   if (typeof value.gateRoot !== 'string' || !value.gateRoot.trim()) {
     throw new Error('private_gate_configuration_required')
@@ -128,7 +140,7 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
     applyDatabaseUrl: String(value.applyDatabaseUrl),
     deploymentId: String(value.deploymentId),
     gateRoot: value.gateRoot,
-    ...(media ? { mediaBlobRoot: String(value.mediaBlobRoot) } : {}),
+    ...(value.mediaBlobRoot !== undefined ? { mediaBlobRoot: String(value.mediaBlobRoot) } : {}),
     ...(value.verifyOnly === true ? { verifyOnly: true as const } : {}),
     profile: designated
       ? {

@@ -114,18 +114,33 @@ export async function serveWorkerTurn(
   const frames = new Frames(socket)
   const raw: WorkerRawOutput = {}
   let capture: Promise<RawOutputCaptureDto | undefined> | undefined
+  // Kept apart from the error, which may itself be `undefined`.
+  let failed = false
+  let failure: unknown
   try {
     await turn(frames, raw)
-    // Finalized while the terminal frame goes out, which never waits for it.
-    capture = raw.sink?.take()
-    await frames.send(workerFrame({ outcome: 'done' }))
   } catch (error) {
     if (error instanceof ResearchReapPendingError) {
+      // A pending reap sends no terminal frame and keeps no record.
       raw.sink?.discard()
-    } else {
-      capture = raw.sink?.take()
-      await frames.send(workerFailure(error)).catch(() => {})
+      socket.end()
+      return
     }
+    failed = true
+    failure = error
+  }
+  // Finalized only once the terminal frame is sent, so it never runs ahead of the outcome; a
+  // frame that couldn't be sent means no record.
+  const sent = await frames
+    .send(failed ? workerFailure(failure) : workerFrame({ outcome: 'done' }))
+    .then(
+      () => true,
+      () => false,
+    )
+  if (sent) {
+    capture = raw.sink?.take()
+  } else {
+    raw.sink?.discard()
   }
   try {
     const record = await capture

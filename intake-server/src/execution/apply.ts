@@ -1,4 +1,5 @@
-import { isEffectsPlan } from './effects/effects-plan.ts'
+import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
+import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.ts'
 import { applySupportedEffects } from './effects/effects-apply.ts'
 import type { BlobStore } from '#/media/blob-store.ts'
@@ -28,7 +29,12 @@ import type { ExecutablePlan } from './media-plan.ts'
 import { ExternalGate, WriterConnection } from './ownership.ts'
 import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
 
-export type Checkpoint = 'before_authorize' | 'intent_committed' | 'result_committed'
+/**
+ * Test hooks between the journal's steps. `response_received` follows a supported effect's send,
+ * before its result is retained: a crash there leaves a sent request with no result.
+ */
+export type Checkpoint =
+  'before_authorize' | 'intent_committed' | 'response_received' | 'result_committed'
 export interface ApplyDependencies {
   pool: Pool
   /** Only the checks and witness the apply loop calls; the read-only verifier refuses them. */
@@ -44,14 +50,18 @@ export interface ApplyDependencies {
 /** The runner's profile must name the run's retained deployment: its origin, target and context. */
 export function requireRunProfile(
   profile: TargetProfile,
-  plan: Pick<ExecutablePlan, 'targetId' | 'contextId'>,
+  plan: Pick<ExecutablePlan, 'targetId' | 'contextId' | 'capability'>,
   deploymentOrigin: string,
 ) {
+  // A designated server runs only plans of a capability a designated profile holds.
+  const kind = capabilityHeldBy(plan.capability, 'designated-inventree')
+    ? 'designated-inventree'
+    : 'owned-disposable'
   if (
     profile.origin !== deploymentOrigin ||
     profile.targetId !== plan.targetId ||
     profile.contextId !== plan.contextId ||
-    profile.kind !== 'owned-disposable'
+    profile.kind !== kind
   ) {
     throw new Error('apply_profile_mismatch')
   }
@@ -80,7 +90,11 @@ export async function executeRun(
     authority.plan.version === 'bench-media-plan/1' ||
     (isEffectsPlan(authority.plan) && authority.plan.mediaConfigured)
   ) {
-    if (profile.attachmentCapability !== 'owned-fake-media/1' || !deps.mediaStore) {
+    // `/4` sends approved bytes through `/api/attachment/`, never the owned media endpoint.
+    const mediaSendable =
+      authority.plan.version === FOURTH_EFFECTS_VERSION ||
+      profile.attachmentCapability === 'owned-fake-media/1'
+    if (!mediaSendable || !deps.mediaStore) {
       throw new Error('media_apply_capability_unavailable')
     }
     // All supporting bytes must be present and verified before even the first stock POST.

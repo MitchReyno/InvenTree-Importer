@@ -1,21 +1,18 @@
 import { Worker } from 'node:worker_threads'
-import { CLAUDE_STORE_FILENAME } from './claude-credential.ts'
+
+/** The file a token version keeps its token in, as the versions store writes it. */
+export const TOKEN_FILENAME = 'secret'
 
 /**
- * Reads the stored token over a read-only connection. Plain CommonJS, so the worker needs no
- * TypeScript loader; it mirrors `readClaudeToken`.
+ * Reads the mounted token version's token. Plain CommonJS, so the worker needs no TypeScript
+ * loader. A mounted version always holds its token, so a missing file is a failed read.
  */
 const READ_TOKEN_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
-const { DatabaseSync } = require('node:sqlite')
+const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
-const db = new DatabaseSync(join(workerData.directory, workerData.filename), { readOnly: true })
-try {
-  const token = db.prepare('SELECT token FROM credential WHERE id=1').get()?.token
-  parentPort.postMessage({ token: typeof token === 'string' ? token : null })
-} finally {
-  db.close()
-}
+const token = readFileSync(join(workerData.directory, workerData.filename), 'utf8')
+parentPort.postMessage({ token: token || null })
 `
 
 /** The worker the reader starts; replaceable so a test can drive its events. */
@@ -30,7 +27,7 @@ const startWorker: StoreWorkerFactory = (source, workerData) =>
  * or cancelled by `signal`, is abandoned: its result is ignored, a late error is discarded, and
  * termination is requested without waiting for it.
  */
-export function claudeStoreReader(
+export function claudeTokenReader(
   directory: string,
   source: string = READ_TOKEN_SOURCE,
   spawn: StoreWorkerFactory = startWorker,
@@ -38,10 +35,10 @@ export function claudeStoreReader(
   return (timeoutMs: number, signal?: AbortSignal) =>
     new Promise<string | undefined>((resolve, reject) => {
       if (signal?.aborted) {
-        reject(new Error('claude_store_read_abandoned'))
+        reject(new Error('claude_token_read_abandoned'))
         return
       }
-      const worker = spawn(source, { directory, filename: CLAUDE_STORE_FILENAME })
+      const worker = spawn(source, { directory, filename: TOKEN_FILENAME })
       let settled = false
 
       const finish = () => {
@@ -72,12 +69,12 @@ export function claudeStoreReader(
         reject(new Error(reason))
       }
 
-      const onAbort = () => abandon('claude_store_read_abandoned')
+      const onAbort = () => abandon('claude_token_read_abandoned')
 
       worker.on('message', onMessage)
       // Stays attached after abandonment, so a late error is discarded rather than unhandled.
-      worker.on('error', () => abandon('claude_store_read_failed'))
-      worker.once('exit', () => abandon('claude_store_read_failed'))
+      worker.on('error', () => abandon('claude_token_read_failed'))
+      worker.once('exit', () => abandon('claude_token_read_failed'))
       // After the listeners: attaching a message listener refs the worker's port again.
       worker.unref()
       signal?.addEventListener('abort', onAbort, { once: true })

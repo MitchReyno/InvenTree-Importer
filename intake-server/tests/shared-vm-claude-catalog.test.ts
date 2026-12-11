@@ -1,0 +1,334 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import { connect as connectNet } from 'node:net'
+import { createServer as createTlsServer, type TLSSocket } from 'node:tls'
+import { pairedCertificates } from './support/vm-pairing.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
+import { claudeCatalogReader } from '#/agents/shared-vm/credential-catalog.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import {
+  CATALOG_FRAME_BYTES,
+  CATALOG_PROTOCOL,
+  serveModelCatalog,
+  type GuestCatalogReader,
+} from '#/agents/shared-vm/model-catalog.ts'
+
+const token = 'sk-ant-oat01-claude-catalog-sentinel_value'
+
+// An entry with every key task 1 recorded from Anthropic's `GET /v1/models` for a setup token
+// (the change's notes.md, "Task 1"); the values beside `id`, `display_name` and
+// `capabilities.effort` are representative, since the reader drops them.
+function recordedEntry(id: string, displayName: string, efforts: string[]) {
+  const effort: Record<string, unknown> = { supported: efforts.length > 0 }
+  for (const level of efforts) {
+    effort[level] = { supported: true }
+  }
+  return {
+    type: 'model',
+    id,
+    display_name: displayName,
+    created_at: '2026-10-01T00:00:00Z',
+    capabilities: { effort, vision: { supported: true }, citations: { supported: true } },
+    deprecated_at: null,
+    lifecycle: 'active',
+    line: 'claude',
+    max_input_tokens: 1_000_000,
+    max_tokens: 128_000,
+    retires_at: null,
+  }
+}
+
+function page(data: unknown[], lastId: string | null, hasMore = false) {
+  return { data, has_more: hasMore, first_id: null, last_id: lastId }
+}
+
+function refusal(message: string) {
+  return { type: 'error', error: { type: 'authentication_error', message } }
+}
+
+interface Seen {
+  url: string
+  headers: Record<string, string>
+}
+
+function scriptedFetch(answers: Array<() => Response | Promise<Response>>) {
+  const seen: Seen[] = []
+  const fetcher: typeof fetch = async (input, init) => {
+    seen.push({
+      url: String(input),
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+    })
+    const next = answers.shift()
+    if (!next) {
+      throw new Error('unexpected request')
+    }
+    return next()
+  }
+  return { fetcher, seen }
+}
+
+const json = (status: number, body: unknown) => () => Response.json(body, { status })
+
+async function tokens(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'claude-catalog-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return new VersionStore(join(root, 'claude-versions', 'token'))
+}
+
+test('a Claude list is every page of the models endpoint, read with the named token version', async (t) => {
+  const store = await tokens(t)
+  const other = await store.createSecret({
+    secret: token + 'other',
+    checked: 'provider',
+    modelCount: 1,
+  })
+  const versionId = await store.createSecret({ secret: token, checked: 'provider', modelCount: 3 })
+  // The default is another version: a read uses only the one it names.
+  await store.setDefault(other)
+  const first = page(
+    [
+      recordedEntry('claude-opus-5-5', 'Claude Opus 5.5', ['low', 'medium', 'high', 'max']),
+      recordedEntry('claude-sonnet-5-5', 'Claude Sonnet 5.5', ['low', 'high']),
+    ],
+    'claude-sonnet-5-5',
+    true,
+  )
+  const second = page(
+    [recordedEntry('claude-haiku-4-5-20251001', 'Claude Haiku 4.5', [])],
+    'claude-haiku-4-5-20251001',
+  )
+  const { fetcher, seen } = scriptedFetch([json(200, first), json(200, second)])
+
+  const read = await claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), versionId)
+
+  assert.deepEqual(
+    seen.map((request) => request.url),
+    [
+      'https://api.anthropic.com/v1/models?limit=1000',
+      'https://api.anthropic.com/v1/models?limit=1000&after_id=claude-sonnet-5-5',
+    ],
+  )
+  for (const request of seen) {
+    assert.deepEqual(request.headers, {
+      authorization: `Bearer ${token}`,
+      'anthropic-version': '2023-06-01',
+    })
+  }
+  assert.equal(read.versionId, versionId)
+  assert.equal(read.source, 'api')
+  assert.equal(read.cliVersion, null)
+  // Each entry is cut down to the fields the normaliser reads.
+  assert.deepEqual(read.raw, [
+    {
+      data: [
+        {
+          id: 'claude-opus-5-5',
+          display_name: 'Claude Opus 5.5',
+          capabilities: {
+            effort: {
+              supported: true,
+              low: { supported: true },
+              medium: { supported: true },
+              high: { supported: true },
+              max: { supported: true },
+            },
+          },
+        },
+        {
+          id: 'claude-sonnet-5-5',
+          display_name: 'Claude Sonnet 5.5',
+          capabilities: {
+            effort: { supported: true, low: { supported: true }, high: { supported: true } },
+          },
+        },
+      ],
+      has_more: true,
+      last_id: 'claude-sonnet-5-5',
+    },
+    {
+      data: [
+        {
+          id: 'claude-haiku-4-5-20251001',
+          display_name: 'Claude Haiku 4.5',
+          capabilities: { effort: { supported: false } },
+        },
+      ],
+      has_more: false,
+      last_id: 'claude-haiku-4-5-20251001',
+    },
+  ])
+  // The cut-down pages normalise to exact IDs and efforts, not the setup-token state.
+  assert.deepEqual(
+    claudeApiModels(read.raw as unknown[]).map((model) => [model.id, model.efforts]),
+    [
+      ['claude-opus-5-5', ['low', 'medium', 'high', 'max']],
+      ['claude-sonnet-5-5', ['low', 'high']],
+      ['claude-haiku-4-5-20251001', []],
+    ],
+  )
+  assert.ok(!JSON.stringify(read).includes(token))
+})
+
+test('a full recorded-size list fits the catalogue frame once cut down', async (t) => {
+  const store = await tokens(t)
+  const versionId = await store.createSecret({ secret: token, checked: 'provider', modelCount: 60 })
+  // Far more models than task 1's 14, each with every recorded key.
+  const entries = Array.from({ length: 200 }, (_, i) =>
+    recordedEntry(`claude-model-${i}`, `Claude Model ${i}`, ['low', 'medium', 'high', 'max']),
+  )
+  const answer = page(entries, 'claude-model-199')
+  assert.ok(Buffer.byteLength(JSON.stringify(answer)) > CATALOG_FRAME_BYTES)
+  const { fetcher } = scriptedFetch([json(200, answer)])
+  const read = await claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), versionId)
+  const framed = {
+    model_catalog: { version_id: versionId, source: 'api', cli_version: null, raw: read.raw },
+  }
+  assert.ok(Buffer.byteLength(JSON.stringify(framed)) < CATALOG_FRAME_BYTES - 4)
+})
+
+test('a missing version reads as signed out and asks Anthropic nothing', async (t) => {
+  const store = await tokens(t)
+  const { fetcher, seen } = scriptedFetch([])
+  await assert.rejects(
+    claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), 'c'.repeat(32)),
+    (error) => error instanceof CatalogReadError && error.code === 'signed_out',
+  )
+  assert.equal(seen.length, 0)
+})
+
+test('every 401 or 403 is signed out: the CLI fallback ships disabled', async (t) => {
+  const store = await tokens(t)
+  const versionId = await store.createSecret({ secret: token, checked: 'provider', modelCount: 3 })
+  for (const answer of [
+    json(401, refusal('OAuth access token has been revoked.')),
+    json(401, refusal('OAuth authentication is currently not supported.')),
+    json(403, { type: 'error', error: { type: 'permission_error', message: 'forbidden' } }),
+  ]) {
+    const { fetcher, seen } = scriptedFetch([answer])
+    await assert.rejects(
+      claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), versionId),
+      (error) => error instanceof CatalogReadError && error.code === 'signed_out',
+    )
+    assert.equal(seen.length, 1)
+  }
+})
+
+test('an unreachable or failing models endpoint reads as unavailable', async (t) => {
+  const store = await tokens(t)
+  const versionId = await store.createSecret({ secret: token, checked: 'provider', modelCount: 3 })
+  for (const answer of [
+    () => Promise.reject(new TypeError('fetch failed')),
+    json(500, { type: 'error', error: { type: 'api_error', message: 'oops' } }),
+  ]) {
+    const { fetcher } = scriptedFetch([answer])
+    await assert.rejects(
+      claudeCatalogReader(store, fetcher).read(AbortSignal.timeout(5000), versionId),
+      (error) => error instanceof CatalogReadError && error.code === 'unavailable',
+    )
+  }
+})
+
+/**
+ * A catalogue endpoint serving `reader`, and the paired coordinator's side of one connection to
+ * it, driven by the test. `close` ends the connection, which the endpoint's cleanup waits for.
+ */
+async function pairedCatalog(t: TestContext, reader: GuestCatalogReader) {
+  const root = await mkdtemp(join(tmpdir(), 'catalog-endpoint-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  const socketPath = join(root, 'catalog.sock')
+  const endpoint = await serveModelCatalog({
+    provider: 'claude',
+    pairing: await pairing(join(root, 'bench-guest')),
+    socketPath,
+    reader,
+  })
+  t.after(() => new Promise<void>((resolve) => endpoint.close(() => resolve())))
+  const coordinator = createTlsServer({
+    ...(await pairing(join(root, 'bench-coordinator'))),
+    requestCert: true,
+  })
+  t.after(() => coordinator.close())
+  coordinator.listen(0, '127.0.0.1')
+  await once(coordinator, 'listening')
+  const accepted = once(coordinator, 'secureConnection') as Promise<[TLSSocket]>
+  const address = coordinator.address()
+  assert.ok(address && typeof address === 'object')
+  const guest = connectNet(socketPath)
+  const host = connectNet(address.port, '127.0.0.1')
+  guest.pipe(host).pipe(guest)
+  for (const socket of [guest, host]) {
+    socket.on('error', () => socket.destroy())
+    socket.on('close', () => {
+      guest.destroy()
+      host.destroy()
+    })
+  }
+  const [socket] = await accepted
+  socket.on('error', () => socket.destroy())
+  const frames = new Frames(socket)
+  assert.deepEqual(await frames.read(), { ready: CATALOG_PROTOCOL, provider: 'claude' })
+  return {
+    closed: once(guest, 'close'),
+    close() {
+      guest.destroy()
+      socket.destroy()
+    },
+    async ask(request: Record<string, unknown>) {
+      await frames.send(request, CATALOG_FRAME_BYTES)
+      return frames.read(CATALOG_FRAME_BYTES)
+    },
+  }
+}
+
+test('a version 2 catalogue request names the method and the version, and the answer names it too', async (t) => {
+  const versionId = 'e7'.repeat(16)
+  const asked: string[] = []
+  const reader: GuestCatalogReader = {
+    async read(_signal, version) {
+      asked.push(version)
+      // A reader that answers for another version than it was asked for is not passed on.
+      const answered = version === versionId ? version : 'f0'.repeat(16)
+      return { versionId: answered, source: 'api', cliVersion: null, raw: [] }
+    },
+  }
+  const good = { catalog: 'read', within_ms: 5000, method: 'subscription', version_id: versionId }
+  const client = await pairedCatalog(t, reader)
+  try {
+    assert.deepEqual(await client.ask(good), {
+      model_catalog: { version_id: versionId, source: 'api', cli_version: null, raw: [] },
+    })
+    const other = 'a2'.repeat(16)
+    assert.deepEqual(await client.ask({ ...good, version_id: other }), {
+      model_catalog_failure: 'unavailable',
+    })
+    assert.deepEqual(asked, [versionId, other])
+  } finally {
+    client.close()
+  }
+
+  const refused = [
+    // Version 1's requests: a generation-only read, and a read naming no version.
+    { catalog: 'generation' },
+    { catalog: 'read', within_ms: 5000 },
+    { ...good, method: 'api_key' },
+    { ...good, version_id: 'not-a-version' },
+    { ...good, extra: true },
+  ]
+  for (const request of refused) {
+    const refusing = await pairedCatalog(t, reader)
+    try {
+      await assert.rejects(refusing.ask(request), JSON.stringify(request))
+      await refusing.closed
+    } finally {
+      refusing.close()
+    }
+  }
+  assert.equal(asked.length, 2)
+})

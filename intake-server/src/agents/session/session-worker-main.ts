@@ -1,19 +1,27 @@
 import {
-  RAW_OUTPUT_CONNECTIONS,
   RAW_OUTPUT_RETENTION,
+  RAW_OUTPUT_STORE_DEADLINE_MS,
+  RawOutputConnection,
   rawOutputConnectionAvailable,
   rawOutputRetentionAllowed,
   startRawOutputSweep,
   startRawOutputWriter,
   type RawOutputWriter,
 } from '#/agents/raw-output-storage.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
-import type { PoolClient } from 'pg'
+import { Pool, type PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
-import { database } from '#/db/database.ts'
+import {
+  DEFAULT_POOL_CONNECTIONS,
+  database,
+  prewarm,
+  relax,
+  restoreIdleExpiry,
+} from '#/db/database.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -151,14 +159,28 @@ async function main() {
   const host = nativeAgentHost(process.env)
   await privateDirectory(host.stateRoot)
   const agentDatabaseUrl = localDatabaseUrl(process.env.INTAKE_AGENT_DATABASE_URL)
-  const db = database(agentDatabaseUrl)
-  // Raw output's store, startup check and sweep get a connection of their own, so a slow store or
-  // sweep batch never holds one a claim, settlement or dispatch needs. The role's limit allows it.
-  const rawOutputDb = database(agentDatabaseUrl, RAW_OUTPUT_CONNECTIONS)
+  // With retention on, every pool the worker uses is opened in full at startup and kept, so raw
+  // output's one connection, opened last, can't take a connection any of them needs later.
+  const keepOpen = RAW_OUTPUT_RETENTION
+  const db = database(agentDatabaseUrl, DEFAULT_POOL_CONNECTIONS, undefined, { keepOpen })
   // Without the `agent_writer` connection the lot-forming tools refuse and nothing else changes.
   const writer = process.env.INTAKE_AGENT_WRITER_DATABASE_URL
-    ? database(localDatabaseUrl(process.env.INTAKE_AGENT_WRITER_DATABASE_URL))
+    ? database(
+        localDatabaseUrl(process.env.INTAKE_AGENT_WRITER_DATABASE_URL),
+        DEFAULT_POOL_CONNECTIONS,
+        undefined,
+        { keepOpen },
+      )
     : undefined
+  // With retention on, DBOS's system database connections are in pools the worker owns, so it can
+  // open them in full; otherwise DBOS keeps its own, as before.
+  const schedulerPools = keepOpen
+    ? {
+        system: schedulerPool(schedulerUrl, SCHEDULER_SYSTEM_CONNECTIONS),
+        client: schedulerPool(schedulerUrl, SCHEDULER_CLIENT_CONNECTIONS),
+      }
+    : undefined
+  let rawOutputConnection: RawOutputConnection | undefined
   let owner: PoolClient | undefined
   let scheduler: DBOSClient | undefined
   const evidenceImage = evidenceImageMode(process.env.INTAKE_VM_EVIDENCE_IMAGE)
@@ -223,7 +245,7 @@ async function main() {
         profileId: config.profileId,
         host,
         secret: config.channelSecret,
-        guest: bridge?.modelCatalog,
+        guest: bridge,
       }),
       providers: async () => {
         const settings = await readAgentSettings(db.pool, config)
@@ -249,15 +271,6 @@ async function main() {
       config,
       bridge?.credentialCommand ?? commandNotConfigured,
     )
-    statusRequests = serveProviderStatusRequests(
-      db.pool,
-      config,
-      bridge?.providerStatus ?? statusNotConfigured,
-      {
-        [MODEL_CATALOG_CHANNEL]: catalogPass,
-        [COMMAND_REQUEST_CHANNEL]: credentialCommands.receive,
-      },
-    )
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
     // This process now owns the actor, so no other worker can be running these turns.
@@ -279,17 +292,73 @@ async function main() {
       imageOperations: configuredImageOperations(process.env),
     })
     // TODO(#537): no process test shows retention off runs no raw output work.
-    // With retention off no raw output work runs, so it opens no connection. On, it runs only if
-    // the role has room for its connection beside a full turns' pool, read before any dispatch,
-    // within its own deadline, on a connection that goes back to the turns.
-    const rawOutputRoom =
-      RAW_OUTPUT_RETENTION && (await rawOutputConnectionAvailable(db.pool, shutdown.signal))
-    // Records are stored only while the store's connection can't log a bound value.
-    const storesRawOutput =
-      rawOutputRoom && (await rawOutputRetentionAllowed(rawOutputDb.pool, shutdown.signal))
-    if (storesRawOutput) {
-      rawOutputWriter = startRawOutputWriter(rawOutputDb.pool, shutdown.signal)
+    // With retention off no raw output work runs, so it opens no connection. On, every other
+    // connection is opened in full and held first, and raw output opens its one connection only
+    // if the role, database and server still have room for it. Both happen before DBOS launches,
+    // while nothing else uses the pools, so what the check counts is what the worker holds.
+    // Each pool with its budget and the idle timeout it goes back to if raw output stays off.
+    const budgetedPools: BudgetedPool[] = RAW_OUTPUT_RETENTION
+      ? [
+          [db.pool, DEFAULT_POOL_CONNECTIONS, ORDINARY_IDLE_MS],
+          ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS, ORDINARY_IDLE_MS] as const] : []),
+          ...(schedulerPools
+            ? ([
+                [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS, SCHEDULER_IDLE_MS],
+                [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS, SCHEDULER_IDLE_MS],
+              ] as const)
+            : []),
+        ]
+      : []
+    const poolsHeld = RAW_OUTPUT_RETENTION && (await prewarmPools(budgetedPools))
+    if (poolsHeld) {
+      rawOutputConnection = await openRawOutputConnection(
+        agentDatabaseUrl,
+        db.pool,
+        shutdown.signal,
+        () => poolsFull(budgetedPools),
+      )
     }
+    // Records are stored only while the store's connection can't log a bound value. The sweep
+    // binds no text, so it runs whenever the connection is open.
+    const storesRawOutput =
+      rawOutputConnection !== undefined &&
+      (await rawOutputRetentionAllowed(rawOutputConnection, shutdown.signal))
+    // The last check of the budget, after the last startup probe: a pool that lost a client
+    // meanwhile could need the slot raw output holds, so raw output gives it back.
+    if (rawOutputConnection?.available && !poolsFull(budgetedPools)) {
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      await rawOutputConnection.close()
+    }
+    // Raw output stayed off, or lost its connection during the check: the pools go back to
+    // ordinary use, holding only what they need, as they would with retention off, so nothing
+    // the worker kept open crowds out DBOS.
+    if (RAW_OUTPUT_RETENTION && !rawOutputConnection?.available) {
+      await relaxPools(budgetedPools)
+    }
+    if (storesRawOutput && rawOutputConnection?.available) {
+      rawOutputWriter = startRawOutputWriter(rawOutputConnection, shutdown.signal)
+    }
+    // Losing the connection ends raw output for the process; nothing reopens it. The pools kept
+    // open for its budget get their idle timeout back, so a client closes once it sits idle,
+    // but none is closed now: turns may be using the pools, and a drain could make one dial.
+    rawOutputConnection?.onLost(() => {
+      void rawOutputWriter?.close()
+      void rawOutputSweep?.close()
+      for (const [pool, , idleMs] of budgetedPools) {
+        restoreIdleExpiry(pool, idleMs)
+      }
+    })
+    // Started only once raw output's connection is settled: its LISTEN connection then comes from
+    // the pool's open connections, never a dial still in flight while the budget is counted.
+    statusRequests = serveProviderStatusRequests(
+      db.pool,
+      config,
+      bridge?.providerStatus ?? statusNotConfigured,
+      {
+        [MODEL_CATALOG_CHANNEL]: catalogPass,
+        [COMMAND_REQUEST_CHANNEL]: credentialCommands.receive,
+      },
+    )
     const deps: SessionRunnerDeps = {
       pool: db.pool,
       config,
@@ -312,14 +381,16 @@ async function main() {
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
-      rawOutputWriter,
+      // `rawOutputWriter` is set after DBOS's launch, once raw output's connection opens.
     }
     DBOS.setConfig({
       name: processingApplication,
       applicationVersion: sessionHandlerVersion,
       systemDatabaseUrl: schedulerUrl,
       executorID: `sessions-${config.actorId}`,
-      systemDatabasePoolSize: 3,
+      ...(schedulerPools
+        ? { systemDatabasePool: schedulerPools.system }
+        : { systemDatabasePoolSize: SCHEDULER_SYSTEM_CONNECTIONS }),
       runAdminServer: false,
       logLevel: 'error',
     })
@@ -370,7 +441,9 @@ async function main() {
     await DBOS.registerQueue(sessionCommandQueue, { workerConcurrency: 8, globalConcurrency: 8 })
     scheduler = await DBOSClient.create({
       systemDatabaseUrl: schedulerUrl,
-      systemDatabasePoolSize: 1,
+      ...(schedulerPools
+        ? { systemDatabasePool: schedulerPools.client }
+        : { systemDatabasePoolSize: SCHEDULER_CLIENT_CONNECTIONS }),
     })
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => shutdown.abort())
@@ -379,8 +452,10 @@ async function main() {
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
     let recheckNotBefore = 0
-    if (rawOutputRoom) {
-      rawOutputSweep = startRawOutputSweep(rawOutputDb.pool, shutdown.signal)
+    // Turns are admitted to capture only now: one DBOS recovered during launch keeps no record.
+    deps.rawOutputWriter = rawOutputWriter
+    if (rawOutputConnection?.available) {
+      rawOutputSweep = startRawOutputSweep(rawOutputConnection, shutdown.signal)
     }
 
     const startSettledRecheck = () => {
@@ -463,8 +538,108 @@ async function main() {
     await tools?.close()
     owner?.release(true)
     await writer?.close()
-    await rawOutputDb.close()
+    await rawOutputConnection?.close()
+    // Anything still queued for stderr is dropped; a write in flight finishes on its own.
+    rawOutputEvents.close()
+    await schedulerPools?.client.end().catch(() => undefined)
+    await schedulerPools?.system.end().catch(() => undefined)
     await db.close()
+  }
+}
+
+/** A budgeted pool, its connection count, and the idle timeout of its ordinary use. */
+type BudgetedPool = readonly [Pool, number, number]
+
+/** The app pools' idle timeout (`database()`), and the SDK's own for its pools. */
+const ORDINARY_IDLE_MS = 5000
+const SCHEDULER_IDLE_MS = 10_000
+
+/**
+ * Returns every budgeted pool to ordinary use, closing its idle clients now. Only at startup,
+ * before any turn uses the pools; one that fails is left as it is.
+ */
+async function relaxPools(pools: readonly BudgetedPool[]) {
+  for (const [pool, , idleMs] of pools) {
+    await relax(pool, idleMs).catch(() => undefined)
+  }
+}
+
+/** DBOS's system database pool, and its client's, at the sizes the SDK was given before. */
+const SCHEDULER_SYSTEM_CONNECTIONS = 3
+const SCHEDULER_CLIENT_CONNECTIONS = 1
+
+/** A DBOS system database pool, kept open, with the bounds the SDK's own pool would have had. */
+function schedulerPool(connectionString: string, max: number) {
+  const pool = new Pool({
+    connectionString,
+    max,
+    idleTimeoutMillis: 0,
+    connectionTimeoutMillis: 10_000,
+    idle_in_transaction_session_timeout: 60_000,
+  })
+  pool.on('error', () => {
+    /* DBOS reconnects through the pool; a dropped idle client is only removed. */
+  })
+  return pool
+}
+
+/** Whether each pool still holds all of its budgeted connections, open or checked out. */
+function poolsFull(pools: readonly BudgetedPool[]) {
+  return pools.every(([pool, count]) => pool.totalCount >= count)
+}
+
+/** Opens every pool in full. A failure leaves raw output off for the process, never the worker. */
+async function prewarmPools(pools: readonly BudgetedPool[]) {
+  try {
+    for (const [pool, count] of pools) {
+      await prewarm(pool, count)
+    }
+    return true
+  } catch {
+    rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+    return false
+  }
+}
+
+/**
+ * Raw output's one connection, if the role, database and server still have room for it. Any
+ * failure leaves raw output off for the process, never the worker.
+ */
+async function openRawOutputConnection(
+  connectionString: string,
+  checkPool: Pool,
+  signal: AbortSignal,
+  /** Whether every budgeted pool still holds all its connections; checked before and after. */
+  stillFull: () => boolean,
+) {
+  try {
+    if (!stillFull()) {
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      return undefined
+    }
+    if (!(await rawOutputConnectionAvailable(checkPool, signal))) {
+      return undefined
+    }
+    // Checked again right before the dial: a pool may have lost a client during the probe.
+    if (!stillFull()) {
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      return undefined
+    }
+    const connection = await RawOutputConnection.open(
+      connectionString,
+      performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS,
+      signal,
+    )
+    // A pool that lost a connection while raw output dialed could need the slot it took.
+    if (!stillFull()) {
+      await connection.close()
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      return undefined
+    }
+    return connection
+  } catch {
+    rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+    return undefined
   }
 }
 

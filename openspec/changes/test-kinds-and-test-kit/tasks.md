@@ -109,45 +109,45 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: turning on mock restoration may expose tests that relied on leaked stubs. Those are fixed in this PR, not allowed.
 
-- [ ] 1.1 Record the baseline on the base commit.
-  - [ ] 1.1.1 Every tier's test-name multiset and pass/skip counts. Fast tiers are taken locally; PG and process from CI JUnit artifacts, summed across shards.
-  - [ ] 1.1.2 Per-file durations for every tier.
-  - [ ] 1.1.3 Each frontend file's path.
-  - [ ] 1.1.4 For each of the seven seeded harnesses and the other loops with counts (child-differential, raw-output property and storage, turn-error, synthetic lead, continuation), the effective seeds, steps, cases and modes in a CI run. This becomes the `ci` table in task 4.
+- [x] 1.1 Record the baseline on the base commit.
+  - [x] 1.1.1 Every tier's test-name multiset and pass/skip counts. Fast tiers are taken locally; PG and process from CI JUnit artifacts, summed across shards.
+  - [x] 1.1.2 Per-file durations for every tier.
+  - [x] 1.1.3 Each frontend file's path.
+  - [x] 1.1.4 For each of the seven seeded harnesses and the other loops with counts (child-differential, raw-output property and storage, turn-error, synthetic lead, continuation), the effective seeds, steps, cases and modes in a CI run. This becomes the `ci` table in task 4.
 
-- [ ] 1.2 RED: add `tooling/tests/test-placement.test.mjs` and `tooling/tests/test-budgets.test.mjs`, and see them fail.
+- [x] 1.2 RED: add `tooling/tests/test-placement.test.mjs` and `tooling/tests/test-budgets.test.mjs`, and see them fail.
 
-- [ ] 1.3 GREEN: placement and budgets.
-  - [ ] 1.3.1 The runtime guard (`guard.mjs`): its path-based activation, `syncBuiltinESMExports`, and the allow-comment reader, wired as `--import` on every Node package script that can collect guarded files (the mixed `test` scripts included) and as a `setupFiles` entry for the Vitest `unit`, `unit-dom` and `policy` projects. It records each violation and fails the file at a runner-owned boundary: the exit code for `node:test`, `afterEach` and `afterAll` for Vitest. In PR-A, the controls run against a disposable package fixture in the new layout, with the real scripts' runner arguments and preload. Tasks 2 and 3 rerun them through the real package commands. Each negative control must be collected and fail with the guard diagnostic. Its RED cases are the `BlobStore`, the default-transport `probeWith` and the caught-probe (`probeResult` returning `unavailable`) controls, which must fail. The probe with a fake injected through `inventoryTransport` must pass. The static capability map covers support code only, with type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
-  - [ ] 1.3.2 The rules per location, the allow comments and their listing, and the ESLint fast-feedback block.
-  - [ ] 1.3.3 `tooling/test-budgets/report.cjs` and `allow.json`.
+- [x] 1.3 GREEN: placement and budgets.
+  - [x] 1.3.1 The runtime guard (`guard.mjs`): its path-based activation, `syncBuiltinESMExports`, and the allow-comment reader, wired as `--import` on every Node package script that can collect guarded files (the mixed `test` scripts included) and as a `setupFiles` entry for the Vitest `unit`, `unit-dom` and `policy` projects. It records each violation and fails the file at a runner-owned boundary: the exit code for `node:test`, `afterEach` and `afterAll` for Vitest. In PR-A, the controls run against a disposable package fixture in the new layout, with the real scripts' runner arguments and preload. Tasks 2 and 3 rerun them through the real package commands. Each negative control must be collected and fail with the guard diagnostic. Its RED cases are the `BlobStore`, the default-transport `probeWith` and the caught-probe (`probeResult` returning `unavailable`) controls, which must fail. The probe with a fake injected through `inventoryTransport` must pass. The static capability map covers support code only, with type-only imports excluded, covering package support, `frontend/src/test/` and (from task 4) the kit's exports separately. Tests include a unit test importing the kit's pure export, which must pass, and one importing its I/O export, which must fail. Task 4 adds those two cases once the kit exists.
+  - [x] 1.3.2 The rules per location, the allow comments and their listing, and the ESLint fast-feedback block.
+  - [x] 1.3.3 `tooling/test-budgets/report.cjs` and `allow.json`.
 
-- [ ] 1.4 Frontend Vitest projects and mock restoration.
-  - [ ] 1.4.1 The inline projects with `extends: true`, the temporary `unit-dom` and `feature` lists, and setup scoped to jsdom. Per-project timing checks collection first and fails on an unexpected empty project.
-  - [ ] 1.4.2 The permanent collection check against the current checkout's test inventory, run in CI, plus the one-time comparison with the 1.1.3 baseline.
-  - [ ] 1.4.3 The three leaking files fixed; the name multiset matches 1.1.1.
+- [x] 1.4 Frontend Vitest projects and mock restoration.
+  - [x] 1.4.1 The inline projects with `extends: true`, the temporary `unit-dom` and `feature` lists, and setup scoped to jsdom. Per-project timing checks collection first and fails on an unexpected empty project.
+  - [x] 1.4.2 The permanent collection check against the current checkout's test inventory, run in CI, plus the one-time comparison with the 1.1.3 baseline.
+  - [x] 1.4.3 The three leaking files fixed; the name multiset matches 1.1.1.
 
-- [ ] 1.5 Scripts and CI.
-  - [ ] 1.5.1 `test:policy`, used by the static-only source-audit step. `.github/scripts/test_ci_paths.py` asserts that step's command and derives its audit list by slicing the command, so with `test:policy` it would check nothing. It is changed to resolve the audit inventory from the policy test files themselves, to assert that all three current audits are in it, and to fail a negative control with one audit missing.
-  - [ ] 1.5.2 `test:tooling` by glob with its exclusion list and coverage test, used by the Intake job's supervisor-policy step instead of `test:dev`.
-  - [ ] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling: a change there selects lint, tooling tests, `Test / Frontend` and the intake job. Route assertions cover a guard-only and a budget-only change.
-  - [ ] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
-  - [ ] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
-  - [ ] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts. On PR-A the trigger passes `github.event.pull_request.base.sha`, and its seven reports, each naming that SHA, are PR-A's base baseline for 1.1.1.
-  - [ ] 1.5.7 `test-placement-allow` added to `SCRIPT_PRAGMA` in `.github/scripts/comment_changes.py`, with path-selection tests for adding and removing it.
-  - [ ] 1.5.8 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
+- [x] 1.5 Scripts and CI.
+  - [x] 1.5.1 `test:policy`, used by the static-only source-audit step. `.github/scripts/test_ci_paths.py` asserts that step's command and derives its audit list by slicing the command, so with `test:policy` it would check nothing. It is changed to resolve the audit inventory from the policy test files themselves, to assert that all three current audits are in it, and to fail a negative control with one audit missing.
+  - [x] 1.5.2 `test:tooling` by glob with its exclusion list and coverage test, used by the Intake job's supervisor-policy step instead of `test:dev`.
+  - [x] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling: a change there selects lint, tooling tests, `Test / Frontend` and the intake job. Route assertions cover a guard-only and a budget-only change.
+  - [x] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
+  - [x] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
+  - [x] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts. On PR-A the trigger passes `github.event.pull_request.base.sha`, and its seven reports, each naming that SHA, are PR-A's base baseline for 1.1.1.
+  - [x] 1.5.7 `test-placement-allow` added to `SCRIPT_PRAGMA` in `.github/scripts/comment_changes.py`, with path-selection tests for adding and removing it.
+  - [x] 1.5.8 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
 
-- [ ] 1.6 Testing documentation.
-  - [ ] 1.6.1 Write the root `TESTING.md`.
-  - [ ] 1.6.2 Write `frontend/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md`, and rewrite `intake-server/TESTING.md`, each linking to the root.
-  - [ ] 1.6.3 Link them from `AGENTS.md` (Testing, the guidelines-first list, the project map) and the three `CODE_GUIDELINES.md` files, removing the restated rules.
-  - [ ] 1.6.4 Check links and anchors with `pnpm lint:markdown`, and check that no rule is stated in two files.
+- [x] 1.6 Testing documentation.
+  - [x] 1.6.1 Write the root `TESTING.md`.
+  - [x] 1.6.2 Write `frontend/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md`, and rewrite `intake-server/TESTING.md`, each linking to the root.
+  - [x] 1.6.3 Link them from `AGENTS.md` (Testing, the guidelines-first list, the project map) and the three `CODE_GUIDELINES.md` files, removing the restated rules.
+  - [x] 1.6.4 Check links and anchors with `pnpm lint:markdown`, and check that no rule is stated in two files.
 
-- [ ] 1.7 Record the first CI measurement of every tier on one runner image in the PR body. Set the unit and component budgets at twice the 95th percentile in the root `TESTING.md`.
+- [x] 1.7 Record the first CI measurement of every tier on one runner image in the PR body. Set the unit and component budgets at twice the 95th percentile in the root `TESTING.md`.
 
-- [ ] 1.8 Independent exact-head review; fix and re-review until clean.
+- [x] 1.8 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 1.9 CI green; merge.
+- [x] 1.9 CI green; merge.
 
 ## 2. Move intake-server, contracts and media-decoder tests by kind
 
@@ -189,7 +189,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [ ] 2.3 GREEN: move the files.
   - [ ] 2.3.1 Run `move.cjs`; scripts and `run-media-pg.cjs` point at the new paths with unchanged runner arguments.
-  - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Compare the base's full contracts result with the union of the head's normal and deep commands. The local delta is exactly that case, CI runs it once, and `--max-opt=1` stays on both commands. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline.
+  - [ ] 2.3.2 Extract the contracts equivalence case and wire it into the required contracts job. Compare the base's full contracts result with the union of the head's normal and deep commands. The local delta is exactly that case, CI runs it once, and `--max-opt=1` stays on both commands. Make contracts' knip test entry recursive. `pnpm lint:unused` passes without growing its baseline. Teach the placement check (`tooling/test-placement/check.cjs`) that the deep command is the one required CI collector for `tests/contract/local/*.deep.test.ts`, and that `test` must not collect it. Add a regression that accepts exactly that collector and rejects an uncollected deep file and one both commands collect. State the exception in `TESTING.md`'s placement rules.
   - [ ] 2.3.3 Move the five process worker entry points to `tests/support/workers/` and update the support code that spawns them.
   - [ ] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
   - [ ] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.

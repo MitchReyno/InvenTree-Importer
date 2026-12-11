@@ -136,15 +136,31 @@ def path_checks(path: str) -> set[str]:
         or path in WORKSPACE_INPUTS
     ):
         selected["frontend"] = True
-    # Shared readability and unused-code tooling run in the TypeScript job for both apps.
+    # Shared readability, unused-code and test placement tooling serve both apps' jobs.
     if not markdown and (
         path in ("eslint.config.mjs", "knip.json")
+        # The placement probes in `test:tooling` run Vitest through this runner and config.
+        # It also loads the frontend ESLint config and the DOM setup.
+        or path
+        in (
+            "frontend/scripts/vitest-runner.mjs",
+            "frontend/vite.config.ts",
+            "frontend/eslint.config.js",
+            "frontend/src/test-setup.ts",
+            # The typed ESLint probes lint a file this config must include.
+            "frontend/tsconfig.json",
+        )
         or path.startswith(
             (
                 "tooling/eslint/",
                 "tooling/tests/readability",
                 "tooling/unused-code/",
                 "tooling/tests/unused-code",
+                # Both test runners load the placement guard and feed the budget report.
+                "tooling/test-placement/",
+                "tooling/test-budgets/",
+                "tooling/tests/test-placement",
+                "tooling/tests/test-budgets",
             )
         )
     ):
@@ -169,6 +185,8 @@ def path_checks(path: str) -> set[str]:
         )
         # The OpenSpec sync overlap check runs with the other Node tooling tests.
         or path.startswith(("tooling/openspec/", "tooling/tests/openspec-"))
+        # Any file under tooling/tests, whatever its name, meets the suite's inventory test.
+        or (not markdown and path.startswith("tooling/tests/"))
         # Guest egress and turn keeper tests run in the intake job.
         or (not markdown and path.startswith("tooling/deployment/"))
         or (not markdown and path.startswith("tooling/inventree-dev/"))
@@ -188,7 +206,16 @@ def path_checks(path: str) -> set[str]:
             # Backend crop/logo tests execute skill scripts; mirror equality alone is insufficient.
             if path.startswith((".agents/skills/", ".claude/skills/")):
                 selected["backend"] = True
-    if prettier_formats(path) or configures_prettier(path) or path in WORKSPACE_INPUTS:
+    # `pnpm test:formatting` copies this file and runs the real hooks.
+    if (
+        prettier_formats(path)
+        or configures_prettier(path)
+        or path in WORKSPACE_INPUTS
+        or path == ".pre-commit-config.yaml"
+        # The hook tests install Ruff and pre-commit from the backend project.
+        or path
+        in ("backend/pyproject.toml", "backend/uv.lock", "backend/.python-version")
+    ):
         selected["formatting"] = True
     # This targeted backend test also validates the root/frontend command surface.
     if path in WORKSPACE_INPUTS or path == "frontend/package.json":

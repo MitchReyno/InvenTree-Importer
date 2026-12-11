@@ -83,8 +83,10 @@ These are review requirements for new and changed code. Fix the relevant occurre
 
 ## Testing and tools
 
+The [testing guide](TESTING.md) owns the kinds of test, where each goes, the placement checks, the speed budgets and the rules for good tests in every package.
+
 - Test observable behavior and meaningful failures, not implementation copies or prose. Add regressions for behavior changes; docs-only edits need reference/consistency checks.
-- Use controlled clocks/data, owned temporary files and fake/local services. Make live/hardware requirements explicit; skips and fake evidence do not prove production guarantees.
+- Make live and hardware requirements explicit; fake evidence does not prove production guarantees.
 - Mock external boundaries without removing the behavior under test. Exercise real serialization/adapters against isolated targets when their behavior matters.
 - Follow declared versions, lockfiles and configured checks. Add tools only for demonstrated correctness/maintenance benefits; document pins/compatibility and avoid unrelated formatting or competing formatters.
 - Run the owning application checks and [AGENTS.md](AGENTS.md) requirements. Root pnpm commands delegate to applications. Report failures, skips and limits honestly.

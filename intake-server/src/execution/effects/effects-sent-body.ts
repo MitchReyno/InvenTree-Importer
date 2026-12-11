@@ -1,7 +1,11 @@
 import type { Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { supportedCreateBody, type SupportedCreateBody } from './effects-body.ts'
+import {
+  parameterModelType,
+  supportedCreateBody,
+  type SupportedCreateBody,
+} from './effects-body.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects-state.ts'
@@ -103,8 +107,13 @@ async function matchesPlan(
     const location = step.locationOperationKey
       ? attributed(step.locationOperationKey)
       : step.location
+    const sent =
+      plan.version === 'bench-effects-plan/4'
+        ? { quantity: step.quantity }
+        : { quantity: step.quantity, barcode: step.barcode }
     return (
-      has({ quantity: step.quantity, barcode: step.barcode }) &&
+      has(sent) &&
+      (plan.version !== 'bench-effects-plan/4' || !('barcode' in body)) &&
       body.part !== null &&
       body.part === (step.part ?? attributed(step.partOperationKey)) &&
       'location' in body &&
@@ -133,7 +142,7 @@ async function matchesPlan(
     return false
   }
   if (step.kind === 'parameter') {
-    return body.model_type === 'part.part' && body.model_id === destination
+    return body.model_type === parameterModelType(plan) && body.model_id === destination
   }
   if (step.kind === 'supplier' && step.dependencies.length > 1) {
     const manufacturer = attributed(logicalEffectKey(step.partSubjectId, 'manufacturer'))

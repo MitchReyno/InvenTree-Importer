@@ -6,6 +6,14 @@ import type { EffectStep } from './effects-step.ts'
 
 export type SupportedCreateBody = Record<string, string | string[] | null | boolean>
 
+/**
+ * The model type a parameter create names: `/3` sends the dotted label, which InvenTree 1.5.0
+ * refuses; `/4` sends `part`, as `parameter_create.json` recorded, and reads back `part.part`.
+ */
+export function parameterModelType(plan: Pick<EffectsPlan, 'version'>) {
+  return plan.version === 'bench-effects-plan/4' ? 'part' : 'part.part'
+}
+
 export async function confirmedPartPk(
   pool: Pool,
   runId: string,
@@ -88,7 +96,7 @@ export async function supportedCreateBody(
     return null
   }
   if (step.kind === 'parameter') {
-    return { ...step.input, model_type: 'part.part', model_id: part }
+    return { ...step.input, model_type: parameterModelType(plan), model_id: part }
   }
   if (step.kind === 'supplier' && step.dependencies.length > 1) {
     return supplierCreateBody(pool, runId, plan, step, part)
@@ -113,9 +121,13 @@ async function stockCreateBody(
       resolved = state.remotePks[0]
     }
   }
-  return resolved
-    ? { part: resolved, quantity: step.quantity, location: step.location, barcode: step.barcode }
-    : null
+  if (!resolved) {
+    return null
+  }
+  // `/4` links the key in its own step after the create (design D4), so the create sends none.
+  return plan.version === 'bench-effects-plan/4'
+    ? { part: resolved, quantity: step.quantity, location: step.location }
+    : { part: resolved, quantity: step.quantity, location: step.location, barcode: step.barcode }
 }
 
 async function supplierCreateBody(

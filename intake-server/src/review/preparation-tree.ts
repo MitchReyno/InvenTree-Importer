@@ -37,6 +37,7 @@ const KNOWN = new Set([
   'bench-effects-plan/1',
   'bench-effects-plan/2',
   'bench-effects-plan/3',
+  'bench-effects-plan/4',
 ])
 
 /**
@@ -340,6 +341,11 @@ function effectNodeKey(effect: {
       return `datasheet:${effect.operationKey}`
     case 'parameter_fill':
       return `parameter_fill:${effect.operationKey}`
+    // A `/4` link is the stock line's own attribution; its upload is the stock attachment shown.
+    case 'link_stock_barcode':
+      return `stock:${effect.partSubjectId}`
+    case 'stock_attachment':
+      return `attachment:${effect.input.artifact}`
     default:
       return null
   }

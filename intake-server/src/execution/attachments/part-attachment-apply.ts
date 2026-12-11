@@ -4,13 +4,14 @@ import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.ts'
 import type { SupportedCreateBody } from '#/execution/effects/effects-body.ts'
-import type {
-  SupportedJournalContext,
-  SupportedRecovery,
+import {
+  recordSupportedConflict,
+  type SupportedJournalContext,
+  type SupportedRecovery,
 } from '#/execution/effects/effects-journal.ts'
 import { performSupportedRequest } from '#/execution/effects/effects-request.ts'
 import type { EffectStep } from '#/execution/effects/effects-step.ts'
-import { effectStepKind } from '#/execution/effects/effects-step.ts'
+import { effectStepKey, effectStepKind } from '#/execution/effects/effects-step.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
 import {
   partAttachmentMetadata,
@@ -23,7 +24,7 @@ import { lockRun } from '#/execution/authority.ts'
 import { sha256 } from '#/db/authority.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { supportedAssessments } from '#/execution/schema.ts'
-import { responseObject, responsePk } from '#/execution/response.ts'
+import { recordGone, responseObject, responsePk } from '#/execution/response.ts'
 import { supportedStates } from '#/execution/effects/effects-state.ts'
 
 export interface PartAttachmentRequest {
@@ -41,6 +42,8 @@ interface VerificationContext {
   artifactKey: string
   /** A datasheet fill's comment; omitted for other Part attachments. */
   comment?: string
+  /** A `/4` stock attachment's model; `partPk` is then the stock item's PK. */
+  modelType?: 'stockitem'
   request: PartAttachmentRequest
   metadata: (pk: string) => Promise<Response>
   file: (input: { pk: string; partPk: string; path: string }) => Promise<Response>
@@ -53,10 +56,12 @@ export async function verifyPartAttachment(context: VerificationContext) {
     partPk: context.partPk,
     version: context.transfer.version,
     ...(context.comment === undefined ? {} : { comment: context.comment }),
+    ...(context.modelType ? { modelType: context.modelType } : {}),
   }
+  const model = context.modelType ? { modelType: context.modelType } : {}
   const metadata = await context.request(
     'verify',
-    { kind: 'get_part_attachment', pk: context.remotePk, partPk: context.partPk },
+    { kind: 'get_part_attachment', pk: context.remotePk, partPk: context.partPk, ...model },
     () => context.metadata(context.remotePk),
   )
   if (!metadata) {
@@ -88,6 +93,7 @@ export async function verifyPartAttachment(context: VerificationContext) {
       path: parsed.path,
       metadataIntentId: metadata.intentId,
       blobDigest: context.transfer.version.blobDigest,
+      ...model,
     },
     () => context.file({ pk: context.remotePk, partPk: context.partPk, path: parsed.path }),
     20971520,
@@ -136,6 +142,56 @@ export async function recordPartAttachmentAssessment(
   })
 }
 
+/** The record a `/4` attachment belongs to, and how to read it. */
+export interface AttachmentParent {
+  specification: { kind: 'get_part' | 'get_stock'; step: 'attachment_parent'; pk: string }
+  read: () => Promise<Response>
+}
+
+/**
+ * A `/4` attachment left unknown that its verification didn't find reads its record. A 404 that
+ * says the record is gone means InvenTree deleted it, and its attachments with it, so the upload
+ * settles as never attached; any other answer leaves it unknown for a later verification.
+ */
+export async function settleMissingParent(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  step: EffectStep,
+  recovery: SupportedRecovery | undefined,
+  parent: AttachmentParent,
+) {
+  const read = await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'verify',
+    parent.specification,
+    parent.read,
+    recovery,
+  )
+  if (!read || !recordGone(read.status, read.bytes)) {
+    return
+  }
+  await recordSupportedConflict(
+    deps.pool,
+    context.runId,
+    effectStepKey(step),
+    read.intentId,
+    'attachment_parent_missing',
+  )
+}
+
+/** Whether a verification that found no match should read the attachment's record. */
+export function parentCheckDue(
+  plan: SupportedJournalContext['plan'],
+  state: SupportedState,
+  verification: { outcome: string } | null,
+) {
+  const unknownUnmatched =
+    state.certainty === 'unknown' && verification !== null && verification.outcome !== 'matches'
+  return plan.version === 'bench-effects-plan/4' && unknownUnmatched
+}
+
 type Transport = ReturnType<typeof inventoryTransport>
 
 /** File confirmation is required even after a successful metadata POST; it never retries the upload. */
@@ -182,13 +238,21 @@ export async function applyPartAttachmentEffect(
         verification,
       )
     }
+    if (parentCheckDue(context.plan, state, verification)) {
+      const parent: AttachmentParent = {
+        specification: { kind: 'get_part', step: 'attachment_parent', pk: partPk },
+        read: () => transport.read(context.plan, { kind: 'get_part', pk: partPk }),
+      }
+      await settleMissingParent(deps, context, step, recovery, parent)
+    }
   }
 
+  // TODO(#632): under `/3`, an unknown upload whose Part was deleted is offered this verify forever.
   if (recovery?.kind === 'verify_effect') {
     await verify()
     return 'continue'
   }
-  if (current.certainty === 'confirmed') {
+  if (current.certainty === 'confirmed' || current.conflict) {
     return 'continue'
   }
   if (current.certainty === 'unknown' || states.some((state) => state.certainty === 'unknown')) {

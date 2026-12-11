@@ -839,3 +839,188 @@ On d4d0433c the real VM passed `vm:setup` (upgrade, then a current rerun, so the
 | 3 | The sequence model never crashes the keeper or writes reap claims. | **Known issue #598** (Testing, Medium), `TODO(#598)`. |
 
 **Impact check before the next round:** `log` was the keeper service's only writer to stderr; `keeper.mjs` logs only through the `log` it is given. The client `bench-turn.mjs` writes launch records to its own stderr and is unaffected. `turn-keeper.sh` and `KEEPER_FILES` list the same files.
+
+## 2026-12-11T09:05+11:00 — Task 1: the models endpoint with subscription tokens
+
+Probed from the developer's Mac (never CI), with `Authorization: Bearer`, `anthropic-version: 2023-06-01` and no beta header. The pinned Claude Code CLI is 2.1.319 (`tooling/deployment/guest/package.json`). Tokens were read from the clipboard and are not in the record. The sanitized answers are attached to PR-A.
+
+| Token | Status | Answer |
+| --- | --- | --- |
+| Valid `claude setup-token` token | 200 | 14 models in one page (`has_more: false`), `claude-fable-5-2` … `claude-haiku-4-5-20251001`. Entry keys: `capabilities`, `created_at`, `deprecated_at`, `display_name`, `id`, `lifecycle`, `line`, `max_input_tokens`, `max_tokens`, `retires_at`, `type`. |
+| Revoked token | 401 | `error.type` `authentication_error`, message "OAuth access token has been revoked." |
+| Malformed token (`not-a-token`) | 401 | `error.type` `authentication_error`, message "Invalid bearer token". |
+
+- The answers match decisions 5 and 6: no beta header is needed, a valid token lists models, and a revoked token gets 401.
+- No answer refused OAuth on the models endpoint, so no discriminator can be pinned. The fallback classifier ships **disabled** (decision 5): every 401 or 403 is a refusal. This deferred limit goes in PR-A's body.
+- Decisions 5 and 6 are unchanged. These answers become task 2's fake-server fixtures.
+
+## 2026-12-11T09:20+11:00 — Task 2.0: PR-A's deferred limits
+
+PM-1, PM-2, PM-3 (PR-A's part), PM-5 and PM-8 (PR-A's part) were all resolved in the design on 2026-12-11 ("Risks and open decisions" lists where each one is resolved). PM-1's fence and PM-2's removal records were built by PR-A0 (#571). PM-3's default identity, PM-5's generation-based import and PM-8's dispatch envelope are for PR-A to build. Tasks 13 and 14 were split out before PR-A0.
+
+## 2026-12-11T10:30+11:00 — Task 2.1: the design checked against the code
+
+A read-only pass checked the nine items in task 2.1 against `main` after PR-A0. It probed the pinned Codex 0.166.0 and Node 24.22.2 locally. The design changed where the code or the probes disagreed, before any implementation:
+
+- **Thread paths (decision 7).** Confirmed by running Codex 0.166.0:
+  - The rollout files live under `sessions/` and `archived_sessions/`. `state_5.sqlite` and `thread_history_1.sqlite` move to wherever `CODEX_SQLITE_HOME` names.
+  - The state database stores absolute rollout paths, and a moved path fails `thread/resume`.
+  - So `CODEX_HOME` stays fixed at `/run/codex-state/account`, the thread store is bind-mounted by directory, and `CODEX_SQLITE_HOME` points into the store.
+  - The fake app-server keeps its threads in `cwd/fake-sessions`, so task 2.2.11 must first model the real layout, citing the probe.
+- **The proxy (decision 5).**
+  - `NODE_USE_ENV_PROXY=1` with `HTTPS_PROXY` at the loopback `providerProxy` sends `CONNECT api.anthropic.com:443` on Node 24.22.2, and a refused tunnel is a fetch error.
+  - Both management containers run with `--network=none`, so a missing proxy can't fall back to a direct connection.
+  - The Claude management process starts `providerProxy('claude')`, and `personal-claude.sh` mounts the egress directory into it.
+- **`use.lock` goes entirely (decision 7).** A pending sign-in held it exclusively for up to 15 minutes. With versions, a sign-in has its own home and a sign-out is a delete the keeper guards.
+- **Support detection (decision 10).** Support is decided per connection. A version 1 greeting on a version 2 worker is recognised and answered as outdated, not as a turn-admission mismatch.
+- **Labels kept.** `bench-credential-command/1` and `bench-model-catalog/1` stay as the HMAC and generation labels of the API-to-worker channel and the host key catalogue. Only the guest protocol names move to `/2`.
+- **Two token readers.** The raw-output recorder re-reads Claude's token at the end of a turn (`native-turn.ts`, `session-raw-output.ts`). It reads the mounted version instead, so the turn and its record use the same version.
+- **The keeper** has no selector, version or `retire` yet (`keeper.mjs` `checkStartRequest`). PR-A adds `default` resolution, mounting one version, and `retire`.
+- **Mount citations** now point at `tooling/deployment/keeper/container-specs.mjs`, since `tool-turn.sh` is gone.
+- **The catalogue fence.** The worker's `reader.fenced ? reader.generation()` check goes for guest readers with the `generation` operation; a list is fenced by the version it names. `fetchJson` cancels a 401 or 403 body unread, so the OAuth classifier needs its own path. The classifier ships disabled (task 1).
+- **`busy` while a check runs.** The command socket runs one command at a time. A slow `check` (bounded by the command deadline) answers `busy` to the server's clean-up `list` and `delete`, which retry on their next pass. This is accepted.
+- **Open for task 3:** the design names one durable `codex-api` home, but today plain and tool API-key turns use `sessions` and `tool-sessions` respectively. Task 3, which builds the API-key route, decides which one is the API-key thread store.
+- **Frames stay where they are.** The guest command frames remain in `intake-server/src/agents/shared-vm/`, with exact-key decoders, as today. Only the shared budget constant is in `@invimport/contracts`, since no other package speaks this guest protocol.
+
+## 2026-12-11T16:00+11:00 — PR-A implementation decisions (slices 1–6)
+
+Decisions settled while building, beyond the design's text:
+
+- **Legacy revision.** Today's Claude `read`/`save`/`remove` keep their revision compare-and-swap. The revision is a UUID worked out from the token store's `epoch` and `generation` (`legacyRevision`), so any change of default makes an older revision stale.
+- **Legacy changes delete what they replace.** Today's `save`/`remove` (and Codex's promotion and `disconnect`) delete the version they replace once the keeper grants `retire`. The server's clean-up arrives only in PR-C, and without this 32 saves through today's dialog would reach the version limit. A version a turn still holds is left for PR-C's clean-up.
+- **`unchecked`.** A token today's `save` stores is recorded `checked: 'unchecked'`, since that path never called the provider.
+- **Legacy answers and the default.**
+  - Today's Claude answers carry the default fact (version, `epoch`, `generation`), as 2.2.18 asks.
+  - Today's Codex answers don't, since Codex's default is reported by `list` and will be by status version 2. Adding the field would change every worker-side Codex fake for a field nothing reads before PR-C.
+- **The keeper resolves `default` synchronously**, in the same step that registers the run. `retire` therefore sees every run that will mount a version. A retired, missing or unreadable default mounts nothing, and the turn reads as waiting for login. Task 14 adds explicit selectors and `credential_missing`.
+- **The token mount.** Claude turns read `/run/claude-token/secret`. The raw-output recorder's end-of-turn read keeps its worker thread, so a stalled read is still abandoned at its deadline, but reads that file. A mounted version can't change mid-turn.
+- **Raw output for a guest Codex subscription turn.** With the `flock` wrapper gone, Codex is the direct child, so a turn that started and failed now gets a withheld record (`credentials_unestablished`), as host turns do. Before, the wrapper's spawn didn't prove Codex started.
+- **Codex sign-ins.** A device login runs in a staging home the versions store reserves (`.incoming-<id>`). Once `account/read` confirms the account, the home is renamed into place, so a sign-in is never copied. `use.lock` and the `sign-in-generation` file are gone. Until catalogue version 2 lands (slice 7), a Codex list's generation is its version's ID.
+- **Hold polls after a restart.** A `poll_sign_in_hold` for a login this process never had, or one past its deadline, answers `expired`.
+
+## 2026-12-11T19:30+11:00 — PR-A implementation decisions (slices 7–8)
+
+- **Outdated before unreachable.** A version 1 service connection is destroyed as soon as it greets, so on an idle VM nothing else is connected. The worker therefore checks the outdated mark before reporting `vm_unreachable`. The mark stands until a current connection of that service and provider replaces it. `TODO(#476)` stays, since an image with no command service at all still reads `service_unavailable`.
+- **Status 2 is strict.** Every non-failure status answer names `version_id` (null for none) and the kind's `default`. Codex's old age-less shape is refused, since version 1 peers are no longer admitted. The status service starts only after the import, so a read never comes before it.
+- **One catalogue read, one version.** The worker asks the guest for the kind's default with `list` before each read, and binds the read to that version; with none, the read is `signed_out` and asks the catalogue nothing. The guest answers `unavailable` if its reader returns another version, and the worker refuses one that does. The publisher stores the read's own `source`.
+- **Limit: catalogue reads share the command path.** The `list` before a read goes through the provider's one-at-a-time command path. While a long command runs, such as a Codex sign-in poll, the read fails as unavailable and is retried on its next schedule (5 min). PR-C reads `list` through the server's observed default instead, which removes the extra command.
+- **Management containers have no network.** Both run with `--network=none`, so token checks and sign-ins reach their provider only through the egress socket, which `fetch` finds through `NODE_USE_ENV_PROXY`. Each mounts its versions directories by name and the keeper's retire socket's directory. That directory is the only mount outside the guest directory that the setup's service checks accept, and only for the two management containers.
+- **Rollback.** `bridge/credential-rollback.sh` closes and drains the keeper, then runs `dist/guest/rollback-main.mjs` as a one-off container. It rebuilds `claude-store` and `codex-state/account` (threads included) from the guest defaults. Until PR-C writes in-use rows, the defaults are what turns use.
+- **The fake app-server keeps threads under `CODEX_HOME/sessions`**, as Codex 0.166.0 does, so task 2.2.11 is shown on the real layout. A symbolic link stands in for the keeper's bind mount.
+
+## 2026-12-11T22:30+11:00 — PR-A review round 1 (GPT-6.2 Sol, 6f66beda) and the first real-VM run
+
+**Real VM.** The first deploy to `bench-agent-m1-local` found two of round 1's blocking findings independently:
+
+- the Codex import's thread move failed with `EXDEV`, crash-looping the management container without losing data;
+- `replace-containers.sh` refused the new management containers.
+
+A root-only backup of the VM's `claude-store` and `codex-state` was taken first, under `/var/lib/bench-pra-backup-20261211`. After the fixes:
+
+- **Import.** Mitch's real token and sign-in imported as default versions. The old account home was removed, and 95 rollout files and every state database moved into the thread store.
+- **Turns.** A plain Claude turn mounted only its token version, read-only. A tool Codex turn mounted its sign-in at the fixed home, with the thread store over its three thread paths.
+- **Smokes.** The default smoke (sealed Claude and Codex sessions, the synthetic worker) and the controlled smoke (tool-worker cancellation) passed, with runners built from this branch.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The Codex import renamed across two bind mounts (`EXDEV`). | `moveFile` falls back to a copy at a temporary name beside the target, synced, then renamed into place, so the target only ever holds a whole copy. The original is removed after. A rerun finds the target and drops the original. Test with an injected `EXDEV` rename. |
+| 2 | `replace-containers.sh` refused the management containers' retire mount, which `vm-provision.cjs` accepts. | The script accepts the retire socket's directory for the two management containers only, the same rule as setup. Tests run the script against a fake `limactl`. A search for `vm_guest_service_conflict` and `{{.Source}}` found no third ownership check. |
+| 3 | Codex `disconnect`, and today's `start` replacing a signed-out default, logged a version out before asking the keeper. | `signOut` retires first. A version a turn holds answers `unavailable`, its `auth.json` untouched, then it is logged out, the default moved and the version removed. Test: disconnect during a held run is refused and the home is intact. |
+| 4 | After a rollback, a sign-out made on the older release was undone by the re-upgrade. | The rollback conversion marks each versions store `rolled-back` after rebuilding the legacy layout. With the marker, missing legacy material moves the default to none. The marker is cleared only after the import or that change. Tests for both providers, and that without a rollback a missing store changes nothing. |
+| 5 | A management restart during rollback could re-import the credentials just restored. | `credential-rollback.sh` removes both management containers through `replace-containers.sh` before converting. That also means an older checkout's scripts, which would refuse the retire mount, recreate them instead. |
+| 6 (Medium) | A pending hold made a status read spin. The loop treated any pending login as a change, without the hold ever ending. | Only a pending today's-flow login counts as a change. Test: a status read with a hold pending answers at once; it spins with the old condition. |
+| 7 (Low) | The mounted version isn't reported at turn start. | Moved to task 14 (14.2.6): the lane greeting reports it. The keeper already journals it. |
+
+**Impact check before round 2:**
+
+- `moveFile` is used by `mergeMove` and the SQLite moves. Leftover `.incoming-<pid>` files carry no `.jsonl` or `.sqlite` suffix, so Codex ignores them.
+- The `rolled-back` marker is written only by `convertForRollback`, and read and cleared only by the two imports.
+- `signOut` replaced the two logout-first paths. `retireReplaced` (after a promotion) and `deleteVersion` already retired first.
+
+## 2026-12-12 — PR-A review round 2 (GPT-6.2 Sol, 0273d492)
+
+The findings were all one class: a multi-step credential change interrupted partway was misread on the next start. Rounds 1 and 2 both found such cases, so Mitch chose a rule over patches, now design decision 3's "Every multi-step change records its intent first" with its "Store intent" state-table row.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | A re-upgrade import stopped between scrubbing the legacy token and clearing the rollback marker cleared its own default on the next start. | `beginImport` sets the default, clears `rolled_back` and records `pending: import` in one `store.json` write. A start finishes a pending import by scrubbing only and never reconciles absence for it. |
+| 2 | A Codex disconnect stopped after the keeper's retire grant left a default the keeper never mounts. | `pending: sign_out` is recorded before retiring. Each start, and every later changing command, finishes it. A held version stays pending. |
+| 3 (High) | A completed hold's answer lived only in memory. | `pending: complete_login` is recorded before `adopt`. `finishLogin` moves it into `completed` (login, version and deadline; never the device code), and polls answer from there. |
+| 4 (High) | A re-upgrade kept the store's stale rollout over one the older release had resumed. | While `rolled_back` is set, the legacy copy wins (`placeFile`). SQLite files move as a set, and the store's stale WAL companions are dropped. |
+| 5 | Refresh reopened admission before the import finished. | Each management process writes `/tmp/bench-status/ready` on its tmpfs once the import and listeners are up. `vm:setup`, `pnpm dev`'s refresh (including its fast path) and the reopen each wait for both, within `CREDENTIAL_IMPORT_TIMEOUT_MS` (120 s), else `vm_guest_service_not_ready` with admission closed. |
+| 6 | A failed `docker inspect` counted as "container absent" in the rollback interlock. | `container-listing.sh` separates confirmed absence from a failed listing (3 attempts). `replace-containers.sh` stops with `vm_guest_service_unknown`, and the rollback refuses to convert unless both management containers are confirmed absent. |
+
+**Crash test.** `shared-vm-credential-intent.test.ts` stops each change after each of its steps (41 stop points), restarts through `prepareClaude` or `prepareCodex`, and checks the invariants. Mutants of findings 1–4, and of the SQLite set rule, each fail it.
+
+**Impact check before round 3:**
+
+- **`store.json`.** Its readers are `decodeState`, which accepts the old shape, and the keeper, which reads only `default` (checked in `keeper.mjs`).
+- **`pending`.** It is set by `beginImport` and `beginChange`, and cleared by `endChange`, `finishSignOut`, `finishLogin` and `markRolledBack` (for imports). It is read by each start and by the Codex changing commands.
+- **The old `rolled-back` file.** It is migrated in `writeState`, the only writer.
+- **Readiness.** The file is removed at start and written after the listeners, so a present file belongs to the running process; a restart also clears the tmpfs.
+- **Callers of `replace-containers.sh`.** Searched with `grep -rn replace-containers tooling`: `personal-claude.sh`, `personal-codex.sh` and `credential-rollback.sh`. All three get the new listing.
+
+**Limits left open, to file as known issues with PR-A.** Each of these is a leak, not a misread:
+
+- **Changes without an intent record.** Both `deleteVersion` paths aren't intent-recorded, so a crash can leave a retired version behind. Task 3's server clean-up resends deletes. (Round 3 recorded `legacyChange` and today's sign-in replacement as `remove_replaced`.)
+- **Archived threads duplicated.** A thread archived on the older release can end up in both `sessions` and `archived_sessions`.
+- **Changes blocked behind a held sign-out.** A pending sign-out held by a turn makes the Codex changing commands answer unavailable until the turn ends, and defers a re-upgrade import to the next start.
+
+## 2026-12-12 — PR-A review round 3 (GPT-6.2 Sol, 4421fc7b)
+
+All four findings were the same interruption class, fixed under decision 3's rule rather than case by case. Mitch chose to fix all four.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The rollback conversion after an interrupted import erased the legacy credential (no default yet) or restored a superseded default. | `convertForRollback` first runs the start each management process runs (`credential-start.ts`: sweep, finish a recorded change, import), without the keeper. A recorded removal stays for the next start; a recorded sign-out is converted as signed out, as before. `credential-rollback.sh` mounts the thread store read-write, since the import moves threads into it. |
+| 2 | The start's sweep removed the home a recorded `complete_login` named, so a poll after a stop answered `expired`. | The sweep spares that staging or unrecorded directory. `settleLogin` (`credential-intent.ts`) places it idempotently (rename if staged, record if missing) and ends it with its answer, for the command, the next command and the start alike. |
+| 3 | A keeper the start couldn't reach during a recorded sign-out was swallowed, and the ready file written. | `finishAtStart` retries any failure after 1, 2, 4, 8, 16, 16 and 16 s (inside provisioning's 120 s wait), then throws, so the process never writes the ready file. Only `in_use` is left recorded. While a sign-out is recorded, Codex status reads and today's `status` answer signed out. |
+| 4 | An import could choose a retired version by content hash. | `reusableVersion` asks the keeper to `release` the match first (`keeper.mjs` answers `released` for a version never retired) and makes a new version when the keeper can't answer. Claude's `legacyChange` and today's Codex sign-in record `remove_replaced` in the write that moves the default; `runRemoval` is the one removal path for it and the sign-out. |
+
+**Also changed.**
+
+- A removal now ends only after the keeper's release, so a stop between removal and release no longer leaves a retirement journaled; the next start releases again. Found by the extended crash test.
+- The older release signs out by renaming its home to `signed-out-*` (`0cc532518`, `codex-login.ts:610`), and never removes one. Under `rolled_back`, the import moves each such home's threads into the thread store (oldest first, legacy winning, before `account`) and removes it, never restoring its credential. The rollback renames homes already present to `kept-signed-out-*`, so homes predating it are never taken from. The test fixtures model the rename.
+
+**Crash test.** `shared-vm-credential-intent.test.ts` now covers each finding: rollback after every stop of a first and a re-upgrade import for both providers (plus a stop before the import starts), every stop of a login's completion answering the same version, a held sign-out reading as signed out, a keeper unreachable at start, reuse with and without the keeper, and every stop of a Claude save replacing a token. Each fix was mutated and the mutant failed a test.
+
+**Impact check before round 4:**
+
+- **`pending`.** New op `remove_replaced`, set by `replaceDefault` and `finishLogin`. Searched `grep -rn "\.intent()\|beginChange\|endChange\|finishRemoval\|replaceDefault" src`: the start (`credential-start.ts`), the rollback's `chosen` (reads `sign_out` only, unchanged), both imports (defer on any non-import change), Codex `resumeChange` and status reads, Claude `legacyChange` and `delete` (finish it first). Each handles the new op.
+- **Sweep.** Now reads `store.json`, and creates it if missing; its callers are the two starts and tests.
+- **`adopt`.** One caller, `settleLogin`. `finishSignOut` became `finishRemoval`, which no longer ends the change; its only caller is `runRemoval`.
+- **`findByContentHash`.** One caller, `reusableVersion`.
+- **Ready file.** Written only after `prepareClaude`/`prepareCodex` return; both now throw when the keeper can't be reached.
+
+**Limits left open.**
+
+- The rollback conversion runs without the keeper, so its import never reuses a version: each rollback that imports makes a new one, which the server's clean-up removes.
+- A `sign_out` still held by a turn at a re-upgrade start, followed by another rollback, would convert as signed out and drop a sign-in the older release made. It needs a turn holding a version across a drained rollback.
+- Signed-out homes are ordered by directory mtime, which a stop part-way through moving one can change.
+
+
+## 2026-12-12 — PR-A review round 4 (GPT-6.2 Sol, 272b1723) and the second real-VM run
+
+**Real VM**, on `272b1723`:
+
+- **Refresh.** Setup waited for both management containers' ready files before reopening turns.
+- **Re-upgrade import.** The rollback had restored the old layout, and the import found Mitch's token and sign-in there. It reused their existing versions after the keeper's release. The old `rolled-back` file was folded into `store.json`, and the 95 thread files stayed in the thread store.
+- **Smoke.** The default smoke passed.
+- **Rollback.** `credential-rollback.sh` restored the old layout:
+  - the Claude token is identical to the backup by hash; only its revision changed;
+  - `auth.json` is identical, and all 95 rollout files are there;
+  - both management containers were removed and admission was left closed.
+
+  `main` was then redeployed. The first run's "token-same" check compared empty output, because the VM has no `sqlite3`; the token was rechecked through `node:sqlite` in the runner image.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | `legacyRevision` formatted hash digits as a UUID without version or variant bits. The app's routes check revisions against `Id`, so about 7 in 8 revisions failed and today's dialog broke. | The version nibble is now 5 and the variant bits are set. Test: 4096 revisions all match `Id`'s pattern and are distinct; the old formula fails it. |
+| 2 (Medium) | A Claude save stopped between creating the version and the write that moves the default leaves an unchosen version. | Known issue to file with PR-A: a leak, removable from the list, that matters only near the 32-version limit. |
+| 3 (Medium) | Rolling back while Codex is signed out leaves the threads where the older release, once signed in, can't resume them. | Known issue to file with PR-A: the data stays on disk and needs a restore step without credentials. |
+
+**Impact check.** `legacyRevision` is read by the Claude runner, provider status and the tests. Its value is never stored, so changing the formula only makes revisions issued by an earlier build of this branch stale, and a stale revision gets the existing conflict answer.
+
+**Stopping.** Mitch agreed one round after round 3. A narrow review of this one fix follows. Anything else goes into known issues.
+
+**Known issues filed with PR-A** (all Medium): [#644](https://github.com/MitchReyno/InvenTree-Importer/issues/644) unused versions after interrupted saves, deletes and rollbacks; [#645](https://github.com/MitchReyno/InvenTree-Importer/issues/645) a rollback while Codex is signed out leaves its threads out of reach; [#646](https://github.com/MitchReyno/InvenTree-Importer/issues/646) a thread archived on the older release shows twice; [#647](https://github.com/MitchReyno/InvenTree-Importer/issues/647) a held sign-out blocks sign-in changes and can be lost across a rollback; [#648](https://github.com/MitchReyno/InvenTree-Importer/issues/648) signed-out homes recovered out of order. Each covers the limits the round 2–4 entries left open.

@@ -16,15 +16,21 @@ start() {
   guest sudo docker run "$@"
 }
 guest test -d "$dir/guest"
-guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/codex-state" "$dir/codex-egress"
+guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/codex-state" "$dir/codex-egress" "$dir/codex-versions" "$dir/codex-threads" "$dir/codex-threads/subscription"
 # Replaces only this provider's containers, and only when they belong to this installation; the state and egress directories stay.
 bash "$(dirname "$0")/replace-containers.sh" "$vm" "$dir" bench-codex-egress bench-codex-management
 base=(--detach --restart=unless-stopped --read-only --tmpfs=/tmp:rw,nosuid,nodev,size=48m --cap-drop=ALL --security-opt=no-new-privileges --user=1000:1000 --pids-limit=100 --memory=384m -e INTAKE_VM_CODEX_SUBSCRIPTION=1)
 start egress bench-codex-egress "${base[@]}" --name bench-codex-egress \
   --mount "type=bind,src=$dir/codex-egress,dst=/run/egress" "$image" python3 /opt/guest-tools/guest-egress.py
 # The guest pairing identity authenticates its private status-only endpoint to the coordinator.
-start credential bench-codex-management "${base[@]}" --name bench-codex-management \
+# It has no network: sign-ins reach OpenAI only through the egress socket. It owns the sign-in
+# versions and the thread store, moves today's signed-in home into them on every start, and asks
+# the turn keeper to retire a version before deleting it.
+start credential bench-codex-management "${base[@]}" --network=none --name bench-codex-management \
   --mount "type=bind,src=$dir/guest,dst=/run/bench-pair,readonly" \
   --mount "type=bind,src=$dir/codex-egress,dst=/run/egress,readonly" \
   --mount "type=bind,src=$dir/codex-state,dst=/run/codex-state" \
+  --mount "type=bind,src=$dir/codex-versions,dst=/run/codex-versions" \
+  --mount "type=bind,src=$dir/codex-threads/subscription,dst=/run/codex-threads" \
+  --mount "type=bind,src=/run/bench-turn-keeper-retire,dst=/run/bench-turn-keeper-retire,readonly" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/credential-main.mjs
