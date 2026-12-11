@@ -1301,6 +1301,7 @@ test('the scripted process behaves as a real child does', async (t) => {
     const observed = await observeReal()
     t.diagnostic(`${name}: ${JSON.stringify(observed)}`)
     const modelled = await Promise.all(alternatives.map((run) => run()))
+    // TODO(#513): under heavy load a real trace can end in an outcome no alternative models, such as `group EPERM`.
     assert.ok(
       modelled.some((each) => JSON.stringify(each) === JSON.stringify(observed)),
       `${name}: real ${JSON.stringify(observed)}, scripted ${JSON.stringify(modelled)}`,

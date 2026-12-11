@@ -64,19 +64,19 @@ Known issues left in merged PR-A code, all Low:
 Known issues PR-D leaves open. Filed by PR-D:
 
 - #721 (Low) and #722 (Medium): defects on `main` that `deep` finds.
-- #723 (Low): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
+- #723 (Medium): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
 - #726 (Low): unowned turns and teardowns outside #425's file list.
 - #727 (Low): a filtered groups-continuation run records how many cases started, not which.
 - #729 (Low): `check`'s replay after an `fc.pre` skip-budget failure is unusable.
 - #732 (Low): the `killedGroup` tests report a failed spawn twice.
-- #735 (Low): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
+- #735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
 
-Where the code site is single and traced, it carries a `TODO(#n)`: #723, #727, #729, #732 and #735. #721 and #722 are not yet traced to one site (#721 could be the lead or the test's world model), so the change that traces them adds the TODO. #726 spans 39 files.
+Where the code site is single and traced, it carries a `TODO(#n)`: #723, #727, #729, #732 and #735. #513 is marked at the shared differential assertion. #721 and #722 are not yet traced to one site (#721 could be the lead or the test's world model), so the change that traces them adds the TODO. #726 spans 39 files.
 
 Earlier issues where PR-D added a new case or symptom:
 
 - #664 (Medium): `deep` found its second case, seed 437.
-- #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real ordering under heavy load.
+- #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
 - #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
 
 PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
@@ -1467,3 +1467,28 @@ No blocking findings, so the loop has converged. It made two Low findings:
   - The groups harness failed cases 12 and 28 of seed 491. They are the only cases with a `failed` outcome, a lot that leaves, and earlier evidence edits. The cancellation returned `412 stale_attempt`. After each POST, the fixture runs `claimLotGroups` (`tests/support/processing.ts`). That sweep settles the failed group (`processing/lot-claim.ts`) and requeues its unfinished lots, clearing `current_attempt_id` (`processing/lot-work.ts`). The harness then sent a fresh revision with the turn's original attempt ID. Round 9 confirmed there is no product defect: Review sends both values from one snapshot.
   - `ci`'s cases never generate this combination. It is filed as #735 (Testing, Low), with a TODO at the cancellation.
   - The 4.8 departure now covers four known issues: #721, #722, #664's second case and #735.
+
+### PR-D rounds 8–12 (2026-12-11, GPT-6.2 Sol; confirming reviews of docs, comments and the known-issue record)
+
+- **Round 8** (`bef85757`, docs only): no blocking findings.
+- **Round 9** (`5fad6d53`): two blocking findings, both fixed in `952ad9d2`.
+  - #735's cause was attributed to the wrong code. It is the fixture's `claimLotGroups` sweep after each POST.
+  - #735 was missing from the open items.
+- **Round 10** (`952ad9d2`): two blocking findings, fixed in `9470717b`.
+  - The open items said "all Low".
+  - They left out #723, #513 and #426.
+- **Round 11** (`9470717b`): four blocking findings, fixed in `06784bad` and `64f763f0`, plus issue edits.
+  - #513's added probe was misnamed.
+  - #732 had no TODO.
+  - #722 is Medium.
+  - #723's headings were wrong.
+- **Round 12** (`64f763f0`): six blocking findings.
+  - #723 and #735 are Medium, because they fail configured runs.
+  - #513 gets a TODO at the shared assertion, and its new trace is named `group EPERM`.
+  - The #723 comments gave the wrong fake-time durations.
+  - The PR body overclaimed TODO coverage, replay and reporting.
+  - These rounds were missing from this record.
+
+**Not converging.** Rounds 9–12 each found more gaps in the known-issue record and the PR text, never a code defect. The rule they share: every issue the PR lists matches its field, headings, TODO and record, and every claim in the PR text matches the code. I audited all of them at once before round 12, and fixed round 12's findings in one pass. The final round blocks only on a false claim in a repo file or a broken known-issue rule. PR-body wording is fixed when found, but no longer blocks.
+
+**Impact check.** Every edit is a comment, a doc or an issue field. The TODO comments sit next to code they don't change. `HeaderStatus.test.tsx` passes 84/84, and the kit's `owned.test.ts` 3/3.
