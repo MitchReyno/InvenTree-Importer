@@ -849,6 +849,15 @@ test('destructured file writes and CommonJS requires carry their capabilities', 
   ])
 })
 
+test('a .js specifier reaches the TypeScript support module it names', () => {
+  const result = checkFixture({
+    'pkg/tests/support/database.ts': "import pg from 'pg'\nexport const database = pg\n",
+    'pkg/tests/integration/local/compiled.test.ts':
+      "import { database } from '../../support/database.js'\nexport default database\n",
+  })
+  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/compiled.test.ts'])
+})
+
 test('a support import cycle cannot hide database support, in either scan order', () => {
   const support = {
     'pkg/tests/support/barrel.ts':

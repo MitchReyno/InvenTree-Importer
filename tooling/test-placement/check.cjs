@@ -371,6 +371,12 @@ function resolveImport(fromFile, specifier) {
     return null
   }
   const candidates = [base, ...SOURCE_EXTENSIONS.map((extension) => base + extension)]
+  // `./database.js` names `./database.ts`, as the TypeScript runners resolve it.
+  const compiled = /\.([cm]?)js(x?)$/.exec(base)
+  if (compiled) {
+    const stem = base.slice(0, -compiled[0].length)
+    candidates.push(`${stem}.${compiled[1]}ts${compiled[2]}`)
+  }
   candidates.push(...SOURCE_EXTENSIONS.map((extension) => join(base, `index${extension}`)))
   return (
     candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile()) ?? null

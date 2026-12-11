@@ -738,3 +738,14 @@ Two blocking findings, both fixed, and one Low that was also fixed because the c
 3. **Low, fixed: the import pre-pass missed a named `promises` import above its use.** The pre-pass now binds named `promises` imports, as the main scan does.
 
 Impact check: the placement check passes on the repository, and all 11 smoke scripts parse. `PACKAGES` is now exported for the regression; nothing else reads it.
+
+
+### PR-A round 30 (2026-12-11, GPT-6.2 Sol, reviewed `20f02894`)
+
+Two blocking findings: one closed by a design change and one fixed. One out-of-scope Low finding is recorded.
+
+1. **Grouped shebang flags lost their syntax option.** `#!/usr/bin/env -S bash -eO extglob` was parsed with bare `bash -n`. This was the third round in a row with a shebang-option case (rounds 28, 29 and 30), so the rule changed instead of the parser. The checker no longer reads or forwards any option from a shebang, so none can stop the parse. Bash is always parsed with `-O extglob`: that option only adds syntax, so no valid script fails under it. Every parse still ends with the checker's own `-n -- <script>`. The regression covers plain, grouped and quoted `extglob` declarations, `--` and `-s`; it failed against `20f02894`. The README states the rule.
+2. **A `.js` specifier hid a TypeScript support module.** `../../support/database.js`, which `tsx` resolves to `database.ts`, was not followed, so a local integration test reached a database unflagged. No runtime guard covers a local integration test. Fixed: the resolver also tries the TypeScript counterpart of `.js`, `.jsx`, `.mjs` and `.cjs`, as the runners do. The regression failed against `20f02894`. The package and frontend checks share the resolver.
+3. **Out of scope, Low: `inspector.open()` starts a native listener past the guard.** Reaching it requires enabling a debugger on purpose. To be filed as a Low known issue after merge.
+
+Impact check: the placement check passes on the repository, and all 11 smoke scripts parse.

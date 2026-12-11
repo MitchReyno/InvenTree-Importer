@@ -28,32 +28,16 @@ function smokeScripts(directory) {
 const SHELLS = new Set(['bash', 'sh'])
 const DIRECTIVE = /^#\s*shellcheck\s+shell=(\S+)\s*$/
 
-/**
- * The interpreter a shebang runs, and the options in it that change what parses: `-O name` and
- * `-o name`, such as `#!/usr/bin/env -S bash -O extglob`. Other options are left out, so none can
- * stop the checker parsing the file (`--`, `-s`).
- */
-function shebangCommand(line) {
-  const [program, ...rest] = line
-    .slice(2)
-    .trim()
-    .split(/\s+/)
-    .map((word) => word.replace(/^(['"])(.*)\1$/, '$2'))
+/** The interpreter a shebang runs: `#!/bin/bash -e`, `#!/usr/bin/env -S bash -eO extglob`. */
+function shebangInterpreter(line) {
+  const [program, ...rest] = line.slice(2).trim().split(/\s+/)
   const words = program.split('/').at(-1) === 'env' ? rest : [program, ...rest]
-  const start = words.findIndex((word) => !word.startsWith('-'))
-  if (start < 0) {
-    return { name: '', options: [] }
-  }
-  const after = words.slice(start + 1)
-  const options = []
-  for (let index = 0; index < after.length; index += 1) {
-    if (/^[-+][Oo]$/.test(after[index]) && /^\w+$/.test(after[index + 1] ?? '')) {
-      options.push(after[index], after[index + 1])
-      index += 1
-    }
-  }
-  return { name: words[start].split('/').at(-1), options }
+  return (words.find((word) => !word.startsWith('-')) ?? '').split('/').at(-1)
 }
+
+// The shebang's own options are not passed on, so none can stop the parse (`--`, `-s`). Bash is
+// parsed with `extglob` on, the one option that adds syntax; it makes no valid script fail.
+const PARSE_OPTIONS = { bash: ['-O', 'extglob'], sh: [] }
 
 /**
  * The shell a script declares: the one its shebang names, or for a sourced library the one a
@@ -63,8 +47,8 @@ function shebangCommand(line) {
 function declaredShell(script) {
   const lines = readFileSync(script, 'utf8').split('\n')
   if (lines[0].startsWith('#!')) {
-    const { name, options } = shebangCommand(lines[0])
-    return SHELLS.has(name) ? { shell: name, options } : { problem: `its shebang runs \`${name}\`` }
+    const name = shebangInterpreter(lines[0])
+    return SHELLS.has(name) ? { shell: name } : { problem: `its shebang runs \`${name}\`` }
   }
   for (const line of lines) {
     if (!line.startsWith('#')) {
@@ -73,7 +57,7 @@ function declaredShell(script) {
     const directive = DIRECTIVE.exec(line)
     if (directive) {
       return SHELLS.has(directive[1])
-        ? { shell: directive[1], options: [] }
+        ? { shell: directive[1] }
         : { problem: `it declares \`${directive[1]}\`` }
     }
   }
@@ -85,15 +69,16 @@ function checkScripts(directory) {
   const scripts = smokeScripts(directory)
   for (const script of scripts) {
     const name = relative(directory, script)
-    const { shell, options, problem } = declaredShell(script)
+    const { shell, problem } = declaredShell(script)
     if (problem) {
       failures.push(
         `${name}: ${problem}; use a bash or sh shebang, or for a sourced library a leading \`# shellcheck shell=bash\` (or \`sh\`) line`,
       )
       continue
     }
-    // The shebang's own options, such as `-O extglob`, can change what parses.
-    const check = spawnSync(shell, [...options, '-n', '--', script], { encoding: 'utf8' })
+    const check = spawnSync(shell, [...PARSE_OPTIONS[shell], '-n', '--', script], {
+      encoding: 'utf8',
+    })
     if (check.status !== 0) {
       failures.push(`${name} (${shell}): ${check.stderr.trim()}`)
     }

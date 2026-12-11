@@ -353,7 +353,7 @@ The shell scripts in `tests/` and `tests/dispatch/` are manual qualification. Th
 - `tests/journal-recovery.sh <runner image>` runs inside a qualification VM, with disposable containers and one fresh named volume.
 - `tests/tool-worker-smoke.sh [host]` runs inside a network-disabled worker and checks that the egress proxy refuses public hosts when no turn policy is set. The host defaults to `inventory.invalid`.
 
-`pnpm test:deployment:smoke` checks that every one of them parses, with the shell it declares. A script declares its shell in its shebang. A library that other scripts source, such as `dispatch/witness.sh`, has no shebang and declares its shell with a `# shellcheck shell=bash` (or `sh`) line; a file that declares neither fails the check. It needs no VM and does not run them. The Python policy tests in `tests/` run in CI through `pnpm test:deployment`.
+`pnpm test:deployment:smoke` checks that every one of them parses, with the shell it declares. A script declares its shell in its shebang. A library that other scripts source, such as `dispatch/witness.sh`, has no shebang and declares its shell with a `# shellcheck shell=bash` (or `sh`) line; a file that declares neither fails the check. Bash scripts are parsed with `extglob` on; options in a shebang are not used. It needs no VM and does not run them. The Python policy tests in `tests/` run in CI through `pnpm test:deployment`.
 
 ### Qualification, restart and troubleshooting
 
