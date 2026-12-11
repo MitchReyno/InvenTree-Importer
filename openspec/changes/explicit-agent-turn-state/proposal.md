@@ -92,7 +92,7 @@ None.
 
 ## Impact and dependencies
 
-- **Intake server:** `agents/child.ts` and a new lifecycle module; `session/session-adapters.ts` (Claude adapter, refused write only); `session/synthetic-lead.ts` and a new checkpoint module; `session/session-runner.ts` and a new settlement module. Tests in `intake-server/tests` and `tests/pg`.
+- **Intake server:** `agents/child.ts` and a new lifecycle module; `session/session-adapters.ts` (Claude adapter, refused write only); `session/synthetic-lead.ts` and a new checkpoint module; `session/session-runner.ts` and a new settlement module. Tests in `intake-server/tests/<kind>/local/` and `intake-server/tests/<kind>/pg/`.
 - **Deployment tooling:** `tooling/deployment/tests/dispatch/smoke.sh`, the controlled fixtures `tests/fixtures/vm-lifecycle-worker.mjs` and `session-agent.cjs`, new process tests gated on the smoke environment, and the deployment README.
 - **BI-029 order:** BI-029 PR-A must merge before the `AgentChild` refactor, and BI-029 PR-B before the settlement refactor. The characterization tests, the synthetic lead and the smoke scenarios do not wait for it. The [design](design.md#bi-029-first-for-the-two-slices-it-touches) explains why.
 - **Coordinated work:** BI-028 (`push-agent-activity-live`) changes publication hints in `session-runner.ts`, and BI-022 PR-G2 the claim; the settlement refactor keeps publication order and touches the claim only at the retired-profile retention call. Fixes for the lead's open known issues will change `synthetic-lead.ts`; whichever lands second rebases.

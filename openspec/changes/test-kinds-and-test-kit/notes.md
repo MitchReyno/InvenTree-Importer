@@ -908,3 +908,13 @@ Impact check:
 No other finding. The reviewer mapped all 374 tests from the base to the head with no tier change, and found no lost assertion in the merge.
 
 Impact check: the move keeps the file's depth. `intake-server/TESTING.md` names the new path, and the placement check passes.
+
+### PR-B round 6 (2026-12-11, GPT-6.2 Sol, reviewed `bcfa8016`)
+
+No finding in the merge resolution, the classification or the test inventory. Three documentation findings were blocking, and all are fixed:
+
+1. `docs/tech-debt.md` named the deleted `tests/pg` and `tests/process` directories. It now names `tests/*/pg/`, `tests/*/process/` and `tests/*/serial/`.
+2. The design's naming example named a continuation test that does not exist. It now names the real `tests/unit/local/agents/session-continuation.test.ts`.
+3. `media-decoder/TESTING.md` called an empty `integration` directory populated. It now separates what the package holds from where a new test would go.
+
+Sibling search: `git grep` for the old tier directories in active files found one more, `explicit-agent-turn-state/proposal.md`, now naming the new layout. The rest are this change's own description of the old layout and a completed task. The `contracts` guide had the same mistake as finding 3, naming empty `unit` and `policy` directories as populated, and is fixed the same way. Every kind and tier the intake guide names holds tests.
