@@ -217,3 +217,13 @@ No blocking finding.
 Impact check of the fixes: a comment and a test fixture; no reader of either. The fixture's frame is `line()`'s usual path (`stdoutChunk`, then `stdoutLine` with the parsed frame), as every other frame in the file.
 
 Open items: #720, #763, #764.
+
+### Round 3 (gpt-6.2-sol on `e8178b83a`)
+
+No blocking finding; the loop stops here.
+
+1. NON-BLOCKING: every stderr line is checked before stderr is cut to 64 KiB, so up to 64 KiB of lines are checked and discarded (61 ms against 34 ms on a 128 KiB stderr probe, all records kept), and `checkedLine`'s comment said the check was bounded by the record's size. Filed as #765 (Performance, Low) with a `TODO(#765)` in `stderrText`; the comment now says it is bounded by the output the recorder keeps.
+
+Since `e8178b83a`: one comment reworded and one TODO added in `raw-output.ts`; no code change.
+
+Open items: #720, #763, #764, #765.

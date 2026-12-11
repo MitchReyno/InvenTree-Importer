@@ -744,7 +744,7 @@ export class RawOutputRecorder implements ChildOutputTap {
    * The record's last check, whatever path a line took, run before the line is measured: the
    * line, as written, with its escapes undone, and as the strings and keys it parses to, must
    * hold no piece of a known value and no credential pattern. A line that does keeps only its
-   * size. Bounded by the record's own size, so it runs outside the work budget.
+   * size. Bounded by the output the recorder keeps, so it runs outside the work budget.
    */
   private checkedLine(line: string) {
     if (!line || !this.leaksIn(line)) {
@@ -810,6 +810,7 @@ export class RawOutputRecorder implements ChildOutputTap {
         written = raw.slice(0, startOf(kept, start))
       }
     }
+    // TODO(#765): every kept stderr line is checked, including those the cut below discards.
     const lines = await this.checkedLines(this.redactor.redact(written) + cut, slice)
     if (!lines) {
       return undefined
