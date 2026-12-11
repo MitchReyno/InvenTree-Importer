@@ -516,24 +516,22 @@ async function upUnlocked(ctx, options = {}) {
       'InvenTree is already initialized for this image; skipped migrate, static files and bootstrap.',
     )
   }
-  const server = await ctx.docker(
-    composeArgs(
-      ctx,
-      'up',
-      '-d',
-      '--no-deps',
-      '--wait',
-      '--wait-timeout',
-      '60',
-      'inventree-server',
-      'inventree-worker',
-      'inventree-proxy',
-    ),
-    { quiet: true },
-  )
+  const started = (...services) =>
+    ctx.docker(
+      composeArgs(ctx, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '60', ...services),
+      { quiet: true },
+    )
+  // A stack from before the proxy publishes port 4320 from inventree-server, which releases it
+  // only when recreated, so the proxy that takes the port over starts after.
+  const server = await started('inventree-server', 'inventree-worker')
   if (server.status !== 0) {
     await logTail(ctx, 'inventree-server', state)
     throw refuse('inventree_server_unhealthy')
+  }
+  const proxy = await started('inventree-proxy')
+  if (proxy.status !== 0) {
+    await logTail(ctx, 'inventree-proxy', state)
+    throw refuse('inventree_proxy_unhealthy')
   }
   if (options.seed !== false) await ctx.seed(state)
   ctx.log(

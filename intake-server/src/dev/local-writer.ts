@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
-import { access, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { access, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import type { Pool } from 'pg'
 import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
 import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
@@ -45,11 +45,39 @@ async function writePrivate(path: string, text: string) {
   }
 }
 
-async function runnerRole(pool: Pool, databaseUrl: string, purpose: 'runner' | 'apply') {
-  const name = `intake_${randomUUID().replaceAll('-', '')}`
+/** Removes what a write of `path` left behind when it stopped before its rename. */
+async function removeTemporaries(path: string) {
+  const prefix = `${basename(path)}.`
+  const names = await readdir(dirname(path)).catch(() => [])
+  for (const name of names) {
+    if (name.startsWith(prefix) && name.endsWith('.tmp')) {
+      await rm(join(dirname(path), name), { force: true })
+    }
+  }
+}
+
+/** The namespace's runner or apply role name, fixed by its database. */
+export function localRoleName(databaseName: string, purpose: 'runner' | 'apply') {
+  const digest = createHash('sha256').update(`${databaseName}\0${purpose}`).digest('hex')
+  return `intake_local_${purpose}_${digest.slice(0, 32)}`
+}
+
+/**
+ * The namespace's runner or apply role, named by its database so a start that stopped before
+ * app.json kept the role takes the same one again, with a fresh password, rather than a new one.
+ */
+async function runnerRole(
+  pool: Pool,
+  databaseUrl: string,
+  databaseName: string,
+  purpose: 'runner' | 'apply',
+) {
+  const name = localRoleName(databaseName, purpose)
   const password = randomUUID()
+  const found = await pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [name])
+  const verb = found.rowCount ? 'ALTER' : 'CREATE'
   await pool.query(
-    `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
+    `${verb} ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
   )
   await grantManual(pool, name, purpose)
   const url = new URL(databaseUrl)
@@ -103,8 +131,8 @@ export async function ensureLocalWriter(
     throw new Error('local_writer_deployment_changed')
   }
   const writer: LocalWriterState = state.writer ?? {
-    runnerUrl: await runnerRole(pool, state.apiUrl, 'runner'),
-    applyUrl: await runnerRole(pool, state.apiUrl, 'apply'),
+    runnerUrl: await runnerRole(pool, state.apiUrl, state.databaseName, 'runner'),
+    applyUrl: await runnerRole(pool, state.apiUrl, state.databaseName, 'apply'),
     deploymentId,
     runnerConfigPath: localRunnerConfigPath(root),
   }
@@ -131,6 +159,7 @@ export async function ensureLocalWriter(
   }
   // Grants follow migrations, so they are refreshed on every start, as the retained runner's are.
   await refreshApplyGrants(pool, config)
+  await removeTemporaries(writer.runnerConfigPath)
   await writePrivate(writer.runnerConfigPath, JSON.stringify(config))
   return { ...state, writer }
 }
@@ -138,6 +167,7 @@ export async function ensureLocalWriter(
 /** A read-only start leaves no writer token on disk; the runner's roles and gate stay. */
 export async function removeLocalRunnerConfig(root: string) {
   await rm(localRunnerConfigPath(root), { force: true })
+  await removeTemporaries(localRunnerConfigPath(root))
 }
 
 /** Replaces app.json whole, keeping it private. */

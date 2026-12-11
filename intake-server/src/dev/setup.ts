@@ -25,6 +25,7 @@ import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
 import { readLocalInventree, readLocalWriter } from './local-inventree.ts'
 import { ensureLocalWriter, removeLocalRunnerConfig, saveDevState } from './local-writer.ts'
+import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { bindRetainedRunner, grantRetainedRunner } from './retained-grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
@@ -231,11 +232,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  // Driver diagnostics may carry configuration; name only stable refusal codes.
-  const message = error instanceof Error ? error.message : ''
-  const code = /^[a-z_]+$/.test(message) ? ` (${message})` : ''
-  process.stderr.write(
-    `Development setup refused${code}; inspect owned state and PostgreSQL. No retained data was removed.\n`,
-  )
+  process.stderr.write(setupRefusal(error))
   process.exitCode = 1
 })

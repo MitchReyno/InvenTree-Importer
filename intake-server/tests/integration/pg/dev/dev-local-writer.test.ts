@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { access, mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ensureLocalWriter, removeLocalRunnerConfig } from '#/dev/local-writer.ts'
+import pg from 'pg'
+import { ensureLocalWriter, localRoleName, removeLocalRunnerConfig } from '#/dev/local-writer.ts'
+import { setupRefusal } from '#/dev/setup-refusal.ts'
 import type { LocalDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
@@ -14,6 +26,7 @@ const LOCAL = 'http://127.0.0.1:4320'
 const WRITER = 'inv-synthetic0writer0aaaa-20261211'
 const ROTATED = 'inv-synthetic0writer0bbbb-20261211'
 const READER = 'inv-synthetic0reader0aaaa-20261211'
+const INPUT = { writerToken: WRITER, readerToken: READER, publicOrigin: 'http://127.0.0.1:4310' }
 
 /**
  * The local stack's identity reads as task 1 recorded them (`inventree-1.5.0/api_root.json`,
@@ -68,7 +81,16 @@ async function exists(path: string) {
   )
 }
 
-test('a writable local start designates the stack once and gives only the runner the writer token', async () => {
+interface LocalFixture {
+  db: Awaited<ReturnType<typeof isolatedDatabase>>
+  root: string
+  state: LocalDevState
+  /** Roles the test created, dropped afterwards. */
+  roles: string[]
+}
+
+/** A v3 local namespace as `readonlyState` leaves it, in an isolated database. */
+async function withLocalState(run: (fixture: LocalFixture) => Promise<void>) {
   const db = await isolatedDatabase()
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-local-writer-')))
   const roles: string[] = []
@@ -93,19 +115,35 @@ test('a writable local start designates the stack once and gives only the runner
       blobRoot: join(root, 'retained/blobs'),
       channelSecret: 'f'.repeat(64),
     } as LocalDevState
-    const input = {
-      writerToken: WRITER,
-      readerToken: READER,
-      publicOrigin: 'http://127.0.0.1:4310',
+    await run({ db, root, state, roles })
+  } finally {
+    // A refused start may have made the namespace's roles before it stopped.
+    for (const purpose of ['runner', 'apply'] as const) {
+      roles.push(localRoleName(db.name, purpose))
     }
+    for (const name of new Set(roles)) {
+      const found = await db.pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [name])
+      if (found.rowCount) {
+        await db.pool.query(`DROP OWNED BY ${name}`)
+        await db.pool.query(`DROP ROLE ${name}`)
+      }
+    }
+    await db.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+}
 
+function writerRoles(state: LocalDevState) {
+  assert.ok(state.writer)
+  return [state.writer.runnerUrl, state.writer.applyUrl].map((url) => new URL(url).username)
+}
+
+test('a writable local start designates the stack once and gives only the runner the writer token', async () => {
+  await withLocalState(async ({ db, root, state, roles }) => {
     const stack = localStack()
-    const writable = await ensureLocalWriter(db.pool, root, state, { ...input, send: stack.send })
+    const writable = await ensureLocalWriter(db.pool, root, state, { ...INPUT, send: stack.send })
     assert.ok(writable.writer)
-    roles.push(
-      new URL(writable.writer.runnerUrl).username,
-      new URL(writable.writer.applyUrl).username,
-    )
+    roles.push(...writerRoles(writable))
     assert.deepEqual(stack.calls, [
       'GET /api/',
       'GET /api/user/me/',
@@ -124,18 +162,17 @@ test('a writable local start designates the stack once and gives only the runner
     assert.equal(config.deploymentId, writable.writer.deploymentId)
     assert.equal(config.profile.kind, 'designated-inventree')
     assert.equal(config.profile.credential, WRITER)
-    assert.deepEqual(config.profile.protectedOrigins, [input.publicOrigin])
+    assert.deepEqual(config.profile.protectedOrigins, [INPUT.publicOrigin])
     assert.equal((await readFile(configPath, 'utf8')).includes(READER), false)
-    assert.deepEqual(await applyTarget(db.pool, writable.writer.deploymentId, identity.target), {
-      writes: 'local_inventree',
-      label: 'Local development InvenTree',
-      writer: 'intake-writer',
-    })
+    assert.deepEqual(
+      await applyTarget(db.pool, writable.writer.deploymentId, state.identity.target),
+      { writes: 'local_inventree', label: 'Local development InvenTree', writer: 'intake-writer' },
+    )
 
     // The next start reuses the designation and roles, and writes the reissued token.
     const again = localStack()
     const next = await ensureLocalWriter(db.pool, root, writable, {
-      ...input,
+      ...INPUT,
       writerToken: ROTATED,
       send: again.send,
     })
@@ -146,24 +183,118 @@ test('a writable local start designates the stack once and gives only the runner
     assert.equal(rewritten.includes(WRITER), false)
     const designations = await db.pool.query(
       'SELECT count(*)::int AS count FROM deployment_designation WHERE target_id=$1',
-      [identity.target],
+      [state.identity.target],
     )
     assert.equal(designations.rows[0].count, 1)
 
     // A designation that stopped before its activation is finished by the next start.
     await rm(join(root, 'retained/gate/activation.json'))
-    await ensureLocalWriter(db.pool, root, next, { ...input, send: localStack().send })
+    await ensureLocalWriter(db.pool, root, next, { ...INPUT, send: localStack().send })
     assert.ok(await exists(join(root, 'retained/gate/activation.json')))
 
     // A read-only start leaves no writer token on disk.
     await removeLocalRunnerConfig(root)
     assert.equal(await exists(configPath), false)
-  } finally {
-    for (const name of roles) {
-      await db.pool.query(`DROP OWNED BY ${name}`)
-      await db.pool.query(`DROP ROLE ${name}`)
-    }
-    await db.dispose()
-    await rm(root, { recursive: true, force: true })
+  })
+})
+
+/** Files a write of runner.json leaves holding the token when it stops before its rename. */
+async function plantTemporaries(root: string) {
+  for (const name of [randomUUID(), randomUUID()]) {
+    await writeFile(join(root, `retained/runner.json.${name}.tmp`), WRITER, { mode: 0o600 })
   }
+  await writeFile(join(root, 'retained/other.json.tmp'), 'kept')
+}
+
+async function filesHolding(root: string, token: string) {
+  const found: string[] = []
+  for (const name of await readdir(join(root, 'retained'))) {
+    const path = join(root, 'retained', name)
+    if ((await stat(path)).isFile() && (await readFile(path, 'utf8')).includes(token)) {
+      found.push(name)
+    }
+  }
+  return found
+}
+
+test('a write that stopped before its rename leaves no token behind on the next start', async () => {
+  await withLocalState(async ({ db, root, state, roles }) => {
+    await plantTemporaries(root)
+    const writable = await ensureLocalWriter(db.pool, root, state, {
+      ...INPUT,
+      send: localStack().send,
+    })
+    roles.push(...writerRoles(writable))
+    assert.deepEqual(await filesHolding(root, WRITER), ['runner.json'])
+    assert.ok(await exists(join(root, 'retained/other.json.tmp')), 'only runner.json’s are removed')
+
+    await plantTemporaries(root)
+    await removeLocalRunnerConfig(root)
+    assert.deepEqual(await filesHolding(root, WRITER), [])
+  })
+})
+
+test('a start that stopped before app.json kept its roles takes the same roles again', async () => {
+  await withLocalState(async ({ db, root, state, roles }) => {
+    const lost = await ensureLocalWriter(db.pool, root, state, {
+      ...INPUT,
+      send: localStack().send,
+    })
+    roles.push(...writerRoles(lost))
+    // app.json was never written, so the next start sees the state without its writer block.
+    const kept = await ensureLocalWriter(db.pool, root, state, {
+      ...INPUT,
+      send: localStack().send,
+    })
+    roles.push(...writerRoles(kept))
+    assert.deepEqual(writerRoles(kept), writerRoles(lost))
+    const made = await db.pool.query(
+      "SELECT count(*)::int AS count FROM pg_roles WHERE rolname LIKE 'intake\\_local\\_%' AND rolname = ANY($1)",
+      [[...writerRoles(lost), ...writerRoles(kept)]],
+    )
+    assert.equal(made.rows[0].count, 2, 'one runner and one apply role')
+    assert.ok(kept.writer)
+    // The kept URLs carry each role's current password.
+    for (const url of [kept.writer.runnerUrl, kept.writer.applyUrl]) {
+      const client = new pg.Client({ connectionString: url })
+      await client.connect()
+      await client.end()
+    }
+    const config = await readRunnerConfig(kept.writer.runnerConfigPath)
+    assert.equal(config.runnerDatabaseUrl, kept.writer.runnerUrl)
+  })
+})
+
+test('setup’s refusals never print a token, whatever failed', async () => {
+  await withLocalState(async ({ db, root, state, roles }) => {
+    const failures: unknown[] = []
+    const attempt = async (input: typeof INPUT & { send: typeof fetch }) => {
+      try {
+        roles.push(...writerRoles(await ensureLocalWriter(db.pool, root, state, input)))
+      } catch (error) {
+        failures.push(error)
+      }
+    }
+    // A transport error that quotes the request, token and all.
+    await attempt({
+      ...INPUT,
+      send: async (_, init) => {
+        throw new Error(`connect refused: ${new Headers(init?.headers).get('authorization')}`)
+      },
+    })
+    // The reader is the writer's own token, so designation refuses.
+    await attempt({ ...INPUT, readerToken: WRITER, send: localStack().send })
+    // The runner's configuration can't be written.
+    await mkdir(join(root, 'retained/runner.json/held'), { recursive: true })
+    await attempt({ ...INPUT, send: localStack().send })
+
+    assert.equal(failures.length, 3)
+    for (const error of failures) {
+      const printed = setupRefusal(error)
+      assert.match(printed, /^Development setup refused( \([a-z_]+\))?; /)
+      for (const token of [WRITER, READER]) {
+        assert.equal(printed.includes(token), false, printed)
+      }
+    }
+  })
 })

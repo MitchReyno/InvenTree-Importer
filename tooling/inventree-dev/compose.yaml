@@ -83,6 +83,10 @@ services:
     labels:
       bench-intake.owner: inventree-dev
     restart: "no"
+    # Port 4320 moves here from inventree-server, so it binds only once the server is recreated.
+    depends_on:
+      inventree-server:
+        condition: service_healthy
     ports:
       - 127.0.0.1:4320:80
     volumes:

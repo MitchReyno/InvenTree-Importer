@@ -271,6 +271,9 @@ test('a writable local stack gives the API its deployment and never the writer t
     origin: 'http://127.0.0.1:4320',
     credentialRef: 'local_inventree_dev',
   }
+  const WRITER = 'inv-planted0writer0token-20261211'
+  // A token wherever a careless reader might find one: beside the writer block and in a
+  // runner config shaped like the mock's.
   const state = {
     version: 3,
     writer: {
@@ -278,7 +281,9 @@ test('a writable local stack gives the API its deployment and never the writer t
       applyUrl: 'postgresql://intake_apply:x@127.0.0.1:55433/intake_dev_x',
       deploymentId: 'dep',
       runnerConfigPath: '/state/retained/runner.json',
+      credential: WRITER,
     },
+    runnerConfig: { profile: { credential: WRITER, origin: 'http://127.0.0.1:4320' } },
   }
   const env = apiTargetEnv(target, state, 'inv-read-20261106', { readOnly: false })
   assert.deepEqual(env, {
@@ -287,7 +292,9 @@ test('a writable local stack gives the API its deployment and never the writer t
     INTAKE_READ_ORIGIN: 'http://127.0.0.1:4320',
     INTAKE_DEPLOYMENT_ID: 'dep',
   })
-  assert.equal(JSON.stringify(env).includes('runner.json'), false)
+  for (const secret of [WRITER, 'intake_runner', 'intake_apply', 'runner.json']) {
+    assert.equal(JSON.stringify(env).includes(secret), false, secret)
+  }
   assert.equal(
     apiTargetEnv(target, state, 'inv-read-20261106', { readOnly: true }).INTAKE_DEPLOYMENT_ID,
     undefined,

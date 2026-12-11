@@ -254,6 +254,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - PR delivery: PR-G.
 - Outcome: Recorded evidence that a `/4` approval applies correctly to the local InvenTree 1.5.0, including a crash-and-recover case, plus documentation of what is and isn't qualified.
 - Scope and approach:
+  - Precondition: adopt task 7's media proxy on the local stack. The first `pnpm inventree:dev up` after task 7 recreates `inventree-server` to move port 4320 to `inventree-proxy`, which briefly interrupts every session using the stack, so agree a time with them first. Task 7 ordered the two starts but could not rehearse the adoption: the tooling fixes the Compose project name, the database container name and the volume names, so a second stack would share them with the shared one. Check afterwards that `/api/` answers through the proxy and a token download of an attachment returns its bytes.
   - A scripted run on a freshly seeded local stack through the app:
     - one batch with a new Part, existing-Part stock, a stock image, a Part image and a gaps fill;
     - a second run with the runner killed between create and link, then `verify_effect` and link resume.
@@ -269,7 +270,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - Verification: the evidence on the PR; doc reference and link checks; `pnpm lint:markdown`.
 - Risks and decisions: if the run finds a defect, fix it in this PR when small, or reopen the owning task's PR scope, and record it in `notes.md`.
 
-- [ ] 8.1 Seed a fresh local stack and enable the writable local profile.
+- [ ] 8.1 Adopt the media proxy on the local stack (precondition above), then seed a fresh local stack and enable the writable local profile.
 - [ ] 8.2 Run the first batch and read every record back in InvenTree.
 - [ ] 8.3 Run the crash-between-create-and-link case and its recovery; confirm one stock item with one linked key.
 - [ ] 8.4 Attach the evidence to the PR in a collapsed section.

@@ -942,6 +942,8 @@ async function partImageFile(pool: Pool, response: ServerResponse, fault: string
   const row = (await pool.query('SELECT bytes FROM fake_part_image WHERE path = $1', [path]))
     .rows[0] as { bytes: Buffer } | undefined
   if (!row) {
+    // Extrapolated, not recorded: `sequence_deleted_attachment_file` records a missing attachment
+    // file, and Part images are served by the same Caddy `file_server` block under `/media/`.
     mediaReply(response, MEDIA_MISSING)
     return
   }

@@ -49982,6 +49982,38 @@
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
             "type": "string"
           },
+          "capability": {
+            "anyOf": [
+              {
+                "const": "owned-fake-stock/1",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-media/1",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/1",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/2",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/3",
+                "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/4",
+                "type": "string"
+              },
+              {
+                "const": "inventree-effects/1",
+                "type": "string"
+              }
+            ]
+          },
           "state": {
             "anyOf": [
               {
@@ -50859,6 +50891,14 @@
                 },
                 "recovery_allowed": {
                   "type": "boolean"
+                },
+                "part_label": {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "location_label": {
+                  "maxLength": 256,
+                  "type": "string"
                 }
               }
             }
@@ -51068,6 +51108,38 @@
                   "maxLength": 40,
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
                   "type": "string"
+                },
+                "capability": {
+                  "anyOf": [
+                    {
+                      "const": "owned-fake-stock/1",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-media/1",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/1",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/2",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/3",
+                      "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/4",
+                      "type": "string"
+                    },
+                    {
+                      "const": "inventree-effects/1",
+                      "type": "string"
+                    }
+                  ]
                 },
                 "state": {
                   "anyOf": [
@@ -51946,6 +52018,14 @@
                       },
                       "recovery_allowed": {
                         "type": "boolean"
+                      },
+                      "part_label": {
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "location_label": {
+                        "maxLength": 256,
+                        "type": "string"
                       }
                     }
                   }

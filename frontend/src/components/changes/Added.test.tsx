@@ -76,6 +76,7 @@ const confirmed = run(1, {
   ] as ManualRunDto['part_outputs'],
 })
 const uncertain = run(2, {
+  capability: 'owned-fake-effects/3',
   state: 'recovery_required',
   effect_certainty: 'unknown',
   attributed_stock_ids: ['7102'],
@@ -205,66 +206,71 @@ describe('Added', () => {
     expect(strip).not.toHaveTextContent('Test InvenTree')
   })
 
-  it('a lost create on a designated server names the Part and location to inspect', () => {
-    const lost = run(6, {
+  // A `/4` stock line whose create reply was lost, as the run reports it (`review/runs.ts`).
+  const lostFourth = (n: number) =>
+    run(n, {
+      capability: 'inventree-effects/1',
       state: 'recovery_required',
       effect_certainty: 'unknown',
-      operations: [operation(lotC, 'unknown', null)],
-    })
-    const prepared = {
-      id: lost.preparation_id,
-      effects: [
+      operations: [
         {
-          lot_id: lotC,
-          lot_label: 'Packet C',
+          ...operation(lotC, 'unknown', null),
           part_label: 'RES-0144 10k resistor',
-          part_id: '144',
-          quantity: '10',
-          location_id: '7',
           location_label: 'Drawer 3',
-          contribution_key: id(90),
-          barcode: 'bi1:x:y',
         },
+        operation(lotD, 'unknown', '7104'),
       ],
-    } as unknown as ManualPreviewDto
-    setup([lost], [prepared], WORKSHOP)
+    })
+
+  it('a lost create on a designated server names the Part and location to inspect', () => {
+    setup([lostFourth(6)], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).toHaveTextContent(
       'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
     )
+    expect(round).toHaveTextContent(
+      'Packet D’s result is being checked. It is never created again.',
+    )
+    expect(round).toHaveTextContent('each line below says how its result is checked')
     expect(round).not.toHaveTextContent('import reference')
     expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
   })
 
-  it('a /4 round on the owned test inventory never says it checks by import reference', () => {
-    const link = (lot: string, key: number) => ({
-      operation_key: id(key),
-      part_subject_id: lot,
-      kind: 'link_stock_barcode' as const,
-      label: 'Link barcode',
-      dependencies: [lot],
-      inputs: { barcode: 'bi1:x:y' },
-      certainty: 'none' as const,
-      remote_pks: [],
-      verification: null,
-      recovery_action: null,
-    })
+  it.each([
+    ['restarted read-only', { writes: 'none', label: null, writer: null } as ApprovalTarget],
+    ['before the connection is read', undefined],
+  ])('a /4 round keeps its own wording %s', (_, writesTo) => {
+    render(
+      <Added
+        batch={batch}
+        workspace={workspace([lostFourth(6)])}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+        writesTo={writesTo}
+      />,
+    )
+    const round = screen.getByRole('region', { name: 'Round 6' })
+    expect(round).not.toHaveTextContent('import reference')
+    expect(round).toHaveTextContent(
+      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+    )
+  })
 
-    const lost = run(7, {
-      state: 'recovery_required',
-      effect_certainty: 'unknown',
-      operations: [operation(lotC, 'unknown', null), operation(lotD, 'unknown', '7104')],
-      supported_effects: [link(lotC, 903), link(lotD, 904)] as ManualRunDto['supported_effects'],
-    })
-    setup([lost], [], OWNED)
+  it('a /4 round on the owned test inventory never says it checks by import reference', () => {
+    setup([{ ...lostFourth(7), capability: 'owned-fake-effects/4' }], [], OWNED)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).not.toHaveTextContent('import reference')
     expect(round).toHaveTextContent(
-      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of its Part in its location. It is never created again.',
+      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3.',
     )
-    expect(round).toHaveTextContent(
-      'Packet D’s result is being checked. It is never created again.',
-    )
+  })
+
+  it('a round that does not name its plan claims no import reference', () => {
+    const { capability: _, ...unnamed } = lostFourth(8)
+    setup([unnamed as ManualRunDto], [], OWNED)
+    const round = screen.getByRole('region', { name: 'Round 8' })
+    expect(round).not.toHaveTextContent('import reference')
   })
 
   it('behind the whole window, backs the outcome strip and the empty state', () => {

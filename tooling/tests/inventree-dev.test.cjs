@@ -122,11 +122,29 @@ test('up starts the database first, then readies InvenTree with init run and rem
       '60',
       'inventree-server',
       'inventree-worker',
+    ])
+    // The server gives up port 4320 when it is recreated without it; only then may the proxy bind it.
+    const proxy = index([
+      'up',
+      '-d',
+      '--no-deps',
+      '--wait',
+      '--wait-timeout',
+      '60',
       'inventree-proxy',
     ])
     assert(
-      initRun > -1 && copy > initRun && removeAfter > copy && server > removeAfter,
+      initRun > -1 &&
+        copy > initRun &&
+        removeAfter > copy &&
+        server > removeAfter &&
+        proxy > server,
       JSON.stringify(compose),
+    )
+    assert.equal(
+      compose.filter((call) => call[0] === 'up' && call.includes('inventree-proxy')).length,
+      1,
+      'the proxy starts in its own step',
     )
     assert(
       h.calls.findIndex((call) => call[0] === 'seed') >
@@ -406,6 +424,7 @@ test('only the media proxy publishes the InvenTree port, serving media read-only
   }
   assert.doesNotMatch(service('inventree-server'), /ports:/)
   const proxy = service('inventree-proxy')
+  assert.match(proxy, /depends_on:\n\s+inventree-server:\n\s+condition: service_healthy\n/)
   assert.match(proxy, /- 127\.0\.0\.1:4320:80\n/)
   assert(proxy.includes(lib.PROXY_IMAGE))
   assert.match(lib.PROXY_IMAGE, /^caddy@sha256:[0-9a-f]{64}$/)

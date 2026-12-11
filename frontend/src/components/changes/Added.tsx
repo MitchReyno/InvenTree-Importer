@@ -127,7 +127,6 @@ export function Added({
               command={command}
               targetUrl={targetUrl}
               writesTo={writesTo}
-              prepared={workspace.preparations.find((value) => value.id === run.preparation_id)}
             />
           ))}
         </Main>
