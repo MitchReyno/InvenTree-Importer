@@ -314,7 +314,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 
 - [x] 16.1 Read the guidelines, the execution architecture and task 12's notes. Decide whether the legacy-gate witness item blocks the switch, and register it as a known issue if it doesn't.
 - [x] 16.2 RED: write the refusal, command, provisioning-check and dev migration tests.
-- [ ] 16.3 GREEN: implement the command, the dev migration, the reader's `/3` acceptance and `EFFECTS_ACTIVATION_ENABLED`, shipped `false`.
+- [x] 16.3 GREEN: implement the command, the dev migration, the reader's `/3` acceptance and `EFFECTS_ACTIVATION_ENABLED`, shipped `false`.
 - [ ] 16.4 Run the checks.
 
 ## 17. Drain fence and completion check, behind `VM_AGENT_DRAIN_ENABLED`, false until PR-G2c
@@ -424,6 +424,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
   - the route recorded in `/7` inputs, and the bridge worker's claim check;
   - `tooling/dev/`: `/4` once the drain setting is false; the route setting through the dotenv input allowlist (`SETTINGS` in `tooling/dev/environment.cjs`), the API child's environment (`pnpm dev`'s `child('api', …)` in `tooling/dev.cjs`, and `API_SETTINGS` for `dev:intake`) and the worker's environment from `agentChildEnvironment` in `tooling/dev/stack.cjs`;
   - the effects call sites: `EFFECTS_ACTIVATION_ENABLED` and the entry point's own checks in task 16's command module, the dev migration's call in `intake-server/src/dev/setup.ts` and the drain setting in `setupEnv` in `tooling/dev.cjs`, and the packaged switch-on sequence and its README steps;
+  - the runners task 16's activation leaves (limits it recorded in notes.md): `pnpm dev` starts the earlier deployment's verify-only runner from the migrated dev state's `verifyRunnerConfigPath` beside the `/3` writer, since `tooling/dev.cjs` starts one runner from `runnerConfigPath` today; the packaged sequence restarts Apply from the command's `/3` configuration and runs the earlier deployment verify-only from its verify-only configuration, with a Compose entry for the command (`pnpm apply:activate-effects`) that mounts the same `apply-gates` volume and passes the operator's `--confirm-inventory` for a retained `[::1]` or `localhost` origin
   - the launch plan shared by setup and both children, and the source-change reload in `tooling/dev.cjs`;
   - the Compose files and the deployment README defaults;
   - the live harness.

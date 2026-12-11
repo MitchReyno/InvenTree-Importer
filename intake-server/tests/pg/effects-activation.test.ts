@@ -314,12 +314,12 @@ test(
     try {
       // The /2 writer binds the claim location and leaves a witness for its create.
       await settledRun(fixture)
-      const copyGate = async (to: string, witnesses: boolean) => {
+      const copyGate = async (from: string, to: string, witnesses: boolean) => {
         await mkdir(join(to, 'witnesses'), { recursive: true, mode: 0o700 })
-        await copyFile(join(fixture.gateRoot, 'activation.json'), join(to, 'activation.json'))
+        await copyFile(join(from, 'activation.json'), join(to, 'activation.json'))
         if (witnesses) {
-          for (const name of await readdir(join(fixture.gateRoot, 'witnesses'))) {
-            await copyFile(join(fixture.gateRoot, 'witnesses', name), join(to, 'witnesses', name))
+          for (const name of await readdir(join(from, 'witnesses'))) {
+            await copyFile(join(from, 'witnesses', name), join(to, 'witnesses', name))
           }
         }
       }
@@ -327,7 +327,7 @@ test(
 
       // A configuration naming another directory, even a full copy of the gate.
       const copied = join(fixture.root, 'copied-gate')
-      await copyGate(copied, true)
+      await copyGate(fixture.gateRoot, copied, true)
       const elsewhere = join(fixture.root, 'runner-elsewhere.json')
       await writeFile(elsewhere, JSON.stringify({ ...fixture.runnerConfig, gateRoot: copied }), {
         mode: 0o600,
@@ -341,7 +341,7 @@ test(
       const real = join(fixture.root, 'real-gate')
       await rename(fixture.gateRoot, real)
       try {
-        await copyGate(fixture.gateRoot, false)
+        await copyGate(real, fixture.gateRoot, false)
         assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
       } finally {
         await rename(fixture.gateRoot, join(fixture.root, 'other-volume'))

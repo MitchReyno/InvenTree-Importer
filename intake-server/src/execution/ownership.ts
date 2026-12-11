@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { link, lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
+import {
+  link,
+  lstat,
+  open,
+  readFile,
+  readdir,
+  mkdir,
+  rename,
+  rmdir,
+  unlink,
+} from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Client, type Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -55,6 +65,33 @@ export async function publishExclusive(path: string, bytes: string): Promise<voi
     await link(temporary, path)
   } finally {
     await unlink(temporary)
+  }
+  const directory = await open(resolve(path, '..'), 'r')
+  try {
+    await directory.sync()
+  } finally {
+    await directory.close()
+  }
+}
+
+/**
+ * Replaces a file so a reader sees the old bytes or the new ones, never a mix: the new bytes are
+ * synced in a temporary file first, then renamed over the path.
+ */
+export async function replaceDurably(path: string, bytes: string): Promise<void> {
+  const temporary = resolve(path, '..', `.${randomUUID()}.tmp`)
+  const file = await open(temporary, 'wx', 0o600)
+  try {
+    await file.writeFile(bytes)
+    await file.sync()
+  } finally {
+    await file.close()
+  }
+  try {
+    await rename(temporary, path)
+  } catch (error) {
+    await unlink(temporary)
+    throw error
   }
   const directory = await open(resolve(path, '..'), 'r')
   try {
