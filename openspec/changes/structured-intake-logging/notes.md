@@ -113,3 +113,22 @@ The plan changed to match:
 - **Rule 3** drops the privacy checks on the log root. Logs stay outside the checkout so the dev server can't serve them, and retention keeps its no-symlink and owner rules.
 
 #534 (double escaping ends a `Bearer` redaction early) applies to the shared redactor. Task 1 either fixes it or records the limit.
+
+## 2026-12-11T13:25+11:00 — Mitch: our errors lead, library errors are causes
+
+Mitch suggested logging library errors as the causes of our own errors, and confirmed the plan's two limits:
+
+- a logging point never drops an error it didn't wrap, and presents it as `unexpected_error`;
+- modules wrap where an error leaves them, after their own decisions on raw codes (`ENOENT`, `ESRCH`, `55P03`).
+
+Every error class in `intake-server/src` (32 today) extends a new `IntakeError` base, with a guard test against `extends Error`. The cause chain is recorded five deep. Spec: "Logged failures lead with the server's own error". Design: "Our own errors lead; library errors are their causes".
+
+### Impact check of the wrapping rule
+
+- **Changing 32 classes to extend `IntakeError`.**
+  - `instanceof Error` stays true.
+  - `rg -n "constructor\.name ===|=== Error\b|getPrototypeOf\(\w*rror" intake-server/src` finds no code that compares an error's constructor to `Error` itself.
+  - The base takes `Error`'s own `(message, options)` constructor and does not set `name`, so each class's existing `super(...)` call and any `this.name` assignment are unchanged.
+  - Only `intake-server/src` is in scope; `contracts` and `media-decoder` keep their classes.
+- **Logging points wrap foreign errors.** Fastify's `FST_ERR_*` errors reach the adapter as foreign, so they read as `UnexpectedError` caught by `framework_error`, with Fastify's error as the cause. That is consistent with the rule.
+- **Raw-code decisions.** The three listed sites are the ones `rg -n "\.code === '"` finds that decide on a foreign code. `agents/prompt.ts:86` and `session-runner.ts:1563–1567` check our own errors' codes, which wrapping does not hide.

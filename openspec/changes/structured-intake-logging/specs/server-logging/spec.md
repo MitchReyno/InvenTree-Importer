@@ -50,7 +50,7 @@ A record SHALL carry only the fields its event declares, each a string, number, 
 
 ### Requirement: Error records carry full detail
 
-An error SHALL be recorded with its type, message, code, stack, its PostgreSQL fields (`detail`, `hint`, `constraint`, `table`, `column`, `schema`, `where`) and its system-error fields (`syscall`, `errno`, `address`, `port`) when present, and its cause recorded the same way, at most three levels deep and stopping at a repeated error. A thrown non-error SHALL be recorded as its string form. Recording SHALL never throw.
+An error SHALL be recorded with its type, message, code, stack, its PostgreSQL fields (`detail`, `hint`, `constraint`, `table`, `column`, `schema`, `where`) and its system-error fields (`syscall`, `errno`, `address`, `port`) when present, and its cause recorded the same way, at most five levels deep and stopping at a repeated error. A thrown non-error SHALL be recorded as its string form. Recording SHALL never throw.
 
 #### Scenario: A PostgreSQL failure
 
@@ -63,6 +63,28 @@ An error SHALL be recorded with its type, message, code, stack, its PostgreSQL f
 - **GIVEN** an error whose cause is a connection error whose cause refers back to the first
 - **WHEN** it is logged
 - **THEN** the record holds both errors' detail once each and stops at the repeat
+
+### Requirement: Logged failures lead with the server's own error
+
+Every error a log record carries SHALL have one of the server's own error types at its top, with a code. An error from a library, the database or the runtime SHALL appear as that error's `cause`, never dropped. When a logging point catches an error that is not the server's own, it SHALL record it wrapped as `unexpected_error`, naming the event that caught it, with the original as the cause.
+
+#### Scenario: A database error crossing a module boundary
+
+- **GIVEN** a capture write that fails with a `pg` unique violation
+- **WHEN** the failure reaches the route's error handler and is logged
+- **THEN** the record leads with the capture module's error, its code and its context (such as the batch and lot), and the `pg` error with its `detail` follows as its cause
+
+#### Scenario: An error nothing wrapped
+
+- **GIVEN** a library error that reaches the web API's error handler unwrapped
+- **WHEN** `request_failed` is written
+- **THEN** its error is `unexpected_error` naming `request_failed`, with the library error and its detail as the cause
+
+#### Scenario: A module still decides on the raw error
+
+- **GIVEN** a session write that meets a lock held elsewhere (`55P03`)
+- **WHEN** the session runner handles it
+- **THEN** it still recognises the lock conflict and handles it as before, because wrapping happens only where the error leaves the module
 
 ### Requirement: Auth tokens and keys are redacted
 

@@ -176,7 +176,8 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 - `type` (`error.name`, else the constructor name), `message`, `code` and `stack`;
 - the `pg` fields `detail`, `hint`, `constraint`, `table`, `column`, `schema` and `where`, when present;
 - the system-error fields `syscall`, `errno`, `address` and `port`, when present;
-- `cause`, recorded the same way, at most 3 deep, with a visited set against cycles;
+- `cause`, recorded the same way, at most 5 deep, with a visited set against cycles;
+- for an `IntakeError`, its declared `context` fields; for a foreign error caught at a logging point, the `UnexpectedError` wrapper described in the next decision;
 - for an `AggregateError`, its first five `errors`, recorded the same way.
 
 Strings are clipped to 4096 characters and stacks to 16384, each with a `…[N more]` marker. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
@@ -194,7 +195,34 @@ Redaction is not this function's job; Rule 1 applies it to the whole line.
 
 **Media stop report.** `media/stop-report.ts`'s message and stack fields now match the general rule. Its records move onto `errorRecord` with the envelope, keeping their event names.
 
-### Pass the logger explicitly
+### Our own errors lead; library errors are their causes
+
+**Choice.**
+
+- **One base class.** `src/errors/intake-error.ts` defines `IntakeError extends Error`, with a `code` and optional declared `context` fields (such as `batch_id` and `lot_id`). Every error class in `intake-server/src` extends it; there are 32 today, each `extends Error`. Each keeps its constructor, so its throwers and `instanceof` checks are unchanged. A test fails on any `extends Error` left in `src`.
+- **Wrap where an error leaves a module.** A module wraps a foreign error (library, database, runtime) in its own `IntakeError` subclass, with `{ cause }`, where the error crosses its boundary to a caller. The new error names what the module was doing. It wraps only after the module has made its own decisions on the raw error. Today those decisions include:
+  - `ENOENT` in `media/blob-store.ts`, `media/*-main.ts`, `media/local-launcher.ts` and `dev/pg-identity.ts:59`;
+  - `ESRCH` in `agents/child.ts:302`;
+  - `55P03` in `agents/session/session-runner.ts:1483`.
+
+  Wrapping happens at the boundaries each migration task already touches, not across every `await`.
+- **Logging points never drop an error.** The 500 handler, worker stop handlers, `settled` escapes and absorbed-work records log whatever they catch. If it isn't an `IntakeError`, `errorRecord` presents it as `{ type: "UnexpectedError", code: "unexpected_error", caught_by: <event> }` with the original as its cause, so every record still leads with our error.
+- **Depth.** The cause chain is recorded five deep (up from three), since wrapping adds a level.
+
+**Rationale.**
+
+- The top line says what our code was doing, in our words and codes; the cause keeps the library's full detail. A reader sees both what failed and why.
+- It applies the code guidelines' "typed/tagged domain errors" and "preserve causes". [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441) is this rule broken: a wrapping error without its cause.
+
+**Rejected:**
+
+- **Logging only errors that were wrapped.** The unexpected, unwrapped errors are the ones most needed; they would vanish.
+- **Wrapping where an error is first caught.** It would hide the raw codes the modules above decide on.
+- **A registry of "our" classes instead of a base.** It is two mechanisms where one suffices, and a new class could be forgotten.
+
+**Accepted trade-off.** A one-line change to each of the 32 class declarations, spread across directories later PRs own. It goes in task 1 so later PRs start from it. Classes inside `agents/` are touched there too; the change is one line each, so conflicts with active agent-area plans stay trivial.
+
+
 
 **Choice.** Each entrypoint builds one root logger with its role and passes it down. Modules receive an `EventLog`:
 
@@ -329,6 +357,7 @@ Further points:
 | --- | --- | --- |
 | Envelope, levels, `always`, `invalid_log_level` | Fast unit tests of `processLog` writing to a temporary fd | The facade's output |
 | Allowlist and clipping | Unit tests and a `@ts-expect-error` type test | Compile-time and runtime field control |
+| Wrapping | A guard test for `extends Error` in `src`; the 500 handler, a worker stop and an absorbed-work record each given a raw library error lead with `unexpected_error`; the `55P03`, `ESRCH` and `ENOENT` decision paths' existing tests pass unchanged | Our error leads; raw-code decisions still work |
 | Rule 1 | The seeded redaction generator above, including the #534 double-escape case; a PG-tier test with a real `pg` unique violation whose record keeps `detail` and `constraint` | No token or key survives; detail is kept |
 | Sync flush | Process test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging; both records arrive | No loss at exit |
 | Rule 2 (web) | The seeded real-socket sequence test above, plus a 500 under the response's ID, a 409, a client `x-request-id` ignored, health at debug, and Fastify's own client-error and malformed-body emissions | One record per request; Fastify's text dropped |

@@ -43,7 +43,8 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 - Outcome: `src/events/` provides:
   - `processLog`, `EventLog` and `recordingLog` (`log.ts`);
   - the event catalogue (`catalogue.ts`);
-  - `errorRecord` (`error-record.ts`);
+  - `errorRecord` (`error-record.ts`), with the `UnexpectedError` presentation and a five-deep cause chain;
+  - `IntakeError` (`src/errors/intake-error.ts`), which every error class in `src` now extends;
   - the shared redactor, moved from `agents/raw-output-redaction.ts` to `src/redaction/` with a re-export at the old path, and its new credential forms;
   - `failureRun`;
   - `writeMarker` and `writeResult` (`interface-lines.ts`);
@@ -52,7 +53,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   No dependency is added, and no process uses the layer yet.
 - Scope and approach: see the design's Rule 1 and its first three decisions, plus the failure-run decision. `log.ts` serializes each record, passes the line through the redactor, then writes it with `fs.writeSync`.
 - Prerequisites: None.
-- Acceptance: spec requirements "One record envelope", "A configured minimum level", "Fields are declared", "Error records carry full detail" and "Auth tokens and keys are redacted".
+- Acceptance: spec requirements "One record envelope", "A configured minimum level", "Fields are declared", "Error records carry full detail", "Logged failures lead with the server's own error" (its type rules; the boundary wrapping is done per area in tasks 3–5) and "Auth tokens and keys are redacted".
 - TDD approach: unit tests against a temporary file descriptor fail first, because the modules don't exist. Proof-of-fit tests (`pg` errors, sync flush at exit) are written before relying on them.
 - Verification: `pnpm --filter @invimport/intake-server exec tsx --test <new test files>`, `pnpm typecheck:intake`, `pnpm lint:readability`, and the new PG-tier and process-tier files run individually.
 - Risks and decisions: moving the redactor touches `capture-agent-raw-output`'s code. Keep the re-export and run its tests unchanged. Either fix #534 in the shared redactor or record the limit.
@@ -66,7 +67,8 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 1.2.5 The Fastify adapter: the seven methods exist; `child({}, { serializers })` ignores the serializers; a Fastify-style `log.error({ err, req }, 'msg')` writes `framework_error` with the message and the error's record, and no `req` headers; `child({ reqId })` keeps only a UUID.
   - [ ] 1.2.6 `always` lifecycle events are written at `INTAKE_LOG_LEVEL=error`.
   - [ ] 1.2.7 `failureRun`: one `failed` per run, one `recovered` after it, nothing on repeated success.
-- [ ] 1.3 GREEN: move the redactor and add its new forms; implement `log.ts` (with the secret registry), `catalogue.ts` (events and `always` lifecycle events), `error-record.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes.
+  - [ ] 1.2.8 `IntakeError`: a guard test that fails on any `extends Error` in `intake-server/src`; `errorRecord` presents a foreign error as `UnexpectedError` naming the event, with the original as its cause, and an `IntakeError`'s `context` fields appear.
+- [ ] 1.3 GREEN: add `IntakeError` and switch all 32 error classes to extend it, keeping each constructor; move the redactor and add its new forms; implement `log.ts` (with the secret registry), `catalogue.ts` (events and `always` lifecycle events), `error-record.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes.
 - [ ] 1.4 Proof of fit:
   - [ ] 1.4.1 A process-tier test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging. Both records arrive.
   - [ ] 1.4.2 A PG-tier test: a real unique violation yields `type: "DatabaseError"` and `sqlstate: "23505"`, with no detail or constraint text.
@@ -121,7 +123,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 3.2.8 The web process at `INTAKE_LOG_LEVEL=error` writes `web_draining` on SIGTERM and exits 0.
   - [ ] 3.2.9 A launcher test: `INTAKE_LOG_LEVEL` from the selected env file reaches a launched service, and an unrelated variable does not.
 - [ ] 3.3 GREEN: wire the adapter, `genReqId`, the silent log controller (every method, including `serviceUnavailable`), the Rule 2 recorder (`src/events/request-recorder.ts`) from `onRequest`, the accepted-upgrade signal, the error-handler record and `listenTextResolver`. Forward `INTAKE_LOG_LEVEL` through the launcher allowlist only. Migrate `main.ts` and the sweep to `EventLog` and `failureRun`.
-- [ ] 3.4 Catch audit for this task's directories: record the search and every match's class in `notes.md`, then give each absorbed-work site its record and each cleanup site its comment.
+- [ ] 3.4 Catch audit for this task's directories: record the search and every match's class in `notes.md`, then give each absorbed-work site its record and each cleanup site its comment. Where a foreign error leaves one of these modules (capture, records and review repositories, the inventory transport, the live projection), wrap it in the module's `IntakeError` with `{ cause }` after any raw-code decision, and add a test that the logged record leads with it.
 - [ ] 3.5 Extend the operations process test: saved replacement token, target read failure and forced 500, then all web stderr is scanned for the raw and JSON-escaped token, API key and DB URL.
 - [ ] 3.6 Update `intake-server/ARCHITECTURE.md` ("Never echoed": request records exist and carry only the route pattern, status and duration) and any test that read the moved lines from stdout.
 - [ ] 3.7 Run the verification above and record results on the PR.
@@ -150,7 +152,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 
 - [ ] 4.1 Record the search over this task's directories and every match's class (absorbed work, propagated, deliberate refusal or cleanup) in `notes.md`.
 - [ ] 4.2 RED: add failing cause assertions for each absorbed-work site group (lot claim, examine trigger, media drain and render, execution worker exit).
-- [ ] 4.3 GREEN: move each entrypoint to a root `processLog` with its role, pass `EventLog` down, and convert absorbed-work sites to records with error records and retry loops to `failureRun`. Write a cleanup comment on each silent cleanup catch.
+- [ ] 4.3 GREEN: move each entrypoint to a root `processLog` with its role, pass `EventLog` down, and convert absorbed-work sites to records with error records and retry loops to `failureRun`. Wrap foreign errors where they leave these modules, after the `ENOENT` decisions in `media/` and `dev/pg-identity.ts`, whose tests must pass unchanged. Write a cleanup comment on each silent cleanup catch.
 - [ ] 4.4 Move ready markers and command results to `writeMarker` and `writeResult` with identical bytes, and confirm by running their consumers' tests.
 - [ ] 4.5 Update `tooling/deployment/README.md` where a named line moved stream, and run the verification above.
 
@@ -189,7 +191,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 5.2.3 Session-worker retry lines carry causes and recover once.
   - [ ] 5.2.4 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
   - [ ] 5.2.5 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500.
-- [ ] 5.3 GREEN: migrate the files above, keeping every event name. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
+- [ ] 5.3 GREEN: migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) and `55P03` (`session-runner.ts`) decisions, whose tests must pass unchanged. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
 - [ ] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
 - [ ] 5.5 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
 - [ ] 5.6 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.

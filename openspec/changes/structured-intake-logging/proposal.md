@@ -52,7 +52,7 @@ Assumption, not verified: DBOS SDK 5.4.0's own output, configured at `logLevel: 
 
 **In scope (one cohesive outcome, several PRs):**
 
-1. **A logging layer for every intake-server process.** One envelope (time, level, process role, event) and named levels with a configured minimum. A typed event API that accepts only declared fields, plus one error record shape: type, message, code, stack, Postgres and system-error fields, and the cause chain. One redactor at the single write point removes auth tokens and keys from every line.
+1. **A logging layer for every intake-server process.** One envelope (time, level, process role, event) and named levels with a configured minimum. A typed event API that accepts only declared fields, plus one error record shape: type, message, code, stack, Postgres and system-error fields, and the cause chain. One redactor at the single write point removes auth tokens and keys from every line. Logged errors lead with the server's own error type, with library and database errors kept as their causes.
 2. **Request records.** Random request IDs, one completion record per web API request (route pattern, status, duration) and one error record per unexpected failure, under the ID the client receives. The session tool server gets its own failure boundary, since it hijacks its replies. No headers, query strings or bodies.
 3. **Causes kept.** Every retry or degraded record carries its error record, and every catch that discards a real work failure either logs it or is marked as deliberate cleanup.
 4. **Migration.** Move every existing log write onto the layer. Readiness markers, the turn-claimed protocol line and command results keep their exact text and stream.
