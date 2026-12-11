@@ -77,4 +77,7 @@ export async function convertForRollback(
 ) {
   await restoreClaude(paths, await chosen(paths.tokens, resolution.claude))
   await restoreCodex(paths, await chosen(paths.signins, resolution.codex))
+  // After the legacy layout is whole: a re-upgrade then reads its absence as a removal there.
+  await paths.tokens.markRolledBack()
+  await paths.signins.markRolledBack()
 }

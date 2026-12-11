@@ -378,7 +378,9 @@ export class CodexAccount {
       const version = versionId ?? (await this.defaultVersion())
       const present = version !== undefined && (await exists(this.store.path(version)))
       // A sign-in change may have started or finished while the store was read.
-      const changedMeanwhile = generation !== this.generation || this.busy || this.pending
+      // A pending hold isn't a change: it never touches the version asked about.
+      const changedMeanwhile =
+        generation !== this.generation || this.busy || this.pending?.promote === true
       if (changedMeanwhile) {
         continue
       }
@@ -793,10 +795,28 @@ export class CodexAccount {
       if (connected) {
         return { state: 'connected' }
       }
-      await this.store.setDefault(null)
-      await this.retireReplaced(version)
+      await this.signOut(version)
     }
     return this.startLogin(true)
+  }
+
+  /**
+   * Signs the default out and removes it: the keeper retires it first, so a turn that holds it
+   * keeps its sign-in, and the command answers unavailable to be tried again.
+   */
+  private async signOut(versionId: string) {
+    if ((await this.keeper.retire(versionId)) === 'in_use') {
+      throw unavailable()
+    }
+    try {
+      await this.logOut(versionId)
+    } catch (error) {
+      await this.keeper.release(versionId)
+      throw error
+    }
+    await this.store.setDefault(null)
+    await this.store.remove(versionId, { inUseRowExists: true })
+    await this.keeper.release(versionId)
   }
 
   /** Today's `disconnect`: logs the default out, moves the default to none and deletes it. */
@@ -806,9 +826,7 @@ export class CodexAccount {
     if (version === undefined) {
       return { state: 'disconnected' }
     }
-    await this.logOut(version)
-    await this.store.setDefault(null)
-    await this.retireReplaced(version)
+    await this.signOut(version)
     return { state: 'disconnected' }
   }
 

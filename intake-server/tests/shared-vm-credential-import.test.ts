@@ -5,7 +5,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { importLegacyClaude, importLegacyCodex, moveFile } from '#/agents/shared-vm/credential-import.ts'
+import {
+  importLegacyClaude,
+  importLegacyCodex,
+  moveFile,
+} from '#/agents/shared-vm/credential-import.ts'
 import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
 
 const token = 'sk-ant-oat01-import-sentinel-token'
@@ -209,4 +213,38 @@ test('a file moved between two mounts is copied, then its original removed', asy
     throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
   }
   await assert.rejects(moveFile(from, join(g.root, 'other'), denied), /EACCES/)
+})
+
+test('after a rollback, a sign-out made on the older release survives the re-upgrade, for both', async (t) => {
+  const g = await guest(t)
+  saveLegacyToken(g.claudeStore, token)
+  await legacyCodexHome(g.codexState)
+  await importLegacyClaude(g.claudeStore, g.tokens)
+  await importLegacyCodex(g.codexState, g.threads, g.signins)
+  await convertForRollback({
+    claudeStore: g.claudeStore,
+    codexState: g.codexState,
+    threads: g.threads,
+    tokens: g.tokens,
+    signins: g.signins,
+  })
+  // The older release removes the token and signs Codex out.
+  saveLegacyToken(g.claudeStore, null)
+  await rm(join(g.codexState, 'account'), { recursive: true, force: true })
+  assert.equal(await importLegacyClaude(g.claudeStore, g.tokens), 'nothing')
+  assert.equal(await importLegacyCodex(g.codexState, g.threads, g.signins), 'nothing')
+  assert.equal((await g.tokens.list()).default, null)
+  assert.equal((await g.signins.list()).default, null)
+  // The handoff ends: a later start with nothing legacy changes nothing more.
+  assert.equal(await g.tokens.rolledBack(), false)
+  assert.equal(await g.signins.rolledBack(), false)
+})
+
+test('without a rollback, missing legacy material leaves the default alone', async (t) => {
+  const g = await guest(t)
+  saveLegacyToken(g.claudeStore, token)
+  await importLegacyClaude(g.claudeStore, g.tokens)
+  const chosen = (await g.tokens.list()).default
+  assert.equal(await importLegacyClaude(g.claudeStore, g.tokens), 'nothing')
+  assert.equal((await g.tokens.list()).default, chosen)
 })

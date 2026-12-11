@@ -3,6 +3,7 @@
 // store's epoch and generation. Only the provider's management process writes here, one change at
 // a time; the turn keeper reads `store.json` to resolve `default`.
 import { createHash, randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -10,6 +11,8 @@ import { join } from 'node:path'
 export const MAX_VERSIONS_PER_KIND = 32
 export const VERSION_ID_PATTERN = /^[0-9a-f]{32}$/
 const STORE_FILE = 'store.json'
+/** Left by the rollback conversion: the older release now owns this kind's credential. */
+const ROLLED_BACK_FILE = 'rolled-back'
 const SECRET_FILE = 'secret'
 const INCOMING_PREFIX = '.incoming-'
 
@@ -178,6 +181,27 @@ export class VersionStore {
   constructor(directory: string, options: VersionStoreOptions = {}) {
     this.directory = directory
     this.now = options.now ?? (() => new Date())
+  }
+
+  /** Marks the kind as handed to an older release by the rollback conversion. */
+  async markRolledBack() {
+    return this.serially(async () => {
+      await this.readState()
+      await replaceDurably(join(this.directory, ROLLED_BACK_FILE), this.now().toISOString())
+    })
+  }
+
+  /** Whether the rollback conversion handed this kind to an older release since the last import. */
+  async rolledBack() {
+    return this.serially(async () => existsSync(join(this.directory, ROLLED_BACK_FILE)))
+  }
+
+  /** Ends the handoff, once the import has reconciled the default with the legacy material. */
+  async clearRolledBack() {
+    return this.serially(async () => {
+      await rm(join(this.directory, ROLLED_BACK_FILE), { force: true })
+      await syncDirectory(this.directory)
+    })
   }
 
   /** The version's directory, which a turn mounts. */

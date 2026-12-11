@@ -3,7 +3,7 @@
 // it, and each step can be repeated: a version is found by its content's hash before one is made,
 // and the legacy secret is removed only after the default names its version.
 import { existsSync } from 'node:fs'
-import { copyFile, cp, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, cp, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { credentialStore, readClaudeToken } from './claude-credential.ts'
 import { contentHash, type VersionStore } from './credential-versions.ts'
@@ -26,17 +26,31 @@ async function adopt(store: VersionStore, hash: string, make: () => Promise<stri
   return versionId
 }
 
+/**
+ * After a rollback, the older release owned the credential: its absence now means it was removed
+ * there, so the default moves to none. The handoff ends only once the default says so.
+ */
+async function reconcileAbsence(store: VersionStore): Promise<ImportOutcome> {
+  if (!(await store.rolledBack())) {
+    return 'nothing'
+  }
+  if ((await store.list()).default !== null) {
+    await store.setDefault(null)
+  }
+  await store.clearRolledBack()
+  return 'nothing'
+}
+
 /** Imports the token in today's Claude store, then removes it from that store. */
 export async function importLegacyClaude(
   legacyDirectory: string,
   store: VersionStore,
 ): Promise<ImportOutcome> {
-  if (!existsSync(join(legacyDirectory, 'claude.sqlite'))) {
-    return 'nothing'
-  }
-  const token = readClaudeToken(legacyDirectory)
+  const token = existsSync(join(legacyDirectory, 'claude.sqlite'))
+    ? readClaudeToken(legacyDirectory)
+    : undefined
   if (!token) {
-    return 'nothing'
+    return reconcileAbsence(store)
   }
   const hash = contentHash(token)
   await adopt(store, hash, () =>
@@ -48,6 +62,7 @@ export async function importLegacyClaude(
   } finally {
     legacy.close()
   }
+  await store.clearRolledBack()
   return 'imported'
 }
 
@@ -55,19 +70,30 @@ type Rename = (from: string, to: string) => Promise<void>
 
 /**
  * Moves one file. The legacy home and the thread store are separate mounts in the management
- * container, where a rename between them fails with `EXDEV`; the file is then copied and the
- * original removed. A copy interrupted partway is redone on the next start, which overwrites it.
+ * container, where a rename between them fails with `EXDEV`. The file is then copied to a
+ * temporary name beside its target, synced, and renamed into place, so `to` only ever holds a
+ * whole copy; the original goes only after that. A crash in between leaves both, and the next start
+ * finds the target present and drops the original.
  */
 export async function moveFile(from: string, to: string, renameFile: Rename = rename) {
   try {
     await renameFile(from, to)
+    return
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') {
       throw error
     }
-    await copyFile(from, to)
-    await rm(from, { force: true })
   }
+  const incoming = `${to}.incoming-${process.pid}`
+  await copyFile(from, incoming)
+  const copy = await open(incoming, 'r+')
+  try {
+    await copy.sync()
+  } finally {
+    await copy.close()
+  }
+  await rename(incoming, to)
+  await rm(from, { force: true })
 }
 
 /**
@@ -122,7 +148,7 @@ export async function importLegacyCodex(
     () => false,
   )
   if (!signedIn) {
-    return 'nothing'
+    return reconcileAbsence(store)
   }
   await moveThreadsOut(home, threads)
   const hash = contentHash(await readFile(join(home, CODEX_AUTH_FILE)))
@@ -135,5 +161,6 @@ export async function importLegacyCodex(
     ),
   )
   await rm(home, { recursive: true, force: true })
+  await store.clearRolledBack()
   return 'imported'
 }

@@ -86,7 +86,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - Outcome:
   - The guest credential processes check a Claude token or a ChatGPT sign-in and keep it as a version (design decision 3). They answer `list` and an idempotent `delete`, and never delete a version on their own clock.
   - On first start, the image imports Claude's stored token and Codex's `account` home as versions and makes them the defaults.
-  - Each turn mounts the guest default, resolved and held by the turn keeper (task 13) until Docker reports the turn's containers gone. The guest reports the version it mounted at turn start. Task 14 lets a lane name a version.
+  - Each turn mounts the guest default, resolved and held by the turn keeper (task 13) until Docker reports the turn's containers gone. The keeper journals the version it mounted; task 14's lane greeting reports it at turn start, and lets a lane name a version.
   - The command, catalogue and status protocols move to version 2, and a worker admits no version 1 connection for them (design decision 10). Status and catalogue requests name a version.
   - Today's `save`, `remove`, `start`, `cancel`, `disconnect` and status promotion keep working, creating versions and moving the default, until task 9 removes them with their last caller. The new dialogs use the hold flow instead: `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
   - A Claude subscription token is checked against Anthropic's models endpoint through the Anthropic-only egress socket, falling back to a shape-only hold only on the OAuth refusal.
@@ -552,6 +552,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [ ] 14.2.3 The turn command names the route, version and `run_id`, is recorded before it is sent, and is refused by a guest that mounted another version; a probe after a rotation resends it byte for byte. An interrupted attempt settles through the exact-journal probe: with a terminal record, as recorded; with none but the keeper's removal record for its `run_id`, as interrupted with its slot released, never as succeeded or replayed, for plain and tool launches, including a guest that never read the command.
   - [ ] 14.2.4 The fresh-boot sweep of exited turn containers (`reclaimSuperseded` with `leftoverTurns` in `tooling/dev/vm-setup.cjs`) removes them through the keeper, keeping its fresh-boot, exited-only and by-ID checks. Deferred from PR-A0 review round 3; known issue #568.
   - [ ] 14.2.5 Every managed start, including `pnpm dev`'s no-refresh path, coordinates with the guest install lock before it starts relays or opens admission, and an installer abandoned by a force-quit host can't change the keeper after another refresh takes over. Test with two checkouts, a paused guest installer and a force-quit host. Deferred from PR-A0 review round 7; known issue #569; see design "Refreshes across two checkouts".
+  - [ ] 14.2.6 The guest's greeting reports the version its turn mounted (moved from task 2 by PR-A review round 1; the keeper already journals it).
 - [ ] 14.3 GREEN: implement selectors, greetings, the command's credential field and probe lanes.
 
 ## 12. Sync specs and archive

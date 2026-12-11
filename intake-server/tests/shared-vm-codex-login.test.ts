@@ -245,3 +245,41 @@ test('a status read for another version stops the running check, whose result is
   const answer = await account.readStatus(false, undefined, second)
   assert.ok(answer.state === 'signed_out', JSON.stringify(answer))
 })
+
+test("disconnecting while a turn holds the sign-in is refused, and the turn's sign-in is untouched", async (t) => {
+  const store = await signins(t)
+  const held = await store.create(
+    async (home) => writeFile(join(home, 'auth.json'), '{"held":1}'),
+    {
+      checked: 'provider',
+      modelCount: null,
+      contentHash: 'held',
+    },
+  )
+  await store.setDefault(held)
+  const codex = fakeCodex()
+  const account = new CodexAccount(store, codex.factory, { keeper: keeper(new Set([held])).client })
+  await assert.rejects(account.action('disconnect'))
+  assert.equal(await readFile(join(store.path(held), 'auth.json'), 'utf8'), '{"held":1}')
+  assert.ok(!codex.calls.some((call) => call.method === 'account/logout'))
+  assert.equal((await store.list()).default, held)
+})
+
+test('a pending hold leaves the default readable at once', async (t) => {
+  const store = await signins(t)
+  const chosen = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
+    checked: 'provider',
+    modelCount: null,
+    contentHash: 'chosen',
+  })
+  await store.setDefault(chosen)
+  const codex = fakeCodex()
+  const account = new CodexAccount(store, codex.factory)
+  await account.action('start_sign_in_hold')
+  const answer = await Promise.race([
+    account.readStatus(),
+    new Promise((resolve) => setTimeout(() => resolve('spun'), 2000)),
+  ])
+  assert.notEqual(answer, 'spun')
+  await account.action('cancel_sign_in_hold', id)
+})

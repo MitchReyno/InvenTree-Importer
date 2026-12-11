@@ -907,3 +907,32 @@ Decisions settled while building, beyond the design's text:
 - **Management containers have no network.** Both run with `--network=none`, so token checks and sign-ins reach their provider only through the egress socket, which `fetch` finds through `NODE_USE_ENV_PROXY`. Each mounts its versions directories by name and the keeper's retire socket's directory. That directory is the only mount outside the guest directory that the setup's service checks accept, and only for the two management containers.
 - **Rollback.** `bridge/credential-rollback.sh` closes and drains the keeper, then runs `dist/guest/rollback-main.mjs` as a one-off container. It rebuilds `claude-store` and `codex-state/account` (threads included) from the guest defaults. Until PR-C writes in-use rows, the defaults are what turns use.
 - **The fake app-server keeps threads under `CODEX_HOME/sessions`**, as Codex 0.166.0 does, so task 2.2.11 is shown on the real layout. A symbolic link stands in for the keeper's bind mount.
+
+## 2026-12-11T22:30+11:00 — PR-A review round 1 (GPT-6.2 Sol, 6f66beda) and the first real-VM run
+
+**Real VM.** The first deploy to `bench-agent-m1-local` found two of round 1's blocking findings independently:
+
+- the Codex import's thread move failed with `EXDEV`, crash-looping the management container without losing data;
+- `replace-containers.sh` refused the new management containers.
+
+A root-only backup of the VM's `claude-store` and `codex-state` was taken first, under `/var/lib/bench-pra-backup-20261211`. After the fixes:
+
+- **Import.** Mitch's real token and sign-in imported as default versions. The old account home was removed, and 95 rollout files and every state database moved into the thread store.
+- **Turns.** A plain Claude turn mounted only its token version, read-only. A tool Codex turn mounted its sign-in at the fixed home, with the thread store over its three thread paths.
+- **Smokes.** The default smoke (sealed Claude and Codex sessions, the synthetic worker) and the controlled smoke (tool-worker cancellation) passed, with runners built from this branch.
+
+| # | Finding | Fix or decision |
+| --- | --- | --- |
+| 1 | The Codex import renamed across two bind mounts (`EXDEV`). | `moveFile` falls back to a copy at a temporary name beside the target, synced, then renamed into place, so the target only ever holds a whole copy. The original is removed after. A rerun finds the target and drops the original. Test with an injected `EXDEV` rename. |
+| 2 | `replace-containers.sh` refused the management containers' retire mount, which `vm-provision.cjs` accepts. | The script accepts the retire socket's directory for the two management containers only, the same rule as setup. Tests run the script against a fake `limactl`. A search for `vm_guest_service_conflict` and `{{.Source}}` found no third ownership check. |
+| 3 | Codex `disconnect`, and today's `start` replacing a signed-out default, logged a version out before asking the keeper. | `signOut` retires first. A version a turn holds answers `unavailable`, its `auth.json` untouched, then it is logged out, the default moved and the version removed. Test: disconnect during a held run is refused and the home is intact. |
+| 4 | After a rollback, a sign-out made on the older release was undone by the re-upgrade. | The rollback conversion marks each versions store `rolled-back` after rebuilding the legacy layout. With the marker, missing legacy material moves the default to none. The marker is cleared only after the import or that change. Tests for both providers, and that without a rollback a missing store changes nothing. |
+| 5 | A management restart during rollback could re-import the credentials just restored. | `credential-rollback.sh` removes both management containers through `replace-containers.sh` before converting. That also means an older checkout's scripts, which would refuse the retire mount, recreate them instead. |
+| 6 (Medium) | A pending hold made a status read spin. The loop treated any pending login as a change, without the hold ever ending. | Only a pending today's-flow login counts as a change. Test: a status read with a hold pending answers at once; it spins with the old condition. |
+| 7 (Low) | The mounted version isn't reported at turn start. | Moved to task 14 (14.2.6): the lane greeting reports it. The keeper already journals it. |
+
+**Impact check before round 2:**
+
+- `moveFile` is used by `mergeMove` and the SQLite moves. Leftover `.incoming-<pid>` files carry no `.jsonl` or `.sqlite` suffix, so Codex ignores them.
+- The `rolled-back` marker is written only by `convertForRollback`, and read and cleared only by the two imports.
+- `signOut` replaced the two logout-first paths. `retireReplaced` (after a promotion) and `deleteVersion` already retired first.
