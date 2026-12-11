@@ -322,6 +322,25 @@ function resolveSecretsDir(settings) {
   return settings.INTAKE_SECRETS_DIR
 }
 
+/**
+ * Whether the API admits catalogue creation for a local run: only with `owned_test`, and only
+ * against the mock inventory, which the server checks again at startup.
+ */
+function resolveCatalogueCreation(settings, targetSettings) {
+  if (!present(settings, 'INTAKE_TEST_CATALOGUE_CREATION')) {
+    return false
+  }
+  if (
+    settings.INTAKE_TEST_CATALOGUE_CREATION !== 'owned_test' ||
+    targetSettings.INTAKE_TARGET_PROFILE !== 'fake'
+  ) {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_TEST_CATALOGUE_CREATION', hint: 'use owned_test with the mock inventory' },
+    ])
+  }
+  return true
+}
+
 function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   refuseRetiredSettings(settings)
   const evidenceDelivery = resolveEvidenceDelivery(settings)
@@ -333,6 +352,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   }
   const { targetSettings, ignored } = resolveInventory(settings)
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
+  const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
   // Checked whether or not the VM is managed, like the other switches.
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
@@ -356,6 +376,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     vm,
     defaulted,
     secretsDir,
+    catalogueCreation,
   }
 }
 
