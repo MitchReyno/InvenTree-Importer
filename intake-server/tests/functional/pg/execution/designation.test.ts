@@ -29,6 +29,7 @@ import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/desi
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { designate, DesignationRefusal, type DesignationInput } from '#/operations/designate.ts'
 import { designationRefusalLine } from '#/operations/designate-input.ts'
+import { applyTarget } from '#/operations/apply-target.ts'
 import { grantManual } from '#/review/grants.ts'
 import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.ts'
 import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
@@ -943,5 +944,57 @@ test('an earlier effects plan is refused for a designated deployment before anyt
     assert.equal(runs.rows[0].count, 0)
   } finally {
     await fixture.close()
+  }
+})
+
+test('where approvals write follows the deployment: designated local or external, owned, or none', async () => {
+  const local = await designationFixture()
+  const external = await designationFixture()
+  const owned = await designationFixture('owned-disposable')
+  try {
+    const server = identityServer()
+    const localResult = await designate(local.db.pool, local.input(), server.send)
+    const externalResult = await designate(
+      external.db.pool,
+      external.input({ origin: EXTERNAL, confirmOrigin: EXTERNAL, label: 'Workshop InvenTree' }),
+      server.send,
+    )
+    assert.equal(localResult.outcome, 'designated')
+    assert.equal(externalResult.outcome, 'designated')
+    assert.deepEqual(
+      await applyTarget(local.db.pool, localResult.deploymentId, local.identity.target),
+      { writes: 'local_inventree', label: 'Bench stock', writer: 'intake-writer' },
+    )
+    assert.deepEqual(
+      await applyTarget(external.db.pool, externalResult.deploymentId, external.identity.target),
+      { writes: 'designated_server', label: 'Workshop InvenTree', writer: 'intake-writer' },
+    )
+    const none = { writes: 'none', label: null, writer: null }
+    // No deployment, an unknown one, or another target's.
+    assert.deepEqual(await applyTarget(local.db.pool, undefined, local.identity.target), none)
+    assert.deepEqual(await applyTarget(local.db.pool, randomUUID(), local.identity.target), none)
+    assert.deepEqual(await applyTarget(local.db.pool, localResult.deploymentId, randomUUID()), none)
+
+    const deploymentId = randomUUID()
+    // As `tests/support/manual.ts` provisions an owned fake's deployment.
+    await owned.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
+      deploymentId,
+      randomUUID(),
+      owned.identity.target,
+      owned.identity.context,
+      'http://127.0.0.1:4999',
+      'manual-owned-fake-1',
+      'bench-effects/4',
+      'owned-fake-effects/4',
+    ])
+    assert.deepEqual(await applyTarget(owned.db.pool, deploymentId, owned.identity.target), {
+      writes: 'owned_test',
+      label: null,
+      writer: null,
+    })
+  } finally {
+    await local.close()
+    await external.close()
+    await owned.close()
   }
 })

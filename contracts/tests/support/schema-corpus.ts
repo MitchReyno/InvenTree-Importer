@@ -199,7 +199,12 @@ export function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Js
       if (node.items !== false) {
         const count = Math.max(slots.length ? 0 : 1, Number(node.minItems ?? 1) - slots.length)
         for (let index = 0; index < count; index += 1) {
-          items.push(sample(node.items, choose, depth + 1, `${at}/items`))
+          // Unique items need different values, so each later item takes the next branch.
+          const pick: Choose =
+            node.uniqueItems && index
+              ? (union, branches) => (choose(union, branches) + index) % branches
+              : choose
+          items.push(sample(node.items, pick, depth + 1, `${at}/items`))
         }
       }
       // An element for `contains` too, so its branches are validated: merged into the last tuple

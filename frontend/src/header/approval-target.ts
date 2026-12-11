@@ -1,0 +1,64 @@
+import { skipToken, useQuery } from '@tanstack/react-query'
+import type { ApplyTargetDto, ConnectionStatusDto } from '@invimport/contracts'
+import { serverQueryKey } from '#/queries/scope'
+import { useServerScope } from '#/context'
+
+/** Where approvals write, as the server's connection status says. Never holds a token. */
+export interface ApprovalTarget {
+  writes: ApplyTargetDto
+  /** The designated target's label. */
+  label: string | null
+  /** The InvenTree user a designated target is written as. */
+  writer: string | null
+}
+
+/** Undefined until a server that reports it has answered. */
+export function approvalTarget(
+  target: Partial<ConnectionStatusDto['target']> | undefined,
+): ApprovalTarget | undefined {
+  if (!target?.writes) {
+    return undefined
+  }
+  return {
+    writes: target.writes,
+    label: target.write_label ?? null,
+    writer: target.writer_username ?? null,
+  }
+}
+
+/** Approvals reach InvenTree through a designation: the local stack or an external server. */
+export function designated(target: ApprovalTarget | undefined) {
+  return target?.writes === 'local_inventree' || target?.writes === 'designated_server'
+}
+
+/** The one sentence the server menu and Settings › InvenTree use for where approvals write. */
+export function approvalSentence(target: ApprovalTarget | undefined): string | undefined {
+  if (!target) {
+    return undefined
+  }
+  switch (target.writes) {
+    case 'owned_test':
+      return 'Approvals write only to this test InvenTree, never to a real one.'
+    case 'local_inventree':
+      return 'Approvals add records to the local development InvenTree.'
+    case 'designated_server':
+      return `Approvals add records to ${target.label ?? 'the designated InvenTree'}.`
+    case 'none':
+      return 'Approvals can’t write anywhere: this InvenTree is read-only.'
+  }
+}
+
+/** What the approval action says it adds to: a designated target by its label. */
+export function approvalDestination(target: ApprovalTarget | undefined) {
+  return designated(target) && target?.label ? target.label : 'InvenTree'
+}
+
+/** Where approvals write, from the header's connection read; this never reads it again. */
+export function useApprovalTarget() {
+  const scope = useServerScope()
+  const connection = useQuery<ConnectionStatusDto>({
+    queryKey: serverQueryKey(scope, 'header-connection'),
+    queryFn: skipToken,
+  })
+  return approvalTarget(connection.data?.target)
+}

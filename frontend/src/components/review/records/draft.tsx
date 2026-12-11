@@ -11,17 +11,20 @@ export type Save = (change: CaptureEditDto['change']) => Promise<boolean>
 
 /**
  * A local draft that reports itself dirty until it matches the saved value again. While clean it
- * follows the saved value, so a save elsewhere neither discards it nor leaves it stale.
+ * follows the saved value, so a save elsewhere neither discards it nor leaves it stale. `base` is
+ * the saved value the draft was started from, which an edit sends so a newer save is refused
+ * rather than overwritten; `rebase` keeps the draft over the value saved now.
  */
 export function useDraft<T>(saved: T, report: (dirty: boolean) => void) {
   // Null while the draft follows `saved`; a dirty draft is never replaced by a newer save.
-  const [draft, setDraft] = useState<{ value: T } | null>(null)
+  const [draft, setDraft] = useState<{ value: T; base: T } | null>(null)
   const savedText = JSON.stringify(saved)
   // Once the saved value catches up with the draft, the draft follows `saved` again.
   if (draft && JSON.stringify(draft.value) === savedText) {
     setDraft(null)
   }
   const value = draft ? draft.value : saved
+  const base = draft ? draft.base : saved
   const dirty = draft !== null && JSON.stringify(draft.value) !== savedText
   // A saved value that catches up with the draft makes it clean with no event here.
   useEffect(() => {
@@ -31,7 +34,7 @@ export function useDraft<T>(saved: T, report: (dirty: boolean) => void) {
 
   function setValue(next: T) {
     const differs = JSON.stringify(next) !== savedText
-    setDraft(differs ? { value: next } : null)
+    setDraft(differs ? { value: next, base: draft ? draft.base : saved } : null)
     report(differs)
   }
 
@@ -40,7 +43,14 @@ export function useDraft<T>(saved: T, report: (dirty: boolean) => void) {
     report(false)
   }
 
-  return [value, setValue, dirty, reset] as const
+  /** Keeps the draft, or `next` in its place, over the value saved now. */
+  function rebase(next?: T) {
+    if (draft) {
+      setDraft({ value: next ?? draft.value, base: saved })
+    }
+  }
+
+  return [value, setValue, dirty, reset, base, rebase] as const
 }
 
 /**

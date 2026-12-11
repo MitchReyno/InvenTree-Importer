@@ -184,7 +184,7 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
 
 - Change: `write-to-real-inventree`
-- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) is in progress.
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) merged in #649. PR-F (writable local profile, local media proxy and approval target labels) is in progress.
 - Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
 - Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation, which switches on the `/3` effects deployment) before PR-E, and BI-022's archive (its PR-Z) before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
 - OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
@@ -194,7 +194,7 @@ Bench Intake can apply an approved plan only to its own fake inventory: the tran
 The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records, each value confirmed in Review first: stock batch, tags, packaging, condition, notes and price; category, parameter template and manufacturer creation (in InvenTree only); datasheets on the Part and ManufacturerPart, with page extracts and fetched copies; provenance attachments; the import archive; and parameter changes on existing Parts, under a new `bench-effects-plan/5`. Purchase orders stay with BI-005, descriptions with BI-015, and automatic IPN numbering is deferred.
 
 - Change: `import-parity-with-cli`
-- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings for the new write kinds) merged in #611. PR-B (stock details in Capture and Review) is in review.
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings for the new write kinds) merged in #611. PR-B (stock details in Capture and Review) merged in #624. PR-C (catalogue drafts in Capture and Review) is in progress.
 - Size: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
 - Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) (`write-to-real-inventree`) PR-D (`/4` and manifest gating) before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E (cutover), PR-F (local media proxy) and PR-G (local qualification) before this change's PR-H; BI-042 PR-C adds the local media proxy to BI-042's plan. This change's Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
 - OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
@@ -510,6 +510,16 @@ The evidence viewer and the question picture dialog zoom only by their buttons a
 - Size: M — a shared zoom helper and hook with wheel, pinch and drag handling, wired into two previews, with a seeded sequence test.
 - Prerequisites: None.
 - OpenSpec: [zoom-previews-by-wheel-and-drag](../openspec/changes/archive/2026-12-11-zoom-previews-by-wheel-and-drag/)
+
+#### BI-057 — Zoom previews with a pan-and-zoom library
+
+The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drags stop dead, the page and the preview fight over the wheel, and there is no double-click or touch. Switch the evidence viewer and the question picture dialog to `react-zoom-pan-pinch`, so they get eased buttons and double-click, drag momentum and touch, with thin adapters of our own where the app needs exact behaviour. A plain scroll moves around a zoomed picture and hands over to the page at its edge, while a pinch or ctrl+scroll zooms. The stepped sharper-image requests, the button levels and the settled announcement are kept.
+
+- Change: `zoom-previews-with-pan-zoom-library`
+- Status: Planned
+- Size: M — a library wrapper and wheel guard wired into two previews, replacing the custom gesture hook, with a proof of fit first.
+- Prerequisites: BI-047 (Done, satisfied).
+- OpenSpec: [zoom-previews-with-pan-zoom-library](../openspec/changes/zoom-previews-with-pan-zoom-library/)
 
 ## Maintenance
 
