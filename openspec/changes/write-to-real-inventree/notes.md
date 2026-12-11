@@ -65,6 +65,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
 - A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
+- A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"; task 8 decides whether an operator release is needed).
 - #632 (merged code): a `/3` Part attachment left unknown whose Part was deleted offers only a verification that can't succeed, and the run stays `recovery_required`. `/3` and `/4` datasheet fills, Part images and parameter fills (stage effects) do the same. Marked `TODO(#632)` in `part-attachment-apply.ts` and `stage-effects-apply.ts`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
@@ -387,4 +388,10 @@ The first two fail on `973cb0ee`'s executor files. The third guards the new chec
 - The cutover reads `dependencyUnconfirmed`. A never-sent link on a changed lot now counts as a pending write, which it is.
 
 Checks: PG 219/219 across the twelve files (fourth-effects reran 39/39 after its old-rule test was updated); fast suite 1380/1380; frontend 3046/3046; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
+
+### Round 6 (PR-D, reviewed head `2640a9d8`), 2026-12-11T13:05+11:00
+
+Clean, apart from one doc point. D4 said a stock attachment on a lot found `missing_or_changed` "waits for the operator's look", but nothing releases it: a lot that was used keeps verifying as changed, so the photo is never sent and the line settles `settled_incomplete`. D4, the state table's dependency row, ARCHITECTURE and a new spec scenario ("Stock line found changed before its photo") now say so plainly. It is recorded as a deferred limit in Risks ("A stock photo held by a changed lot") and in the open items, owned by task 8, whose scope now decides whether an operator release is needed. Doc-only. Searched for "operator's look", "waits for the operator", "stricter rule" and "neither inspected"; every match is updated.
+
+Checks: remark on the changed Markdown, `openspec validate --strict` and `pnpm test:known-issues`.
 

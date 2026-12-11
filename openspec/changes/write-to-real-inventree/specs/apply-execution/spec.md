@@ -279,6 +279,12 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 - **WHEN** recovery is offered
 - **THEN** no upload is offered again, and the Added view names the stock item to inspect in InvenTree.
 
+#### Scenario: Stock line found changed before its photo
+
+- **GIVEN** a stock attachment not yet sent, whose stock line a verification finds `missing_or_changed` because someone used the lot
+- **WHEN** the operator verifies the line again and the lot is still changed
+- **THEN** the photo is never sent, no resume is offered for it, and the run settles `settled_incomplete`.
+
 ### Requirement: An attachment on a deleted record settles
 
 Under `bench-effects-plan/4`, when a verification of a stock or Part attachment left unknown doesn't find it, apply SHALL read the record it belongs to. A 404 SHALL settle the attachment as `attachment_parent_missing`, sending nothing. Any other answer SHALL leave it unknown with its verification still offered.

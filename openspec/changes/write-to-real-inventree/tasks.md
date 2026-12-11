@@ -261,6 +261,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - Confirm that the run covers attachment confirmation (the downloaded bytes against the approved digest) through task 7's media proxy.
   - Attach the evidence (outcome views, InvenTree record screenshots, trimmed journal) to the PR.
   - Update `ARCHITECTURE.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md` so they state that designated writes exist and what was qualified.
+  - Decide whether a stock photo held by a lot found changed needs an operator release (design "Risks and open decisions", "A stock photo held by a changed lot"). Today nothing sends it once the lot verifies as changed.
   - Before any external designated write, revisit the priority of #632 (an unknown Part attachment or stage effect can't settle once its Part is deleted). It now applies to `/4` against real servers, where someone else may delete a Part.
 - Prerequisites: tasks 6, 7.
 - Acceptance: the design's "Local qualification" row.
