@@ -54,7 +54,7 @@ function textOf(fetched: Record<string, unknown>) {
 const MAX_CITED = 99
 const CITATION_BUDGET_BYTES = 24 * 1024
 
-export function withinLimits<
+function withinLimits<
   T extends { id: string; marking: string; revision: string; evidenceId: string },
 >(readings: T[], noteOf: ReadonlyMap<string, { id: string }>) {
   const noteBytes = Buffer.byteLength(

@@ -2960,3 +2960,25 @@ I checked the rest of the code this PR adds for fixtures beyond the contracts:
 `withinLimits` reads nothing else.
 
 **Checks.** The three tests pass. `m7`, `m7b` and `m10` each fail exactly their test. tsc and eslint are clean.
+
+### PR-F review round 10 (GPT-6.2 Sol, on `9e3c020ac`)
+
+1. **Blocking: readings with different marking keys can never share a lot**, because `formLots` groups by normalised marking.
+2. **Blocking: an empty note map never reaches `withinLimits`**, because `publishIdentities` returns first when no note is sealed.
+
+**Design change: departure from 6.3's push-down.** This was the fourth round in a row to find a fixture-fidelity case in the hand-built citation unit test. Each value was valid, but their relationships at the call site were not. The design now removes the class instead of patching it again:
+
+- the unit test and the `withinLimits` export are gone;
+- the rules the split found uncaught are checked on the real lead path, through the sequence world, which builds lots and sealed notes the way the lead does.
+
+The new wiring test, in `synthetic-lead-limits`, is "a lot of a hundred short readings from one note cites 99, paying for the note once". Its paired mutations:
+
+| Mutation | Tests failed |
+| --- | --- |
+| `m7` (the cap) | the new test |
+| `m10` (the note charged per reading) | the new test |
+| `m7b` (the budget) | the two existing wiring tests |
+
+So 6.3 stays ticked, as a rule check added at the lowest level whose inputs are reachable, not as a unit test. That is a departure from the plan's push-down wording.
+
+**Checks.** The limits file passes 10 of 10. tsc, Prettier, `lint:tests` and `lint:unused` are clean.

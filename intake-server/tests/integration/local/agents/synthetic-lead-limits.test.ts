@@ -82,6 +82,27 @@ test('a lot too large for one identity cites its readings within the envelope li
   })
 })
 
+test('a lot of a hundred short readings from one note cites 99, paying for the note once', async () => {
+  await withCwd(async (cwd) => {
+    const photos = notedPhotos(
+      Array.from({ length: 100 }, () => 'LED 0603 red'),
+      'a',
+    )
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [EMPTY_BATCH], [], {
+      notes: notesOf(photos),
+    })
+    const call = viewing(scripts, server, () => LOT_PAGE)
+
+    await syntheticLeadTurn(call, leadInput(photos), cwd, [])
+
+    assert.equal(citedIn(proposals[0]).length, 99)
+  })
+})
+
 test('a capped /6 lot waiting for Undo states nothing and fetches nothing on an unchanged turn', async () => {
   await withCwd(async (cwd) => {
     const photos = notedPhotos(
