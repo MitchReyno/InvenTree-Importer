@@ -1,5 +1,6 @@
-import { HISTORY_HEADER, validationIssues } from '@invimport/contracts'
+import { HISTORY_HEADER, validationIssues, type BootstrapDto } from '@invimport/contracts'
 import {
+  bootstrapProblem,
   bootstrapReply,
   clientOperation,
   clientRoutes,
@@ -332,10 +333,16 @@ export function fakeIntake(
       }
       // One server sends one history in its bootstrap body and header (`api/server.ts`).
       const named = (reply.body as { history_id?: string }).history_id
-      if (template === '/api/v1/bootstrap' && named !== (request.history ?? undefined)) {
-        refuse(
-          `Bootstrap history_id ${named ?? 'absent'}, not the server's ${request.history ?? 'none'}`,
-        )
+      if (template === '/api/v1/bootstrap') {
+        if (named !== (request.history ?? undefined)) {
+          refuse(
+            `Bootstrap history_id ${named ?? 'absent'}, not the server's ${request.history ?? 'none'}`,
+          )
+        }
+        const impossible = bootstrapProblem(reply.body as BootstrapDto)
+        if (impossible) {
+          refuse(`Bootstrap ${impossible}`)
+        }
       }
     }
 

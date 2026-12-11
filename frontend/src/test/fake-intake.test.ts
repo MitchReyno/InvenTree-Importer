@@ -268,6 +268,30 @@ test('a bootstrap naming another history than its server fails the check, online
   expect(() => offline.check()).toThrow(/not the server's none/)
 })
 
+test('a bootstrap no server could send fails the check', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  // Configured credentials always come with a token (`createServer` in `api/server.ts`).
+  intake.on('GET /api/v1/bootstrap', (request) => ({
+    ...bootstrapReply({ history_id: request.history ?? undefined }),
+    csrf_token: null,
+  }))
+  await intakeClient(origin, intake.fetch)
+    .bootstrap()
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(/csrf_token null with status configured/)
+
+  const offline = fakeIntake({ phase: 'no_database', check: 'manual' })
+  // Media needs the database (`configuredMediaStore` in `main.ts`).
+  offline.on('GET /api/v1/bootstrap', () => ({
+    ...bootstrapReply({}, { database: false }),
+    media_enabled: true,
+  }))
+  await intakeClient(origin, offline.fetch)
+    .bootstrap()
+    .catch(() => undefined)
+  expect(() => offline.check()).toThrow(/media_enabled with no database/)
+})
+
 test('a request keeps the route it reached when the route is replaced in flight', async () => {
   const intake = fakeIntake()
   intake.on('GET /api/v1/health', () => healthReply())

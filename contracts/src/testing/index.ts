@@ -3,9 +3,11 @@ export { TEST_IDS, testId } from './ids.ts'
 export { checked, checkedPart, type ContractName } from './checked.ts'
 export {
   captureLot,
+  captureNote,
   captureSnapshot,
   nextCapture,
   type CaptureLotDto,
+  type CaptureNoteDto,
   type CaptureStep,
 } from './capture.ts'
 export {
@@ -16,7 +18,7 @@ export {
 } from './processing.ts'
 export { batchRecords } from './records.ts'
 export { liveChanged, liveReady, type StreamRead } from './live.ts'
-export { bootstrapReply, errorReply, healthReply } from './server.ts'
+export { bootstrapProblem, bootstrapReply, errorReply, healthReply } from './server.ts'
 export { continued, sessionAttempt } from './session.ts'
 export { clientOperation, clientRoutes } from './operations.ts'
 export {

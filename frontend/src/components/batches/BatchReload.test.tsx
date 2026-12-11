@@ -56,10 +56,15 @@ const saved = captureSnapshot({
 const answered = nextCapture(
   nextCapture(saved, { events: 2, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
     ...read,
+    updated_at: '2026-11-02T00:01:00.000Z',
     lots: read.lots.map((lot) => ({ ...lot, quantity: { mode: 'set', value: '37' } })),
   })),
   { events: 1, batch: 1 },
-  (read) => ({ ...read, title: 'Packet questions, answered' }),
+  (read) => ({
+    ...read,
+    updated_at: '2026-11-02T00:02:00.000Z',
+    title: 'Packet questions, answered',
+  }),
 )
 
 function question(id: string, prompt: string) {

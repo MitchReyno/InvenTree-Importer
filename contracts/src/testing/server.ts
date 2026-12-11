@@ -4,6 +4,21 @@ import { checked } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 
 /** The bootstrap reply of a configured server; `history_id` is left out without a database. */
+/**
+ * Why no server could send `reply`, or `undefined`: the token is sent exactly when credentials are
+ * configured (`createServer` in `intake-server/src/api/server.ts`), and media needs the database
+ * that also gives the history (`configuredMediaStore` in `main.ts`).
+ */
+export function bootstrapProblem(reply: BootstrapDto): string | undefined {
+  if ((reply.csrf_token === null) !== (reply.status === 'setup_required')) {
+    return `csrf_token ${reply.csrf_token === null ? 'null' : 'set'} with status ${reply.status}`
+  }
+  if (reply.media_enabled && reply.history_id === undefined) {
+    return 'media_enabled with no database'
+  }
+  return undefined
+}
+
 export function bootstrapReply(
   overrides: Partial<BootstrapDto> = {},
   { database = true }: { database?: boolean } = {},
@@ -22,6 +37,10 @@ export function bootstrapReply(
     // `bootstrap` in `intake-server/src/config.ts` sends it only when the server has a history.
     ...(database ? { history_id: TEST_IDS.history } : {}),
     ...overrides,
+  }
+  const problem = bootstrapProblem(reply)
+  if (problem) {
+    throw new Error(`Bootstrap refuses the built value: ${problem}`)
   }
   return checked('Bootstrap', reply)
 }

@@ -5,6 +5,7 @@ import {
   batchRecords,
   bootstrapReply,
   captureLot,
+  captureNote,
   captureSnapshot,
   continuationFor,
   continued,
@@ -23,16 +24,17 @@ import {
 const lotA = TEST_IDS.lot
 const lotB = '20000000-0000-4000-8000-00000000000b'
 
-/** One agent write added both lots: one revision, one event. */
+/** Two operator `add_lot` edits on a new batch: one event and one batch revision each. */
 function twoLots() {
-  return captureSnapshot({
-    revision: '2',
-    cursor: { stream_id: TEST_IDS.stream, sequence: '2' },
-    lots: [
-      captureLot({ id: lotA, label: 'Packet A' }),
-      captureLot({ id: lotB, label: 'Packet B' }),
-    ],
-  })
+  return [lotA, lotB].reduce(
+    (read, id, index) =>
+      nextCapture(read, { events: 1, batch: 1 }, (stepped) => ({
+        ...stepped,
+        lots: [...stepped.lots, captureLot({ id, label: `Packet ${'AB'[index]}` })],
+        notes: [...stepped.notes, captureNote({ id: testId('e', index + 1), subject_id: id })],
+      })),
+    captureSnapshot(),
+  )
 }
 
 test('every builder returns a value its contract accepts', () => {
@@ -55,9 +57,48 @@ test('an override the contract refuses throws, naming the contract and the field
     /ProcessingSnapshot.*revision/,
   )
   assert.throws(() => bootstrapReply({ csrf_token: 'short' }), /Bootstrap.*csrf_token/)
+  assert.throws(
+    () => bootstrapReply({ status: 'setup_required' }),
+    /csrf_token set with status setup_required/,
+  )
+  assert.throws(
+    () => bootstrapReply({ media_enabled: true }, { database: false }),
+    /media_enabled with no database/,
+  )
   assert.throws(() => liveChanged(captureSnapshot(), []), /LiveFrame/)
   assert.throws(() => captureLot({ label: '' }), /CaptureLot.*label/)
   assert.throws(() => processingJob({ revision: '-1' }), /ProcessingJob.*revision/)
+})
+
+test('a Part edit raises the batch and the Part under one event, and the step owns that', () => {
+  const partId = testId('9', 1)
+  const withPart = nextCapture(twoLots(), { events: 1, batch: 1 }, (read) => ({
+    ...read,
+    parts: [{ id: partId, label: '1N4148 diode', revision: '1', choice: { mode: 'unset' } }],
+  }))
+  const after = nextCapture(withPart, { events: 1, batch: 1, parts: { [partId]: 1 } })
+  assert.equal(after.parts[0].revision, '2')
+  assert.throws(
+    () =>
+      nextCapture(withPart, { events: 1, batch: 1 }, (read) => ({
+        ...read,
+        parts: read.parts.map((each) => ({ ...each, revision: '2' })),
+      })),
+    /capture_step_owns_revisions/,
+  )
+  assert.throws(
+    () => nextCapture(withPart, { events: 1, parts: { [lotA]: 1 } }),
+    /capture_step_unknown_part/,
+  )
+})
+
+test('a snapshot refuses a note another actor wrote, as the repository writes the batch actor', () => {
+  const actor = testId('7', 1)
+  assert.equal(captureSnapshot({ actor_id: actor }).notes[0].actor_id, actor)
+  assert.throws(
+    () => captureSnapshot({ notes: [captureNote({ actor_id: actor })] }),
+    /notes .* actor_id/,
+  )
 })
 
 test('a snapshot refuses lots at the creation revision, as the server never publishes one', () => {

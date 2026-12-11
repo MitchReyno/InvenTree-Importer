@@ -9,6 +9,7 @@ export const TEST_IDS = {
   stream: '20000000-0000-4000-8000-000000000003',
   lot: '20000000-0000-4000-8000-00000000000a',
   /** The default lot's contribution key (`captureLot`). */
+  note: '20000000-0000-4000-8000-000000000011',
   contribution: 'dfffffff-ffff-4fff-8fff-fffffffffff5',
   job: '30000000-0000-4000-8000-000000000001',
   attempt: '30000000-0000-4000-8000-000000000002',

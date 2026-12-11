@@ -107,7 +107,10 @@ const refused = {
   cause: { code: 'agent_admission_unavailable' as const, provider: 'claude' as const },
 }
 
-/** The job's history metadata: attempts 1 and 2 failed before the current one. */
+/**
+ * The job's history metadata: attempts 1 and 2 failed before the current one. Start fresh
+ * supersedes only live attempts (`processing/supersede.ts`), so failed ones stay failed.
+ */
 function threeAttempts() {
   return history([], {
     attempts: [
@@ -115,7 +118,7 @@ function threeAttempts() {
       attemptHeader({
         id: H.attempt2,
         number: 2,
-        state: 'superseded',
+        state: 'failed',
         session_state: 'failed',
         ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
         failure: refused,
@@ -123,7 +126,7 @@ function threeAttempts() {
       attemptHeader({
         id: 'ac000000-0000-4000-8000-00000000000c',
         number: 1,
-        state: 'superseded',
+        state: 'failed',
         session_state: 'failed',
         ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
         failure: refused,
@@ -194,7 +197,7 @@ test('the overview’s rows and start time come from the batch’s session list,
       job_id: H.job,
       occupies_slot: false,
       number,
-      state: 'superseded' as const,
+      state: 'failed' as const,
       session_state: 'failed' as const,
       queued_at: '2026-11-24T01:00:00.000Z',
       ended_at: `2026-11-24T0${number}:28:00.000Z`,
@@ -706,7 +709,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
         attemptHeader({
           id: H.attempt,
           number: 3,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T03:30:00.000Z', source: 'transition' },
           failure: refused,
@@ -714,7 +717,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
         attemptHeader({
           id: H.attempt2,
           number: 2,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
           failure: refused,
@@ -722,7 +725,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
         attemptHeader({
           id: 'ac000000-0000-4000-8000-00000000000c',
           number: 1,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
           failure: refused,

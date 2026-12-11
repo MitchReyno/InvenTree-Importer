@@ -5,6 +5,23 @@ import { TEST_IDS } from './ids.ts'
 import { checkEvents, checkRaise, raised } from './steps.ts'
 
 export type CaptureLotDto = CaptureSnapshotDto['lots'][number]
+export type CaptureNoteDto = CaptureSnapshotDto['notes'][number]
+
+/**
+ * A note as the repository writes one. `create` and `add_lot` always write one, even with empty
+ * text (`note` in `capture/repository.ts`); the default is the batch's creation note.
+ */
+export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNoteDto {
+  return checkedPart('CaptureNote', CaptureSnapshot.properties.notes.items, {
+    id: TEST_IDS.note,
+    subject_id: null,
+    text: '',
+    actor_id: TEST_IDS.actor,
+    created_at: '2026-11-02T00:00:00.000Z',
+    producer: 'human',
+    ...overrides,
+  })
+}
 
 /**
  * A contribution key derived one-to-one from a lot ID, so distinct lots never share one: each hex
@@ -42,6 +59,12 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   if (value.revision === '1' && (value.lots.length > 0 || value.parts.length > 0)) {
     throw new Error('CaptureSnapshot refuses the built value: /revision holds subjects at creation')
   }
+  // The repository writes every note as the batch's actor (`note` in `capture/repository.ts`).
+  const stranger = value.notes.find((each) => each.actor_id !== value.actor_id)
+  if (stranger) {
+    throw new Error(`CaptureSnapshot refuses the built value: /notes ${stranger.id} actor_id`)
+  }
+
   const keys = value.lots.map((lot) => lot.contribution_key)
   const repeated = keys.find((key, index) => keys.indexOf(key) !== index)
   if (repeated) {
@@ -52,7 +75,11 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   return checked('CaptureSnapshot', value)
 }
 
-/** A Capture read the contract accepts; overrides replace whole top-level fields. */
+/**
+ * A Capture read the contract accepts; overrides replace whole top-level fields. By default it is
+ * the read `create` returns for an empty batch with no creation defaults: revision 1, the creation
+ * event, its note, and both defaults unset (`snapshot` in `capture/repository.ts`).
+ */
 export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): CaptureSnapshotDto {
   return checkedCapture({
     id: TEST_IDS.batch,
@@ -60,12 +87,12 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
     title: 'Test batch',
     revision: '1',
     archived: false,
-    updated_at: '2026-11-02T00:00:00Z',
+    updated_at: '2026-11-02T00:00:00.000Z',
     actor_id: TEST_IDS.actor,
     target_context_id: TEST_IDS.targetContext,
-    defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
     parts: [],
-    notes: [],
+    notes: [captureNote({ actor_id: overrides.actor_id ?? TEST_IDS.actor })],
     observations: [],
     lots: [],
     cursor: { stream_id: TEST_IDS.stream, sequence: '1' },
@@ -80,7 +107,8 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
  *   and the read's cursor is that head (`snapshot` in `capture/repository.ts`);
  * - a Capture edit raises the batch revision by one under one event, and several edits applied
  *   together still publish one event (`applyInOrder`, then one `publish`);
- * - `start_part` with `lot_ids` also raises each listed lot's revision under that event;
+ * - `start_part` with `lot_ids` also raises each listed lot's revision under that event, and a
+ *   `part` edit raises the Part's revision (the repository's `lot` and `part` cases);
  * - an observation commits an event and leaves every revision alone (the repository's `observe`).
  */
 export interface CaptureStep {
@@ -89,11 +117,13 @@ export interface CaptureStep {
   batch?: number
   /** How far each named lot's revision rises, by lot ID. */
   lots?: Readonly<Record<string, number>>
+  /** How far each named Part's revision rises, by Part subject ID. */
+  parts?: Readonly<Record<string, number>>
 }
 
 /**
  * The read after `step`, with `change` applied to everything but the revisions and cursor, which
- * the step owns. A lot `change` adds starts at revision 1.
+ * the step owns. A lot or Part `change` adds starts at revision 1.
  */
 export function nextCapture(
   before: CaptureSnapshotDto,
@@ -101,15 +131,32 @@ export function nextCapture(
   change: (read: CaptureSnapshotDto) => CaptureSnapshotDto = (read) => read,
 ): CaptureSnapshotDto {
   const lots = step.lots ?? {}
+  const parts = step.parts ?? {}
   checkRaise(step.batch)
   Object.values(lots).forEach(checkRaise)
-  checkEvents(step.events, step.batch !== undefined || Object.keys(lots).length > 0)
-  const known = new Set(before.lots.map((lot) => lot.id))
-  for (const id of Object.keys(lots)) {
-    if (!known.has(id)) {
-      throw new Error(`capture_step_unknown_lot: ${id}`)
+  Object.values(parts).forEach(checkRaise)
+  checkEvents(
+    step.events,
+    step.batch !== undefined || Object.keys(lots).length > 0 || Object.keys(parts).length > 0,
+  )
+
+  const unknown = (kind: string, raises: Record<string, number>, ids: string[]) => {
+    const missing = Object.keys(raises).find((id) => !ids.includes(id))
+    if (missing) {
+      throw new Error(`capture_step_unknown_${kind}: ${missing}`)
     }
   }
+
+  unknown(
+    'lot',
+    lots,
+    before.lots.map((lot) => lot.id),
+  )
+  unknown(
+    'part',
+    parts,
+    before.parts.map((part) => part.id),
+  )
 
   const stepped: CaptureSnapshotDto = {
     ...before,
@@ -118,14 +165,26 @@ export function nextCapture(
     lots: before.lots.map((lot) =>
       lots[lot.id] ? { ...lot, revision: raised(lot.revision, lots[lot.id]) } : lot,
     ),
+    parts: before.parts.map((part) =>
+      parts[part.id] ? { ...part, revision: raised(part.revision, parts[part.id]) } : part,
+    ),
   }
   const after = change(structuredClone(stepped))
-  const steppedLots = new Map(stepped.lots.map((lot) => [lot.id, lot.revision]))
+
+  const kept = (
+    was: { id: string; revision: string }[],
+    now: { id: string; revision: string }[],
+  ) => {
+    const revisions = new Map(was.map((each) => [each.id, each.revision]))
+    return now.every((each) => each.revision === (revisions.get(each.id) ?? '1'))
+  }
+
   const owned =
     after.revision === stepped.revision &&
     after.cursor.stream_id === stepped.cursor.stream_id &&
     after.cursor.sequence === stepped.cursor.sequence &&
-    after.lots.every((lot) => lot.revision === (steppedLots.get(lot.id) ?? '1'))
+    kept(stepped.lots, after.lots) &&
+    kept(stepped.parts, after.parts)
   if (!owned) {
     throw new Error('capture_step_owns_revisions: set revisions and the cursor through the step')
   }

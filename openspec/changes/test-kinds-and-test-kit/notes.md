@@ -1664,3 +1664,44 @@ Other hand-written fixture facts are known issues. Task 7 moves `App.feature`, `
 - **A route re-registered in flight.** The request keeps its route; a test covers it.
 - **Builder refusal at creation.** `nextCapture` from a revision-1 batch that adds a lot without raising the batch is refused; a test covers it. Every repository caller starts past revision 1 or adds no subjects.
 - **The `ProcessingSessionRows` cursor rise to 17.** No assertion reads the old 8; the poll now asserts exact values.
+
+### PR-E round 4 (2026-12-11, GPT-6.2 Sol, reviewed `68e4f920c`)
+
+Six blocking findings and one non-blocking; all are fixed here.
+
+**Design change for the builders.** Rule (b) findings kept landing on the builders' own defaults. Instead of patching each default, the PostgreSQL parity test now checks the builder against the server's real reads:
+- the default read against a new batch's read;
+- a Part edit, alongside the existing steps.
+
+Its first run found a gap the review had missed: `create` always writes a note, even an empty one.
+
+- **#1, the fake's bootstrap.** `bootstrapProblem` refuses two bootstraps no server sends:
+  - a token whose presence disagrees with the status (`createServer` in `api/server.ts`);
+  - media enabled with no database (`configuredMediaStore` in `main.ts`).
+  `bootstrapReply` and the fake both apply it.
+- **#2, the #523 poll.**
+  - Its baseline is now built in steps from a new batch bound to `fixtureScope`.
+  - It asserts revision 7 and that the lot is absent before the timer, then revision 8 and the lot after it.
+  - The lot's `add_lot` note is included.
+  - Control: returning the later payload from both reads now fails the test.
+- **#3, the #522 history.** Earlier attempts that failed stay `failed`, because Start fresh supersedes only live attempts (`processing/supersede.ts`). This applies to the history rows and to the session list's earlier attempts.
+- **#4, the builder defaults.**
+  - `captureSnapshot()` is now a new batch's read: unset defaults and the creation note (`captureNote`).
+  - The builder test's two lots come from two `add_lot` steps, each with its note.
+  - Control: putting back the old defaults failed the parity test.
+- **#5, Part revisions.** A step names Part raises, and `nextCapture` owns Part revisions as it owns lot revisions. A unit test and a parity case cover a Part edit.
+- **#6, the plan text.** Task 5's TDD text now describes the old fixtures as the defects, and its verification names the integration parity test, as does the design row.
+- **Low, BatchReload timestamps.** Each modelled edit has its own `updated_at`.
+
+### PR-E adversarial pass before round 5
+
+- **Note authorship.** The server writes every note as the batch's actor. The default note and the Records test's lot note kept the default actor while the batch's was overridden, so `checkedCapture` now refuses a note with another actor, and the default follows `actor_id`. A test covers it.
+- **The default `updated_at`.** It is now in milliseconds, as the server sends it. No test compares the old string; the full frontend run passes.
+- **A Part added in `change`.** It must start at revision 1, and raising an unknown Part is refused. Both are tested.
+- **A no-database default bootstrap** (configured, with a token, and no history or media): `bootstrapProblem` accepts it, which a real configured server with no database matches.
+
+### PR-E impact check before round 5
+
+- **`captureSnapshot` default notes and defaults.** Its callers are `fake-intake.test.ts`, `BatchReload` and `useBatchRecords`; each passes, and BatchReload's note follows its overridden actor.
+- **`bootstrapProblem`.** It is new; its callers are `bootstrapReply` and `fake-intake.ts`.
+- **`CaptureStep.parts`.** It is optional, so existing steps are unchanged.

@@ -2,7 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
-import { nextCapture, type CaptureStep } from '@invimport/contracts/testing'
+import {
+  captureNote,
+  captureSnapshot,
+  nextCapture,
+  type CaptureStep,
+} from '@invimport/contracts/testing'
 import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { captureRepository } from '#/capture/repository.ts'
 
@@ -25,6 +30,10 @@ function predicted(before: CaptureSnapshotDto, step: CaptureStep, after: Capture
       ...lot,
       revision: stepped.lots.find((each) => each.id === lot.id)?.revision ?? '1',
     })),
+    parts: after.parts.map((part) => ({
+      ...part,
+      revision: stepped.parts.find((each) => each.id === part.id)?.revision ?? '1',
+    })),
   }))
 }
 
@@ -39,6 +48,26 @@ test('the Capture builders raise revisions and the stream head as the repository
   const repo = captureRepository(db.pool, config)
   try {
     let read = await checked(repo.create(randomUUID(), { title: 'Packets', note: '' }))
+    // The builder's default read is a new batch's, apart from the identities and time it names.
+    assert.deepEqual(
+      read,
+      captureSnapshot({
+        id: read.id,
+        source_id: read.source_id,
+        title: 'Packets',
+        updated_at: read.updated_at,
+        actor_id: read.actor_id,
+        target_context_id: read.target_context_id,
+        notes: [
+          captureNote({
+            id: read.notes[0]?.id,
+            actor_id: read.actor_id,
+            created_at: read.notes[0]?.created_at,
+          }),
+        ],
+        cursor: { ...read.cursor, sequence: '1' },
+      }),
+    )
     const edit = (change: object) =>
       checked(
         repo.edit(read.id, randomUUID(), {
@@ -100,6 +129,13 @@ test('the Capture builders raise revisions and the stream head as the repository
       after,
       predicted(read, { events: 1, batch: 1, lots: { [a]: 1, [b]: 1 } }, after),
     )
+    read = after
+
+    // A Part edit raises the batch and the Part under one event.
+    const part = read.parts[0].id
+    after = await edit({ kind: 'part', id: part, label: '1N4148 small-signal diode' })
+    assert.equal(after.parts[0].revision, '2')
+    assert.deepEqual(after, predicted(read, { events: 1, batch: 1, parts: { [part]: 1 } }, after))
   } finally {
     await db.dispose()
   }

@@ -347,13 +347,13 @@ Verification rows are numbered in the order of the design's verification table.
     - an invalid reply fails validation;
     - a `raw(...)` reply reaches the client boundary unvalidated, and is listed in the failure output;
     - the no-database phase answers 404 for unregistered routes.
-  - #522 and #523 get regressions that fail on today's fixtures once their assertions are tightened, and pass on the builders. #522's fixtures keep the cursor while revisions advance; #523's return `counts: []`.
+  - #522 and #523 get regressions that fail on the old fixtures once their assertions are tightened, and pass on the builders. The old #522 fixtures kept the cursor while revisions advanced, and the old #523 fixtures returned `counts: []`. The rebuilt #522 poll asserts the job revision and cursor Start fresh reaches; the rebuilt #523 poll asserts two distinct projected Records reads, before and after.
 
 - Verification:
   - `pnpm --filter @invimport/contracts test`
   - `pnpm test:frontend`
   - `pnpm test:intake`
-  - the PG functional parity test from the design: an ordinary edit, several revisions with one event, and an event with no Capture revision change.
+  - the PostgreSQL integration parity test (`intake-server/tests/integration/pg/capture/builder-parity.test.ts`): the builder's default against a new batch's read, an ordinary edit, several revisions with one event, a Part edit, and an event with no Capture revision change.
 
 - Risks and decisions: the vector table may not express every continuation case in DTO terms. Group cases stay hand-set in the frontend fake, as `continuation.ts` does today, and each is listed in the PR body.
 
