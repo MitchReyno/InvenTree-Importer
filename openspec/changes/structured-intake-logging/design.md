@@ -444,6 +444,8 @@ The full PostgreSQL and process tiers run in CI. Locally, only the files coverin
 
 **Review bar for redaction.** Following Mitch's standing rule for guards, a Rule 1 or Rule 3 escape blocks only when it is reached on an ordinary path: the server's own records, the credentials the app handles in normal use, the launcher's normal output. A rarer route is recorded as a plan limit here, or as a Low known issue once merged code has it.
 
+**Delivery review bar (decided by Mitch after round 10).** Plan review stopped at round 10. In each delivery PR, a Rule 1 or Rule 2 edge case blocks only if it is reached in ordinary use of this single-user app. Rarer cases are fixed in the delivery PR that builds the behaviour when that is cheap, or recorded as Low known issues once the code is merged. The real-socket, real-pipe and real-fork tests in tasks 1–6 are where such cases are expected to surface.
+
 **Plan limits:**
 
 - A symlink placed inside the checkout pointing at the log root (Rule 3).

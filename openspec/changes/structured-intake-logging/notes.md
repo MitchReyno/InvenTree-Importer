@@ -307,3 +307,7 @@ Six Important findings and one Minor; no Critical. All held against the code and
 - **Recorder first.** The root guards send replies through Fastify, so the recorder's response events see them. Nothing ran before the guards that the recorder depends on.
 - **Candidate then handoff.** Only the live scope calls either method; the MCP server never does.
 - **PR-A syncing a delta.** `openspec:overlap` must show no other active change touching the operations drain requirement; task 3.7 runs it first.
+
+## 2026-12-11T18:50+11:00 — Plan review stopped (decision by Mitch)
+
+After round 10 the loop was reported as not converging: every round from 6 to 10 found about six Important findings and none Critical, each a narrower case of Rules 1 or 2. Mitch chose to stop plan review and apply the delivery review bar now in the design's "Risks and open decisions": in delivery PRs, a Rule 1 or 2 edge case blocks only on an ordinary path, and rarer cases are fixed where cheap or recorded as Low known issues once merged. No round 11 was run, so the round 10 fixes in `3cd905d51` have not been reviewed again.
