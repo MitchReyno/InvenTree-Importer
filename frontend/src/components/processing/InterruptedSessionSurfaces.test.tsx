@@ -9,8 +9,8 @@ import {
 } from '@invimport/contracts'
 import { WORK_STATE } from '#/components/ui'
 import { lotStepWord, lotSteps, stepSummary } from '#/processing/lot-steps'
-import { listedSessions, lotStatus, retainedJobsSource } from '#/processing/source'
-import { sessionRow } from '#/test/agent-sessions'
+import { groupLots, listedSessions, lotStatus, retainedJobsSource } from '#/processing/source'
+import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { AgentSessionTable } from '#/components/agents/AgentSessionTable'
 import { SessionRowItem } from './SessionRowItem'
 import { serverContinuation } from '#/test/continuation'
@@ -286,44 +286,66 @@ it('a lot Match holds reads Waiting on Match from the Processing read and the hi
 })
 
 it('a lot Match holds in a crash-limited group reads Waiting on Match from the snapshot, the list and the history', () => {
-  // As the server gives it: the session's Start fresh advice, refused while Match holds the lot,
-  // with the lot's standing beside it.
-  const stopped = {
+  // As the server gives them: the session's Start fresh advice on each lot, refused while Match
+  // holds one, and the held lot's standing beside it on that lot alone.
+  const peerStop = {
     action: 'fresh' as const,
     needs: [],
     stopped: 'crashed' as const,
     lot_group: true as const,
     fresh_refusal: 'match_waiting' as const,
-    lot: { standing: 'held' as const, via: null },
   }
+  const heldStop = { ...peerStop, lot: { standing: 'held' as const, via: null } }
   const heldLot: SessionGroupLotDto = {
     ...groupLot(H.lot, 'crash_limited'),
     held: true,
-    continuation: stopped,
+    continuation: heldStop,
   }
-  const read = snapshot('crash_limited')
-  read.jobs[0] = { ...read.jobs[0], continuation: stopped }
-  validate('ProcessingSnapshot', read)
+  const peerLot: SessionGroupLotDto = { ...groupLot(lotB, 'crash_limited'), continuation: peerStop }
   const subjects = new Map(batch.lots.map((lot) => [lot.id, lot.label]))
-  const fromSnapshot = retainedJobsSource(read, subjects, new Set([H.lot, lotB])).sessions[0]
-    .lots![0].status
-  const fromList = listedSessions(
-    [
-      sessionRow({
+  const live = new Set([H.lot, lotB])
+  const read = snapshot('crash_limited')
+  read.jobs = read.jobs.map((job) => ({
+    ...job,
+    continuation: job.subject_id === H.lot ? heldStop : peerStop,
+  }))
+  validate('ProcessingSnapshot', read)
+  const fromSnapshot = retainedJobsSource(read, subjects, live).sessions[0].lots!
+  // The Agents row is keyed to the group's unheld lot, as the server picks it, with its job's
+  // continuation; the held continuation is only on the held member.
+  const row = sessionRow({
+    attempt_id: H.attempt,
+    batch_id: H.batch,
+    job_id: jobB,
+    subject_id: lotB,
+    state: 'interrupted',
+    session_state: 'interrupted',
+    continuation: peerStop,
+    lots: [heldLot, peerLot],
+  })
+  validate('AgentSessionList', sessionList({ sessions: [row] }))
+  const fromList = listedSessions([row], subjects, live)[0].lots!
+  // The history's attempt, through the history's own adapter.
+  const historyRead = history([], {
+    attempts: [
+      attemptHeader({
         state: 'interrupted',
         session_state: 'interrupted',
-        continuation: stopped,
-        lots: [heldLot, groupLot(lotB, 'crash_limited')],
+        continuation: heldStop,
+        queued_at: at(1),
+        lots: [heldLot, peerLot],
       }),
     ],
-    subjects,
-    new Set([H.lot, lotB]),
-  )[0].lots![0].status
-  const fromHistory = lotStatus(heldLot, 'interrupted')
-  for (const status of [fromSnapshot, fromList, fromHistory]) {
-    expect(status).toEqual({ kind: 'held' })
-    const pill = render(<LotStatusPill status={status} paused={false} />)
-    expect(pill.container).toHaveTextContent('Waiting on Match')
-    pill.unmount()
+  })
+  validate('SessionHistory', historyRead)
+  const fromHistory = groupLots(historyRead.session.attempts[0], (id) => subjects.get(id!) ?? '')!
+  for (const lots of [fromSnapshot, fromList, fromHistory]) {
+    const byLot = new Map(lots.map((lot) => [lot.lotId, lot.status]))
+    const held = render(<LotStatusPill status={byLot.get(H.lot)!} paused={false} />)
+    expect(held.container).toHaveTextContent('Waiting on Match')
+    held.unmount()
+    const peer = render(<LotStatusPill status={byLot.get(lotB)!} paused={false} />)
+    expect(peer.container).toHaveTextContent('Failed')
+    peer.unmount()
   }
 })

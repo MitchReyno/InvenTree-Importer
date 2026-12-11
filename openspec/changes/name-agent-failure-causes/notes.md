@@ -1671,3 +1671,28 @@ Restored from a copy and checked with `cmp` (0).
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 15 (at f155167a)
+
+Three Medium findings introduced by this branch; fixed here.
+
+Before this round, the fast suite ran on f155167a as asked (`pnpm test` under `timeout 1500`): its frontend part failed 4 tests in `HeaderStatus.test.tsx` (5 s timeouts, "Workflow activity" not found), which stopped the run before its other parts; a separate frontend run failed 3 others (`App.media`, `ProcessingSessionRows`, `BatchReload`). None of those files is one this branch touches. Rerun together, `HeaderStatus`, `ProcessingSessionRows` and `BatchReload` passed and `App.media` failed again; `App.media` then passed alone. The intake part (`test:intake`) passed 1372, 0 failed, and the backend part (`test:backend`) 1955 passed, 1 skipped.
+
+### Findings and decisions
+
+1. **Level-1 and level-2 tabs read a crash-limited session as interrupted.** The shipped classifier (`origin/main`'s `workSegments.ts`: `sessionAwareState`, `workPill`, `workState`) counts an interrupted session as failed only when its `session_state` is `resume_unavailable`, and every other surface there reads through it or through the header's `resume_unavailable` flag, which this server already sets. `forReadLevel` now sends, below level 3, `resume_unavailable` as the `session_state` of any object whose continuation is stopped `crashed` and whose state is `interrupted` (Processing jobs, the session list's rows, the history's attempts); the retained state is unchanged. The test copies main's classifier functions verbatim into `tests/fixtures/main-level-2-classifier.ts` and runs them on every object with a state and session state in the level-1 and level-2 reads of a crash-limited session: each says failed. Mutation RL4, without the projection, fails it. design.md, the spec scenario and `agents/ARCHITECTURE.md` say so.
+2. **Held-lot fixture.** The Agents row is now keyed to the group's unheld lot (its job, subject and attempt, as the server picks it), with that lot's continuation; the held continuation is only on the held member; the list is validated as a whole list. The history goes through `groupLots` from a validated `SessionHistory`. Both lots' pills are asserted by lot ID in all three views. Mutation P6 (the history adapter drops the hold) fails it.
+3. **Instruction wake promise.** `agents/ARCHITECTURE.md` says the sweep wakes an idle session for an instruction only when `resumeOwed` lets it (not paused, archived or crash-limited), and a crash-limited session keeps the instruction unread for the fresh session Start fresh begins. A further grep of the change's docs, the architecture files, the READMEs, the main specs and the contract docs for "resumes it / wakes it / is woken / message continues" found two more: design.md's remap note now says a message continues an interrupted session below the crash limit, and the delivery client's doc says the sweep wakes the idle sessions it may. The main spec's instruction scenario names a finished session, which no limit stops.
+
+### Mutations (round 15)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL4 | No `session_state` projection below level 3 | "the sweep stops waking a session whose turns keep crashing on the same message" (main's classifier says waiting) |
+| P6 | `groupLots` drops the hold | the frontend held-lot test (history) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

@@ -15,6 +15,7 @@ import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { countStageWork } from '#/processing/steps.ts'
 import { testLatches } from '../support/latches.ts'
 import { beforeCrashIssues } from '../support/read-level-schemas.ts'
+import { workPill as mainWorkPill } from '../fixtures/main-level-2-classifier.ts'
 import { photoWithNote, type Fixture } from '../support/lot-pipeline.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { landingAfterQuery, PLAN_READ } from '../support/landing.ts'
@@ -121,6 +122,22 @@ async function crashStreak(fixture: Fixture, attemptId: string) {
   return { streak: rows.rows[0].crash_streak, turns: Number(rows.rows[0].turn_count) }
 }
 
+/** Every object in a read that has both a state and a session state: jobs, rows, attempts. */
+function sessionStates(value: unknown): { state: string; session_state: string }[] {
+  if (Array.isArray(value)) {
+    return value.flatMap(sessionStates)
+  }
+  if (value === null || typeof value !== 'object') {
+    return []
+  }
+  const own = value as { state?: unknown; session_state?: unknown }
+  const here =
+    typeof own.state === 'string' && typeof own.session_state === 'string'
+      ? [{ state: own.state, session_state: own.session_state }]
+      : []
+  return [...here, ...Object.values(value).flatMap(sessionStates)]
+}
+
 /** One sweep, then a claim with `driver` if the sweep woke the attempt; 'not woken' otherwise. */
 async function wakeAndClaim(
   fixture: Fixture,
@@ -204,7 +221,22 @@ test('the sweep stops waking a session whose turns keep crashing on the same mes
         assert.ok(!text.includes('"crashed"'), `${path} at level ${level}`)
         assert.ok(text.includes('"stopped":"failed"'), `${path} at level ${level}`)
         if (level === '2') {
-          assert.equal(text, current.replaceAll('"stopped":"crashed"', '"stopped":"failed"'), path)
+          // Only the crash vocabulary differs: `failed`, and the session read as can't-resume.
+          assert.equal(
+            text,
+            current
+              .replaceAll('"stopped":"crashed"', '"stopped":"failed"')
+              .replaceAll('"session_state":"interrupted"', '"session_state":"resume_unavailable"'),
+            path,
+          )
+        }
+        // What an open tab of that build shows: its own classifier (main's, saved) says failed.
+        for (const shown of sessionStates(older.value)) {
+          assert.equal(
+            mainWorkPill(shown.state, shown.session_state).state,
+            'failed',
+            `${path} at level ${level}: ${JSON.stringify(shown)}`,
+          )
         }
       }
     }

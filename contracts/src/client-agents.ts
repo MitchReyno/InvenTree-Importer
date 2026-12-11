@@ -49,7 +49,7 @@ export function agentsClient(baseUrl: string, csrfToken: string, transport: type
           body: { paused },
         }),
       ),
-    /** Sends the batch's saved instructions to its sessions; the wake sweep wakes idle ones for them. */
+    /** Sends the batch's saved instructions to its sessions; the wake sweep wakes the idle ones it may. */
     deliverInstructions: (batchId: string) =>
       successfulData(
         client.POST('/api/v1/batches/{id}/agents/instructions', {
