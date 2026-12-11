@@ -975,3 +975,18 @@ Found by CI, not by review: `Lint / Formatting` failed on the cancelled run for 
 No other finding. The reviewer checked 402 changed blobs against Prettier, mapped all 374 base files to the same tiers, and found nothing else in the merge resolution or the classification changes. Round 11 is the first with no blocking finding beyond the missed rewrap.
 
 The commits after `e42655b2` change only that file's line wrapping and this entry. `git diff e42655b2` shows nothing else, and the reviewed patches are unchanged.
+
+### PR-B CI and the tier comparison (task 2.4)
+
+- **CI on `ad23e6be`** passed every test and every PG and process shard. The required `Test / Intake contracts and HTTP` job failed only at its speed report: three unit files were over the 2.6 s budget.
+  - `raw-output-startup-check`: 4.4 s. Two cases wait for real deadlines of about 2 s.
+  - `raw-output`: 3.6 s, and `raw-output-property`: 2.6 s. `main`'s #601 added cases to both.
+  - All three are now in `tooling/test-budgets/allow.json` under #643, whose body lists them. Rerun on that run's reports, the speed report passes, and no other unit file is within 0.8 s of the budget without an allow entry.
+- **PG and process tiers against the base**, compared with the `tier-baseline` reports for `740eff30` (run 48702237803) through the path map, shards summed:
+
+  | Tier | Base | Head (`ad23e6be`) | Test names |
+  | --- | --- | --- | --- |
+  | PG | 1,216 passed | 1,216 passed | identical |
+  | Process, including serial | 175 passed, 16 skipped | 175 passed, 16 skipped | identical |
+
+- **Fast tiers:** compared at `15a859ca` before the merge of `main`; see "PR-B verification and adversarial pass". Since then, tests have only moved between kinds within the `local` tier, and the 11 tests `main` added were placed. The CI head ran 1,599 passing fast intake tests, 3 skipped and none failed.

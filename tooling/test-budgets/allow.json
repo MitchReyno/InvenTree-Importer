@@ -1,12 +1,42 @@
 [
-  { "file": "intake-server/tests/unit/local/agents/child-lifecycle.test.ts", "issue": 643 },
+  {
+    "file": "intake-server/tests/unit/local/agents/child-lifecycle.test.ts",
+    "issue": 643
+  },
   {
     "file": "intake-server/tests/unit/local/agents/credential-command-channel.test.ts",
     "issue": 643
   },
-  { "file": "intake-server/tests/unit/local/live/projection-gate.test.ts", "issue": 643 },
-  { "file": "media-decoder/tests/unit/local/lit-view.test.ts", "issue": 643 },
-  { "file": "media-decoder/tests/unit/local/logo-match.test.ts", "issue": 643 },
-  { "file": "media-decoder/tests/unit/local/preview.test.ts", "issue": 643 },
-  { "file": "media-decoder/tests/unit/local/view.test.ts", "issue": 643 }
+  {
+    "file": "intake-server/tests/unit/local/agents/raw-output-property.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/unit/local/agents/raw-output-startup-check.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/unit/local/agents/raw-output.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/unit/local/live/projection-gate.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "media-decoder/tests/unit/local/lit-view.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "media-decoder/tests/unit/local/logo-match.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "media-decoder/tests/unit/local/preview.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "media-decoder/tests/unit/local/view.test.ts",
+    "issue": 643
+  }
 ]

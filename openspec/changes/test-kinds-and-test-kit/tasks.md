@@ -194,7 +194,7 @@ Verification rows are numbered in the order of the design's verification table.
   - [x] 2.3.4 Inventory location-relative reads (the design lists the patterns) and rewrite them for the new depth. Each source-scanning policy test asserts that its scan found files. Run the relocated `test:policy` from the package root.
   - [x] 2.3.5 Rewrite every reference the old-path search finds, in code and docs (the design lists the known ones), and list every match in the PR body. A second search after the rewrite finds none outside archives.
 
-- [ ] 2.4 Dispatch `tier-baseline.yml` for the PR's exact base SHA and wait for all seven reports. Record per-tier name multisets and counts at that base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
+- [x] 2.4 Dispatch `tier-baseline.yml` for the PR's exact base SHA and wait for all seven reports. Record per-tier name multisets and counts at that base, then compare the head with them through the path map. Any difference is fixed, not explained away. Re-record if the base moves.
 
 - [x] 2.5 Rerun the guard's controls through the real intake-server, contracts and media-decoder commands. Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
 
