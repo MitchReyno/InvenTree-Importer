@@ -63,6 +63,21 @@ None yet.
     - The library's touch double-tap can't be switched off separately from mouse double-click, so both are off and both are ours.
     - Its `mousedown` `preventDefault` blocks focus, so a still press focuses the stage explicitly.
 
+- **2026-12-11T15:48+11:00, plan review round 2 (28d232c5, Codex GPT-6.2-Sol):** eleven blocking findings.
+  - **The loop is not converging.** Most findings repeat round 1's classes: the wheel and touch boundaries, the zoom and image lifecycles, and unchecked library assumptions. Round 1 moved these problems into adapters without closing their event sequences.
+    - **Wheel and touch:** the event target against the pointer's position; cancelability after a modifier change; a library pan started before the touch adapter decides.
+    - **Lifecycles:** animation promises resolve on cancel as well as on completion; zero-duration transforms don't cancel a running animation; the first responsive source isn't pinned.
+    - **Library assumptions:** the Shift rule; a citation for centring.
+    - **Also:** click suppression arming with no click; Safari's boundaries; scenarios without known starting positions; a proof of fit that doesn't test what it gates.
+  - **Shared cause:** the plan specifies exact contracts at every boundary with the library, from a reading of its source, when many of the questions are only settled by trusted input in a real browser.
+  - **Decision (Mitch, 2026-12-11):** prototype first, then trim.
+    1. Run the proof of fit now, with trusted input in Chrome and WebKit, and record an observed event table.
+    2. Rewrite the design from that evidence.
+    3. Use the library's own double-click and double-tap, touch handling, click suppression and keyboard where they are good enough.
+    4. Keep as our own code only the wheel rule (pan against page against zoom) and the sharper-image swap.
+
+    The specs will describe the library's behaviour rather than exact thresholds. The round 2 findings are reassessed against the trimmed design, not patched one at a time.
+
 ## Open items
 
 - Pen input follows the library's mouse handling; manual check only (design risks).
