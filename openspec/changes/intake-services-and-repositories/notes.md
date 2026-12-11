@@ -221,3 +221,15 @@ One blocking finding and two minor ones, all fixed:
 Impact check before round 12:
 - "Modules with no tables may have a joined-only repository": the design's joined section lists `operator-review` as allowed to, which remains true; Task 3 now says it needs none today.
 - No other section describes BI-033's post-restore step.
+
+### Round 12 (2026-12-11, GPT-6.2 Sol, reviewed `e8a554ca`, option B bar)
+
+Two blocking findings and one minor one, all fixed:
+
+1. PostgreSQL notification commands had no allowed home. The layer rules add channel adapters, which keep `LISTEN`, `UNLISTEN` and `pg_notify` on their own connection; PR-E and PR-H confirm the two existing ones keep their order and cleanup.
+2. The `schema.ts` allowance is limited to declarations, with a fixture that rejects a runtime query in a schema file.
+3. The capture audit covers both the record-edit dispatch and its handler.
+
+Impact check before round 13:
+- Readers of the layer table: the guideline section Task 1 writes (it copies the table) and the services rule. The services rule did not mention channels; it is unchanged.
+- A search for `LISTEN|pg_notify|NOTIFY` in `intake-server/src` found three channel adapters (`media/figure-render-consumer.ts`, `agents/provider-status-channel.ts`, `agents/credential-command-channel.ts`), one notification sent inside a transaction (`media/figure-renders.ts`, now a repository primitive), and two non-matches (a comment in `agents/session/session-worker-main.ts` and an HTTP port in `dev/listen.ts`). All are now covered.
