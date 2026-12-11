@@ -50,5 +50,9 @@
   {
     "file": "frontend/src/electronics-current/scene.dom.test.ts",
     "issue": 671
+  },
+  {
+    "file": "frontend/src/components/review/records/RecordsStage.test.tsx",
+    "issue": 671
   }
 ]

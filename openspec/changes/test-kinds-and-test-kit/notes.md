@@ -9,7 +9,7 @@ PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
 - **Layout example.** The design's example `tests/unit/agents/session/continuation.test.ts` omits the tier; the layout is `tests/unit/local/agents/session/continuation.test.ts`.
 - **`typescript` at the root.** `check.cjs` parses tests with the TypeScript compiler, which the root could not resolve, so `typescript` 6.0.3 is a root development dependency. `vitest` 5.0.5 is one too, because the unused-code check reads `tooling/test-placement/vitest-guard.mjs` as root code and it imports `vitest`.
 - **Machine-readable budgets.** Budgets live in `tooling/test-budgets/budgets.json`, which the report reads; `TESTING.md` explains them and will state the numbers from 1.7.
-- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may.
+- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may. PR-C gives it files and drops the flag.
 - **Component and feature share a CI run.** Run apart they took 113 s and 71 s, losing the overlap that kept the job near its old length. The fast projects still run alone, so their elapsed time is gated.
 - **Three undocumented smoke scripts.** `fixture-smoke.sh`, `journal-recovery.sh` and `tool-worker-smoke.sh` were in no README section; the new "Manual smoke scripts" section describes them from their headers.
 
@@ -1014,3 +1014,19 @@ No blocking finding, so the loop ended. [#652](https://github.com/MitchReyno/Inv
 - **`main` failed CI on `c4ba787f`.** `App.media.test.tsx`'s "media requests require an explicit enabled bootstrap flag: true" timed out at 5 s in `Test / Frontend`. This is the load timeout #419 tracks, not a PR-B regression: PR-B changed no frontend file. A rerun of the job was cancelled when `main` moved on to `5962c3a7`, whose own run replaces it.
 - **Guard controls through the `policy` project.** The Vitest probes in `tooling/tests/test-placement.test.mjs` ran only through `unit` and `unit-dom`, because `policy` could not collect a file before. A control pair now runs through `policy`: a swallowed file write fails the file, and a read of `index.html` passes. With the guard removed from the `policy` project, the pair fails.
 - **The base comparison (3.3).** At `c4ba787f` and at the head, every project was run through `vitest-projects.cjs`. Both sides have 3,046 cases with identical full names through the path map, and every base file is collected once at the head, with the two split files added. Statuses differ only by local load timeouts: ten at the base, in files this PR does not touch, and one at the head in `App.feature.test.tsx`, which passed 75/75 alone. `main` moved to `5962c3a7` with no frontend or tooling change, so the baseline stands.
+
+### PR-C adversarial pass (before round 1, on `0f99c142`)
+
+A read-only pass tried each part against the projects' include and exclude patterns, the policy project's environment and guard, the report's package keys and allow paths, the new CI step's cwd, failure handling and missing-file handling, `ci_paths.py` routing, and stale references. No blocking finding. Fixed:
+
+1. `frontend/package.json`'s `test:policy` still passed `--passWithNoTests`, so an emptied policy project would have passed silently. The flag is dropped.
+2. The notes' PR-A entry on the empty policy project now says PR-C gives it files.
+3. The design's deferred limit on the `node:test` elapsed gate is now marked delivered by task 3.5.
+
+The "declared empty" mechanism in `vitest-projects.cjs` and the design stays: it is dormant, with `DECLARED_EMPTY` now empty, and its tests inject a set.
+
+### PR-C CI on `0f99c142` and the elapsed gates
+
+- Every test passed, but the frontend speed report failed: `RecordsStage.test.tsx` took 16.9 s against the 15.9 s component budget (15.4 s on #652's run). It sits at the line, and task 7 splits it, so it is allowed under #671 with the other three.
+- Elapsed gates are set from this run: twice each measured time, rounded up. The `frontend` unit and unit-dom gates also took #652's run into account, and use the larger time. The `policy` run's 1.4 s is mostly Vitest start-up, so enforced gates get a 10 s floor. The three `test:unit` gates and the frontend `unit`, `unit-dom` and `policy` gates are enforced; `scripts` and the component-and-feature run report only. Replaying this run's reports against the new budgets passes both jobs.
+

@@ -118,13 +118,30 @@ test("a package's enforced budget fails its own file over it, and no other packa
 
 test('the unit budget is enforced in every package, and the component budget in the frontend', () => {
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
-  assert.deepEqual(budgets.enforced, [
+  const files = budgets.enforced.filter((key) => key.startsWith('file:'))
+  assert.deepEqual(files, [
     'file:intake-server:unit',
     'file:contracts:unit',
     'file:media-decoder:unit',
     'file:frontend:unit',
     'file:frontend:component',
   ])
+})
+
+test('every fast run has an enforced elapsed gate, and every gate a value', () => {
+  const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
+  const gates = budgets.enforced.filter((key) => key.startsWith('elapsed:'))
+  assert.deepEqual(gates, [
+    'elapsed:contracts test:unit',
+    'elapsed:media-decoder test:unit',
+    'elapsed:intake-server test:unit',
+    'elapsed:frontend unit',
+    'elapsed:frontend unit-dom',
+    'elapsed:frontend policy',
+  ])
+  for (const gate of gates) {
+    assert.ok(budgets.elapsedSeconds[gate.slice('elapsed:'.length)] >= 10, gate)
+  }
 })
 
 test('an allow entry with its issue keeps an enforced file from failing', () => {

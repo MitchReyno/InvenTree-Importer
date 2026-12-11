@@ -6,12 +6,27 @@
   "perTestSeconds": {
     "feature": null
   },
-  "elapsedSeconds": {},
+  "elapsedSeconds": {
+    "contracts test:unit": 67,
+    "media-decoder test:unit": 19,
+    "intake-server test:unit": 57,
+    "frontend unit": 19,
+    "frontend unit-dom": 18,
+    "frontend policy": 10,
+    "frontend scripts": 2,
+    "frontend component and feature": 552
+  },
   "enforced": [
     "file:intake-server:unit",
     "file:contracts:unit",
     "file:media-decoder:unit",
     "file:frontend:unit",
-    "file:frontend:component"
+    "file:frontend:component",
+    "elapsed:contracts test:unit",
+    "elapsed:media-decoder test:unit",
+    "elapsed:intake-server test:unit",
+    "elapsed:frontend unit",
+    "elapsed:frontend unit-dom",
+    "elapsed:frontend policy"
   ]
 }
