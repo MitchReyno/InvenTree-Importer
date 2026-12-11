@@ -270,3 +270,15 @@ Two blocking findings and one minor one, all fixed:
 
 Impact check before round 16:
 - Other tests that name source files by path: searched `intake-server/tests` for literal `src/…/*.ts` paths outside imports. Files read from disk: `capture-boundaries.test.ts` (retargeted in PR-D) and `support/database.ts` (PR-B, this round). The rest start `*-main.ts` entry points, which keep their names, name `db/storable-text.ts` (not moved), or load files from a baseline checkout at an older commit (`qualification/media-load.ts`), which this change does not affect. Imports are updated by the standard move.
+
+### Round 16 (2026-12-11, GPT-6.2 Sol, reviewed `aaa2ad6f`, option B bar)
+
+Three blocking findings, all fixed:
+
+1. Exempt entries are matched before commands that name no mapped relation are dropped, so archive's dynamic `LOCK TABLE` exemption can be found; a fixture covers a single match and stale or duplicate entries.
+2. `TABLE IF NOT EXISTS` is a recognised keyword, so the runner's unqualified `CREATE TABLE IF NOT EXISTS schema_migration` is owner-scoped DDL, with a fixture.
+3. Whichever change adds BI-033's shared migration-lock helper updates the test-template digest inputs; the BI-033 plan's task 2.2 now says so too.
+
+Impact check before round 17:
+- Other filters that drop commands before matching: function resolution (round 14) and exemptions (this round) both now run before the drop. The CLI-argument and catalogue rules exempt by rule, not by entry, so they need no match.
+- Other unqualified DDL in `src`: `CREATE TABLE IF NOT EXISTS` appears only in the runner and the SQLite stores, which are out of scope.
