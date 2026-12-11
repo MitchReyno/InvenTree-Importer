@@ -2,7 +2,7 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI and whose settlement finalizes its capture ("Raw output is stored at settlement and kept 14 days" says when), the app SHALL build a raw output record: at most 64 KiB of stdout's opening lines and 1 MiB of its newest, with one marker between them giving the lines and bytes left out; the last 64 KiB of the stderr it kept; totals; a marker for each stdout refusal; and a marker wherever text is cut or kept only as its size. The opening lines are chosen while the CLI runs, as those whose sizes as captured fit 64 KiB together, a line over the 1 MiB step limit counting as its size marker; once the record is built, the ones that fit 64 KiB stay in the head, the first cut with a marker if it alone does not, and the rest become candidates for the newest lines. The head, tail and stderr budgets SHALL count the kept text as the bytes it adds to the stored record, its JSON-escaped UTF-8 length, after the last check and with every marker, so a record's stored size is bounded whatever its text; the live head counts bytes as captured. Stderr SHALL be kept only until the child refuses output (it fails, or stderr passes 128 KiB) or the capture cutoff passes; stderr read after that is counted in the totals only. When the turn ends the child early (an adapter refusal reaps it), stderr the child prints while it exits is still captured, and a secret it cuts off partway is cut, not kept. A turn SHALL have no record when its CLI fails to spawn, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL leave a record marked incomplete that keeps its totals, keeps the stdout lines captured before the failure only as size markers, and keeps nothing read after it; a turn whose finalization fails, misses its wait or reaches the capture cutoff SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
+For each provider turn that starts a CLI and whose settlement finalizes its capture ("Raw output is stored at settlement and kept 14 days" says when), the app SHALL build a raw output record: at most 64 KiB of stdout's opening lines and 512 KiB of its newest, with one marker between them giving the lines and bytes left out; the last 64 KiB of the stderr it kept; totals; a marker for each stdout refusal; and a marker wherever text is cut or kept only as its size. The opening lines are chosen while the CLI runs, as those whose sizes as captured fit 64 KiB together, a line over the 1 MiB step limit counting as its size marker; once the record is built, the ones that fit 64 KiB stay in the head, the first cut with a marker if it alone does not, and the rest become candidates for the newest lines. The head, tail and stderr budgets SHALL count the kept text as the bytes it adds to the stored record, its JSON-escaped UTF-8 length, after the last check and with every marker, so a record's stored size is bounded whatever its text; the live head counts bytes as captured. Stderr SHALL be kept only until the child refuses output (it fails, or stderr passes 128 KiB) or the capture cutoff passes; stderr read after that is counted in the totals only. When the turn ends the child early (an adapter refusal reaps it), stderr the child prints while it exits is still captured, and a secret it cuts off partway is cut, not kept. A turn SHALL have no record when its CLI fails to spawn, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL leave a record marked incomplete that keeps its totals, keeps the stdout lines captured before the failure only as size markers, and keeps nothing read after it; a turn whose finalization fails, misses its wait or reaches the capture cutoff SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
 
 #### Scenario: No record without a confirmed start or capture time
 
@@ -20,11 +20,11 @@ For each provider turn that starts a CLI and whose settlement finalizes its capt
 
 - **GIVEN** a Claude VM tool turn, under the tool-session output limits, whose stdout is 3 MiB in 4,000 lines of plain tool output text, which no rule shortens, and which then fails
 - **WHEN** its raw output record is read
-- **THEN** stdout holds the turn's first lines up to 64 KiB and its last lines up to 1 MiB, with one marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
+- **THEN** stdout holds the turn's first lines up to 64 KiB and its last lines up to 512 KiB, with one marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
 
 #### Scenario: A first line larger than the head
 
-- **GIVEN** a host turn whose first stdout line is 70 KiB, followed by more short lines of tool output text than the 1 MiB tail holds once rendered
+- **GIVEN** a host turn whose first stdout line is 70 KiB, followed by more short lines of tool output text than the 512 KiB tail holds once rendered
 - **WHEN** its raw output record is read
 - **THEN** stdout has no opening lines and starts with the marker giving the lines and bytes left out, followed by the newest lines.
 
@@ -36,9 +36,9 @@ For each provider turn that starts a CLI and whose settlement finalizes its capt
 
 #### Scenario: Escaped text is counted as stored
 
-- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 1 MiB but their stored form does not
+- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not
 - **WHEN** its raw output record is stored
-- **THEN** the tail keeps exactly the newest lines whose stored form fits 1 MiB, by number, and the stored stdout is at most 1,088 KiB.
+- **THEN** the tail keeps exactly the newest lines whose stored form fits 512 KiB less the 256 bytes it keeps for its markers, by number, and the stored stdout is at most 576 KiB.
 
 #### Scenario: Stdout that spends the work budget
 
@@ -234,7 +234,7 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 #### Scenario: Guest and coordinator with different budgets
 
-- **GIVEN** a guest whose record uses the 1 MiB tail, sent to a coordinator that still checks stdout at 256 KiB, and a guest with the 256 KiB tail sent to a coordinator with the new budgets
+- **GIVEN** a guest whose record uses the 512 KiB tail, sent to a coordinator that still checks stdout at 256 KiB, and a guest with the 256 KiB tail sent to a coordinator with the new budgets
 - **WHEN** each turn finishes
 - **THEN** the first record is dropped if its stdout passes the older limit and retained otherwise, the second is retained whatever its text, and each turn settles from its terminal frame.
 

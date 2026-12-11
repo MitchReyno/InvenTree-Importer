@@ -93,72 +93,149 @@ function sized(bytes: number, seq: number) {
 
 // 1.2.1 Head, tail, gap and totals.
 
-test('the head keeps whole lines up to exactly 32 KiB', async () => {
-  const rec = recorder()
-  // 32 lines of 1023 bytes plus their newlines are exactly 32 KiB.
-  for (let n = 0; n < 32; n += 1) {
-    line(rec, sized(1023, n))
-  }
-  const record = await finish(rec)
-  assert.equal(lines(record).length, 32)
-  assert.equal(record.stdout.bytes_omitted, 0)
-  assert.equal(record.stdout.lines_read, 32)
-  assert.equal(record.stdout.bytes_read, 32 * 1024)
-  assert.equal(record.stdout.bytes_kept, 32 * 1024 - 1)
-})
+/** The bytes `text` adds to the stored record: its JSON-escaped UTF-8 length, quotes excluded. */
+function stored(text: string) {
+  return Buffer.byteLength(JSON.stringify(text)) - 2
+}
 
-test('a line one byte over the head goes to the tail', async () => {
-  const rec = recorder()
-  for (let n = 0; n < 31; n += 1) {
-    line(rec, sized(1023, n))
+/** The bytes a kept line adds to the stored record, with its stored `\n` separator. */
+function storedLine(text: string) {
+  return stored(text) + 2
+}
+
+/** A recognized Claude frame whose line, with its separator, adds exactly `bytes` stored. */
+function storedSized(bytes: number, seq: number) {
+  const frame = sized(200, seq)
+  const overhead = storedLine(JSON.stringify({ ...frame, text: '' }))
+  return { ...frame, text: 'a '.repeat(bytes).slice(0, bytes - overhead) }
+}
+
+/** A tool result of plain text, numbered first, whose line is `bytes` long as printed. */
+function toolLine(bytes: number, seq: number) {
+  const base = JSON.stringify(claude.toolResult(`${seq} `))
+  return claude.toolResult(`${seq} ` + 'a '.repeat(bytes).slice(0, bytes - base.length))
+}
+
+/** The number at the start of a kept tool result's text. */
+function toolSeq(text: string) {
+  return Number.parseInt(JSON.parse(text).message.content[0].content, 10)
+}
+
+/** How many of `sizes`, newest last, fit `budget` stored bytes taken from the newest. */
+function newestFitting(sizes: number[], budget: number) {
+  let total = 0
+  let count = 0
+  for (let index = sizes.length - 1; index >= 0 && total + sizes[index]! <= budget; index -= 1) {
+    total += sizes[index]!
+    count += 1
   }
-  line(rec, sized(1024, 31))
+  return count
+}
+
+/** The tail's budget for lines, after the room it keeps for its markers. */
+const TAIL_LINES_BUDGET = 512 * KIB - 256
+
+test('the head keeps whole lines up to exactly 64 KiB stored', async () => {
+  const rec = recorder()
+  // 64 lines that each add 1 KiB stored, then enough to leave a gap after the head.
+  for (let n = 0; n < 64; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  for (let n = 64; n < 800; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
   const record = await finish(rec)
   const kept = lines(record)
-  assert.equal(kept.length, 32)
-  assert.equal(JSON.parse(kept[31]!).seq, 31)
-  assert.equal(record.stdout.bytes_omitted, 0)
+  const gap = kept.findIndex((text) => text.startsWith('[raw-output:'))
+  assert.equal(gap, 64)
+  assert.deepEqual(
+    kept.slice(0, 64).map((text) => JSON.parse(text).seq),
+    Array.from({ length: 64 }, (_, n) => n),
+  )
+})
+
+test('a line one byte over the head is left out of it', async () => {
+  const rec = recorder()
+  for (let n = 0; n < 63; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  line(rec, storedSized(1025, 63))
+  for (let n = 64; n < 800; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.equal(
+    kept.findIndex((text) => text.startsWith('[raw-output:')),
+    63,
+  )
+  assert.ok(!kept.some((text) => text.startsWith('{') && JSON.parse(text).seq === 63))
 })
 
 test('a long turn keeps its start and end with a gap marker and totals', async () => {
   const rec = recorder()
   const count = 4000
-  const size = 780
+  const size = 786
+  const sizes: number[] = []
   for (let n = 0; n < count; n += 1) {
-    line(rec, sized(size, n))
+    const frame = toolLine(size, n)
+    sizes.push(storedLine(JSON.stringify(frame)))
+    line(rec, frame)
   }
   const record = await finish(rec)
   const kept = lines(record)
-  const head = kept.filter((text) => text.startsWith('{')).map((text) => JSON.parse(text).seq)
-  assert.equal(head[0], 0)
-  assert.equal(head.at(-1), count - 1)
-  const gap = kept.find((text) => text.startsWith('[raw-output:'))!
-  const headLines = Math.floor((32 * KIB) / (size + 1))
-  const tailLines = kept.length - headLines - 1
-  assert.match(
-    gap,
-    new RegExp(`^\\[raw-output: ${count - headLines - tailLines} lines, \\d+ bytes omitted\\]$`),
+  const gapAt = kept.findIndex((text) => text.startsWith('[raw-output:'))
+  const head = kept.slice(0, gapAt).map(toolSeq)
+  const tail = kept.slice(gapAt + 1).map(toolSeq)
+  const headLines = newestFitting(sizes.slice(0, 200).reverse(), 64 * KIB)
+  const tailLines = newestFitting(sizes, TAIL_LINES_BUDGET)
+  assert.deepEqual(
+    head,
+    Array.from({ length: headLines }, (_, n) => n),
   )
+  assert.deepEqual(
+    tail,
+    Array.from({ length: tailLines }, (_, n) => count - tailLines + n),
+  )
+  assert.equal(
+    kept[gapAt],
+    `[raw-output: ${count - headLines - tailLines} lines, ${record.stdout.bytes_omitted} bytes omitted]`,
+  )
+  assert.ok(stored(kept.slice(0, gapAt).join('\n')) <= 64 * KIB)
+  assert.ok(stored(kept.slice(gapAt).join('\n')) <= 512 * KIB)
   assert.equal(record.stdout.lines_read, count)
   assert.equal(record.stdout.bytes_read, count * (size + 1))
   assert.equal(record.stdout.lines_omitted, count - headLines - tailLines)
   assert.equal(record.stdout.bytes_omitted, record.stdout.lines_omitted * size)
-  assert.ok(record.stdout.bytes_kept <= 256 * KIB)
-  // The tail is contiguous and ends on the last line.
-  const tail = head.slice(headLines)
-  assert.deepEqual(
-    tail,
-    tail.map((_, index) => count - tail.length + index),
-  )
 })
 
-test('a first line longer than the head goes to the tail, kept whole when it fits there', async () => {
+test('a first line larger than the head goes to the tail, kept whole when it fits there', async () => {
   const rec = recorder()
-  line(rec, { type: 'system', subtype: 'status', text: 'b '.repeat(20 * KIB) })
+  line(rec, { type: 'system', subtype: 'status', text: 'b '.repeat(35 * KIB) })
   // The live head holds nothing over its budget; the ring counts the line instead.
   assert.ok((Reflect.get(rec, 'headBytes') as number) <= RAW_OUTPUT_LIMITS.headBytes)
   const record = await finish(rec)
-  assert.equal(JSON.parse(lines(record)[0]!).text.length, 40 * KIB)
+  assert.equal(JSON.parse(lines(record)[0]!).text.length, 70 * KIB)
+})
+
+test('a 70 KiB first line leaves no head, and the tail keeps the newest lines that fit', async () => {
+  const rec = recorder()
+  line(rec, toolLine(70 * KIB, 0))
+  const sizes: number[] = []
+  // Printed, these pass 512 KiB, so the first line and the oldest of them are left out.
+  for (let n = 1; n <= 700; n += 1) {
+    const frame = toolLine(1000, n)
+    sizes.push(storedLine(JSON.stringify(frame)))
+    line(rec, frame)
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.match(kept[0]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+  const tailLines = newestFitting(sizes, TAIL_LINES_BUDGET)
+  assert.deepEqual(
+    kept.slice(1).map(toolSeq),
+    Array.from({ length: tailLines }, (_, n) => 701 - tailLines + n),
+  )
 })
 
 test('a first line near the step limit is never held by the live head', async () => {
@@ -1009,8 +1086,8 @@ test('the final store read is bounded by the cutoff and cancelled by a discard',
 test('a line over the step limit enters the ring as its size alone', async () => {
   const rec = recorder()
   // The second line doesn't fit beside the first, which closes the head.
-  line(rec, sized(20 * KIB, 0))
-  line(rec, sized(20 * KIB, 1))
+  line(rec, sized(40 * KIB, 0))
+  line(rec, sized(40 * KIB, 1))
   const big = Buffer.from(JSON.stringify(sized(2 * KIB * KIB, 1)))
   rec.stdoutChunk(big.length + 1)
   rec.stdoutLine(big, undefined)
@@ -1193,7 +1270,7 @@ test('JSON Web Tokens are found as the pattern finds them, in one pass', () => {
     const text = Array.from(
       { length: 1 + Math.floor(next() * 30) },
       () => pieces[Math.floor(next() * pieces.length)],
-    ).join('')
+    ).join(round % 3 === 0 ? '.' : '')
     const expected = [...text.matchAll(pattern)].map((m) => [m.index, m.index + m[0].length])
     assert.deepEqual(jwtSpans(text), expected, JSON.stringify(text))
   }
@@ -1712,12 +1789,12 @@ test('the leak check finds no line before its slicer lets it run', async () => {
     return indexOf.apply(this, args)
   }
   try {
-    const checked = Reflect.get(rec, 'checked') as (
-      parts: (string[] | string)[],
+    const checkedLines = Reflect.get(rec, 'checkedLines') as (
+      text: string,
       slice: () => Promise<boolean>,
     ) => Promise<string[] | undefined>
     // A slicer that refuses at once: nothing of the text may be scanned.
-    assert.equal(await checked.call(rec, [text], async () => false), undefined)
+    assert.equal(await checkedLines.call(rec, text, async () => false), undefined)
     assert.equal(scans, 0)
   } finally {
     String.prototype.indexOf = indexOf
@@ -1833,4 +1910,225 @@ test('a colour code escaped as unicode and quoted again does not end a Bearer sp
   assert.ok(!(record.stdout.text + record.stderr.text).includes('G'.repeat(8)))
   assert.ok(record.stdout.text.includes('kept'))
   assert.ok(record.stderr.text.includes('kept'))
+})
+
+// Budgets counted as stored bytes.
+
+test('escaped tool output in the tail is counted as it is stored', async () => {
+  const rec = recorder()
+  for (let n = 0; n < 64; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  // Each NUL prints as `\u0000`, 6 bytes, and is stored as `\\u0000`, 7.
+  const frames = Array.from({ length: 80 }, (_, n) =>
+    toolResult(`${1000 + n} ` + '\u0000'.repeat(1000)),
+  )
+  const printed = frames.map((frame) => Buffer.byteLength(JSON.stringify(frame)) + 1)
+  const sizes = frames.map((frame) => storedLine(JSON.stringify(frame)))
+  // The fixture: printed, every line fits the tail; stored, they don't.
+  assert.ok(printed.reduce((a, b) => a + b) <= TAIL_LINES_BUDGET)
+  assert.ok(sizes.reduce((a, b) => a + b) > TAIL_LINES_BUDGET)
+  frames.forEach((frame) => line(rec, frame))
+  const record = await finish(rec)
+  const kept = lines(record)
+  const gapAt = kept.findIndex((text) => text.startsWith('[raw-output:'))
+  const tailLines = newestFitting(sizes, TAIL_LINES_BUDGET)
+  assert.deepEqual(
+    kept.slice(gapAt + 1).map(toolSeq),
+    Array.from({ length: tailLines }, (_, n) => 1080 - tailLines + n),
+  )
+  assert.ok(stored(record.stdout.text) <= 576 * KIB)
+})
+
+test('an escape-heavy first line that fits the head printed is cut to fit it stored', async () => {
+  const rec = recorder()
+  // `"a` prints as 3 bytes and is stored as 5: 60 KiB printed, 100 KiB stored.
+  const frame = toolResult('"a'.repeat(20 * KIB))
+  assert.ok(Buffer.byteLength(JSON.stringify(frame)) < 64 * KIB)
+  assert.ok(storedLine(JSON.stringify(frame)) > 64 * KIB)
+  line(rec, frame)
+  for (let n = 0; n < 700; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.match(kept[1]!, /^\[raw-output: line cut, \d+ bytes before the cut\]$/)
+  const head = kept.slice(0, 2).join('\n')
+  assert.ok(stored(head) + 2 <= 64 * KIB, `${stored(head)} stored`)
+  assert.ok(stored(head) > 60 * KIB, `${stored(head)} stored`)
+})
+
+test('an opening image echo over the head is not held for it, though its placeholder is short', async () => {
+  const rec = recorder()
+  const image = Buffer.alloc(75 * KIB, 7).toString('base64')
+  line(
+    rec,
+    claude.toolResult([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: image } },
+    ]),
+  )
+  for (let n = 0; n < 700; n += 1) {
+    line(rec, storedSized(1024, n))
+  }
+  const record = await finish(rec)
+  // No head: the gap comes first, and the echo was the oldest line left out.
+  assert.match(lines(record)[0]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+})
+
+test('an opening frame over the step limit is admitted to the head as its marker', async () => {
+  const rec = recorder()
+  const bytes = 1536 * KIB
+  const echo = (data: string) =>
+    claude.toolResult([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+    ])
+  const frame = echo('A'.repeat(bytes - JSON.stringify(echo('')).length))
+  line(rec, frame)
+  const sizes: number[] = []
+  for (let n = 0; n < 700; n += 1) {
+    const frame = storedSized(1024, n)
+    sizes.push(storedLine(JSON.stringify(frame)))
+    line(rec, frame)
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.match(kept[0]!, /^\[raw-output: frame not inspected, 1572864 bytes\]$/)
+  const headLines = newestFitting(sizes.slice(0, 100).reverse(), 64 * KIB - storedLine(kept[0]!))
+  assert.deepEqual(
+    kept.slice(1, 1 + headLines).map((text) => JSON.parse(text).seq),
+    Array.from({ length: headLines }, (_, n) => n),
+  )
+  assert.match(kept[1 + headLines]!, /^\[raw-output: \d+ lines, \d+ bytes omitted\]$/)
+})
+
+test('stderr keeps its newest lines when large image echoes spend the work budget', async () => {
+  const rec = recorder()
+  const image = Buffer.alloc(675 * KIB, 7).toString('base64')
+  assert.equal(image.length, 900 * KIB)
+  for (let n = 0; n < 12; n += 1) {
+    line(
+      rec,
+      claude.toolResult([
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: image } },
+      ]),
+    )
+  }
+  const stderrLines = Array.from(
+    { length: 1800 },
+    (_, n) => `stderr line ${String(n).padStart(4, '0')}: retrying the request after a short wait`,
+  )
+  err(rec, stderrLines.join('\n') + '\n')
+  const record = await finish(rec)
+  const kept = record.stderr.text.split('\n')
+  assert.match(kept[0]!, /^\[raw-output: \d+ bytes omitted\]$/)
+  assert.equal(kept.at(-2), stderrLines.at(-1))
+  assert.ok(stored(record.stderr.text) <= 64 * KIB)
+})
+
+test('stderr lines withheld at the cap keep the record within its budget', async () => {
+  const rec = recorder()
+  // A piece of a known value redaction leaves, which the last check withholds.
+  const piece = CANARY.capability.slice(3, 15)
+  err(rec, Array.from({ length: 6000 }, (_, n) => `e${n} ${piece}`).join('\n') + '\n')
+  const record = await finish(rec)
+  assert.match(record.stderr.text, /\[raw-output: line withheld, \d+ bytes\]/)
+  assert.ok(stored(record.stderr.text) <= 64 * KIB, `${stored(record.stderr.text)} stored`)
+  noCanary(record, CANARY.capability)
+})
+
+test('escape-heavy stderr is cut to its budget as stored', async () => {
+  const rec = recorder()
+  // Tabs and quotes print as 1 byte and are stored as 2.
+  err(rec, Array.from({ length: 4000 }, (_, n) => `${n}\t"x"\t"y"\t"z"`).join('\n') + '\n')
+  const record = await finish(rec)
+  assert.match(record.stderr.text, /^\[raw-output: \d+ bytes omitted\]\n/)
+  assert.ok(stored(record.stderr.text) <= 64 * KIB, `${stored(record.stderr.text)} stored`)
+  assert.ok(stored(record.stderr.text) > 60 * KIB, `${stored(record.stderr.text)} stored`)
+})
+
+// The last check's fast paths, against the scans they replace.
+
+/** `jwtSpans` as it was before it returned at once on text without `eyJ`. */
+function jwtSpansScanned(text: string) {
+  const runs = [...text.matchAll(/[A-Za-z0-9_-]+/g)].map(
+    (m) => [m.index, m.index + m[0].length] as const,
+  )
+  const spans: Array<[number, number]> = []
+  for (let index = 0; index + 1 < runs.length; index += 1) {
+    const [start, end] = runs[index]!
+    const payload = runs[index + 1]!
+    const joined = (left: number, right: number) => text[left] === '.' && right === left + 1
+    if (!joined(end, payload[0]) || payload[1] - payload[0] < 8 || text[payload[1]] !== '.') {
+      continue
+    }
+    const at = text.slice(start, end).indexOf('eyJ')
+    if (at === -1 || start + at + 11 > end) {
+      continue
+    }
+    const signature = runs[index + 2]
+    const signed = signature && joined(payload[1], signature[0])
+    spans.push([start + at, signed ? signature[1] : payload[1] + 1])
+    index += signed ? 2 : 1
+  }
+  return spans
+}
+
+/** `Redactor.leaks` as it was before the rolling hash: every window looked up in the set. */
+function leaksScanned(redactor: Redactor, text: string) {
+  if (redactor.patternRemains(text)) {
+    return true
+  }
+  const pieces = (Reflect.get(redactor, 'leakPieces') as () => Set<string>).call(redactor)
+  for (let index = 0; index + 10 <= text.length; index += 1) {
+    if (pieces.has(text.slice(index, index + 10))) {
+      return true
+    }
+  }
+  const labels = Reflect.get(redactor, 'labels') as Map<string, string>
+  return [...labels.keys()].some((form) => form.length < 10 && text.includes(form))
+}
+
+test("the last check's fast paths find exactly what the scans they replace find", () => {
+  const later = 'opaque-later-token-0d9c4b71'
+  let state = 4242
+  const next = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648
+  const pieces = [
+    'eyJ',
+    'eyJhbGciOi',
+    'eyJabcdefgh',
+    'abcdefgh',
+    'xyzxyzxyz',
+    'a',
+    'Z9',
+    '_',
+    '-',
+    '.',
+    ' ',
+    '\\',
+    '\\"',
+    '\\u00',
+    CANARY.capability.slice(0, 10),
+    CANARY.capability.slice(7, 19),
+    CANARY.capability.slice(-12),
+    later.slice(4, 16),
+    'short',
+  ]
+  const redactor = new Redactor([
+    { value: CANARY.capability, label: 'CAP' },
+    { value: 'short', label: 'SHORT' },
+  ])
+  for (let round = 0; round < 4000; round += 1) {
+    // Every third text joins its pieces with dots, so whole tokens form.
+    // Halfway, a value learned late, so the piece hashes must follow the pieces.
+    if (round === 2000) {
+      redactor.add([{ value: later, label: 'LATER' }])
+    }
+    const text = Array.from(
+      { length: 1 + Math.floor(next() * 40) },
+      () => pieces[Math.floor(next() * pieces.length)],
+    ).join('')
+    const label = `round ${round}: ${JSON.stringify(text)}`
+    assert.deepEqual(jwtSpans(text), jwtSpansScanned(text), label)
+    assert.equal(redactor.leaks(text), leaksScanned(redactor, text), label)
+  }
 })

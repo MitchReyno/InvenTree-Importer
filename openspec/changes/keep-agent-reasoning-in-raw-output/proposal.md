@@ -10,7 +10,7 @@ Mitch decided on 2026-12-11, during PR-F of `capture-agent-raw-output` (#704), t
 
 - **Readable reasoning is kept,** through the same secret, known-value, `Bearer`, JSON Web Token and base64 redaction as all other text.
 - **Encrypted reasoning stays a size marker,** in Claude's own frames only: thinking `signature`, `redacted_thinking` `data` and `signature_delta`. Codex's app-server reasoning items carry no encrypted reasoning. Nothing searches tool output for reasoning any more (Mitch's choice).
-- **Stdout gets a larger budget,** so kept reasoning is much less likely to push a turn's failure out of the saved tail: a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so a VM record always fits its 4 MiB trailing frame (Mitch's choice).
+- **Stdout gets a larger budget,** so kept reasoning is much less likely to push a turn's failure out of the saved tail: a 64 KiB head and a 512 KiB tail, counted as the bytes stored, so a VM record always fits its 4 MiB trailing frame. Mitch first chose a 1 MiB tail. He settled on 512 KiB once PR-A measured finalization: a 1 MiB tail missed the 500 ms waits on the VM path.
 - **The capture and redaction requirements state only what the recorder does.** PR-F's review loop kept finding one or two sentences per round that said more or less than the code. This change starts with a full audit of those requirements and corrects them in its delta.
 
 ## Change identity and linked items
@@ -69,5 +69,5 @@ None.
 
 None. Mitch decided the reasoning rule, the budget approach and the tool-output search on 2026-12-11. Assumptions:
 
-- A 1 MiB tail is enough for a turn's end with reasoning in it. It is unmeasured, like the old budgets, and the constants stay in one module.
+- A 512 KiB tail is enough for a turn's end with reasoning in it. Its size is a judgement, like the old budgets; its timing is measured, and the constants stay in one module.
 - Opaque reasoning quoted in tool output is ciphertext with no credential in it. Long blobs still meet the base64 rule.

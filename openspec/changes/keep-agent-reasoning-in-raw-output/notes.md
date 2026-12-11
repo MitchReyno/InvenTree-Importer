@@ -1,18 +1,67 @@
 # Implementation notes
 
-Planning only so far: the plan PR is in review. PR-A, PR-B and PR-Z remain.
+The plan merged in #738. PR-A (budgets) is in progress; PR-B and PR-Z remain.
 
 ## Changes to the plan
 
-None yet.
+- **Tail 512 KiB, not 1 MiB (Mitch, 2026-12-12).** Task 1.2 found a 1 MiB tail over the timing gate (below). Mitch chose a 512 KiB tail over lengthening the backstop and waits. The ring's line cap becomes 8,192, which still reaches the tail at 64-byte lines. A new record's stored stdout is at most 576 KiB. The contract limits (1,536 KiB and 384 KiB stored) and `CAPTURE_MAX_BYTES` (2 MiB) don't change: they come from older builds' escaped worst case, not from the new tail. The proposal, design, delta, tasks and BI-058 were updated.
+- **Two last-check speed-ups join PR-A.** `jwtSpans` returns no spans for text without `eyJ`. `Redactor.leaks` finds pieces with a rolling hash, confirmed by the set lookup. Neither changes what a check finds; a seeded test compares each with the code it replaces.
+- **The timing gate is relative to today's build.** Today's build already takes 263 ms median on the VM path, over the 250 ms the plan set. Mitch chose the option measured at today's level. The gate for tasks 1.6 and 2.6 is that no case comes back incomplete or lost, and that the VM path's median is no slower than today's build on the same harness.
 
 ## Unexpected challenges
 
-None yet.
+### Task 1.2: a full 1 MiB tail is over the timing gate (2026-12-11)
+
+Measured on main at `a71a6fdd1`, on Mitch's development Mac, with scratch files that are not committed. Each stdout input is 6 MiB of frames, plus 5 KiB of stderr. "Small" is one-line text deltas (Claude `stream_event` text deltas, Codex `item/agentMessage/delta`). "Mixed" is a third each of 4 KiB JSON tool replies (MCP text, or Codex `commandExecution` output), assistant text with a `tool_use`, and 1.3 KiB plain tool output. Finalize is the median and max of 6 runs, under `tsx --test`. The three-hop path is a real tool worker (`toolWorkerListening`, handshake on), the guest's `serveGuestTurn` with `isolated: true` and `isolatedToolTurnAt`, and the coordinator's `awaitTrailer` over paired TLS. It is timed from the worker's terminal frame write to the coordinator's accepted record, over 6 runs, Claude subscription route with a file-backed store read.
+
+| Build | Finalize, median (max) ms | Three-hop, median (max) ms |
+| --- | --- | --- |
+| Today: 32 KiB head, 224 KiB tail, 4,096 lines | 176–219 (186–238) | 263 (370) |
+| 64 KiB head, 1 MiB tail, 16,384 lines | 775–1,537 (1,066–1,848); 3 of 4 cases hit the 500 ms backstop and come back `incomplete` | record lost: the worker's `RawOutputSink.take` stops waiting at 500 ms, so it sends no trailer |
+| As above, with two speed-ups | 295–557 (320–826) | lost at today's 500 ms waits; 483 (570) with `finalizeMs`, `waitMs` and `RAW_OUTPUT_TRAILER_WAIT_MS` raised |
+| 64 KiB head, 512 KiB tail, 16,384 lines, with the speed-ups | 159–315 (164–381) | 250 (264) at today's waits |
+
+A CPU profile of the 1 MiB case put two thirds of finalization in the record's last check (`checked` → `leaksIn` → `Redactor.leaks`), mostly `jwtSpans` and the piece window loop, run on every view of every line. The two speed-ups don't change what any check finds. `jwtSpans` returns no spans at once for text without `eyJ`, which every span must contain. `leaks` finds pieces with a rolling hash, confirmed by the same set lookup, rather than a substring at every position. Together they cut one standalone run from 761 ms to about 220 ms.
+
+Today's build already reaches 263 ms on the three-hop path, over the 250 ms gate. Raised with Mitch, who chose the 512 KiB tail with the speed-ups (see Changes to the plan).
+
+### Task 1.4: checking each kept line needs the speed-ups (2026-12-12)
+
+Checking each line before measuring it (#714) runs the last check once per candidate line, during the head and tail walks. Without the speed-ups, a 64 KiB head and a tail of about 800 one-KiB tool results took 504 ms to finalize and came back `incomplete` at the backstop, with the newest lines sized rather than kept. With them, 70 ms and complete. The speed-ups went in with the measure change rather than after it.
+
+The first version of `checkedLines` took a line from the iterator before asking the slicer, so one line was scanned ahead of its capture unit. The existing test "the leak check finds no line before its slicer lets it run" caught it; the slicer is asked first again.
 
 ## Decisions made during implementation
 
-None yet.
+- `docs/agent-sessions.md` and `tooling/deployment/README.md` give no raw output budget figures, so task 1.4's doc update changes only `intake-server/src/agents/ARCHITECTURE.md` (the serialized `capture` limit, now 2 MiB).
+- The contract and storage tests that use 256 KiB and 64 KiB of text keep those sizes on purpose: they stand for an older build's records.
+
+## PR-A verification
+
+- Task 1.1 baseline on `a71a6fdd1`: `tests/unit/local/agents/raw-output.test.ts` and `tests/integration/local/agents/shared-vm-raw-output.test.ts` 135/135 passed; `contracts/tests/contract/local/raw-output.test.ts` 8/8 passed.
+- Task 1.3 RED on `1692b4a19` (today's source):
+  - `raw-output.test.ts`: 10 new or resized tests fail, each on the old budgets: the 64 KiB head (32 lines kept, not 64; 32 not 63), the long turn's head and 512 KiB tail, the 70 KiB first line's tail, the escaped tail (kept by printed size), the step-limit marker's head, #713 (stderr text empty), #714 (the record fails `assertRawOutputCapture`) and escape-heavy stderr (104,555 bytes stored), and the escape-heavy opening line (60 KiB printed, 100 KiB stored), which today's 32 KiB live head leaves out, so nothing is cut. The opening image echo passes today, as a control.
+  - Contract: the 1,536 KiB and 384 KiB stored limits for each of `a`, `€`, a quote and U+0001, and the 512 KiB plain tail, fail; 8 existing tests pass.
+  - `shared-vm-raw-output.test.ts`: the 512 KiB plain record fails (`trailerBytes` drops it); the control-character record at every limit passes, under 4 MiB and read within the 500 ms wait (it is also an older build's worst case).
+  - Commit `66611cb87` (the RED tests) was made without the impact hook, which is not installed in this worktree. The pass was made by hand afterwards: test placement check ok; eslint clean on the unit test file; `raw-output.test.ts` is already on the test budget allow list (#643); nothing outside tests reads the new helpers.
+  - PG files, run alone with the handover's `run-pg-file.sh`: the control-character record at every limit is refused by today's 768 KiB `CAPTURE_MAX_BYTES` (it replaces the old 200 KiB "too large when escaped" case, which the new limits store); the older writer's newline and control-character row reads whole; 53 others pass.
+- Task 1.6 on `b1409722b` (the final measure and check order), same harness and machine as task 1.2, 6 runs each:
+
+  | Case | Finalize, median (max) ms |
+  | --- | --- |
+  | Claude, small | 227.6 (242.8) |
+  | Claude, mixed | 145.2 (151.4) |
+  | Codex, small | 263.7 (271.2) |
+  | Codex, mixed | 155.4 (157.4) |
+
+  No case came back `incomplete`. The three-hop Claude VM path: 239.8 (250.2) ms from the worker's terminal frame to the coordinator's acceptance, with the full record (512 KiB stored in the tail) accepted and complete, against 263 ms for today's build. The gate is met. The harness's own check moved from `bytes_kept` to the stored size, since escaped JSON now keeps fewer UTF-8 bytes than the stored budget.
+- Task 1.7: on `b1409722b`, `pnpm test:intake` passed (contracts 349, media-decoder 114, intake 1,627); `pnpm lint:readability` and `pnpm typecheck:intake` clean. Run alone: `raw-output-reads.test.ts` and `raw-output-storage.test.ts` (54 passed, then 17 with the case below), `tests/system/process/agents/shared-vm-raw-output.test.ts` (1 passed). `shared-vm-raw-output-vm.test.ts` needs real VM turns and was not run (capture-agent-raw-output task 7.7 waits for Mitch). `pnpm test:known-issues` passed.
+- Task 1.8, PR-A's matrix rows against the tests as written:
+  - "A long turn", "A first line larger than the head", "Escaped text is counted as stored" (asserts its own premise: printed fits, stored overflows), "Stdout that spends the work budget" and "A record at every limit": fixture and single expected result as the row says.
+  - "An oversized frame at the start": the fixture is 1.5 MiB of plain bytes rather than an image echo. What decides the row is only that the line is over the step limit, which the live head counts as its marker without parsing it, so the kind doesn't matter.
+  - "Guest and coordinator with different budgets": the test asserts the new coordinator keeps both records. That an older coordinator drops the 512 KiB one is the merged invalid-trailer behaviour, already tested, so it is not repeated.
+  - Round 7 item 2: the limits are on the escaped text without quotes (`storedTextBytes`); `jsonStringBytes` adds the 2 for storage's serialized size. An older guest's full 64 KiB of NUL stderr now reads whole through the real read path (new PG case); the control-character trailer case covers receipt.
+  - Round 7 item 3: `awaitTrailer` checked the deadline before validating the record but not after, so a check that ended past the wait kept the record. It now checks again after validation and drops the record as late; new controlled-clock case "a record whose check ends after the wait is late", which failed before the fix.
 
 ## Plan review
 
@@ -121,3 +170,66 @@ No blocking findings. Three non-blocking items:
 1. (High) Task 1.2's example supplied `runNative`, which bypasses the tool worker. Fixed in the plan: task 1.2 now runs a real worker with `toolWorkerListening` and `isolatedToolTurnAt`.
 2. (Medium, PR-A checklist) `jsonStringBytes` counts the two enclosing quotes; the contract limits are on the escaped payload. Make the subtraction explicit and test an older guest's exact 64 KiB NUL stderr through trailer receipt and the stored-row read.
 3. (Medium, PR-A checklist) The trailer receiver checks the deadline before validation but not after it, so a record whose check ends just past the cutoff can be kept. Add a controlled-clock case and either check again after validation or narrow the spec wording.
+
+## PR-A review
+
+Scope: task 1's outcome and acceptance. That covers the stored-byte measure of the head, tail and stderr budgets; the new constants, contract limits and `CAPTURE_MAX_BYTES`; stderr charged before the stdout walk (#713); each kept line and marker checked before it is measured (#714); the two last-check speed-ups; the trailer's late check after validation; the token-read comments; and compatibility with older guests, coordinators and stored rows. Non-goals: readable reasoning and the audit's other corrections (PR-B), fixing #720, and the open known issues the plan names. Bar: a blocking finding is one a real turn or operator reaches in normal use on a deployed path: a record lost, refused or over its budget, a secret kept on an ordinary path, an outcome changed, or a timing gate missed. Edge-case redaction, speed, weak-test and wording findings are recorded, not blocking, unless they are a real defect on an ordinary path now.
+
+The merge of `origin/main` (`beb9a54cd`) moved the redaction module to `src/redaction/`. The speed-ups were applied there unchanged, and `main`'s new `log-redaction.ts` reads `jwtSpans`, whose early return is exact (its 33 tests pass). The impact pass on the merge was made, but `pnpm impact ack` failed after the commit and could not be recorded; the hook is not installed in this worktree.
+
+### Adversarial pass (2026-12-12, on `beb9a54cd`, before round 1)
+
+What the change does: budgets in stored bytes (`storedTextBytes`, `storedPrefixEnd`, `storedSuffixStart` in contracts); stderr built first, on its own slicer; `checkedLine` before every size in `buildHead`, `buildTail`, `cutLine`, the gap, discarded and stderr markers; stderr's tail cut by stored bytes with its first line checked again; the contract, storage and trailer at the new limits; `jwtSpans` and `leaks` sped up; a late check after trailer validation.
+
+Tried, and what was found:
+
+- Stored size against `JSON.stringify` for DEL, U+2028 and U+2029, NUL, lone and reversed surrogates, a pair, `<`, `&` and `é`: all equal. The seeded test covers mixes of the escaping classes; a seeded cut test checks that each cut is the longest that fits and never splits a pair.
+- A cut that creates a match the whole line didn't have (a `\b`-less pattern or a JWT left by a prefix): `cutLine` checks the kept start again, and stderr checks the partial first line of its tail again and drops it if it now matches. A withheld marker longer than the start it replaces: `cutLine` keeps the marker alone. A marker that itself leaks becomes an empty line counted as 2 bytes.
+- Head overflow lines are checked in `buildHead` and again in `buildTail`. The check is idempotent (a withheld marker passes), so the second check costs time but changes nothing.
+- Order: `learnFinalToken` still runs first, so a token it learns resets the pieces and hashes before any line is checked. Nothing else adds to the redactor during finalize. Stderr now takes its slicer and work-budget charge before stdout's, so the image-echo case keeps stderr (#713 test). A backstop hit during stderr returns no record, as before.
+- Sizes: the largest new record is 64 KiB + 512 KiB + 64 KiB stored, under the contract's 1,536 KiB and 384 KiB, under `CAPTURE_MAX_BYTES` (1,920 KiB of text plus keys < 2 MiB) and under the 4 MiB frame. The contract's worst case (control characters at every limit) passes the trailer, storage and reads.
+- Older and newer peers: an older guest's record (256 KiB / 64 KiB UTF-8, escaped up to six times) passes the new contract; a new 576 KiB record to an older coordinator is dropped as invalid with the outcome intact, the merged behaviour.
+- Rolling hash: windows before the tenth character are skipped; the leaving character's weight is 31^10; a hash hit is confirmed by the set. The seeded equivalence test fails if the cache reset in `add()` is removed or the `eyJ` test is weakened (both mutations tried, file restored from a backup).
+- Trailer: a check ending past the wait kept the record; now dropped as late (controlled-clock test). The read and parse units already checked before starting.
+
+Fixed during the pass: nothing new beyond the trailer late check and the `checkedLines` slicer order, both recorded above.
+
+Tests and checks on `beb9a54cd`: typecheck, `lint:readability`, `contracts:check`, test placement ok; 16 local raw-output and redaction files 343/343; contract raw output 11/11; PG `raw-output-storage` and `raw-output-reads` 55/55; log-redaction files 33/33. On `b1409722b`, before the merge: `pnpm test:intake` (contracts 349, media-decoder 114, intake 1,627); process `shared-vm-raw-output.test.ts` 1/1 on `4cb1e77d0`. Not run locally: the full PG and process tiers (CI), and `shared-vm-raw-output-vm.test.ts`, which needs real VM turns.
+
+### Round 1 (gpt-6.2-sol on `9a3741fc6`)
+
+1. BLOCKING: the timing gate (task 1.6) was measured on `b1409722b`, before the trailer's late check. Rerun on the final tree, same harness: finalize medians 224, 144.7, 259.2 and 149.1 ms (Claude small, Claude mixed, Codex small, Codex mixed), none incomplete; three-hop VM path median 241.5 ms, max 250, against 263 ms for today's build. Gate met.
+2. NON-BLOCKING: the tail reserves 256 bytes for its markers, so it can leave out a line that would have fitted beside the marker actually written. The scenario said "exactly the newest lines whose stored form fits 512 KiB". The reserve is the design (one fixed charge, checked before the marker is known), so the scenario now says "fits 512 KiB less the 256 bytes it keeps for its markers".
+3. NON-BLOCKING: the trailer tests build their records by hand at the contract's outer limits and don't send a recorder-built record, or a new record to an old receiver. Filed as #763 (Testing, Medium).
+4. NON-BLOCKING: the read-path paragraph in `intake-server/src/agents/ARCHITECTURE.md` still gave `capture` 768 KiB. Now 2 MiB.
+
+Impact check of the fixes: the scenario sentence is read by `openspec validate` and the overlap check only; no code reads it, and the code's 256-byte reserve (`TAIL_MARKER_RESERVE_BYTES`) and its test already match. The doc line has no readers. Search `grep -rn "768 KiB\|768\*1024\|786432" intake-server/src docs openspec/specs contracts/src`: no other match. Nothing moved or changed order.
+
+Open items: #720 (token saved during the turn not learned), #763 (trailer test fixtures).
+
+### Round 2 (gpt-6.2-sol on `059f0237f`)
+
+No blocking finding.
+
+1. NON-BLOCKING: stderr's omitted count is measured over the checked text, so withheld markers and placeholders longer than what they replace can make it exceed the bytes read. Mapping kept lines back to raw bytes is beyond a review fix; filed as #764 (Bug, Low) with a `TODO(#764)` in `stderrText`.
+2. NON-BLOCKING: the "opening frame over the step limit" test fed 1.5 MiB of bare `a` bytes, which the child's parser rejects before the recorder sees them. It now sends a valid image-echo tool result of exactly 1.5 MiB; the same marker is asserted.
+
+Impact check of the fixes: a comment and a test fixture; no reader of either. The fixture's frame is `line()`'s usual path (`stdoutChunk`, then `stdoutLine` with the parsed frame), as every other frame in the file.
+
+Open items: #720, #763, #764.
+
+### Round 3 (gpt-6.2-sol on `e8178b83a`)
+
+No blocking finding; the loop stops here.
+
+1. NON-BLOCKING: every stderr line is checked before stderr is cut to 64 KiB, so up to 64 KiB of lines are checked and discarded (61 ms against 34 ms on a 128 KiB stderr probe, all records kept), and `checkedLine`'s comment said the check was bounded by the record's size. Filed as #765 (Performance, Low) with a `TODO(#765)` in `stderrText`; the comment now says it is bounded by the output the recorder keeps.
+
+Since `e8178b83a`: one comment reworded and one TODO added in `raw-output.ts`; no code change.
+
+Open items: #720, #763, #764, #765.
+
+### CI on `e2829c2ff`
+
+- Closing references failed: task 1.4's text in `tasks.md` spelled the two removed TODO markers, which the check reads as TODOs still open. Reworded.
+- Intake contracts and HTTP: every test passed; the speed report failed on `log-redaction-property.test.ts` (from `main`) at 2.67 s against the 2.6 s unit budget. It ran 1.8–2.3 s on `main`'s last three CI runs; locally it takes 1.53 s on this branch and 1.63 s with `main`'s redaction module, so the change doesn't slow it. Runner variance on a file near its budget; noted on #643, not blocking.
+- All PostgreSQL and process tiers passed.

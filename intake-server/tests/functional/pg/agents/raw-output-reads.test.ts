@@ -362,13 +362,13 @@ test('rows the writer would never store read as unavailable, never as an error',
   await store(fixture, attempt, 1, { capturedAt: 'infinity' })
   const withheld = { ...META, withheld: 'credentials_unestablished' }
   await store(fixture, attempt, 2, { meta: JSON.stringify(withheld) })
-  // Within the schema's UTF-16 length, over the writer's UTF-8 byte limit.
+  // Within the schema's UTF-16 length, over the writer's stored-byte limit.
   const wide = '€'.repeat(Math.floor(RAW_OUTPUT_STDOUT_MAX_BYTES / 3) + 1)
   await store(fixture, attempt, 3, { capture: JSON.stringify({ stdout: wide, stderr: '' }) })
   // Valid once parsed, but larger than the writer ever stores: JSON whitespace pads each.
   await store(fixture, attempt, 4, { meta: JSON.stringify(META) + ' '.repeat(5 * 1024) })
   const valid = JSON.stringify({ stdout: 'printed', stderr: '' })
-  await store(fixture, attempt, 5, { capture: valid + ' '.repeat(800 * 1024) })
+  await store(fixture, attempt, 5, { capture: valid + ' '.repeat(2100 * 1024) })
   await store(fixture, attempt, 6, {
     capture: JSON.stringify({ stdout: 'printed', stderr: '', capture: 'unexpected' }),
   })
@@ -394,6 +394,37 @@ test('rows the writer would never store read as unavailable, never as an error',
   for (const number of ['1', '2', '3', '4', '5', '6', '7', '8']) {
     assert.deepEqual(await turn(fixture, attempt, number), { turn: number, available: false })
   }
+})
+
+test('a row an older writer stored, heavy in newlines and control characters, reads whole', async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 1)
+  // Within the older writer's limits: 240 KiB of stdout and 16 KiB of stderr as UTF-8, and
+  // under its 768 KiB serialized, though escaping makes them 640 KiB and 96 KiB stored.
+  const stdout = '\n'.repeat(200 * 1024) + '\u0001'.repeat(40 * 1024)
+  const stderr = '\u0001'.repeat(16 * 1024)
+  const capture = JSON.stringify({ stdout, stderr })
+  assert.ok(Buffer.byteLength(capture) <= 768 * 1024)
+  await store(fixture, attempt, 1, { capture })
+
+  const read = await turn(fixture, attempt, '1')
+
+  assert.ok(read.available)
+  assert.equal(read.stdout, stdout)
+  assert.equal(read.stderr, stderr)
+})
+
+test("an older guest's full 64 KiB of NUL stderr reads whole", async (t) => {
+  const fixture = await fixtureFor(t)
+  const attempt = await attemptWithTurns(fixture, 1)
+  // The older stderr limit exactly, as UTF-8; escaped, it is the 384 KiB stored limit exactly.
+  const stderr = '\u0000'.repeat(64 * 1024)
+  await store(fixture, attempt, 1, { capture: JSON.stringify({ stdout: 'printed', stderr }) })
+
+  const read = await turn(fixture, attempt, '1')
+
+  assert.ok(read.available)
+  assert.equal(read.stderr, stderr)
 })
 
 test('the cutoff is 14 days of elapsed time', async (t) => {

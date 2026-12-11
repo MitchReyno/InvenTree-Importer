@@ -12,9 +12,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { Frames, frameLimit, protocol } from '#/agents/shared-vm/frames.ts'
 import {
   awaitTrailer,
+  RAW_OUTPUT_TRAILER_WAIT_MS,
   readTrailer,
   receivedCutoff,
   trailerBytes,
@@ -187,6 +188,62 @@ test('the reader takes a trailer in time and closes the connection', async (t) =
   await closes(reader)
 })
 
+/** A record whose stdout and stderr are `stdout` and `stderr`, totals to match. */
+function filledCapture(stdout: string, stderr: string): RawOutputCaptureDto {
+  const base = capture(stdout)
+  const bytes = Buffer.byteLength(stderr)
+  return {
+    ...base,
+    stderr: {
+      text: stderr,
+      bytes_read: bytes,
+      bytes_kept: bytes,
+      bytes_omitted: 0,
+      bytes_refused: 0,
+    },
+  }
+}
+
+test('a record of control characters at every limit fits the frame and is read in time', async (t) => {
+  // U+0001 is stored as six bytes: 1,536 KiB of stdout and 384 KiB of stderr, stored.
+  const record = filledCapture('\u0001'.repeat(256 * 1024), '\u0001'.repeat(64 * 1024))
+  const bytes = trailerBytes(record, 'worker')
+  assert.ok(bytes)
+  assert.ok(bytes.length < frameLimit, `${bytes.length} bytes`)
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: record }))
+  const started = performance.now()
+  const read = await awaitTrailer({
+    frames,
+    socket: reader,
+    route: claude,
+    hop: 'final',
+    cutoff: started + RAW_OUTPUT_TRAILER_WAIT_MS,
+  })
+  assert.deepEqual(read, record)
+})
+
+test('a 512 KiB stdout tail of plain text is sent and kept, and so is an older-limit record', async (t) => {
+  // 576 KiB with the head: over the older 256 KiB limit, so an older coordinator drops it as
+  // invalid and keeps the turn's outcome, as an invalid trailer does today.
+  const tail = filledCapture('a'.repeat(576 * 1024), 'b'.repeat(384 * 1024))
+  const older = filledCapture('a'.repeat(256 * 1024), 'b'.repeat(64 * 1024))
+  for (const record of [tail, older]) {
+    assert.ok(trailerBytes(record, 'worker'))
+    assert.deepEqual(readTrailer({ raw_output: record }, claude, 'final'), record)
+    const { frames, reader, sender } = await pair(t)
+    sender.write(frameBytes({ raw_output: record }))
+    const read = await awaitTrailer({
+      frames,
+      socket: reader,
+      route: claude,
+      hop: 'final',
+      cutoff: performance.now() + 10_000,
+    })
+    assert.deepEqual(read, record)
+  }
+})
+
 test('a stalled, malformed, truncated, oversized or aborted trailer loses only the record', async (t) => {
   const written = (sender: Socket, bytes: Buffer) =>
     new Promise<void>((resolve, reject) =>
@@ -272,6 +329,38 @@ test('a frame read after the wait is late, though it beat an overdue timer', asy
         hop: 'final',
         cutoff: 60_000,
         now: () => clock.shift() ?? 1_600,
+      }),
+      undefined,
+    )
+  })
+  assert.deepEqual(
+    events.map((event) => event.reason),
+    ['late'],
+  )
+  await closes(reader)
+})
+
+test('a record whose check ends after the wait is late', async (t) => {
+  const { frames, reader, sender } = await pair(t)
+  sender.write(frameBytes({ raw_output: capture() }))
+  let time = 1_000
+  // `readTrailer` reads the route only after the record passes its check: a slow check.
+  const route = {
+    provider: 'claude',
+    get authentication() {
+      time = 1_600
+      return 'subscription' as const
+    },
+  } as const
+  const events = await dropEvents(async () => {
+    assert.equal(
+      await awaitTrailer({
+        frames,
+        socket: reader,
+        route,
+        hop: 'final',
+        cutoff: 60_000,
+        now: () => time,
       }),
       undefined,
     )
