@@ -114,7 +114,7 @@ So a fragment producer stays a fragment:
 - The map's `fragments` entries list each producer and every consumer repository allowed to import it.
 - A consumer repository may import a listed producer from another module's repository. This is the only import of another module's repository that the rules allow.
 
-Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers: each `fragments` entry names a producer, and every consumer file that splices it directly or through another producer, raw or Drizzle. While a consumer's module has not moved, its entry names its current file as a temporary consumer site. The consumer's PR replaces that with its repository file. The ownership check holds the imports to the listed edges. Whether the assembled statement is unchanged is proved by the [SQL trace](#behaviour-neutrality-is-proved-from-the-sql-the-tests-run), which sees the statement the driver sends.
+Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailuresSql())`, `matchHolds(db)` and Drizzle subqueries, and a consumer's outer statement may name no mapped table at all, as `replacedNoteSql()` in `agents/tools/handlers.ts` does. So PR-A inventories the edges, not just the producers. An edge's identity is the producer's module and exported function name, and the consumer's module and function name, raw or Drizzle, direct or through another producer. Its file paths are recorded but are not part of its identity, so a PR may relocate a consumer from its current file to its module's repository. The ownership check holds imports to the listed edges. The `fragments` list is complete after PR-A: a later PR may remove an edge or relocate one, but a new consumer is a new edge and fails. Whether an assembled statement is unchanged is covered by the tests and review, as [behaviour neutrality](#behaviour-neutrality-rests-on-tests-and-review) describes.
 
 ### Statements on tables whose owner moves later
 
@@ -135,14 +135,14 @@ Rejected:
 
 ### The check: a policy test with statement fingerprints, plus ESLint
 
-The check is a policy test, `tests/policy/local/db/table-ownership.test.ts`, which `test:policy` and the fast tier run. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.test.ts` does.
+The check is a best-effort guard against the common ways SQL ends up in the wrong module. It is not a completeness proof: its known gaps are listed below and reviewers cover them. It is a policy test, `tests/policy/local/db/table-ownership.test.ts`, which `test:policy` and the fast tier run. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.test.ts` does.
 
 **Statements.** The test works on statements, not files:
 
 - A **raw statement** is one SQL command within a string or template literal: a literal is split into commands at top-level semicolons, so a data statement appended after a grant is classified on its own. A command counts when it contains an uppercase SQL keyword (`FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE FROM`, `INSERT INTO`, `TABLE`, `LOCK TABLE`) followed by a mapped relation name, with or without `public.`. A `public.<relation>` anywhere in a command also counts, so grants and casts are seen.
 - A **Drizzle statement** is the outermost call chain that uses a value import of a table or view constant (`pgTable` or `pgView`) from a `schema.ts`. Type-only imports are ignored.
 - A statement's **access** is write for `INSERT`, `UPDATE`, `DELETE`, `LOCK` and the Drizzle `insert`, `update` and `delete`. It is lock when it has `FOR UPDATE`, `FOR SHARE` or `.for()`. Everything else is read.
-- A statement's **fingerprint** is a hash of its shape, so it survives a move that renames variables. For a raw statement, the shape is its literal text with whitespace collapsed and each interpolation replaced by a placeholder. For a Drizzle statement, it is the chain's method names, table constants, column properties, literal arguments and lock options. Free identifiers such as a parameter name are left out. So statements that differ in a predicate, a column, a clause or `skipLocked` have different fingerprints. A swapped binding is caught by the SQL trace in the next section.
+- A statement's **fingerprint** is a hash of its shape, so it survives a move that renames variables. For a raw statement, the shape is its literal text with whitespace collapsed and each interpolation replaced by a placeholder. For a Drizzle statement, it is the chain's method names, table constants, column properties, literal arguments and lock options. Free identifiers such as a parameter name are left out. So statements that differ in a predicate, a column, a clause or `skipLocked` have different fingerprints. A swapped binding does not change the fingerprint; review catches it, as the next section describes.
 
 The test **fails** when:
 
@@ -165,9 +165,10 @@ The test checks both conditions for every module in the map's `migratedModules` 
 - It fetches the exact base commit itself and fails closed if it cannot read it. A base that is readable and has no map passes; that is only PR-A's own base. The lint job's shallow checkout is not relied on.
 - It compares entries by fingerprint and count, not file, so moving a statement to another file is allowed.
 - It fails when a fingerprint's total count in `legacy` or `exempt` rises, or a fingerprint appears there that the base lacked.
-- It treats `joined` and `fragments` as transfers. Every added `joined` occurrence, or `fragments` producer-to-consumer edge, must match one removed legacy occurrence with the same fingerprint in the same PR, one for one by count. So a second consumer under an existing fingerprint is a new exception and fails.
+- It treats `joined` as transfers. Every added `joined` occurrence must match one removed legacy occurrence with the same fingerprint in the same PR, one for one by count. So a second occurrence under an existing fingerprint is a new exception and fails.
+- It compares `fragments` edges by identity. An edge may be removed, or have its file paths change; an edge identity the base lacked fails.
 
-PR-A adds this script to the lint workflow for pull requests, with the PR's base SHA. A base without the map, which is PR-A's own base, passes.
+PR-A adds this script to the lint workflow for pull requests, with the PR's base SHA. A base without the map, which is PR-A's own base, passes. The script is transitional: PR-Z removes it once the legacy list is gone.
 
 New code never adds legacy entries. A branch that adds SQL for a table before its owner's PR puts the statement in a `*.repository.ts` file of the owner, creating it if needed; the guidelines say so.
 
@@ -185,7 +186,9 @@ Archive's other statements are not exempt. It pages through `media_blob`, which 
 **Known gaps:**
 
 - The scan covers `intake-server/src`. Tests and the standalone `scripts/*.cjs` setup tools may name any table: tests set up and inspect state, and the scripts provision grants.
-- A table name held in a variable or passed to `sql.identifier` is not seen. Fragments are seen where they are written, as statements of their producer; their splicing is checked by the `fragments` edges and the SQL trace.
+- A table name held in a variable or passed to `sql.identifier` is not seen, nor is SQL assembled at run time.
+- Fragments are seen where they are written, as statements of their producer. A consumer command whose relations all come from a spliced fragment is not classified itself: for example the `FOR UPDATE OF r SKIP LOCKED` claim in `media/figure-renders.ts`, whose tables come from `REQUEUE_CANDIDATES`. The `fragments` edges hold its imports; review checks where it lives.
+- Table-free database effects, such as advisory locks (`media/commands.ts`) and savepoints, are repository work by the layer rules, but the check cannot see them. Review checks that they moved into repositories.
 - A literal that only mentions a table in prose with an uppercase keyword before it would be a false positive. It is fixed by rewording or by an exempt entry with a reason.
 
 Reviewers check the gaps; the test documents them in its header.
@@ -206,46 +209,34 @@ Rejected:
 - **ESLint alone.** It cannot see SQL text.
 - **dependency-cruiser.** This is covered in the proposal's reuse assessment.
 
-### Behaviour neutrality is proved from the SQL the tests run
+### Behaviour neutrality rests on tests and review
 
-Rounds 1 and 2 of the plan review showed that a static comparison cannot prove a move left behaviour unchanged. It missed four kinds of change:
+Mitch chose this approach on 2026-12-11, after three plan review rounds showed that a machine proof would be a tooling project of its own. A static comparison could not see bindings outside the literal, assembled fragments or table-free transaction control. A runtime SQL trace needed a preload in the base checkout, normalisation of fixture SQL, propagation through workers launched with clean environments, and stable value encoding.
 
-- values swapped in a parameter array outside the literal;
-- fragments nested through `sql.raw()` and Drizzle subqueries;
-- transaction control that names no table, such as a savepoint;
-- statements whose text is assembled at run time.
+The rule the refactor keeps is: **every statement runs unchanged, with the same bindings, on the same connection, in the same order within its transaction.** Each owner PR supports it with three kinds of evidence. None is a proof on its own.
 
-The rule the refactor must keep is simple to state: **for each test, every connection runs the same statements, with the same bindings, in the same order.** So the plan checks that directly.
+1. **The tests run the same and pass.** Every test runs with the same outcome on the exact base and the exact head, in every tier. The PostgreSQL and process tiers run the real transactions, locks and workers, as [tests move with their code](#tests-move-with-their-code-into-the-test-kinds-layout) sets out.
+2. **The diff reads as a move.** Statements move byte for byte apart from indentation, and reviewers read them with `git diff --color-moved=dimmed-zebra`. Any moved line that is not dimmed is a change, and the PR body explains it. The expected explanations are an exact-duplicate merge, a renamed parameter, or a changed import.
+3. **An adversarial pass compares each service function with the code it replaced.** It is recorded in `notes.md` and checks:
+   - the lock calls and their order;
+   - where the transaction opens and closes, including savepoints;
+   - the connection or pool each statement runs on;
+   - the order of intent, send and checkpoint;
+   - where events are published;
+   - the bindings of every moved statement, including any parameter array outside the literal.
 
-**The trace.** `intake-server/tests/support/sql-trace.ts` is a test-only preload. It wraps `pg`'s `Client.prototype.query`, which every pool and client in the server uses, when `INTAKE_SQL_TRACE` names an output directory. For each test file it writes one record per query:
+**Optional evidence: a PostgreSQL-tier SQL trace.** A PR may attach the SQL its PostgreSQL tests run, on base and head, as extra evidence for a risky module. It is not a gate, and its known limits are stated wherever it is used:
 
-- the connection, labelled in order of first use within the file;
-- the SQL text the driver sent, with whitespace collapsed, including transaction control (`BEGIN`, `SAVEPOINT`, `ROLLBACK TO`, `COMMIT`);
-- the bound values, each replaced by a token numbered by first appearance in that file. So a swapped pair of values changes the trace, while random IDs and timestamps that differ between runs do not.
+- it covers only statements the tests reach;
+- fixture SQL with random names differs between runs;
+- workers launched with an allowlisted environment are not traced.
 
-Child processes inherit the preload through `NODE_OPTIONS`, so process-tier workers are traced too.
-
-**The comparison.** `tooling/data-layer/sql-trace-compare.cjs` compares two trace directories. For each test file, it compares the multiset of per-connection sequences, which tolerates connections that start in a different order. It lists every file whose traces differ.
-
-**Run noise.** Some tests are not deterministic: polling loops, races between workers, timers. So the base is traced twice, and a file whose two base traces differ is marked unstable. An unstable file is left out of the comparison and listed in the PR body, and review covers its statements by reading the code. PR-A measures how many files are unstable. If it is too many for the proof to mean much, PR-A records that in `notes.md` and asks Mitch before any owner PR starts.
-
-**Where it runs.** PR-A adds an optional `sql_trace` input to `intake-database.yml`, next to the `ref` input BI-041 added. When it is set, each shard runs with `INTAKE_SQL_TRACE` and uploads its traces. For an owner PR, the tier-baseline workflow is dispatched three times: the exact base twice and the exact head once. Each run's shard manifests are checked to name the SHA they tested, as `tier_baseline.py` already does. The fast tier is traced locally the same way.
-
-**What it proves, and what it does not.** It proves that every statement a test reaches runs unchanged on the same connection, in the same order. That covers fragments as assembled, bindings, savepoints and transaction bounds. It does not cover statements no test reaches, unstable files, or child processes that a test starts with an explicit environment that drops `NODE_OPTIONS`. PR-A lists which process-tier files produce child traces, so that gap is measured rather than assumed. The PR lists both, and review reads them against the old code. Each owner PR's adversarial pass still compares every service function with the code it replaced, checking:
-
-- the lock calls and their order;
-- where the transaction opens and closes;
-- the order of intent, send and checkpoint;
-- where events are published.
-
-Reviewers read the moves with `git diff --color-moved=dimmed-zebra`.
-
-The trace preload, the comparison script, the `sql_trace` input and `entries-shrink.cjs` are transitional. PR-Z removes them, so PR-I's head can still be compared with its base.
+PR-A does not build it. A PR that wants it adds a small test-only preload and removes it before merge, or records it in `notes.md` if it is worth keeping.
 
 Rejected:
 
-- **A static comparison of statement texts and builder chains.** It cannot see bindings outside the literal, assembled fragments or table-free transaction control. Each fix would add another case to a parser that still could not be complete.
-- **PostgreSQL statement logging (`log_statement = all`).** It records the same statements, but shared-server logs mix every test database. It cannot map a statement to a test file or connection label without parsing log prefixes, and its bound values would need the same tokenising anyway.
+- **A static comparison of statement texts and builder chains.** It cannot see bindings outside the literal, assembled fragments or table-free transaction control.
+- **A gating runtime trace.** It would be sound only after solving four problems: a preload pinned outside the tested checkout, normalisation of fixture identities, explicit propagation to every child launcher, and value encoding that shows swaps. That is a tooling project larger than PR-A; option A in the round 3 decision.
 
 ### One PR per table owner, in dependency order
 
@@ -279,7 +270,7 @@ The change adds no product tests and changes no assertion.
 
 Each owner PR shows that the same tests ran with the same results, using the evidence BI-041's move PRs use:
 
-- **Names and outcomes.** For each tier, the multiset of test names with their outcomes (pass, skip, todo) equals the base. A test that still exists but now skips is a difference. The fast tier is compared locally. The PG and process tiers are compared from the tier-baseline runs dispatched for the trace: the exact base and the exact head, each with all seven shard manifests verified to name its SHA. Ordinary PR CI tests the merge ref, not the head, so it is kept green as a separate gate and is not used as the comparison.
+- **Names and outcomes.** For each tier, the multiset of test names with their outcomes (pass, skip, todo) equals the base. A test that still exists but now skips is a difference. The fast tier is compared locally. The PG and process tiers are compared from BI-041's tier-baseline workflow, dispatched for the exact base and for the exact head, each with all seven shard manifests verified to name its SHA. Ordinary PR CI tests the merge ref, not the head, so it is kept green as a separate gate and is not used as the comparison.
 - **Collected files.** Every test file collected on the base maps to a file collected on the head, through the PR's rename map, and no file is collected twice or dropped.
 - **Sequence tests.** For each seeded sequence harness in a moved or edited test file, the executed case tuples under `TEST_PROFILE=ci` equal the base, as BI-041's kit records them.
 
@@ -298,7 +289,7 @@ The invariants the refactor must keep:
 | The global lock order in `ARCHITECTURE.md` | Each transaction's code | Lock statements become named repository functions. The service calls them in the same order. Review compares orders. |
 | One transaction per use case; callers pass the client | `db/database.ts`, the use-case functions | Services open or receive the same transaction. Repositories cannot import `transaction` (ESLint) and take the client as an argument. |
 | Commit-ordered events and payload-bound idempotency | `db/authority.ts` | Unchanged. Services call it; repositories may not. |
-| Statement text, bindings, order and connection | Each statement | Moved byte for byte apart from indentation. The SQL trace compares what every test runs, per connection, on base and head. |
+| Statement text, bindings, order and connection | Each statement | Moved byte for byte apart from indentation, read as a moved diff. The adversarial pass compares bindings, connections and order. The full tiers run the moved code. |
 | Restricted roles and grants | Per-area `grants.ts`, later BI-033's matrix | Not touched. Privilege and ownership commands are exempt from the check command by command; no file or directory is exempt as a whole. |
 
 One new failure mode is a runtime import cycle between services: for example `processing` services importing `agents` services, which import `processing` services. ES module cycles between modules that only export functions work. A cycle breaks only when a module runs code at import time that uses the other side. The guidelines already forbid imports that start work. Each PR runs the fast tier and starts the server in the process tier, which loads every module.
@@ -309,9 +300,9 @@ One new failure mode is a runtime import cycle between services: for example `pr
 | --- | --- | --- |
 | Every table has one owner | The policy test's map-versus-migrations case | A new table cannot land without an owner |
 | SQL only in owners' repositories | The policy test, with fixture files for each failure case: a foreign read, a foreign write, an unmapped table, a stale entry of each kind, a second copy of a legacy statement in the same file, a changed predicate or lock option under an existing fingerprint, a foreign constant a `joined` entry does not name, and a foreign repository import that is not a listed fragment. Passing cases: a type-only import, a privilege statement in any file, a listed joined statement, a listed fragment, an owner's own repository, and a legacy statement moved to another file with its variables renamed. Each failing case is checked by a mutation that removes its cause and sees the test pass. Further failing cases: a data command appended to a grant literal, a foreign view read, and a foreign constant import after its legacy statement is gone. `entries-shrink.cjs` has its own tooling tests for an added entry, a raised count, a second consumer under an existing fingerprint, an unreadable base (fails), a legacy statement moved to another file (allowed) and a legacy-to-joined move (allowed). | The check fails for the cases it claims, and only those |
-| Behaviour-neutrality proof works | `sql-trace-compare.cjs` tooling tests on recorded fixtures: identical traces match; swapped bindings, a dropped savepoint, a changed fragment and a statement moved to another connection each differ; connections that start in another order still match; a file whose two base runs differ is reported unstable. PR-A also traces `main` twice in CI and reports the unstable files. | The proof catches the changes rounds 1 and 2 found, and its blind spots are measured |
+| Fragments stay listed | `entries-shrink.cjs` tooling tests: a relocated consumer passes, a new consumer of an existing producer fails | A fragment cannot gain a consumer unnoticed |
 | Layer import rules | ESLint on fixtures in the tooling tests, plus `pnpm lint:readability` on the real tree | Editor feedback matches the gate |
-| Behaviour unchanged | The SQL trace on base (twice) and head; the fast tier, `pnpm typecheck` and `pnpm lint` locally; the PG and process files that cover the moved module locally; the full PG and process tiers in CI. Test preservation as [tests move with their code](#tests-move-with-their-code-into-the-test-kinds-layout) describes, against the exact base. | The same statements run, and the same tests run with the same outcomes. The tiers exercise the real transactions. |
+| Behaviour unchanged | The moved diff and the recorded adversarial pass; the fast tier, `pnpm typecheck` and `pnpm lint` locally; the PG and process files that cover the moved module locally; the full PG and process tiers in CI. Test preservation as [tests move with their code](#tests-move-with-their-code-into-the-test-kinds-layout) describes, against the exact base. | The same tests run with the same outcomes, and the tiers exercise the real transactions. Review, not a machine check, establishes that bindings and order are unchanged. |
 | Lock and transaction order | The adversarial pass and independent review of each owner PR, comparing each service function with the code it replaced | Reviewed equivalence; no machine proof |
 | Docs match the code | A search for every moved path across tracked Markdown, outside archives, with no stale match | No document points at a removed file |
 
@@ -339,7 +330,7 @@ There are no runtime effects, migrations or deployment steps.
   - an old-to-new map in each PR body;
   - the check telling in-flight branches where new SQL goes.
 - **Ownership calls.** Some tables' owners are judgement calls (see the candidates table). A wrong call costs a later declaration move, not a behaviour change.
-- **Hidden ordering changes.** Moving a statement into a service could reorder it relative to another statement. Review compares each function. The full tiers run every PR.
+- **Evidence, not proof.** Moving a statement into a service could reorder it, rebind it or run it on another connection, and a change that no test observes could pass. The mitigations are the moved-diff reading, the adversarial pass's checklist, the full tiers on every PR and, where a module is risky, the optional PostgreSQL-tier trace. Mitch accepted this trade on 2026-12-11.
 - **Pass-through service functions.** The strict rule adds thin functions. If they make up most of a service file, the PR records it in `notes.md`, so the rule can be revisited with evidence.
 - **Follow-ups this change does not do:**
   - a schema-drift test comparing each `schema.ts` with the migrated database;

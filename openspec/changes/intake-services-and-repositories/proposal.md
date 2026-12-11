@@ -13,9 +13,9 @@ The outcome sought is the common service and repository convention, with table o
 - Each module keeps the SQL for its own tables in `*.repository.ts` files, one per aggregate.
 - Its use cases (transactions, ordering, validation, events and DTOs) are in `*.service.ts` files.
 - Other modules reach its data only through its services.
-- A policy test fails when SQL for a table appears outside its owner's repositories, apart from reviewed exceptions.
+- A policy test fails when SQL for a table appears outside its owner's repositories, apart from reviewed exceptions. It is a best-effort guard with documented gaps, not a completeness proof.
 
-Product behaviour does not change. The SQL text of every statement is kept, so this is a move and rename of code, checked mechanically.
+Product behaviour does not change. The SQL text of every statement is kept, so this is a move and rename of code. Each PR shows that every test still runs with the same outcome, and review reads the diff as a move; Mitch chose tests and review over a machine proof on 2026-12-11.
 
 ## Change identity and linked items
 

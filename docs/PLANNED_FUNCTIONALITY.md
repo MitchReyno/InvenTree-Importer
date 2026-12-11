@@ -570,7 +570,7 @@ The TypeScript tests are grouped by the environment they need, not by kind. The 
 
 #### BI-052 — Intake services and repositories
 
-The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged, checked by comparing the SQL before and after each PR.
+The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged; each PR shows every test still runs with the same outcome, and review reads the diff as a move.
 
 - Change: `intake-services-and-repositories`
 - Status: Planned

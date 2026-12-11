@@ -30,10 +30,11 @@ None yet.
 
     Wording and minor consistency findings are fixed when cheap and do not block. The plan touches no deployed path until its PRs land, so the bar is set for a plan.
 
+- **2026-12-11T14:05+11:00, behaviour neutrality (decision by Mitch):** option B. Behaviour neutrality rests on test preservation on the exact base and head, a moved-diff reading and a recorded adversarial pass, not a machine proof. The ownership check is a best-effort guard with documented gaps. A PostgreSQL-tier SQL trace is optional evidence, not a gate. Rejected: option A, a hardened runtime trace built as its own first PR, because it is a tooling project larger than the refactor's first PR, and rounds 2–3 showed it would need several more rounds to be trustworthy.
+
 ## Open items
 
 - Mitch to confirm the strict services rule (proposal, "Open decisions and assumptions").
-- Mitch to choose how much the plan proves after round 3 (see round 3 below).
 
 ## Review rounds
 
@@ -101,3 +102,13 @@ Five are open, pending Mitch's decision on how much the plan should prove:
 - **The static check's completeness** (findings 5 and 7). Fragment edges need stable identities to move, and commands whose relations come only from a fragment, or that are table-free advisory locks, are not classified.
 
 The loop is not converging. Rounds 1–3 found 24 blockers, and two classes recur: the static check's completeness, in all three rounds, and the precision of the proof of behaviour neutrality, in rounds 2 and 3.
+
+After Mitch chose option B (2026-12-11T14:05+11:00):
+- Findings 1–4 (trace deliverability) no longer apply: the trace is optional evidence, its limits are listed, and PR-A does not build it.
+- Finding 5: fragment edges now have stable identities (producer and consumer module and function), may relocate files, and cannot gain consumers.
+- Finding 7: commands whose relations come only from a fragment, and table-free effects such as advisory locks and savepoints, are listed as known gaps that review covers.
+
+Impact check before round 4:
+- Readers of the removed trace: the owner gates, the standard move, Task 1, the verification table, the evidence list, Task 10, the proposal and the index entry. A search for `trace` now matches only the optional-evidence paragraph and this history.
+- `entries-shrink.cjs`'s `fragments` rule changed from fingerprint transfer to edge identity; Task 1.7's tooling tests now cover relocation (allowed) and a new consumer (fails).
+- Task 1's checklist was renumbered after removing 1.7; no other section cites those numbers.
