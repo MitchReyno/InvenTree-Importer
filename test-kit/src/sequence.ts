@@ -149,6 +149,7 @@ export async function check<Ts extends [unknown, ...unknown[]]>(
   })
   await Promise.allSettled([...attempts])
   // A limit reached before the failure reproduced leaves no shrunk path; report the original.
+  // TODO(#729): a failure on fc.pre's skip budget has no path either, so its replay is unusable.
   const reported = shrunk.failed && shrunk.counterexamplePath !== null ? shrunk : found
   throw new Error(
     failureReport(harness, variant, found.numRuns, reported as fc.RunDetails<unknown>),

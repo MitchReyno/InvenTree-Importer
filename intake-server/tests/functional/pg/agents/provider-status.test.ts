@@ -96,11 +96,15 @@ test(
     const held = await Promise.all(
       Array.from({ length: fixture.api.pool.options.max }, () => fixture.api.pool.connect()),
     )
-    started = Date.now()
-    assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
-    assert.ok(Date.now() - started < 1000)
-    for (const client of held) {
-      client.release()
+    try {
+      started = Date.now()
+      assert.equal(await requestProviderStatus(fixture.api.pool, fixture.config, 300), undefined)
+      assert.ok(Date.now() - started < 1000)
+    } finally {
+      // Released either way, so a failure here never leaves the fixture's pool unable to end.
+      for (const client of held) {
+        client.release()
+      }
     }
 
     let reads = 0

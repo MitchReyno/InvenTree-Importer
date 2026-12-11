@@ -1399,3 +1399,22 @@ Six blocking findings and one non-blocking. Five are more cases of the same thre
 - **`provider-status`.** A failure before `held` is first replaced calls the initial no-op `release`.
 - **Control.** An assertion injected into `model-catalog` while a read was held failed only that test, in 0.2 s, and teardown joined the read with no `catalog_read_not_joined`. The other 32 tests passed, and the file was restored byte-identical.
 - **Runs.** Kit 36/36; PG `provider-status` and `model-catalog` 37/37; `lint:readability`; `test:readability` 7/7.
+
+### PR-D round 5 (2026-12-11, GPT-6.2 Sol, reviewed `3834f24a`; the capped round)
+
+Four blocking findings and one Low. The fixes:
+
+- **Process relays were signalled but not joined, on every cleanup.**
+  - This was in `provider-status`, which swallowed every signal error. It is an ordinary path.
+  - The new kit helper `killedGroup(child)` is created at spawn. It sends `SIGKILL` to the group, ignores only `ESRCH`, and waits for the leader's exit or fails with `group_not_reaped`.
+  - `provider-status` and `concurrent-relay-turns` share it.
+  - New kit integration tests cover a kill, a group already gone and an unobserved exit.
+  - Search: `process.kill(-` in `intake-server/tests`. `system/process/agents/model-catalog` has the same unjoined kill, but it isn't in #425's list; it is noted on #726. The other matches are probes (`kill(-pid, 0)`) or support helpers this change doesn't touch (`parent-agent-child`, `process-group`, `host-decoder-supervisor`, `research-processing`), which were not reviewed here.
+- **PG `provider-status` held every pool client across an assertion.** They are now released in `finally`.
+- **Docs: the shrink deadline.** The README and `TESTING.md` say the shrink stops starting attempts at 20 s and waits for the one in flight.
+- **Docs: `deep.yml` uses `deep`, not `ci`.**
+  - `TESTING.md`'s profile table and `design.md`'s table and selection rule now name the `ci` jobs and the `deep.yml` exception.
+  - `tasks.md` 4.2's acceptance line had the same claim, and is fixed too.
+- **Low, #729:** a failure on `fc.pre`'s skip budget prints an unusable replay. Filed, with a TODO at the line.
+
+The loop is capped at this round. Its fixes get one confirming review of the fix commit only, held to the strict bar.

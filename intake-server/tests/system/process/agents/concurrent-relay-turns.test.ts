@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources, ownedTask, settlesWithin, type Own } from '@invimport/test-kit/owned'
+import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
@@ -68,21 +68,7 @@ function startRelay(own: Own, root: string, port: number, guest: GuestOptions) {
       },
     },
   )
-  // Watched from spawn, so cleanup can confirm the exit.
-  const exited = new Promise<void>((resolve) => {
-    child.once('exit', () => resolve())
-    child.once('error', () => resolve())
-  })
-  own(async () => {
-    try {
-      process.kill(-child.pid!, 'SIGKILL')
-    } catch {
-      /* Already gone. */
-    }
-    if (!(await settlesWithin(exited, STOP_MS))) {
-      throw new Error(`relay_not_reaped:${child.pid}`)
-    }
-  })
+  own(killedGroup(child, STOP_MS))
 }
 
 /** Two queued Claude tool sessions, a coordinator and a relay whose guests behave as `guest` says. */

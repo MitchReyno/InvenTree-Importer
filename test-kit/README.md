@@ -9,7 +9,7 @@ Test helpers that the intake server, the media decoder and the frontend share. I
 | `@invimport/test-kit` | `selectedProfile`, `runs`, `seedsFrom`, `fullCorpus`, the pinned `CI_COUNTS` table; `executedTuples`; `sha256Hex`, `deferred` | None; a unit test may import it |
 | `@invimport/test-kit/sequence` | `check`, which runs a fast-check property at the profile's count, and `fc` | None |
 | `@invimport/test-kit/fake-pool` | `fakePool(routes)`: a `pg` pool stand-in that answers known statements and rejects any other | None |
-| `@invimport/test-kit/owned` | `ownedResources(t)`, which releases a test's resources in reverse order; `ownedTask(own, start)`, which owns a task such as a session turn from its start and aborts and joins it on release; `settlesWithin(promise, ms)`, a deadline that clears its timer; and `stoppable(child)` | Stops processes |
+| `@invimport/test-kit/owned` | `ownedResources(t)`, which releases a test's resources in reverse order; `ownedTask(own, start)`, which owns a task such as a session turn from its start and aborts and joins it on release; `settlesWithin(promise, ms)`, a deadline that clears its timer; `killedGroup(child)`, which kills a detached child's process group and waits for its exit; and `stoppable(child)` | Stops processes |
 | `@invimport/test-kit/io` | `freePort()` and `until(what, read, done)` | Opens sockets and waits on time; the placement check refuses it in `tests/unit/` |
 
 ## Run profiles
@@ -44,7 +44,7 @@ test('a property', async () => {
 })
 ```
 
-A failure shrinks for at most 20 s, then fails with the shrunk counterexample and a replay line:
+A failure searches for a smaller case for up to 20 s. A shrink attempt still running at that limit is waited for, then `check` fails with the smallest case found and a replay line:
 
 ```text
 replay: SEQUENCE_REPLAY='{"harness":"intake/raw-output-property-fc","variant":"withheld","seed":-1748162776,"path":"0:1:…"}'

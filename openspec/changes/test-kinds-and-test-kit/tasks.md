@@ -251,7 +251,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Outcome:
   - One package holds the profiles, the sequence module, the common helpers, owned-resource disposal and the fake pool, and existing duplicates use it.
-  - Every CI job runs today's counts, pinned per harness, while the local default runs fewer.
+  - Every CI test job except `deep.yml` runs today's counts, pinned per harness, while the local default runs fewer.
   - The synthetic lead's sequence test no longer runs its whole loop inside one 60 s test.
   - A nightly deep run exists, with time budgets.
 

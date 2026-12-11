@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ProviderStatusDto } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
-import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
+import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { declaredString } from '../../../support/declared-constant.ts'
@@ -75,13 +75,7 @@ function startRelay(
       env: { PATH: bin + ':' + process.env.PATH, STATUS_SOCKETS: sockets, [flag]: '1' },
     },
   )
-  own(async () => {
-    try {
-      process.kill(-child.pid!, 'SIGKILL')
-    } catch {
-      /* Already gone. */
-    }
-  })
+  own(killedGroup(child))
   return child
 }
 

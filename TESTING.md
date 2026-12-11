@@ -72,14 +72,14 @@ The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read 
 | Profile | When | Counts |
 | --- | --- | --- |
 | `quick` | Local default | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci` | Every CI job that runs tests | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
+| `ci` | Every CI test job (`test.yml` and `intake-database.yml`); `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
 | `deep` | `deep.yml`: nightly, on demand, and on pull requests that change the kit or the workflow | Ten times `ci` |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started. CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
-- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops after 20 s and reports the smallest case found by then.
+- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops starting new attempts after 20 s, waits for the one in flight, and reports the smallest case found.
 
 ## Good tests anywhere
 

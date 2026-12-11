@@ -83,6 +83,41 @@ export function stoppable(child: ChildProcess, graceMs = STOP_GRACE_MS) {
 }
 
 /**
+ * Releases a detached child's whole process group: call it at spawn, so the exit is watched from
+ * the start. Its release sends `SIGKILL` to the group and waits up to `graceMs` for the leader to
+ * exit; a group already gone is fine, any other signal error throws.
+ */
+export function killedGroup(child: ChildProcess, graceMs = STOP_GRACE_MS) {
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve())
+    child.on('error', () => {
+      if (child.pid === undefined) {
+        resolve()
+      }
+    })
+  })
+
+  return async () => {
+    if (child.pid === undefined) {
+      return
+    }
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        throw error
+      }
+    }
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return
+    }
+    if (!(await settlesWithin(exited, graceMs))) {
+      throw new Error(`group_not_reaped:${child.pid}`)
+    }
+  }
+}
+
+/**
  * Whether `settling` settles, either way, within `ms`. The deadline's timer is cleared once it
  * does, so a release that finishes early leaves nothing holding the process open.
  */
