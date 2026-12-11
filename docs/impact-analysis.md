@@ -1,0 +1,83 @@
+# Impact analysis before committing
+
+Before a commit, check what the staged change can break: every reader of the code it changes, every sibling that should follow the same rule, and every doc that describes it. The `impact-analysis` commit hook enforces the check. It refuses a commit until an acknowledgement records that the pass was made on exactly the staged content. The `pnpm impact` tools list where to look, so the pass is mostly reading rather than searching.
+
+Status: in place. The hook runs wherever the commit hooks are installed (`pnpm hooks:install`, see the [README](../README.md#commit-hooks-and-ci)). The steps apply to every commit, with or without the hook.
+
+## Steps
+
+1. **Stage the final content.** Stage everything the commit should contain, already formatted. A formatting hook that rewrites a file after you acknowledge it voids that file's acknowledgement, and you repeat steps 2 to 4 for it.
+2. **Run `pnpm impact report`.** For each staged file that needs analysis it lists:
+   - the files that import it, directly and up to two steps away;
+   - every use elsewhere of the names the change touches, and the exports it removes;
+   - code, scripts, configuration and docs that name the file's path;
+   - the tests that reach it;
+   - the owning guidelines and checks, and path rules such as mirrored skills or immutable migrations.
+3. **Work through the checklist** at the end of the report for every file:
+
+   - **Readers:** open each importer, reference and naming site. Check it still gets what it expects: names, arguments, return shapes, errors and timing. Include retry, replay and recovery paths.
+   - **Siblings:** search for code that should follow the same rule as the changed code, and decide whether it now does. Search rather than relying on memory.
+   - **Order:** for moved or reordered code, check what now runs before or after it.
+   - **State:** for any state the change touches, find where it is set and cleared. Check whether either can now happen in a different turn, request or retry.
+   - **Tests and docs:** check that the tests listed cover the new behaviour and that the docs listed still describe the code.
+
+   Fix what you find, stage the fix and run the report again.
+4. **Record the pass:** `pnpm impact ack --summary "<what you checked, what you found and what you fixed>"`. The summary needs at least 40 characters. Write what was actually checked, not that a check happened.
+5. **Commit.** Editing an acknowledged file afterwards voids its acknowledgement.
+
+The acknowledgement is local and is never committed. For an OpenSpec change, the impact check before each review round also goes in the change's `notes.md`, as the [project map](../AGENTS.md#project-map) requires. [AGENTS.md](../AGENTS.md#impact-analysis-before-committing) states the rule for agents.
+
+## Changes that need no analysis
+
+A staged file is exempt when nothing else can depend on it. `pnpm impact status` shows how each staged file is classed and why. Below, *names it* means the file's path, or a distinctive file name, appears in another tracked file; Markdown files and OpenSpec plans never count.
+
+| Exempt change                                                                   | Unless                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Documentation: Markdown or text files, and images under `docs/`                 | Another file names it, such as a test that reads it. Agent instructions and behaviour specs are never exempt: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`, `.codex/`, `.github/`, `openspec/specs/` and `openspec/schemas/`. |
+| OpenSpec plans and notes under `openspec/changes/`                              | Another file names it.                                                                                                                                                                                                            |
+| Test files: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`                    | Another file names it, such as a `package.json` script that lists it. Test support files and `conftest.py` are not exempt.                                                                                                        |
+| Whitespace-only edits to TypeScript, JavaScript, JSON, CSS or HTML              | The file is Python, YAML, Markdown or another language where whitespace carries meaning.                                                                                                                                          |
+| In a merge commit, a file whose result is the merged branch's version unchanged | The result differs from both sides, as a resolved conflict does.                                                                                                                                                                  |
+
+A commit with only exempt files passes the hook without an acknowledgement.
+
+## Commands
+
+Run from anywhere in the repository. Each reads the staged content (the index), not the working tree.
+
+| Command                                 | What it does                                                                                                                                  |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm impact status`                    | How each staged file is classed, and whether the acknowledgement covers it                                                                    |
+| `pnpm impact report`                    | The report above. `--full` lifts the display caps and walks importers four steps; `--depth N` sets the walk; `--json` prints the data         |
+| `pnpm impact report --base origin/main` | The same report for the branch's commits since it left `origin/main`, for reviewing a branch. It is not recorded and does not count for `ack` |
+| `pnpm impact ack --summary "..."`       | Record the pass for the staged content. `--summary-file PATH` reads the summary from a file                                                   |
+| `pnpm impact importers PATH`            | Every file that imports `PATH`, by distance                                                                                                   |
+| `pnpm impact refs NAME`                 | Every whole-word use of `NAME` in tracked files                                                                                               |
+| `pnpm impact help`                      | The commands and steps                                                                                                                        |
+
+## How the acknowledgement works
+
+`pnpm impact report` records which staged content it covered, and `pnpm impact ack` refuses unless the last report covers the content staged now. The acknowledgement then lists each file that needs analysis with its exact staged content. The hook passes when every such file staged for the commit is in the acknowledgement with the same content. An acknowledgement may cover more files than one commit stages, so splitting acknowledged work into several commits needs no new pass.
+
+Both records are JSON files in the worktree's own Git directory (`git rev-parse --git-path impact-analysis`). They are never committed, and each worktree has its own.
+
+| Record        | What it holds                                      | Set by                                 | Replaced or voided by                                                                             | Read by                           |
+| ------------- | -------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `report.json` | Each analysed path with its status and staged blob | `pnpm impact report` on staged changes | The next report                                                                                   | `pnpm impact ack`                 |
+| `ack.json`    | The same entries, plus the summary                 | `pnpm impact ack`                      | The next acknowledgement; a file's entry stops covering it once the file's staged content changes | The hook and `pnpm impact status` |
+
+## Bypassing the hook
+
+`SKIP=impact-analysis git commit ...` skips the hook for one commit, and `git commit --no-verify` skips every hook. These are for people. An agent may skip the hook only with explicit permission for that commit, as with any other hook.
+
+## Limits
+
+The tools find candidates; they do not decide what breaks.
+
+- Imports are read with patterns, not a compiler. Relative paths, `#/` package imports, workspace packages by name and Python modules resolve. Computed specifiers, globs and runtime registration do not, so `refs` and the path mentions are there to cover them.
+- Names are matched as whole words. A common name such as `HELP` also matches unrelated code. Unexported top-level names and function locals are not searched, because no other file can use them.
+- Generated files (`**/generated/**`) and OpenSpec plans are not searched. Regenerate generated output from its source instead.
+- The whitespace rule compares the text with whitespace between tokens removed. It also treats a change of spacing inside a string literal as whitespace-only.
+- `git commit --amend` checks only what the amend adds to the previous commit, which its own commit already checked. Rebases, cherry-picks and reverts do not run the commit hook.
+- `pnpm hooks:check` runs every hook, this one included, so it also reports staged changes that are not acknowledged.
+- `git commit -a` and `git commit PATH` commit a temporary index that the hook reads, but `pnpm impact report` reads the real one. Stage with `git add` first, then report, acknowledge and commit.

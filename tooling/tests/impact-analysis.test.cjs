@@ -1,0 +1,293 @@
+'use strict'
+
+const assert = require('node:assert/strict')
+const { spawnSync } = require('node:child_process')
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { dirname, join, resolve } = require('node:path')
+const test = require('node:test')
+
+const { isWhitespaceOnly, leafKind, namesFile } = require('../impact-analysis/classify.cjs')
+const { changedSymbols, exportedNames } = require('../impact-analysis/symbols.cjs')
+
+const ROOT = resolve(__dirname, '../..')
+const CLI = join(ROOT, 'tooling/impact-analysis/cli.cjs')
+const SUMMARY = 'Checked every importer and reference listed; callers still match the new shape.'
+
+/** A disposable repository with one commit of `files`, isolated from the user's git config. */
+function repository(t, files) {
+  const cwd = mkdtempSync(join(tmpdir(), 'impact-analysis-test-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const globalConfig = join(cwd, '.test-gitconfig')
+  writeFileSync(globalConfig, '')
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1' }
+  for (const name of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'SKIP']) {
+    delete env[name]
+  }
+  const exec = (command, args, expected = 0) => {
+    const result = spawnSync(command, args, { cwd, env, encoding: 'utf8' })
+    assert.equal(result.error, undefined)
+    const output = `${result.stdout}${result.stderr}`
+    assert.equal(result.status, expected, `${command} ${args.join(' ')}\n${output}`)
+    return output
+  }
+  const git = (...args) => exec('git', args)
+  const write = (path, text) => {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true })
+    writeFileSync(join(cwd, path), text)
+  }
+  const impact = (args, expected = 0) => exec(process.execPath, [CLI, ...args], expected)
+  git('init', '--quiet', '--initial-branch=main')
+  git('config', 'user.name', 'Impact test')
+  git('config', 'user.email', 'impact-test@example.invalid')
+  git('config', 'commit.gpgsign', 'false')
+  write('.gitignore', '.test-gitconfig\n')
+  for (const [path, text] of Object.entries(files)) {
+    write(path, text)
+  }
+  git('add', '-A')
+  git('commit', '--quiet', '-m', 'initial')
+  return { cwd, git, write, impact, exec }
+}
+
+const BASE_FILES = {
+  'package.json': JSON.stringify({ name: 'root', scripts: { check: 'node tests/named.test.cjs' } }),
+  'app/package.json': JSON.stringify({ name: '@test/app', imports: { '#/*': './src/*' } }),
+  'app/src/price.ts': 'export function price(cents: number) {\n  return cents / 100\n}\n',
+  'app/src/cart.ts':
+    "import { price } from './price.js'\n\nexport function total(items: number[]) {\n  return items.map(price)\n}\n",
+  'app/src/checkout.ts':
+    "import { total } from '#/cart.ts'\n\nexport const pay = () => total([1])\n",
+  'app/tests/cart.test.ts': "import { total } from '../src/cart.js'\n\ntotal([])\n",
+  'tests/named.test.cjs': "require('node:assert')\n",
+  'docs/guide.md': '# Guide\n\nPrices come from `price`.\n',
+  'docs/read-by-code.md': '# Read by code\n',
+  'tools/load.cjs': "require('node:fs').readFileSync('docs/read-by-code.md')\n",
+  'py/pkg/__init__.py': '',
+  'py/pkg/rates.py': 'RATE = 2\n\n\ndef rate():\n    return RATE\n',
+  'py/pkg/use.py': 'from pkg.rates import rate\nfrom . import rates\n',
+}
+
+test('leaf files are recognised, and instructions never are', () => {
+  assert.equal(leafKind('docs/guide.md'), 'docs')
+  assert.equal(leafKind('docs/assets/shot.png'), 'docs')
+  assert.equal(leafKind('openspec/changes/x/tasks.md'), 'plan')
+  assert.equal(leafKind('app/tests/cart.test.ts'), 'test')
+  assert.equal(leafKind('backend/tests/test_rates.py'), 'test')
+  for (const path of [
+    'AGENTS.md',
+    'frontend/CLAUDE.md',
+    '.claude/skills/x/SKILL.md',
+    '.agents/skills/x/SKILL.md',
+    'openspec/specs/x/spec.md',
+    '.github/PULL_REQUEST_TEMPLATE.md',
+    'app/tests/support.ts',
+    'backend/tests/conftest.py',
+  ]) {
+    assert.equal(leafKind(path), null, path)
+  }
+})
+
+test('a file is named by its path or a distinctive basename, not a shared one', () => {
+  assert.ok(namesFile('docs/read-by-code.md', "join('docs', 'read-by-code.md')"))
+  assert.ok(namesFile('docs/x/README.md', 'see docs/x/README.md'))
+  assert.ok(!namesFile('docs/x/README.md', 'see the README.md'))
+  assert.ok(namesFile('README.md', "read('README.md')"))
+  assert.ok(!namesFile('README.md', "read('frontend/README.md')"))
+  assert.ok(!namesFile('docs/guide.md', 'my-guide.md'))
+})
+
+test('whitespace-only means only whitespace between tokens changed', () => {
+  assert.ok(isWhitespaceOnly('foo(a, b)\n', 'foo(\n  a,\n  b\n)\n'))
+  assert.ok(isWhitespaceOnly('const x=1', 'const x = 1'))
+  assert.ok(!isWhitespaceOnly('return x', 'returnx'))
+  assert.ok(!isWhitespaceOnly('foo(a, b)', 'foo(a, b,)'))
+  assert.ok(!isWhitespaceOnly('same', 'same'))
+})
+
+test('exports are read from ESM, CommonJS and Python modules', () => {
+  const esm =
+    'export function a() {}\nexport const b = 1\nexport { c as d, e }\nfunction hidden() {}\n'
+  assert.deepEqual([...exportedNames(esm, 'script')].sort(), ['a', 'b', 'd', 'e'])
+  const cjs = 'function a() {}\nmodule.exports = { a, b: other }\nexports.c = 1\n'
+  assert.deepEqual([...exportedNames(cjs, 'script')].sort(), ['a', 'b', 'c'])
+  const python =
+    'def run():\n    def inner():\n        pass\n\nclass Job:\n    pass\n_private = 1\nLIMIT = 3\n'
+  assert.deepEqual([...exportedNames(python, 'python')].sort(), ['Job', 'LIMIT', 'run'])
+})
+
+test('changed symbols name the enclosing declarations and removed exports', () => {
+  const before = 'export function keep() {\n  return 1\n}\n\nexport function gone() {}\n'
+  const after =
+    'export function keep() {\n  const helper = (x) => x\n  return helper(2)\n}\n\nfunction local() {}\n'
+  const hunks = [
+    { oldStart: 2, oldCount: 1, newStart: 2, newCount: 2 },
+    { oldStart: 5, oldCount: 1, newStart: 6, newCount: 1 },
+  ]
+  const symbols = changedSymbols('m.ts', before, after, hunks)
+  assert.deepEqual(symbols.removedExports, ['gone'])
+  assert.ok(symbols.touched.includes('keep'))
+  assert.ok(symbols.touched.includes('helper'))
+  assert.deepEqual(symbols.reachable.sort(), ['gone', 'keep'])
+})
+
+test('the gate passes with nothing staged and with only exempt changes', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  impact(['gate'])
+  write('docs/guide.md', '# Guide\n\nPrices come from `price`, in dollars.\n')
+  write('app/tests/cart.test.ts', "import { total } from '../src/cart.js'\n\ntotal([1])\n")
+  write('openspec/changes/x/notes.md', '# Notes\n')
+  write('app/src/price.ts', 'export function price(cents: number) {\n    return cents/100\n}\n')
+  git('add', '-A')
+  impact(['gate'])
+  const status = impact(['status'])
+  assert.match(status, /exempt {2}M docs\/guide\.md: documentation/)
+  assert.match(status, /exempt {2}M app\/src\/price\.ts: whitespace-only/)
+  assert.match(status, /No impact analysis is needed/)
+})
+
+test('a leaf that code names is not exempt', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('tests/named.test.cjs', "require('node:assert/strict')\n")
+  write('docs/read-by-code.md', '# Read by code, changed\n')
+  git('add', '-A')
+  const refused = impact(['gate'], 1)
+  assert.match(refused, /M tests\/named\.test\.cjs/)
+  assert.match(refused, /M docs\/read-by-code\.md/)
+  assert.match(impact(['status']), /docs\/read-by-code\.md \(named by tools\/load\.cjs:1\)/)
+})
+
+test('Python whitespace is meaningful, so a re-indent needs analysis', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('py/pkg/rates.py', 'RATE = 2\n\n\ndef rate():\n  return RATE\n')
+  git('add', '-A')
+  impact(['gate'], 1)
+})
+
+test('an unacknowledged change fails the gate with the steps to follow', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 1000\n}\n')
+  git('add', '-A')
+  const refused = impact(['gate'], 1)
+  assert.match(refused, /impact-analysis: this commit needs an impact analysis pass/)
+  assert.match(refused, /M app\/src\/price\.ts/)
+  for (const step of [
+    'pnpm impact report',
+    'pnpm impact ack --summary',
+    'docs/impact-analysis.md',
+  ]) {
+    assert.ok(refused.includes(step), step)
+  }
+  assert.match(refused, /SKIP=impact-analysis/)
+})
+
+test('acknowledging needs a report of the same staged content and a real summary', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 1000\n}\n')
+  git('add', '-A')
+  assert.match(impact(['ack', '--summary', SUMMARY], 1), /Run `pnpm impact report`/)
+  impact(['report'])
+  assert.match(impact(['ack', '--summary', 'done'], 1), /at least 40 characters/)
+  const placeholder = '<what you checked, what you found and what you fixed>'
+  assert.match(impact(['ack', '--summary', placeholder], 1), /Replace the example text/)
+  impact(['gate'], 1)
+  assert.match(impact(['ack', '--summary', SUMMARY]), /acknowledged for 1 staged file/)
+  impact(['gate'])
+  assert.match(impact(['status']), /Acknowledged: the commit hook will pass/)
+})
+
+test('editing a file after acknowledging it voids that acknowledgement', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 1000\n}\n')
+  write('app/src/cart.ts', BASE_FILES['app/src/cart.ts'].replace('items', 'lines'))
+  git('add', '-A')
+  impact(['report'])
+  impact(['ack', '--summary', SUMMARY])
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 10\n}\n')
+  write('py/pkg/rates.py', 'RATE = 3\n\n\ndef rate():\n    return RATE\n')
+  git('add', '-A')
+  const refused = impact(['gate'], 1)
+  assert.match(refused, /app\/src\/price\.ts: changed since it was acknowledged/)
+  assert.match(refused, /py\/pkg\/rates\.py: not in the acknowledgement/)
+  assert.doesNotMatch(refused, /app\/src\/cart\.ts/)
+  const stale = impact(['ack', '--summary', SUMMARY], 1)
+  assert.match(stale, /app\/src\/price\.ts: changed since the report/)
+})
+
+test('an acknowledgement still covers a commit that stages fewer of its files', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 1000\n}\n')
+  write('app/src/cart.ts', BASE_FILES['app/src/cart.ts'].replace('items', 'lines'))
+  git('add', '-A')
+  impact(['report'])
+  impact(['ack', '--summary', SUMMARY])
+  git('restore', '--staged', 'app/src/cart.ts')
+  impact(['gate'])
+})
+
+test('a merge needs analysis only where the result matches neither side', (t) => {
+  const { write, git, impact, exec } = repository(t, BASE_FILES)
+  git('checkout', '--quiet', '-b', 'topic')
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 1000\n}\n')
+  write('py/pkg/rates.py', 'RATE = 3\n\n\ndef rate():\n    return RATE\n')
+  git('commit', '--quiet', '-am', 'topic')
+  git('checkout', '--quiet', 'main')
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 10\n}\n')
+  git('commit', '--quiet', '-am', 'main')
+  exec('git', ['merge', '--no-edit', 'topic'], 1)
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 100\n}\n')
+  git('add', '-A')
+  const status = impact(['status'])
+  assert.match(status, /exempt {2}M py\/pkg\/rates\.py: merge result identical/)
+  assert.match(status, /needs {3}M app\/src\/price\.ts/)
+  impact(['gate'], 1)
+})
+
+test('the report lists importers, references, docs, tests and removed exports', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('app/src/price.ts', 'export function cost(cents: number) {\n  return cents / 100\n}\n')
+  write('py/pkg/rates.py', 'RATE = 2\n\n\ndef rate():\n    return RATE * 2\n')
+  git('add', '-A')
+  const report = impact(['report'])
+  assert.match(report, /\*\*Removed exports:\*\* `price`/)
+  assert.match(report, /Direct importers \(1\):\n- app\/src\/cart\.ts/)
+  assert.match(
+    report,
+    /Importers 2 steps away \(2\):\n- app\/src\/checkout\.ts\n- app\/tests\/cart\.test\.ts/,
+  )
+  assert.match(report, /- `price`: \d+ lines in \d+ files\n {2}- app\/src\/cart\.ts:1/)
+  assert.match(report, /docs\/guide\.md:3/)
+  assert.match(report, /Tests that reach it:\n- app\/tests\/cart\.test\.ts/)
+  assert.match(report, /Direct importers \(1\):\n- py\/pkg\/use\.py/)
+  assert.match(report, /## Before you acknowledge/)
+  const json = JSON.parse(impact(['report', '--json']))
+  assert.deepEqual(
+    json.files.map((file) => file.path),
+    ['app/src/price.ts', 'py/pkg/rates.py'],
+  )
+})
+
+test('importers and refs answer questions about any tracked file or name', (t) => {
+  const { impact } = repository(t, BASE_FILES)
+  const importers = impact(['importers', 'app/src/price.ts'])
+  assert.match(importers, /Direct \(1\):\n {2}app\/src\/cart\.ts/)
+  assert.match(
+    importers,
+    /2 steps away \(2\):\n {2}app\/src\/checkout\.ts\n {2}app\/tests\/cart\.test\.ts/,
+  )
+  assert.match(impact(['refs', 'total']), /app\/src\/checkout\.ts:1/)
+  assert.match(impact(['importers'], 2), /importers needs a repository-relative path/)
+  assert.match(impact(['report', '--depth', 'x'], 2), /--depth must be a whole number/)
+})
+
+test('the hook runs last, on every commit, judging the whole staged change', () => {
+  const config = readFileSync(join(ROOT, '.pre-commit-config.yaml'), 'utf8')
+  const hooks = [...config.matchAll(/^\s+- id: (\S+)/gm)].map((match) => match[1])
+  assert.equal(hooks.at(-1), 'impact-analysis')
+  const entry = config.slice(config.indexOf('- id: impact-analysis'))
+  assert.match(entry, /entry: node tooling\/impact-analysis\/cli\.cjs gate\n/)
+  assert.match(entry, /always_run: true\n/)
+  assert.match(entry, /pass_filenames: false\n/)
+  const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts
+  assert.equal(scripts.impact, 'node tooling/impact-analysis/cli.cjs')
+})
