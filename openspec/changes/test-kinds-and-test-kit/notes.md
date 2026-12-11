@@ -765,3 +765,7 @@ Adversarial pass before round 32:
 - Guard fix: both runner files (`tooling/test-placement/vitest-runner.mjs`, `frontend/scripts/vitest-runner.mjs`) sit outside `node_modules`. Neither calls a guarded API. No frontend test uses snapshots, which Vitest writes during a run. The full frontend run below checks for any runner-owned call that is now refused.
 
 The round 31 full local run had seven frontend failures (timeouts and slow renders) while the load average was 20 to 26. The four files involved (`ProcessingSessionRows`, `BatchRevision`, `HeaderStatus`, `App.media`) passed 94 of 94 when run alone. Each test file runs in its own process, so the runner change would fail the same way alone.
+
+### PR-A round 32 (2026-12-11, GPT-6.2 Sol, reviewed `f7333759`)
+
+No blocking finding in PR-A's own code under the round 31 bar. The one finding was a limit of planned work. Task 2.3.2 (PR-B) moves the contracts equivalence case into a `*.deep.test.ts` file with its own required CI command, and the placement check would reject that file. PR-B builds the file and its command, so the limit was added to task 2.3.2, as the global rule for unbuilt behaviour requires: teach the check that the deep command is the file's one collector, add its regression, and state the exception in `TESTING.md`. The review loop stops here, as agreed. After `f7333759`, only `tasks.md` and these notes changed.
