@@ -352,6 +352,7 @@ export function install() {
   }
 }
 
+// TODO(#633): other native writers (`@napi-rs/canvas`, Vite and esbuild output, SQLite `VACUUM INTO`) pass.
 // Sharp writes output files from native code, past the `fs` exports. It is a dependency of the
 // packages under test, not of this tool, so it is found from the guarded file when present.
 function patchSharp(file) {

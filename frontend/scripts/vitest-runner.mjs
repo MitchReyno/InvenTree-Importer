@@ -10,6 +10,7 @@ import PlacementRunner from '../../tooling/test-placement/vitest-runner.mjs'
 // Every property a stub or spy touches is put back as it was before the first touch. Vitest's
 // own restoration replays each registry in turn, so overlapping stubs and spies on one property
 // (a spy on a stubbed global, a getter spy and a setter spy) can leave a mock behind.
+// TODO(#637): a spy on a frozen prototype's method, and `vi.stubEnv` while `process` is stubbed, are not put back.
 const originals = new Map()
 
 function remember(target, key) {
@@ -25,6 +26,7 @@ function remember(target, key) {
   }
 }
 
+// TODO(#636): a stub an `aroundEach` hook sets after its test skips outlives that test.
 function putBack() {
   for (const [target, keys] of originals) {
     for (const [key, descriptor] of keys) {
