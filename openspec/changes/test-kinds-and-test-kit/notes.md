@@ -2050,3 +2050,21 @@ Removing each of the four fixes failed a test.
 - **`bodyOf`.** Its only reader is `serve`.
 - **`on()`.** Callers are the fake tests and the four frontend files. None registers an upload route; the full suite passes.
 - **`captureNote`.** Callers are the builders, the builder tests and the frontend files using notes.
+
+### PR-E round 15 (2026-12-12, GPT-6.2 Sol, reviewed `43ec26f0e`)
+
+Two blocking findings, both in listed rules. Both are fixed here.
+
+- **#1, note times in a `notes` override.** Notes supplied as an override never pass through `captureNote`, so round 14's removal of the snapshot-level time check was wrong. That check was unreachable only through `updated_at`, not through `notes`. `checkedCapture` checks every time again, with a `notes`-override regression.
+- **#2, an observation with a same-value save.** A batch raise now counts as the edit's event, even when the content is unchanged. An observation plus a raise needs two events.
+
+Removing either fix failed a test.
+
+### PR-E adversarial pass before round 16
+
+- **Where `checkedCapture` runs.** It runs for `captureSnapshot` and at the end of every `nextCapture`. Every existing snapshot and step uses `.000Z` times, and the full suite passes.
+- **Steps that raise the batch with an observation and only one event.** Every existing builder and frontend caller was found by searching for `nextCapture(`, and none does this. The contracts suite and the full frontend suite pass.
+
+### PR-E impact check before round 16
+
+- **`capture.ts`.** Its readers are unchanged from round 14.

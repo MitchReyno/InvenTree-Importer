@@ -155,6 +155,11 @@ test('a step over several commits keeps each note at its own time between the tw
 test('a note or snapshot built directly refuses a time the repository would not write', () => {
   assert.throws(() => captureNote({ created_at: 'not-a-date' }), /created_at not-a-date/)
   assert.throws(() => captureSnapshot({ updated_at: '2026-11-02' }), /created_at 2026-11-02/)
+  // Notes given as an override never pass through captureNote.
+  assert.throws(
+    () => captureSnapshot({ notes: [{ ...captureNote(), created_at: '2026-11-02T00:00:00Z' }] }),
+    /2026-11-02T00:00:00Z is not an ISO time/,
+  )
 })
 
 test('a snapshot refuses a note another actor wrote, as the repository writes the batch actor', () => {
@@ -407,6 +412,12 @@ test('a Capture step compares content, not key order, and a new observation need
   })
   assert.throws(() => nextCapture(lots, { events: 1, batch: 1 }, both), /the step needs 2 events/)
   assert.doesNotThrow(() => nextCapture(lots, { events: 2, batch: 1 }, both))
+  // A batch raise is an edit's event even when the edit leaves the content as it was.
+  assert.throws(
+    () => nextCapture(lots, { events: 1, batch: 1 }, observe),
+    /the step needs 2 events/,
+  )
+  assert.doesNotThrow(() => nextCapture(lots, { events: 2, batch: 1 }, observe))
 })
 
 test('a Processing read refuses an unclaimed job with attempt fields, and a live attempt once archived', () => {

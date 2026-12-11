@@ -72,6 +72,12 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   if (value.revision === '1' && (value.lots.length > 0 || value.parts.length > 0)) {
     throw new Error('CaptureSnapshot refuses the built value: /revision holds subjects at creation')
   }
+  const unparsed = [value.updated_at, ...value.notes.map((each) => each.created_at)].find(
+    (time) => !isoTime(time),
+  )
+  if (unparsed !== undefined) {
+    throw new Error(`CaptureSnapshot refuses the built value: ${unparsed} is not an ISO time`)
+  }
   // The repository writes every note as the batch's actor (`note` in `capture/repository.ts`).
   const stranger = value.notes.find((each) => each.actor_id !== value.actor_id)
   if (stranger) {
@@ -238,7 +244,8 @@ export function nextCapture(
   const seen = new Set(before.observations.map((each) => each.id))
   const added = after.observations.filter((each) => !seen.has(each.id)).length
   // TODO(#749): a bulk Match answer keeps observations without an event each.
-  const needed = added + (contentOf(after) === contentOf(before) ? 0 : 1)
+  const edited = Boolean(step.batch) || contentOf(after) !== contentOf(before)
+  const needed = added + (edited ? 1 : 0)
   if (step.events < needed) {
     throw new Error(`capture_step_observation_unpublished: the step needs ${needed} events`)
   }
