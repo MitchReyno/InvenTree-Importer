@@ -41,6 +41,7 @@ export async function migrateDevEffects(
   })
   // A fresh state's earlier writer may not have applied yet, so nothing has bound its gate. Setup
   // created that gate and this runs with the runner stopped, so no claim there means it has exited.
+  // TODO(#680): binds before the command proves this pool reaches the runner's database.
   if (!(await boundClaimRoot(pool, state.identity.target))) {
     await bindManualClaimLocation(pool, {
       runnerConfigPath: state.runnerConfigPath,
