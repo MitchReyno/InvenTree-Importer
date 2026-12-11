@@ -51,11 +51,11 @@ Assumption, not verified: DBOS SDK 5.4.0's own output, configured at `logLevel: 
 
 **In scope (one cohesive outcome, several PRs):**
 
-1. **A logging layer for every intake-server process.** One envelope (time, level, process role, event) and named levels with a configured minimum. A typed event API that accepts only declared fields, plus one error summary rule: type, code, SQLSTATE, system-call fields, repo-relative source frames and cause chain. Never free-text messages, except when the message is itself a code.
-2. **Request records.** Random request IDs, one completion record per request (route pattern, status, duration) and one error record per unexpected failure, under the ID the client receives. No headers, query strings or bodies.
+1. **A logging layer for every intake-server process.** One envelope (time, level, process role, event) and named levels with a configured minimum. A typed event API that accepts only declared fields, plus one error summary rule: type, code, SQLSTATE, system-call fields, repo-relative source frames and cause chain. Each value comes from a trusted source (a registered code or class, or Node's and `pg`'s own error shapes), and free-text messages are never copied.
+2. **Request records.** Random request IDs, one completion record per web API request (route pattern, status, duration) and one error record per unexpected failure, under the ID the client receives. The session tool server gets its own failure boundary, since it hijacks its replies. No headers, query strings or bodies.
 3. **Causes kept.** Every retry or degraded record carries its error summary, and every catch that discards a real work failure either logs it or is marked as deliberate cleanup.
 4. **Migration.** Move every existing log write onto the layer. Readiness markers, the turn-claimed protocol line and command results keep their exact text and stream.
-5. **Dev launcher.** Read the new envelope, and keep each run's raw records per service under `.temp/dev-logs/`, keeping the last ten runs.
+5. **Dev launcher.** Read the new envelope, and keep each run's raw lines per service, privately and outside the checkout, under the development state directory, keeping the last ten finished runs.
 
 **Non-goals:**
 
@@ -122,7 +122,7 @@ None. `operations-backup-restore` (web drain records) and `access-identity` (no 
   - Log record shape and stream.
   - `correlation_id` value format (still opaque).
   - Ready markers, the turn-claimed line and command results are unchanged.
-- **State:** none persisted by the server. The launcher writes `.temp/dev-logs/` (gitignored).
+- **State:** none persisted by the server. The launcher writes owner-only files under `<state>/dev-logs/`, outside the checkout.
 - **Dependencies:** `pino` becomes a direct `intake-server` dependency at the locked 10.4.0.
 - **Coordination:**
   - `name-agent-failure-causes` adds fixed log events in `shared-vm/turn-end.ts` and the guest. Whichever change merges second moves or adds those events through the logging layer.
@@ -133,9 +133,9 @@ None. `operations-backup-restore` (web drain records) and `access-identity` (no 
 
 Decisions for Mitch (recommendations in the design):
 
-1. **Error detail.** Recommended: type, code, SQLSTATE, system-call fields, up to eight repo-relative source frames and a cause chain three deep. A message only when it is shaped like a code. Alternatives: include messages, which may carry data, SQL fragments or connection details; or codes only with no frames, which leaves most failures unlocatable.
+1. **Error detail.** Recommended: type, code, SQLSTATE, system-call fields, up to eight repo-relative source frames and a cause chain three deep. A message only when it is a registered code. Alternatives: include messages, which may carry data, SQL fragments or connection details; or codes only with no frames, which leaves most failures unlocatable.
 2. **Streams.** Recommended: every log record on stderr. Ready markers, the turn-claimed line and command results keep their exact text and stream. Alternative: keep each record on whatever stream it uses today, which saves test churn but keeps the inconsistency.
-3. **Saved dev logs.** Recommended: on by default under `.temp/dev-logs/<run>/`, keeping the last ten runs, each file capped at 20 MiB. Alternative: opt-in only.
+3. **Saved dev logs.** Recommended: on by default, owner-only, under the development state directory (`~/.local/state/bench-intake/dev-logs/<run>/` by default), keeping the ten newest finished runs, each file capped at 20 MiB. Alternative: opt-in only.
 
 Assumptions:
 

@@ -18,13 +18,19 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 
 ### Requirement: A configured minimum level
 
-A process SHALL write only records at or above its minimum level, `info` by default and set by `INTAKE_LOG_LEVEL`. An unknown value SHALL refuse startup with `invalid_log_level`.
+A process SHALL write only records at or above its minimum level, `info` by default and set by `INTAKE_LOG_LEVEL`. Lifecycle records (startup refusal, drain and stop) SHALL be written whatever the minimum. An unknown value SHALL refuse startup with `invalid_log_level`.
 
 #### Scenario: Level filter
 
 - **GIVEN** a process started with `INTAKE_LOG_LEVEL=warn`
 - **WHEN** it handles a request that completes normally
 - **THEN** no request record is written, and a later `warn` record still is
+
+#### Scenario: Drain at the highest minimum
+
+- **GIVEN** the web process started with `INTAKE_LOG_LEVEL=error`
+- **WHEN** it receives SIGTERM
+- **THEN** it writes `web_draining` and exits with code 0
 
 #### Scenario: Invalid level
 
@@ -48,9 +54,9 @@ A record SHALL carry only fields its event declares, with each value a string, n
 - **WHEN** every record the web process wrote is inspected
 - **THEN** none contains the token, raw or JSON-escaped
 
-### Requirement: Error summaries carry codes and locations, not messages
+### Requirement: Error summaries hold only trusted values
 
-An error SHALL be recorded only as a summary of its `type`, a code-shaped `code`, a PostgreSQL `sqlstate`, a system error's `syscall` and `errno`, its `message` only when that matches `^[a-z][a-z0-9_]{0,63}$`, up to eight source `frames`, and the same summary of its `cause` at most three levels deep, stopping at a repeated error. A thrown non-error SHALL be `type: "non_error"`. Summarising SHALL never throw.
+An error SHALL be recorded only as a summary of its `type`, `code`, `sqlstate`, `syscall`, `errno`, source `frames` (up to eight) and the same summary of its `cause` (at most three deep, stopping at a repeated error). Each value SHALL come from a trusted source: `type` from a registered or built-in class (otherwise `external_error`), `code` and a code-carrying `message` from the registered code list or Node's system-error shape. Summarising SHALL never throw.
 
 #### Scenario: A PostgreSQL failure
 
@@ -58,21 +64,27 @@ An error SHALL be recorded only as a summary of its `type`, a code-shaped `code`
 - **WHEN** the failure is logged
 - **THEN** the summary has `type: "DatabaseError"`, `sqlstate: "23505"` and frames such as `intake-server/src/capture/repository.ts:412`, and no message, detail, constraint value or SQL
 
-#### Scenario: A code-shaped message
+#### Scenario: A registered code in the message
 
-- **GIVEN** `new Error('media_root_required')`
+- **GIVEN** `new Error('media_root_required')`, a registered code
 - **WHEN** it is logged
-- **THEN** the summary's `message` is `media_root_required`
+- **THEN** the summary's `code` is `media_root_required`
 
-#### Scenario: A free-text message, a cause cycle and a thrown string
+#### Scenario: A secret shaped like a code
 
-- **GIVEN** an error whose message holds a connection string and whose cause refers back to itself, and separately a thrown string
+- **GIVEN** an error from a dependency whose `name`, `code` and message are each set to a credential-like value such as `abc_123`, with a cause carrying the same value
+- **WHEN** it is logged
+- **THEN** neither the summary nor its cause contains the value: `type` is `external_error` and `code` is absent
+
+#### Scenario: A cause cycle and a thrown string
+
+- **GIVEN** an error whose cause refers back to itself, and separately a thrown string
 - **WHEN** each is logged
-- **THEN** the first summary has no message, one level of `cause` and no repeat, and the second is `type: "non_error"`
+- **THEN** the first summary has one level of `cause` and no repeat, and the second is `type: "non_error"`
 
-### Requirement: Source frames stay inside the repository
+### Requirement: Source frames name files in the repository
 
-Each frame SHALL be a repository-relative source path and line. A dependency's frame SHALL be reduced to its package name, and any other frame to `<external>`, so no absolute path, home directory or checkout location is recorded.
+Each frame SHALL be a repository-relative path and line of a source file that exists in the repository. A frame in a dependency inside the repository's `node_modules` SHALL be reduced to its package name, and any other frame, including one whose path is not an existing file, to `<external>`. No absolute path, home directory or checkout location SHALL be recorded.
 
 #### Scenario: Frames from three places
 
@@ -80,9 +92,15 @@ Each frame SHALL be a repository-relative source path and line. A dependency's f
 - **WHEN** it is summarised
 - **THEN** its frames read like `intake-server/src/capture/repository.ts:412`, `pg` and `<external>`
 
-### Requirement: Request IDs and request records
+#### Scenario: A forged frame
 
-The web API and the session tool server SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. When a request finishes, the server SHALL write one `request_completed` record with the request ID, method, route pattern (null when no route matched), status and duration in milliseconds. Health, readiness and static asset requests SHALL be written at `debug`, and others at `info`.
+- **GIVEN** an error whose message holds a line shaped like a stack frame naming a path that holds a token
+- **WHEN** it is summarised
+- **THEN** that frame is `<external>` and the token is absent
+
+### Requirement: Web API request IDs and request records
+
+The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. A request whose response finishes or fails SHALL get one `request_completed` record (request ID, method, route pattern or null, status, duration in milliseconds), and a request the client abandons first SHALL get `request_aborted`. Health, readiness and static assets SHALL log at `debug`.
 
 #### Scenario: A normal request
 
@@ -95,6 +113,18 @@ The web API and the session tool server SHALL give each request a random UUID as
 - **GIVEN** a request carrying `x-request-id: abc`
 - **WHEN** it is refused with 403
 - **THEN** the response's `correlation_id` is a fresh UUID, not `abc`
+
+#### Scenario: Upgrades and abandoned requests
+
+- **GIVEN** a refused WebSocket upgrade, an accepted live-update upgrade and a request whose client disconnects before the reply
+- **WHEN** each ends
+- **THEN** the refused upgrade has `request_completed` with its status, the accepted upgrade has `request_completed` with status 101, and the abandoned request has `request_aborted`
+
+#### Scenario: Refused while draining
+
+- **GIVEN** the web process has started draining
+- **WHEN** Fastify answers a new request 503 before routing it
+- **THEN** no request record is written for it, and the process's `web_draining` record marks the period
 
 ### Requirement: Unexpected request errors are recorded under the client's ID
 
@@ -112,9 +142,19 @@ When a route fails unexpectedly and the client receives `internal_error`, the se
 - **WHEN** the route answers 409 with its refusal code
 - **THEN** the request's only record is `request_completed` with status 409
 
+### Requirement: Session tool server failures are recorded
+
+The session tool server SHALL give each request a random UUID used only in its records. When capability lookup, connecting the protocol server or handling the request fails, it SHALL write one `tool_request_failed` record with the request ID and error summary, answer 500 `{"error":"tool_request_failed"}` if nothing has been sent, and otherwise close the connection. A failing tool call SHALL write `session_tool_failed` with its summary.
+
+#### Scenario: Capability lookup fails
+
+- **GIVEN** the database is unreachable when an agent calls the tool server
+- **WHEN** the capability lookup rejects
+- **THEN** one `tool_request_failed` record carries the request ID and a summary, and the agent receives 500 `tool_request_failed` instead of a hung connection
+
 ### Requirement: Retried and absorbed failures keep their cause
 
-A process that absorbs a failure in its own work and carries on, by retrying, skipping, degrading or leaving work for a later pass, SHALL write a `warn` record naming what it absorbed with the error's summary. It SHALL write one when a run of failures starts rather than on every retry, and an `info` record when that work next succeeds. Failures in cleanup that cannot affect the outcome, such as a rollback, closing a client or deleting a temporary file, MAY stay silent.
+A process that absorbs a failure in its own work and carries on, by retrying, skipping, degrading or leaving work for a later pass, SHALL write a `warn` record naming what it absorbed with the error's summary. It SHALL write one when a run of failures starts rather than on every retry, and an `info` record when that work next succeeds. Cleanup failures that cannot affect the outcome MAY stay silent.
 
 #### Scenario: A retry loop
 
@@ -127,6 +167,12 @@ A process that absorbs a failure in its own work and carries on, by retrying, sk
 - **GIVEN** a guest acknowledges a photo reply and the release write then fails in the database
 - **WHEN** the coordinator carries on with the turn
 - **THEN** a `warn` record names the failed release with the error summary, and the view stays uncitable
+
+#### Scenario: A live-update socket fault
+
+- **GIVEN** an open live-update socket whose projection read fails
+- **WHEN** the server closes the socket
+- **THEN** a `warn` record names the closed socket with the error summary
 
 ### Requirement: Interface lines keep their text and stream
 
@@ -144,18 +190,24 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 - **WHEN** the relay reads its stderr
 - **THEN** a line exactly equal to `bench-turn-claimed` arrives, and the guest's log records arrive as other lines
 
-### Requirement: The development launcher keeps recent logs
+### Requirement: The development launcher keeps recent logs privately
 
-`pnpm dev` SHALL write each service's output lines, unchanged, to `.temp/dev-logs/<run>/<service>.log`, where `<run>` is the run's start time. It SHALL keep the ten most recent runs and remove older ones at start. A file reaching 20 MiB SHALL get one truncation line and no further lines. Failing to write logs SHALL be reported once and SHALL NOT stop the services. The terminal SHALL render new-envelope records with their level, service and fields, as it renders today's lines.
+`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its development state directory, outside the checkout, with owner-only permissions. It SHALL refuse to save into a directory inside the repository. It SHALL keep the ten newest finished runs and never remove a run whose launcher is still running. A file reaching 20 MiB SHALL end with one truncation line. A saving failure SHALL warn once and SHALL NOT stop the services.
 
 #### Scenario: Reading a crashed run
 
-- **GIVEN** a `pnpm dev` run whose session worker exited with an error
-- **WHEN** the developer opens the run's `session-worker.log`
+- **GIVEN** a `pnpm dev` run whose agent worker exited with an error
+- **WHEN** the developer opens the run's `agents.log`
 - **THEN** it holds every line the worker wrote, including the final failure record
 
-#### Scenario: Retention and an unwritable directory
+#### Scenario: Retention with a running launcher
 
-- **GIVEN** ten earlier runs saved, and separately a `.temp/dev-logs` that cannot be written
+- **GIVEN** eleven finished runs saved and an older run whose launcher is still running
+- **WHEN** another `pnpm dev` starts in the same state directory
+- **THEN** the oldest finished run is removed so ten remain, and the running launcher's run is kept
+
+#### Scenario: Unsafe or unwritable directory
+
+- **GIVEN** a state directory inside the checkout, and separately one that cannot be written
 - **WHEN** `pnpm dev` starts
-- **THEN** the oldest run is removed so ten remain, and with the unwritable directory the services start with one warning in the terminal
+- **THEN** in each case nothing is saved, the terminal shows one warning, and the services start

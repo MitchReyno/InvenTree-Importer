@@ -73,7 +73,7 @@ The pino settings, each checked in pino 10.4.0's `pino.d.ts`:
 - drops undeclared fields and counts them in `dropped_fields`;
 - clips strings to 256 characters;
 - escapes control characters;
-- checks `code` values against `^[a-z][a-z0-9_]{0,63}$` and `id` values against a UUID-or-integer pattern;
+- accepts a `code` value only when it is in the catalogue's registered code list (`CODES`), otherwise writing `unregistered_code`, and checks `id` values against a UUID-or-integer pattern;
 - passes `error` values through the summary rule.
 
 **Rationale.**
@@ -89,47 +89,54 @@ The pino settings, each checked in pino 10.4.0's `pino.d.ts`:
 
 **Accepted trade-off.** Adding an event means editing the catalogue, and a few result spreads become explicit field lists.
 
-### Error summaries: codes and source frames, never messages
+### Error summaries: trusted values only
 
-**Choice.** `summarizeError(value, depth)` in `src/events/error-summary.ts` produces the spec's fields:
+**Choice.** `summarizeError(value, depth)` in `src/events/error-summary.ts` builds the spec's summary. A value reaches it only from a source the code controls:
 
-- `type`, from `error.name` or the constructor name.
-- `code`, when a string matching `^[A-Za-z0-9_.-]{1,64}$`.
-- `sqlstate`: a `pg` `DatabaseError` carries the SQLSTATE in `code`, recognised by `^[0-9A-Z]{5}$` together with `type === 'DatabaseError'`. `raw-output-storage.ts:79` uses the same rule.
-- `syscall` and `errno`.
-- `message`, only when it is code-shaped. Many of this codebase's errors use their message as their code, for example `new Error('media_root_required')`.
-- `frames`, up to eight, parsed from V8's `at … (file:line:col)` lines:
-  - a file inside the repository becomes repo-relative `path:line`, with the root found from `log.ts`'s own `import.meta.url`;
-  - a `node_modules` file becomes its package name;
-  - anything else becomes `<external>`.
-- `cause`, recursively, at most 3 levels deep, with a `Set` of visited errors guarding against cycles.
-- For an `AggregateError`, an `errors` count.
+- **`type`**: the class name when the error is an instance of a registered class (the catalogue's `ERROR_TYPES`: JavaScript's built-in errors, the app's own error classes and `pg`'s `DatabaseError`). Anything else is `external_error`. `error.name` is never read, because any code can set it.
+- **`code`**:
+  - the error's `code` property or, failing that, its message, when either is in the registered `CODES` list. Many of this codebase's errors use their message as their code, for example `new Error('media_root_required')`. The migration registers each code it moves.
+  - Node's system-error codes, only on an error that also has a string `syscall` and a numeric `errno`, matching `^E[A-Z0-9]{1,31}$`.
+  - Node's own `ERR_*` codes on built-in error types.
+- **`sqlstate`**: for a `DatabaseError` instance, its `code` when it matches `^[0-9A-Z]{5}$`, the rule `raw-output-storage.ts:79` uses today.
+- **`syscall`** (`^[a-z_]{1,32}$`) and **`errno`** (an integer), only on a system error as above.
+- **`frames`**, up to eight, parsed from the `at … (file:line:col)` lines after the stack's first line:
+  - a path under the repository root (found from `log.ts`'s own `import.meta.url`) that names an existing file becomes repo-relative `path:line`;
+  - a path inside the repository's `node_modules` becomes its package name, checked against the npm name pattern;
+  - anything else, including a path that is not an existing file, becomes `<external>`.
 
-The function never throws: any getter that throws is treated as missing.
+  Existence checks are cached per path. A frame forged inside a message therefore cannot carry text unless it names a real file.
+- **`cause`**, recursively, at most 3 levels deep, with a `Set` of visited errors guarding against cycles.
+- **`errors`**: a count, for an `AggregateError`.
+
+No message is ever copied as free text. The function never throws: any getter that throws is treated as missing.
 
 **Rationale.**
 
-- **Messages can't be made safe.** They routinely embed values: `pg` detail and constraint values, URLs, file paths, token-bearing request URLs. No redaction can make them safe in general.
-- **Codes and frames are enough.** Codes say what failed and frames say where, which is enough to find the cause in the source.
-- **Consistent with the existing rules.** It follows the direction of [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443) ("its code, never its message") and the `operations-backup-restore` rule.
+- **Shapes are not trust.** A code-shaped string is not a safe code. The credential contract accepts printable ASCII (`contracts/src/header.ts:19–27`), so a token can match any short pattern. Only values our code registered, or values from Node's and `pg`'s own error shapes, can be trusted not to carry data.
+- **Messages can't be made safe.** They routinely embed values: `pg` detail and constraint values, URLs, file paths, token-bearing request URLs.
+- **Codes and frames are enough.** Codes say what failed and frames say where.
+- **Consistent with the existing rules.** It follows [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443) ("its code, never its message") and the `operations-backup-restore` rule.
 
 **Rejected:**
 
-- **Messages with redaction patterns.** A denylist again.
-- **Codes only, no frames.** A bare `Error` with free text would then be unlocatable.
+- **Code-shaped messages and names by regex.** The first draft of this plan; review round 1 showed a credential can match.
+- **Messages with redaction patterns.** A denylist.
+- **Codes only, no frames.** An unregistered failure would be unlocatable.
 
 **Accepted trade-offs:**
 
-- A failure whose only explanation is its free-text message (for example a third-party library throwing plain `Error('…')`) is logged as type plus frames. The developer reads the code at that frame or reproduces it.
+- A dependency's free-text-only failure is logged as `external_error` plus frames.
+- An unregistered app code reads as absent until the migration registers it, so the catalogue review must cover every code a migrated site can throw.
 - Frames reveal the repository's source layout, which is not secret.
 
 **Proof of fit (task 1):**
 
 - Under `tsx`, frames name `.ts` files and source lines.
 - A `pg` `DatabaseError` yields `type` and `sqlstate`.
-- An error carrying a token property and a cyclic `cause` yields no token and no repeat.
+- Credential-like sentinels in `name`, `code`, message, a forged frame line and a nested cause never appear in the output.
 
-**Left unchanged.** The media stop report (`media/stop-report.ts`) keeps its specified message and stack fields (`intake-server/ARCHITECTURE.md`). It is a development-only stop report with its own bounds, and changing it is outside this change. `execution/worker-main.ts:74`'s `console.error(error)` is not in the same position. It prints the whole raw error, with any properties, and has no such specification, so it moves to the summary.
+**Left unchanged.** The media stop report (`media/stop-report.ts`) keeps its specified message and stack fields (`intake-server/ARCHITECTURE.md`). It is a development-only stop report with its own bounds. Its lines are among what saved dev logs keep, which is why those files are private (see the dev launcher decision). `execution/worker-main.ts:74`'s `console.error(error)` has no such specification and prints the whole raw error, so it moves to the summary.
 
 ### Pass the logger explicitly
 
@@ -149,50 +156,76 @@ The function never throws: any getter that throws is treated as missing.
 
 **Accepted trade-off.** Signature changes in about 36 files.
 
-### Request IDs and request records through Fastify's log controller
+### Web API requests: an adapter, the log controller and explicit lifecycle points
 
 **Choice.**
 
-- Both Fastify apps get the following options:
-  - `loggerInstance`: a `framework` child of the process logger.
+- **Fastify options on the web API:**
+  - `loggerInstance`: `fastifyLogger(log)`, an adapter in `src/events/fastify-logger.ts`. It is not a pino logger. It implements the seven methods Fastify requires (`info`, `error`, `debug`, `fatal`, `warn`, `trace`, `child`; `fastify/lib/logger-factory.js:67–80`). Fastify wraps it with `child({}, { serializers })` (`fastify/lib/logger-pino.js:28–36`); the adapter ignores the options, so Fastify's `err` and `req` serializers never run. Each method writes `framework_<level>` with Fastify's error `code` only when registered or `FST_ERR_*`-shaped, and drops the message and every attached object. `child(bindings)` keeps only a UUID `reqId` as `request_id`.
   - `genReqId: () => randomUUID()`.
-  - `requestIdHeader: false`, which is already the default (`fastify/lib/config-validator.js`).
-  - `logController`: a subclass of Fastify's `LogController` (`fastify/lib/log-controller.js`).
-- The controller subclass:
-  - `incomingRequest` writes nothing;
-  - `requestCompleted` writes `request_completed` with `request_id`, `method`, `route` (`request.routeOptions.url`, or null for an unmatched route), `status` and `duration_ms`, at `debug` for health, readiness and static assets and `info` otherwise;
-  - the default error handler path is overridden to write nothing, because `setErrorHandler` already owns it.
-- `setErrorHandler` writes `request_failed` with the request ID and the error summary whenever it answers 500. A 4xx `invalid_request` writes nothing extra.
-- `framework` child: Fastify's own log calls (listen address, client errors, plugin warnings) go through it. Its `hooks.logMethod` maps each call to `framework_info`, `framework_warn` or `framework_error` with Fastify's `code` when present, and drops the message text and any attached objects.
-- `listen` is called with `listenTextResolver: () => 'listening'` so the address is never formatted.
+  - `requestIdHeader: false`, the default (`fastify/lib/config-validator.js`).
+  - `logController`: a subclass of Fastify's `LogController` (`fastify/lib/log-controller.js`). `incomingRequest` writes nothing. `requestCompleted`, which Fastify calls on the response's `finish` or `error` (`fastify/lib/reply.js:974–1019`), writes `request_completed`. The default-error-handler path writes nothing, because `setErrorHandler` owns it.
+- **Explicit lifecycle points** where Fastify's completion doesn't fire:
+  - an `onRequestAbort` hook writes `request_aborted`;
+  - the live-update route's WebSocket handler writes `request_completed` with status 101 when it accepts the upgrade, since `@fastify/websocket` hijacks the reply (`@fastify/websocket/index.js:203–214`);
+  - refused upgrades already finish normally and are covered.
+  - The drain-time 503 Fastify sends before routing (`fastify/lib/route.js:484–506`) is deliberately unrecorded; `web_draining` marks the period.
+- **Record fields:** `request_id`, `method`, `route` (`request.routeOptions.url`, or null when unmatched), `status` and `duration_ms`. Health, readiness and static assets log at `debug`, others at `info`.
+- **Errors:** `setErrorHandler` writes `request_failed` with the request ID and error summary whenever it answers 500. A 4xx `invalid_request` writes nothing extra.
+- **Listen address:** `listen` gets `listenTextResolver: () => 'listening'`, so the address is never formatted (`fastify/lib/server.js:376–394`).
 
 **Rationale.**
 
-- `logController` is Fastify 5.12's supported hook for its request log lines. The `disableRequestLogging` option is deprecated in its favour (`fastify.d.ts:135`).
-- Route patterns, not URLs, keep path IDs and query strings out of the records.
-- Random IDs make `correlation_id` unique across restarts and impossible to guess or collide.
+- `logController` is Fastify 5.12's supported hook for its request lines; `disableRequestLogging` is deprecated in its favour (`fastify.d.ts:135`).
+- A non-pino adapter is the only way to keep Fastify's own serializers out. pino's `child()` does not apply `hooks` (`pino/lib/proto.js:85–176`), so the first draft's `logMethod` hook would never have run.
+- Route patterns, not URLs, keep path IDs and query strings out. Random IDs make `correlation_id` unique across restarts.
 
 **Rejected:**
 
-- **Our own `onResponse` hook with Fastify logging left off.** Workable, but it misses failures Fastify reports after a reply was sent. It remains the fallback if `logController` behaves differently from its source.
-- **Honouring a client `x-request-id`.** The browser has no use for it, and it would let a client choose log identities.
+- **A pino child with `hooks.logMethod`.** Does not work, as above.
+- **Our own `onResponse` hook only.** It misses responses that fail after headers are sent. It remains the fallback if `logController` misbehaves.
+- **Honouring a client `x-request-id`.** It would let a client choose log identities.
 
-**Proof of fit (task 3).** A process-level test drives the web app and asserts:
+**Proof of fit (task 3).** Real-socket tests on the web app assert:
 
-- one `request_completed` per request;
+- one record per request for a normal request, a 500, a 409, a refused upgrade, an accepted live upgrade and an abandoned request;
 - `request_failed`'s ID equals the response's `correlation_id`;
+- Fastify's own emissions (a client error, a malformed body) produce only `framework_*` records;
 - no record contains a header value, query string, body or the probe token.
+
+### Session tool server: its own failure boundary
+
+**Choice.** The MCP tool server (`agents/tools/server.ts`) hijacks every reply before its capability lookup (`:250–258`) and hands the raw response to the protocol transport (`:305–314`). A rejection there reaches Fastify's already-sent branch and never reaches `setErrorHandler` (`fastify/lib/reply.js:107–112`, `fastify/lib/wrap-thenable.js:62–70`). The tool server therefore:
+
+- gets the same adapter and `genReqId`, so Fastify's own lines are safe;
+- wraps `handle` in its own `try`/`catch`. A failure writes `tool_request_failed` with the request ID and summary, then answers 500 `{"error":"tool_request_failed"}` if headers have not been sent, or destroys the socket if they have.
+
+The tool-call catch keeps `session_tool_failed` and gains the summary. Its code comes from the registered list instead of the message regex at `:283`.
+
+**Rationale.** The agent sees a definite failure instead of a hung connection, and the operator has a record. The tool server has no `correlation_id` in its responses, so the ID stays internal.
+
+**Rejected:** putting the tool server under the web API's error handler. That cannot work through a hijacked reply.
 
 ### Absorbed failures: a failure-run helper and a catch audit
 
 **Choice.** `failureRun(log, { failed, recovered })` returns an object with `failed(error)` and `succeeded()`. It writes the `failed` event once when a run of failures starts and the `recovered` event once when the run ends. Its state is one in-memory boolean per loop, the pattern `processing/match/sweep.ts` already hand-codes. Every retry site uses it.
 
-Every `.catch(` and `settled()` escape in `intake-server/src` is classified as one of:
+Every place in `intake-server/src` that catches a failure is classified. That covers `.catch(` handlers, `settled()` escapes, language `try`/`catch` blocks and `'error'` event listeners. Each is one of:
 
-- **absorbed work**, which gets a `warn` record with its summary;
-- **cleanup**, which stays silent with a one-line comment naming why, for example `// cleanup: the connection is being discarded`.
+- **absorbed work**: the process carries on without the work's result. It gets a `warn` record with its summary. Examples: the target-health poll's scope read (`header/binding.ts:75–90`), a live-update socket closed on a projection fault (`live/routes.ts:156–161`), and the operator-review delivery (`operator-review/routes.ts:77–86`).
+- **propagated**: rethrown, or converted to a typed result or refusal that its caller reports. No record here; the caller's boundary owns it.
+- **deliberate refusal**: an expected domain outcome answered to the user, such as a 409. No record.
+- **cleanup**: a rollback, closing a client or deleting a temporary file. Silent, with a one-line comment naming why, for example `// cleanup: the connection is being discarded`.
 
-The task records the search used and every match.
+Ownership is by directory, so no site falls between PRs:
+
+| Task (PR) | Directories |
+| --- | --- |
+| 3 (PR-A) | `main.ts`, `config.ts`, `api/`, `attention/`, `capture/`, `header/`, `inbox/`, `inventory/`, `live/`, `operator-review/`, `records/`, `review/`, `processing/match/` |
+| 4 (PR-B) | `db/`, `dev/`, `digest.ts`, `events/`, `execution/`, `media/`, `operations/`, the rest of `processing/`, `research/`, `workers/` |
+| 5 (PR-C) | `agents/` |
+
+Each task records its search (`rg -n '\.catch\(|settled\(|catch \{|catch \(|on\(.error.' <its directories>`) and every match's class in `notes.md`.
 
 **Rationale.** The spec requires one record per run, not per retry, so a dead dependency doesn't flood the log. Marking cleanup explicitly makes a silent catch a reviewed choice instead of an accident.
 
@@ -208,6 +241,7 @@ The task records the search used and every match.
   - `bench-turn-claimed`;
   - command results (`designation_*`, `operations_complete`, `operations_refused`, `retained_apply_*`, `held_capacity_checked`, `Intake migrations verified.`, the media worker outcome messages, the GC result).
 - `web_draining` and `web_startup_refused` stay fixed-code records with no error summary, as `operations-backup-restore` requires, and move to stderr as log records. Nothing outside `intake-server` reads them from stdout: `operations.test.ts:184` reads the combined output.
+- Lifecycle events (startup refusals, `web_draining`, the `*_stopped` events) are marked `always` in the catalogue and bypass the level filter, so `INTAKE_LOG_LEVEL=error` cannot suppress the drain record `operations-backup-restore` requires.
 
 **Rationale.** Diagnostics on stderr and results on stdout is the convention the CLI commands half follow already. The launcher merges both streams, so a developer sees no difference.
 
@@ -223,21 +257,31 @@ The task records the search used and every match.
   - uses a record's `time` for the clock column when present;
   - hides `role`, because the service label already shows it;
   - renders an `error` summary compactly, as `error=DatabaseError sqlstate=23505 at intake-server/src/capture/repository.ts:412`.
-- **Saved runs.** `process.cjs`'s `launch` appends each child's lines unchanged to `.temp/dev-logs/<run>/<service>.log`. `<run>` is the launcher's start time as `YYYYMMDDTHHMMSSZ`, and both streams go to one file in arrival order. `dev.cjs` creates the run directory at start and removes all but the newest ten runs. A writer that reaches `MAX_SERVICE_LOG_BYTES` (20 MiB) writes one `{"event":"dev_log_truncated"}` line and stops. Any file error is printed once as a launcher warning and disables saving for that service.
+- **Saved runs.** `process.cjs`'s `launch` appends each child's lines unchanged to `<state>/dev-logs/<run>/<service>.log`:
+  - `<state>` is the development state directory that `dev.cjs` already resolves (`stateDirectory` in `intake-server/src/dev/pg-identity.ts`: `INTAKE_DEV_STATE` or `~/.local/state/bench-intake`).
+  - Directories are created `0700` and files `0600`.
+  - If the resolved directory is inside the repository, saving is refused with one warning. `requireUnpublished` makes the same check for secrets, because the frontend dev server can serve any file in the checkout not on `frontend/vite.config.ts`'s deny list.
+  - `<run>` is the launcher's start time as `YYYYMMDDTHHMMSSZ` plus a random 6-hex suffix. Each run directory holds an `owner` file with the launcher's PID and start time.
+  - Retention runs at start and removes the oldest finished runs beyond ten. A run is finished when its owner process is gone, or when no `owner` file exists and nothing in the run changed within the last hour. PID reuse can only keep a run longer, never delete a live one. The owner file is removed on clean exit.
+  - Both streams go to one file in arrival order. The service names are the launcher's own (`api`, `apply`, `media`, `agents`, `processing`, `inventory`, `ui`, …).
+  - A writer that reaches `MAX_SERVICE_LOG_BYTES` (20 MiB) writes one `{"event":"dev_log_truncated"}` line and stops. Any file error prints one launcher warning and disables saving for that service.
 - **Not saved.** Setup and migration steps run through `run()` with inherited stdio and are not saved. That is a recorded limitation.
+- **Who can read saved lines.** Saved lines include today's legacy output until each migration lands, including the media stop report's clipped messages and stacks. That is why the files are private and outside the checkout, not because the new records need it.
 
-**Rationale.** It reuses the formatter the team already reads. Raw lines keep files greppable and parseable by `jq`. `.temp/` is already gitignored.
+**Rationale.** It reuses the formatter the team already reads. Raw lines keep files greppable and parseable by `jq`. The state directory already holds the developer's private dev state.
 
 **Rejected:**
 
 - **pino-pretty.** It would duplicate the renderer.
 - **Saving rendered lines.** They lose structure.
 - **One combined file.** Harder to follow one service.
+- **`.temp/dev-logs/` in the checkout.** The first draft. Review round 1 showed the Vite dev server can serve it.
 
 ## State, authority and failure behavior
 
 - **No persisted state.** The failure-run helper keeps one in-memory boolean per loop, reset by restart, which is correct: a restart writes `failed` again on its first failure. Saved dev logs are developer files outside the app's state and retention rules.
-- **Authority.** No new capability. The change narrows what reaches logs: the catalogue allowlist, the summary rule, and Fastify's text dropped.
+- **Authority.** No new capability. The change narrows what reaches logs: the catalogue allowlist, the trusted-value summary rule, and Fastify's text and serializers dropped.
+- **Saved dev log runs.** Each run's `owner` file is set at launcher start, read by later launchers' retention, and removed on clean exit. Its invariant is that a run whose launcher is alive is never removed. These are developer files, not app state.
 - **Failure of logging itself.** A synchronous write to a closed stderr throws `EPIPE`. `log.ts` catches write errors, stops writing for that process and never lets them escape into the caller's control flow.
 - **Request ID format.** `correlation_id` stays an opaque string. The contracts type it as `string` (`api/errors.ts:15`), and the frontend does not read it.
 - **Coordination with `name-agent-failure-causes`.** That plan adds fixed events (`turn_end_field_dropped`, `journal_detail_unavailable`) in `shared-vm/turn-end.ts` and the guest. Whichever change merges second declares those events in the catalogue and moves their writes onto `EventLog`, keeping the event names. Turn failure classification and the coordinator cause of [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441)/[#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443) stay with that plan.
@@ -248,14 +292,16 @@ The task records the search used and every match.
 | --- | --- | --- |
 | Envelope, levels, `invalid_log_level` | Fast unit tests of `processLog` writing to a buffer stream | The facade's output shape |
 | Allowlist and clipping | Unit tests, including a token-bearing field; a type test (`@ts-expect-error`) for an undeclared field | Compile-time and runtime field control |
-| Error summary | Unit tests: a code-shaped and a free-text message, a cause cycle, a thrown string, a throwing getter, a frame-path mapping table; a PG-tier test with a real `pg` unique violation | The summary from real driver errors |
+| Error summary | Unit tests: a registered code in the message; credential-like sentinels in `name`, `code`, message, a forged frame line and a nested cause; a cause cycle; a thrown string; a throwing getter; a frame-path mapping table; a PG-tier test with a real `pg` unique violation | Only trusted values leave the summary |
 | Sync flush | Process test: a tsx child logs then calls `process.exit(1)`, and a child throws uncaught after logging; both records arrive | No loss at exit |
-| Request records and IDs | Fast HTTP tests on `createServer` with an injected `recordingLog`: completion, a 500 under the response's ID, a 409 refusal, a client `x-request-id` ignored, health at debug | The Fastify integration |
+| Request records and IDs | Real-socket tests on `createServer` with an injected `recordingLog`: completion, a 500 under the response's ID, a 409 refusal, refused and accepted upgrades, an abandoned request, a client `x-request-id` ignored, health at debug, Fastify's own client-error and malformed-body emissions | The Fastify integration and lifecycle points |
+| Tool server boundary | Process test over a real connection: a rejected capability lookup gives `tool_request_failed` and a 500, not a hang | The hijacked-reply boundary |
+| Lifecycle bypass | Process test: web at `INTAKE_LOG_LEVEL=error` receives SIGTERM, writes `web_draining`, exits 0 | The `operations-backup-restore` drain record |
 | No secret in logs | Process test extending `operations.test.ts`'s absence checks: saved replacement token, target read failure and forced 500, then scan all stderr for the raw and JSON-escaped token, API key and DB URL | The `access-identity` scenario on the real web process |
 | Kept causes | Unit tests of `failureRun`; the existing sweep, lot-claim and coordinator tests switched to `recordingLog` with an injected failure, including the #507 release-write rejection | Per-site behavior |
 | Interface lines | Existing launcher, relay and process tests (`dev-log-format`, `relay-turns`, `startup`, `stale-slots`, `figure-renders`, designation) pass with only stream changes | No consumer broke |
-| Renderer and saved runs | `tooling/tests` for the renderer (new envelope, error summary) and for retention, truncation and an unwritable directory, using a temporary root | Launcher behavior |
-| Catch audit | The task records its search (`rg -n '\.catch\(' intake-server/src` and `settled(`) and every match's class in `notes.md` | Coverage of absorbed failures |
+| Renderer and saved runs | `tooling/tests` for the renderer (new envelope, error summary) and, under a temporary state directory, for permissions, a refused in-repository directory, retention with a live owner and an ownerless stale run, truncation, an unwritable directory and the real service names | Launcher behavior |
+| Catch audit | Each task records its search over its directories and every match's class in `notes.md` | Coverage of absorbed failures |
 
 The full PostgreSQL and process tiers run in CI. Locally, only the files covering each PR run, per `AGENTS.md`. Saved logs are not tested on a real VM; the relay test covers the guest's protocol line.
 
@@ -272,5 +318,6 @@ The full PostgreSQL and process tiers run in CI. Locally, only the files coverin
 - **Signature churn could conflict with active agent-area changes.** Mitigation: the agent and VM group goes in its own PR (PR-C), rebased last, and coordinates with `name-agent-failure-causes` as above.
 - **Frames under tsx may not map to `.ts` lines in every process,** for example the VM guest bundle. Mitigation: proof of fit in task 1. If a bundle has no source maps, its frames fall back to bundle-relative positions, which is recorded as a limit.
 - **Fastify's `logController` is newer API.** Mitigation: proof of fit in task 3, with the `onResponse` fallback.
+- **Registered codes lag the code base.** An unregistered code reads as absent. Mitigation: each migration task registers every code its sites throw, and a unit test fails when a startup allowlist (`startupFailureCode`, the worker `safeCodes`) names a code the catalogue lacks.
 
 **Open decisions:** the proposal's three (error detail, streams, saved dev logs) are resolved here as recommended, pending Mitch's confirmation. Changing one changes the spec's matching requirement and the tasks that implement it.
