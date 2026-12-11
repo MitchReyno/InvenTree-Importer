@@ -1053,3 +1053,11 @@ PR-F review round 4 (GPT-6.2 Sol, at `16030cb76`): two P3 and one non-blocking i
 3. Non-blocking: section 7's delivery lines in `tasks.md` still gave PR-E the switch and the sync.
 
 Rounds 2 to 4 were all wording; each round found fewer and smaller cases (4, 3, 2). The follow-up change above rewrites the capture requirement's budget sentence anyway.
+
+PR-F review round 5 (GPT-6.2 Sol, at `4a3aa6ef6`): one P3 and two Low.
+
+1. P3, fixed: the credentials requirement named host API keys only; a direct VM guest on an API key keeps text too (`rawOutputRoute`, `keepsText` in the trailer). The requirement now says any API key from the CLI's environment, on the host or a direct VM guest.
+2. Low, fixed: the "Capture fails" scenario said the record keeps what was captured before the error. After a tap exception the recorder detaches, and stdout lines captured before it are kept only as size markers (`closeEntryText`). The scenario now says so.
+3. Low, filed as #685 (Medium by the register's definitions, as it needs a rare combination of events): concurrent stores from several workers sharing a database can pass the row cap. Marked `TODO(#685)` at the insert.
+
+Impact check: the delta and the main spec got the same text, and `openspec validate --specs` passes. The TODO is a comment only.

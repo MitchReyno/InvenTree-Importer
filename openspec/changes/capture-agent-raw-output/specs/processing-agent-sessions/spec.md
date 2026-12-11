@@ -38,7 +38,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 - **GIVEN** a turn whose capture throws while handling a line
 - **WHEN** the turn finishes
-- **THEN** the turn settles as it would have without capture, and its record keeps what was captured before the error and is marked incomplete.
+- **THEN** the turn settles as it would have without capture, and its record keeps its totals, with the stdout lines captured before the error kept only as size markers, and is marked incomplete.
 
 ### Requirement: Raw output is redacted where the CLI runs
 
@@ -112,7 +112,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription and host API keys. On the Claude VM route, it SHALL redact the environment token and every token read from the credential store at turn start and at finalization, as well as every `sk-ant-` token by pattern. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the environment token and every token read from the credential store at turn start and at finalization, as well as every `sk-ant-` token by pattern. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
