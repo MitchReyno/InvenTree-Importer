@@ -620,6 +620,11 @@ async function openRawOutputConnection(
     if (!(await rawOutputConnectionAvailable(checkPool, signal))) {
       return undefined
     }
+    // Checked again right before the dial: a pool may have lost a client during the probe.
+    if (!stillFull()) {
+      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      return undefined
+    }
     const connection = await RawOutputConnection.open(
       connectionString,
       performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS,

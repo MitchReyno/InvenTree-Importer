@@ -859,3 +859,10 @@ PR-E code review round 21 (at `bdbda4495`): three findings, all fixed.
 Departure: the worker's startup sequence has no unit tests; finding 1 rests on `poolsFull` and the `close` path, which existing tests cover.
 
 Suites: unit 354; PG and process 108.
+
+PR-E code review round 22 (at `71f2fe57c`): two findings, both fixed.
+
+1. **P2:** a pool could lose a client during the room probe and raw output would still dial. Fullness is now checked again right before the dial, besides before the probe and after the dial.
+2. **P2:** `buildTail` reversed its kept lines and added the gap marker with `unshift` in one step, and finalize copied head and tail into one array for the leak check. The tail is now put in order into a new array with the same 256-entry stride, the marker first. `checked` takes several arrays and walks them in place, one line per slicer check.
+
+Suites: unit 354; PG and process 108.

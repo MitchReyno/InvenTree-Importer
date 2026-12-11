@@ -157,6 +157,13 @@ class TurnBudget implements WorkBudget {
   }
 }
 
+/** The lines of several arrays in turn, without copying them into one. */
+function* lineIterator(parts: string[][]) {
+  for (const part of parts) {
+    yield* part
+  }
+}
+
 /** Entries counted or gathered between slicer checks, so bookkeeping keeps to the unit bound. */
 const BOOKKEEPING_STRIDE = 256
 
@@ -477,7 +484,8 @@ export class RawOutputRecorder implements ChildOutputTap {
     const head = await this.buildHead(overBackstop, slice, walk)
     const candidates = head && (await this.tailCandidates(head.overflow, slice))
     const tail = candidates && (await this.buildTail(candidates, overBackstop, slice, walk))
-    const checkedStdout = head && tail && (await this.checked([...head.lines, ...tail], slice))
+    // Head and tail are checked in place, one line per slicer check, without copying either.
+    const checkedStdout = head && tail && (await this.checked([head.lines, tail], slice))
     if (!checkedStdout || !(await slice())) {
       return undefined
     }
@@ -494,7 +502,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     }
     const stderr = this.stderrText()
     // A slicer of its own, so stderr's check waits for a unit rather than borrow stdout's.
-    const checkedStderr = await this.checked(stderr.text.split('\n'), slicer(lost))
+    const checkedStderr = await this.checked([stderr.text.split('\n')], slicer(lost))
     if (!checkedStderr) {
       return undefined
     }
@@ -643,19 +651,23 @@ export class RawOutputRecorder implements ChildOutputTap {
       }
       this.omitLine(entries[index]!)
     }
-    if (!(await slice())) {
-      return undefined
-    }
-    kept.reverse()
+    // Put in order, the gap marker first, with the same stride as the walks above.
+    const ordered: string[] = []
     if (this.stdoutOmittedBytes > 0) {
-      kept.unshift(
+      ordered.push(
         `[raw-output: ${this.linesOmitted} lines, ${this.stdoutOmittedBytes} bytes omitted]`,
       )
     }
-    if (this.discardedBytes > 0) {
-      kept.push(`[raw-output: ${this.discardedBytes} bytes read after the failure, not kept]`)
+    for (let from = kept.length - 1; from >= 0; from -= 1) {
+      if ((kept.length - 1 - from) % BOOKKEEPING_STRIDE === 0 && !(await slice())) {
+        return undefined
+      }
+      ordered.push(kept[from]!)
     }
-    return kept
+    if (this.discardedBytes > 0) {
+      ordered.push(`[raw-output: ${this.discardedBytes} bytes read after the failure, not kept]`)
+    }
+    return ordered
   }
 
   private omitLine(entry: StdoutEntry) {
@@ -710,9 +722,9 @@ export class RawOutputRecorder implements ChildOutputTap {
    * value and no credential pattern. A line that does keeps only its size. Bounded by the
    * record's own size, so it runs outside the work budget.
    */
-  private async checked(lines: string[], slice: Slicer) {
+  private async checked(parts: string[][], slice: Slicer) {
     const result: string[] = []
-    for (const line of lines) {
+    for (const line of lineIterator(parts)) {
       if (!(await slice())) {
         return undefined
       }
