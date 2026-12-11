@@ -2807,3 +2807,28 @@ The first attempt hung waiting on stdin until it timed out. The rerun closed std
   - the full sequence file passes 32 of 32 under `ci`;
   - the three legacy tuples equal the baseline;
   - tsc is clean.
+
+### PR-F review round 3 (GPT-6.2 Sol, on `6babc393f`)
+
+1. **Blocking: the skip forgave a reading from another lot.** The write-time predicate never checked lot membership, so a crystal identity citing an LED reading edited after the lead's last read went unreported.
+   - **Not converging.** This is the third finding in a row about how far the one exemption reaches. So the rule is now written down and tested directly, not patched case by case. **The rule:** the skip forgives only a citation the lead could legitimately have made from its last read. That is a reading of the identity's own lot, edited after that read.
+   - **Fix.** `unseenEdits` now requires membership in the proposal's lot.
+   - **New test:** "the fast-check skip for an unseen edit forgives only a reading of the same lot". It drives the lead by hand. Just before the crystal identity's write, Review edits the LED reading and the write cites it, and the test asserts the fast-check oracle still reports `an identity cites a,1, not a`.
+     - RED before the fix. Its first draft passed only because the edit landed before the lead's second batch read, so it was not yet the gap. It was moved to just before the write.
+     - GREEN after the fix.
+   - The name multiset gains this one test.
+2. **Low: the verification command's glob was unquoted, so zsh expanded it.** It is now quoted, so the package directory resolves it.
+
+### PR-F adversarial pass before round 4
+
+- **What the skip can now forgive.** Only a reading that meets all four conditions:
+  - the identity cites it;
+  - it is a member of the identity's own lot;
+  - it was live and otherwise citable at write time;
+  - it was edited after the lead's last read.
+- **How I tried to break it:**
+  - **Another lot's reading:** reported (the new test).
+  - **A valid citation left out:** reported (the round-2 probe; the oracle is only stricter since).
+  - **A reading removed after the write:** the removal stales the identity, so "left without a current identity" fires before the comparison.
+  - **A reading edited before the lead's last read:** not recorded, because `revision > readAt` fails. The per-write check reports it.
+- **Checks run.** The replay passes, and the sequence file passes 33 of 33 under `ci` with unchanged legacy tuples.

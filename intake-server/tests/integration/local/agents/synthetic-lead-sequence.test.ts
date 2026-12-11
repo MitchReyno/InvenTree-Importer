@@ -69,7 +69,7 @@ interface WorldProposal {
   stale: boolean
   // Made stale by a removal Review undid before the lead looked again, which `/6` cannot see (#393).
   raced?: string
-  // Readings it cites that were edited after the lead's last read, which `/6` accepts.
+  // Readings of its own lot it cites that were edited after the lead's last read, which `/6` accepts.
   unseenEdits: string[]
 }
 
@@ -320,7 +320,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       kind,
       cited,
       notes: notes.map((note) => String(note.note_id)),
-      unseenEdits: cited.filter(unseenEdit),
+      unseenEdits: cited.filter((id) => lots.get(lot)?.includes(id) && unseenEdit(id)),
       value,
       stale: false,
     })
@@ -1072,5 +1072,42 @@ test("a /6 removal seen by a retry's opening read makes an unsettled identity st
     assert.equal(identities(), 2, log.join('\n'))
     assert.deepEqual(estimates(), ['9'])
     assert.deepEqual([...world.violations, ...world.settledViolations()], [])
+  })
+})
+
+test('the fast-check skip for an unseen edit forgives only a reading of the same lot', async () => {
+  await withCwd(async (cwd) => {
+    const led = pinned('1', 'LED 0603 red ×5')
+    const crystal = pinned('a', '')
+    const { world, turn } = drivenWorld(cwd, [led])
+    await turn([])
+    const readingOf = (photo: Photo) =>
+      [...world.readings].find(([, reading]) => reading.versionId === photo.versionId)![0]
+    // Review edits the LED reading after the lead's last read, and the crystal identity cites it.
+    const crossLot: typeof world.call = async (tool, args) => {
+      if (tool === 'propose' && world.readings.size > 1) {
+        const proposal = args.proposal as { relies_on: { sources: Record<string, unknown>[] } }
+        proposal.relies_on.sources.push({
+          kind: 'evidence_observation',
+          evidence_observation_id: readingOf(led),
+        })
+        if (!world.readings.get(readingOf(led))!.edited) {
+          world.editReading(readingOf(led))
+        }
+      }
+      return world.call(tool, args)
+    }
+    world.photos.set(crystal.versionId, {
+      evidenceId: crystal.evidenceId,
+      text: 'Photo a: Crystal 16 MHz',
+      label: true,
+      removed: false,
+    })
+    await turn([deliveredNotice(crystal)], crossLot)
+
+    assert.match(
+      world.settledViolations({ skipUnseenEdit: true }).join('\n'),
+      /an identity cites a,1, not a/,
+    )
   })
 })
