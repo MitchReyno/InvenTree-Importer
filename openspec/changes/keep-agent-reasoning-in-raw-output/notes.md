@@ -195,3 +195,14 @@ Tried, and what was found:
 Fixed during the pass: nothing new beyond the trailer late check and the `checkedLines` slicer order, both recorded above.
 
 Tests and checks on `beb9a54cd`: typecheck, `lint:readability`, `contracts:check`, test placement ok; 16 local raw-output and redaction files 343/343; contract raw output 11/11; PG `raw-output-storage` and `raw-output-reads` 55/55; log-redaction files 33/33. On `b1409722b`, before the merge: `pnpm test:intake` (contracts 349, media-decoder 114, intake 1,627); process `shared-vm-raw-output.test.ts` 1/1 on `4cb1e77d0`. Not run locally: the full PG and process tiers (CI), and `shared-vm-raw-output-vm.test.ts`, which needs real VM turns.
+
+### Round 1 (gpt-6.2-sol on `9a3741fc6`)
+
+1. BLOCKING: the timing gate (task 1.6) was measured on `b1409722b`, before the trailer's late check. Rerun on the final tree, same harness: finalize medians 224, 144.7, 259.2 and 149.1 ms (Claude small, Claude mixed, Codex small, Codex mixed), none incomplete; three-hop VM path median 241.5 ms, max 250, against 263 ms for today's build. Gate met.
+2. NON-BLOCKING: the tail reserves 256 bytes for its markers, so it can leave out a line that would have fitted beside the marker actually written. The scenario said "exactly the newest lines whose stored form fits 512 KiB". The reserve is the design (one fixed charge, checked before the marker is known), so the scenario now says "fits 512 KiB less the 256 bytes it keeps for its markers".
+3. NON-BLOCKING: the trailer tests build their records by hand at the contract's outer limits and don't send a recorder-built record, or a new record to an old receiver. Filed as #763 (Testing, Medium).
+4. NON-BLOCKING: the read-path paragraph in `intake-server/src/agents/ARCHITECTURE.md` still gave `capture` 768 KiB. Now 2 MiB.
+
+Impact check of the fixes: the scenario sentence is read by `openspec validate` and the overlap check only; no code reads it, and the code's 256-byte reserve (`TAIL_MARKER_RESERVE_BYTES`) and its test already match. The doc line has no readers. Search `grep -rn "768 KiB\|768\*1024\|786432" intake-server/src docs openspec/specs contracts/src`: no other match. Nothing moved or changed order.
+
+Open items: #720 (token saved during the turn not learned), #763 (trailer test fixtures).

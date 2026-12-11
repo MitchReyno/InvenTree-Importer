@@ -38,7 +38,7 @@ For each provider turn that starts a CLI and whose settlement finalizes its capt
 
 - **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not
 - **WHEN** its raw output record is stored
-- **THEN** the tail keeps exactly the newest lines whose stored form fits 512 KiB, by number, and the stored stdout is at most 576 KiB.
+- **THEN** the tail keeps exactly the newest lines whose stored form fits 512 KiB less the 256 bytes it keeps for its markers, by number, and the stored stdout is at most 576 KiB.
 
 #### Scenario: Stdout that spends the work budget
 
