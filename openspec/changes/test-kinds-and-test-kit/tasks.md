@@ -109,9 +109,9 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: turning on mock restoration may expose tests that relied on leaked stubs. Those are fixed in this PR, not allowed.
 
-- [ ] 1.1 Record the baseline on the base commit.
-  - [ ] 1.1.1 Every tier's test-name multiset and pass/skip counts. Fast tiers are taken locally; PG and process from CI JUnit artifacts, summed across shards.
-  - [ ] 1.1.2 Per-file durations for every tier.
+- [x] 1.1 Record the baseline on the base commit.
+  - [x] 1.1.1 Every tier's test-name multiset and pass/skip counts. Fast tiers are taken locally; PG and process from CI JUnit artifacts, summed across shards.
+  - [x] 1.1.2 Per-file durations for every tier.
   - [x] 1.1.3 Each frontend file's path.
   - [x] 1.1.4 For each of the seven seeded harnesses and the other loops with counts (child-differential, raw-output property and storage, turn-error, synthetic lead, continuation), the effective seeds, steps, cases and modes in a CI run. This becomes the `ci` table in task 4.
 
@@ -127,13 +127,13 @@ Verification rows are numbered in the order of the design's verification table.
   - [x] 1.4.2 The permanent collection check against the current checkout's test inventory, run in CI, plus the one-time comparison with the 1.1.3 baseline.
   - [x] 1.4.3 The three leaking files fixed; the name multiset matches 1.1.1.
 
-- [ ] 1.5 Scripts and CI.
+- [x] 1.5 Scripts and CI.
   - [x] 1.5.1 `test:policy`, used by the static-only source-audit step. `.github/scripts/test_ci_paths.py` asserts that step's command and derives its audit list by slicing the command, so with `test:policy` it would check nothing. It is changed to resolve the audit inventory from the policy test files themselves, to assert that all three current audits are in it, and to fail a negative control with one audit missing.
   - [x] 1.5.2 `test:tooling` by glob with its exclusion list and coverage test, used by the Intake job's supervisor-policy step instead of `test:dev`.
   - [x] 1.5.3 `ci_paths.py` rules and test cases for the placement and budget tooling: a change there selects lint, tooling tests, `Test / Frontend` and the intake job. Route assertions cover a guard-only and a budget-only change.
   - [x] 1.5.4 JUnit and Vitest JSON written in CI, and the report added to the summary.
   - [x] 1.5.5 `test:deployment:smoke` and the `tooling/deployment/README.md` section.
-  - [ ] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts. On PR-A the trigger passes `github.event.pull_request.base.sha`, and its seven reports, each naming that SHA, are PR-A's base baseline for 1.1.1.
+  - [x] 1.5.6 `tier-baseline.yml`, plus the optional `ref` input threaded through every checkout in `intake-database.yml`, with the tested SHA recorded per report. Its `pull_request` trigger proves it on PR-A with all seven reports naming the tested SHA. The first manual dispatch follows PR-A's merge, before PR-B starts. On PR-A the trigger passes `github.event.pull_request.base.sha`, and its seven reports, each naming that SHA, are PR-A's base baseline for 1.1.1.
   - [x] 1.5.7 `test-placement-allow` added to `SCRIPT_PRAGMA` in `.github/scripts/comment_changes.py`, with path-selection tests for adding and removing it.
   - [x] 1.5.8 Repair `formatting.test.mjs`'s fixture: copy `tooling/eslint/typed-rules.mjs` and the TypeScript project inputs. Prove `pnpm test:formatting` passes locally, then add its `Lint / Formatting` step.
 
@@ -143,9 +143,9 @@ Verification rows are numbered in the order of the design's verification table.
   - [x] 1.6.3 Link them from `AGENTS.md` (Testing, the guidelines-first list, the project map) and the three `CODE_GUIDELINES.md` files, removing the restated rules.
   - [x] 1.6.4 Check links and anchors with `pnpm lint:markdown`, and check that no rule is stated in two files.
 
-- [ ] 1.7 Record the first CI measurement of every tier on one runner image in the PR body. Set the unit and component budgets at twice the 95th percentile in the root `TESTING.md`.
+- [x] 1.7 Record the first CI measurement of every tier on one runner image in the PR body. Set the unit and component budgets at twice the 95th percentile in the root `TESTING.md`.
 
-- [ ] 1.8 Independent exact-head review; fix and re-review until clean.
+- [x] 1.8 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 1.9 CI green; merge.
 

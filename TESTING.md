@@ -59,7 +59,7 @@ Each package file says how the kind shows in a path or a file name.
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end. Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
 - Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own, and a project declared empty is skipped; component and feature share one run.
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and process tiers'.
-- Budgets live in `tooling/test-budgets/budgets.json`. They will be set at twice the 95th percentile CI measures for each kind. Every budget is report-only until the move pull requests switch on enforcement for unit and component files.
+- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file. Every budget is report-only until the move pull requests switch on enforcement for unit and component files.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Run profiles and the test kit
