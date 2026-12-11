@@ -885,6 +885,32 @@ All ten PG tests and the process test failed on their assertions against stubs t
 
 Each `TODO(#n)` sits at its one code site: #679, #681, #682 and #683 in `operations/effects-activation.ts`, #680 in `dev/effects-migration.ts`. The command ships disabled until task 11, so none is reachable yet.
 
+## Task 17 (PR-G2c2): drain fence and completion check
+
+### Boundaries that create or requeue a `/3` attempt (17.1)
+
+Mapped on `main` at `c799fb60`, by searching `createSessionAttempt(`, `createAttempt(`, `queueJob(`, `queueSessionResume(`, `setSessionState(` with `'queued'` and raw `session_state='queued'` writes in `intake-server/src`. Every match is listed; a `/3` configuration seals `/6` inputs, so the `/7` paths can't create a `/3` attempt.
+
+| Boundary | Where | Fence |
+| --- | --- | --- |
+| Examine trigger's new lead | `processing/examine-trigger.ts`, `triggerExamine`'s `createSessionAttempt` | Skips the batch, which stays without a lead; an existing lead still gets its evidence notice, which stays pending |
+| `onLeadIdentity`'s successors | `processing/stable-identity.ts`, the `/6` path's `queueJob` | Returns `waiting` before the settings read, as with no provider on; revision notices to live successors are still written |
+| Start | `processing/commands.ts`, `startProcessing`'s `queueJob` | Refused `vm_agent_draining` (409) before the first write |
+| Replacement | `processing/session-replacement.ts`, `replaceSession`'s `createSessionAttempt` | Refused `vm_agent_draining` before the first write |
+| Answer and dependency continuations | `processing/answers.ts:283`, `processing/continuations.ts:69` (`createAttempt`) | Session profiles never take them (`createAttempt` refuses an answer or dependencies for a session profile); the backstop below covers them anyway |
+| Any `/3` attempt | `processing/session-attempts.ts`, `createSessionAttempt` | Refuses as the last check; the boundaries above refuse first |
+| `/7` lots and groups | `processing/match/start.ts`, `processing/match/queue.ts`, `processing/lot-claim.ts` | Not reachable on `/3`: `requireStageInputs` refuses `/3` |
+| Resume sweep and the wake on a new inbox item | `agents/session/session-runner.ts`, `queueSessionResume`, called only by `wakePendingSessions` (`agents/session/session-execution.ts`) | Returns without queueing; the item stays pending |
+| Resume sweep's queued scan | `wakePendingSessions` | Still wakes a queued, unparked `/3` session: that is the drain; skips a parked one |
+| Settlement: unstarted turn | `runSessionTurn`'s `settle`, `requeueUnstartedTurn` | Parked (`unstarted`), turn count put back |
+| Settlement: provider admission retry | `settle`, `requeueStartupTimeout` | Parked (`startup_timeout`), its count kept |
+| Settlement: unread inbox | `settle`, `pending > 0` | Settles `waiting_input` or `finished`; items stay pending |
+| Settlement: owed continuation | `settle`, `turnOwed` | Settles without it; the modes stay unspent. `/6` inputs never apply a mode, so a `/3` attempt can't reach it today |
+| Claim: paused or archived batch | `runSessionTurn`'s claim | Parked (`paused`, `archived`) |
+| Claim: Inventory gate | the claim's `claimGate`, `agents/session/claim-gate.ts` | Parked (`inventory_gate`) |
+| Claim: paired-profile wait, slot wait | the claim | Left queued and claimable |
+| Group, Match and identity waits | the claim | `/7` only |
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.
