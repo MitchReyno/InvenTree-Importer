@@ -298,7 +298,7 @@ test('the read-only records lookup is never refused as update-required', async (
     .fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}/records/existing/lookup`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ revision: '2', keys: ['part:1'] }),
     })
     .catch(() => undefined)
   expect(() => intake.check()).toThrow(/update_required needs updateRequired\(\) on a write/)
@@ -574,7 +574,9 @@ test('fetch(request, init) is checked with the body it sends', async () => {
   intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
   const original = new Request(EDIT, editBody)
 
-  await intake.fetch(original, { ...editBody, body: JSON.stringify({ change: 5 }) })
+  await intake
+    .fetch(original, { ...editBody, body: JSON.stringify({ change: 5 }) })
+    .catch(() => undefined)
   expect(() => intake.check()).toThrow(/invalid request: POST \/api\/v1\/batches\/\{id\}\/edits/)
 })
 
@@ -665,10 +667,12 @@ test('a relative URL resolves against the page for reads and commands', async ()
 test('a command body sent without the JSON content type fails the check, as the server refuses it', async () => {
   const intake = fakeIntake({ check: 'manual' })
   intake.on('POST /api/v1/batches', () => captureSnapshot())
-  await intake.fetch(`${origin}/api/v1/batches`, {
-    method: 'POST',
-    body: JSON.stringify({ title: 'Packets', note: '' }),
-  })
+  await intake
+    .fetch(`${origin}/api/v1/batches`, {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Packets', note: '' }),
+    })
+    .catch(() => undefined)
   expect(() => intake.check()).toThrow(
     /invalid request: POST \/api\/v1\/batches BatchCreate content-type text\/plain/,
   )
@@ -694,7 +698,7 @@ test('a JSON body the server parser refuses fails the check, as a repeated key d
 
   await send('{"title":"Packets","note":""}')
   expect(() => intake.check()).not.toThrow()
-  await send('{"title":"Packets","title":"Again","note":""}')
+  await send('{"title":"Packets","title":"Again","note":""}').catch(() => undefined)
   expect(() => intake.check()).toThrow(
     /invalid request: POST \/api\/v1\/batches BatchCreate invalid_json/,
   )
@@ -735,7 +739,7 @@ test('a JSON body over the server limit on the wire fails the check, even when i
   await send(json(262144))
   expect(() => intake.check()).not.toThrow()
   const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(json(262144))])
-  await send(new Blob([bom]))
+  await send(new Blob([bom])).catch(() => undefined)
   expect(() => intake.check()).toThrow(/BatchCreate json_too_large \(262147 bytes\)/)
 })
 
@@ -748,24 +752,30 @@ const problemsOf = (intake: { check: () => void }) => {
   }
 }
 
-test('a JSON body the server parser refuses fails the check on a route with no body schema', async () => {
+test('a JSON body the server parser refuses fails before the handler, on a route with no body schema', async () => {
   const intake = fakeIntake({ check: 'manual' })
+  let handled = 0
+  intake.on('POST /api/v1/connection-status/check', () => {
+    handled += 1
+    return networkFailure()
+  })
 
-  const check = (body?: string) =>
+  const check = (init: RequestInit) =>
     intake
-      .fetch(`${origin}/api/v1/connection-status/check`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body,
-      })
+      .fetch(`${origin}/api/v1/connection-status/check`, { method: 'POST', ...init })
       .catch(() => undefined)
 
-  await check()
-  expect(problemsOf(intake)).not.toMatch(/invalid_json/)
-  await check('{"a":1,"a":2}')
+  await check({})
+  expect(handled).toBe(1)
+  expect(problemsOf(intake)).toBe('')
+  const json = { 'content-type': 'application/json' }
+  await check({ headers: json })
+  expect(problemsOf(intake)).toMatch(/connection-status\/check invalid_json \(empty body\)/)
+  await check({ headers: json, body: '{"a":1,"a":2}' })
   expect(problemsOf(intake)).toMatch(
-    /invalid request: POST \/api\/v1\/connection-status\/check invalid_json/,
+    /connection-status\/check invalid_json \(Error: duplicate_json_key/,
   )
+  expect(handled).toBe(1)
 })
 
 test('two requests failing together each record their own failure', async () => {
@@ -786,4 +796,5 @@ test('an explicit null signal replaces an aborted Request signal, as fetch does'
   controller.abort()
   const aborted = new Request(`${origin}/api/v1/health`, { signal: controller.signal })
   expect((await intake.fetch(aborted, { signal: null })).status).toBe(200)
+  await expect(intake.fetch(aborted, { signal: undefined })).rejects.toThrow()
 })

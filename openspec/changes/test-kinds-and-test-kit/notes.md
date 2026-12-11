@@ -2413,3 +2413,25 @@ Removing each fix made a test fail.
 - **`checked.ts`.** Every builder reads it. The contracts and parity tests were run.
 - **`records.ts`.** Read by the builder tests and the frontend Records tests.
 - **`fake-intake.ts`.** All of its users were covered by the full frontend suite.
+
+### PR-E round 29 (2026-12-12, GPT-6.2 Sol, reviewed `ee7125732`)
+
+One blocking finding and two Low ones, all fixed.
+
+- **#1, refused requests.** The server answers 400 before any handler runs for an empty JSON body, a refused JSON body, a wrong media type or a body that fails the route's schema. The fake now refuses an empty body under the JSON media type, and every refused request records its problem and rejects before the handler.
+  - Fake tests that sent a refused request now catch the rejection. The records-lookup test now sends a valid lookup body.
+- **#2 (Low).** `signal: undefined` keeps a `Request`'s own signal, and `null` replaces it.
+- **#3 (Low).** The nested check refuses an array subclass and a cycle at its path. A value shared by two fields still passes.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 30
+
+- **Commands the app sends.** The full frontend suite was run to confirm the app's tests never send a refused request. The real client sets the JSON type only with a body.
+- **Bodyless commands with no media type.** They still reach the handler, as on the server.
+- **Shared references in fixtures.** These are common, for example one lot object used twice. The check tracks only the ancestor chain, so they pass.
+
+### PR-E impact check before round 30
+
+- **`fake-intake.ts`.** All of its users were covered by the full frontend suite.
+- **`checked.ts`.** Every builder reads it. The contracts and parity tests were run.

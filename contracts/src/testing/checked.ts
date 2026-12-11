@@ -23,16 +23,24 @@ const partAjv = contractAjv()
 const partValidators = new WeakMap<TSchema, ValidateFunction>()
 
 /** The path of the first value under `value` that is not JSON data, such as a `Map` or `Date`. */
-function nonJsonPath(value: unknown, path = ''): string | undefined {
+function nonJsonPath(
+  value: unknown,
+  path = '',
+  ancestors: readonly object[] = [],
+): string | undefined {
   if (value === null || typeof value !== 'object') {
     return undefined
   }
   const prototype = Object.getPrototypeOf(value)
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+  const plain = Array.isArray(value)
+    ? prototype === Array.prototype
+    : prototype === Object.prototype || prototype === null
+  // A cycle cannot be sent as JSON; a value shared by two fields can.
+  if (!plain || ancestors.includes(value)) {
     return path || '/'
   }
   for (const [key, item] of Object.entries(value)) {
-    const found = nonJsonPath(item, `${path}/${key}`)
+    const found = nonJsonPath(item, `${path}/${key}`, [...ancestors, value])
     if (found !== undefined) {
       return found
     }

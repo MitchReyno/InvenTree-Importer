@@ -257,7 +257,11 @@ async function sentOf(
   const bytes = new Uint8Array(await request.arrayBuffer())
   const { headers } = request
   if (bytes.length === 0) {
-    return { body: undefined, headers }
+    // The server's JSON parser refuses an empty body under the JSON media type.
+    const json = headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+    return json === 'application/json'
+      ? { body: undefined, headers, refused: 'invalid_json (empty body)' }
+      : { body: undefined, headers }
   }
   // The server's JSON parser: its byte limit on the wire, fatal UTF-8, then `strictJson`
   // (`installContracts`).
@@ -491,25 +495,23 @@ export function fakeIntake(
 
     const operation = template ? clientOperation(method, template) : undefined
     const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    // The server parses every JSON body, whatever the route, before routing (`installContracts`).
-    if (media === 'application/json' && sent.refused && !operation?.requestSchema) {
-      problems.push(`invalid request: ${method} ${template ?? url.pathname} ${sent.refused}`)
-    }
-    if (operation?.requestSchema && request.body === undefined) {
-      problems.push(
-        `invalid request: ${method} ${template} ${operation.requestSchema} body missing`,
-      )
-    } else if (operation?.requestSchema) {
-      // The server parses only JSON bodies; any other media type is refused with 400 (`installContracts`).
-      const refused =
-        media !== 'application/json'
-          ? `content-type ${media ?? 'absent'}, not application/json`
-          : (sent.refused ?? contractProblem(operation.requestSchema, request.body))
-      if (refused) {
-        problems.push(
-          `invalid request: ${method} ${template} ${operation.requestSchema} ${refused}`,
-        )
-      }
+    // The server parses every JSON body, whatever the route, then checks the route's request
+    // schema, and refuses with 400 before any handler runs (`installContracts`).
+    const refused =
+      media === 'application/json' && sent.refused
+        ? sent.refused
+        : operation?.requestSchema && request.body === undefined && media === undefined
+          ? 'body missing'
+          : operation?.requestSchema && media !== 'application/json'
+            ? `content-type ${media ?? 'absent'}, not application/json`
+            : operation?.requestSchema
+              ? contractProblem(operation.requestSchema, request.body)
+              : undefined
+    if (refused) {
+      const named = [method, template ?? url.pathname, operation?.requestSchema, refused]
+      const problem = `invalid request: ${named.filter(Boolean).join(' ')}`
+      problems.push(problem)
+      throw recorded(new Error(`fake_intake_invalid_request: ${problem}`))
     }
 
     const reply = await answer(request, route, server)
@@ -598,7 +600,7 @@ export function fakeIntake(
   const fakeFetch: typeof fetch = async (input, init) => {
     // An explicit `signal: null` replaces a `Request`'s own signal, as fetch does.
     const signal =
-      init !== undefined && 'signal' in init
+      init?.signal !== undefined
         ? (init.signal ?? undefined)
         : input instanceof Request
           ? input.signal

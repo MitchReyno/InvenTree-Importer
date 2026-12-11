@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { Type } from '@sinclair/typebox'
 import {
   LIVE_PROTOCOL,
   projectRecords,
@@ -15,6 +16,7 @@ import {
   captureLot,
   captureNote,
   captureSnapshot,
+  checkedPart,
   clientRoutes,
   continuationFor,
   continued,
@@ -359,6 +361,25 @@ test('a step raise held in a Map is refused, not read as no raise', () => {
     /CaptureStep refuses the built value: \/lots is not JSON data/,
   )
   assert.equal(nextCapture(before, { events: 1, lots: { [lot.id]: 1 } }).lots[0].revision, '2')
+})
+
+test('an array subclass or a cycle in a checked input is refused at its path', () => {
+  class Notes extends Array {}
+  const notes = Notes.from([captureNote()])
+  assert.throws(
+    () => captureSnapshot({ notes }),
+    /CaptureSnapshot refuses the built value: \/notes is not JSON data/,
+  )
+  const lot = captureLot()
+  const before = captureSnapshot({ revision: '2', lots: [lot] })
+  const lots: Record<string, unknown> = { [lot.id]: 1 }
+  lots.self = lots
+  assert.throws(
+    () => nextCapture(before, { events: 1, lots: lots as never }),
+    /CaptureStep refuses the built value: \/lots\/self is not JSON data/,
+  )
+  const shared = { [lot.id]: 1 }
+  assert.doesNotThrow(() => checkedPart('Shared', Type.Object({}), { a: shared, b: shared }))
 })
 
 test('continuationFor refuses a flag that is present but not a boolean', () => {
