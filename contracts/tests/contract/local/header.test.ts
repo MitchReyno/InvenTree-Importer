@@ -83,6 +83,48 @@ test('the connection target may name its kind, and only the two known kinds', ()
   )
 })
 
+test('the connection target may say where approvals write, its label and writer, and nothing else', () => {
+  const status = {
+    actor_id: id,
+    target_id: id,
+    target_context_id: id,
+    target: {
+      state: 'reachable',
+      freshness: 'fresh',
+      observed_at: '2026-11-03T00:00:00Z',
+      failure_code: null,
+      navigation_url: 'https://inventory.example.test/',
+      label: 'inventory.example.test',
+      kind: 'configured',
+    },
+  }
+  for (const writes of ['owned_test', 'local_inventree', 'designated_server', 'none']) {
+    validate('ConnectionStatus', {
+      ...status,
+      target: { ...status.target, writes, write_label: null, writer_username: null },
+    })
+  }
+  validate('ConnectionStatus', {
+    ...status,
+    target: {
+      ...status.target,
+      writes: 'designated_server',
+      write_label: 'Workshop InvenTree',
+      writer_username: 'intake-writer',
+    },
+  })
+  for (const bad of [
+    { writes: 'production' },
+    { writes: 'designated_server', write_label: 'x'.repeat(101) },
+    { writes: 'designated_server', writer_username: 'bad name' },
+    { writes: 'designated_server', writer_token: 'inv-secret' },
+  ]) {
+    assert.throws(() =>
+      validate('ConnectionStatus', { ...status, target: { ...status.target, ...bad } }),
+    )
+  }
+})
+
 test('the connection target may carry the InvenTree version, and older reads without it stay valid', () => {
   const target = {
     state: 'reachable',

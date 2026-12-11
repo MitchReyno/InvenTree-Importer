@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/contracts'
+import { ownedResources, settlesWithin } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
@@ -78,7 +79,7 @@ function fakeReader(start: string, readIn: CatalogReader['readIn'] = 'vm') {
     readIn,
     source: 'cli',
     fenced: true,
-    async read() {
+    async read(signal) {
       state.reads++
       const answer = state.answers.shift() ?? {
         generation: state.generation,
@@ -88,7 +89,8 @@ function fakeReader(start: string, readIn: CatalogReader['readIn'] = 'vm') {
       if (answer instanceof CatalogReadError) {
         throw answer
       }
-      return answer
+      // A held answer ends with the worker's abort, as a real read does.
+      return Promise.race([answer, aborted(signal)])
     },
     async generation() {
       state.generationReads++
@@ -100,6 +102,23 @@ function fakeReader(start: string, readIn: CatalogReader['readIn'] = 'vm') {
     },
   }
   return { state, reader }
+}
+
+function aborted(signal: AbortSignal) {
+  return new Promise<never>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
+  })
+}
+
+/** How long a closed worker gets to finish its reads before teardown keeps the fixture. */
+const JOIN_MS = 10_000
+
+/** Closes a worker and confirms its reads ended, so its fixture is never dropped under one. */
+async function closed(catalog: ReturnType<typeof worker>) {
+  await catalog.close()
+  if (!(await settlesWithin(catalog.idle(), JOIN_MS))) {
+    throw new Error('catalog_read_not_joined')
+  }
 }
 
 async function claudeOnly(
@@ -154,13 +173,14 @@ async function claudeRow(fixture: Fixture, authentication = 'subscription') {
 }
 
 test('a good read is stored with its time, CLI version and sign-in generation', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, (key) => (key.provider === 'claude' ? reader : undefined), time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
 
   // Before any read, the API answers the built-in list.
   const before = await readModelCatalog(fixture.api.pool, fixture.config)
@@ -201,13 +221,14 @@ test('a good read is stored with its time, CLI version and sign-in generation', 
 })
 
 test('a failed read keeps the last list and records a fixed code; it is retried after 5 minutes', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   time.advance(CATALOG_MAX_AGE_MS)
@@ -266,8 +287,9 @@ function recordedGuest(name: { current: string }) {
 }
 
 test("a guest read from the models endpoint is stored with the read's own source and exact models", async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const page = {
     data: [
@@ -297,7 +319,7 @@ test("a guest read from the models endpoint is stored with the read's own source
   // The reader's own source is the CLI's; the read says where this list came from.
   assert.equal(reader.source, 'cli')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   const row = await claudeRow(fixture)
@@ -319,8 +341,9 @@ test("a guest read from the models endpoint is stored with the read's own source
 })
 
 test("a guest setup token's alias-only reply is the built-in list with its reason, read again on the 12-hour schedule", async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const reply = { current: 'claude-initialize-offline-2.1.319.json' }
   let reads = 0
@@ -334,7 +357,7 @@ test("a guest setup token's alias-only reply is the built-in list with its reaso
   }
   const time = clock()
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   const answer = await readModelCatalog(fixture.api.pool, fixture.config)
@@ -368,13 +391,14 @@ test("a guest setup token's alias-only reply is the built-in list with its reaso
 })
 
 test('an alias-only guest reply after a stored list shows the built-in list and keeps the row', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const reply = { current: 'claude-initialize-2.1.319.json' }
   const time = clock()
   const catalog = worker(fixture, () => recordedGuest(reply), time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   assert.equal((await claudeRow(fixture))?.models?.length, 13)
 
@@ -405,13 +429,14 @@ test('an alias-only guest reply after a stored list shows the built-in list and 
 })
 
 test('Check again after a not-listed answer, with no sign-in change, shows the built-in list reading', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   state.answers.push({ generation: 'rev-a', cliVersion: '2.1.319', models: [], notListed: true })
   await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
@@ -430,15 +455,16 @@ test('Check again after a not-listed answer, with no sign-in change, shows the b
 })
 
 test('a not-listed answer sets the first sign-in baseline when the first poll failed', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
   state.generations.push(new CatalogReadError('vm_unreachable'))
   state.answers.push({ generation: 'rev-a', cliVersion: '2.1.319', models: [], notListed: true })
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   const row = await claudeRow(fixture)
   assert.equal(row?.failure, 'not_listed')
@@ -451,8 +477,9 @@ test('a not-listed answer sets the first sign-in baseline when the first poll fa
 })
 
 test('a not-listed answer passes the sign-in fence: one from an old token is read again', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-b')
@@ -460,7 +487,7 @@ test('a not-listed answer passes the sign-in fence: one from an old token is rea
   state.answers.push({ generation: 'rev-a', cliVersion: '2.1.319', models: [], notListed: true })
   state.answers.push({ generation: 'rev-b', cliVersion: '2.1.319', models: [], notListed: true })
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   assert.equal(state.reads, 2)
   const row = await claudeRow(fixture)
@@ -474,13 +501,14 @@ test('a not-listed answer passes the sign-in fence: one from an old token is rea
 })
 
 test("another route's setup-token answer doesn't defer this route's retry", async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'native-agent/2' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('host-a', 'host')
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   assert.equal(state.reads, 1)
 
@@ -496,12 +524,13 @@ test("another route's setup-token answer doesn't defer this route's retry", asyn
 })
 
 test('the API may only read the table and request a refresh, which can invalidate at once', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
@@ -549,12 +578,13 @@ test('the API may only read the table and request a refresh, which can invalidat
 })
 
 test('a sign-in dialog’s invalidation marks the sign-in method it changed, not the one saved', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   async function useAuthentication(authentication: 'subscription' | 'api_key') {
@@ -597,12 +627,13 @@ test('a sign-in dialog’s invalidation marks the sign-in method it changed, not
 })
 
 test('a refresh request is read and cleared, and one made during the read stays', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
@@ -624,12 +655,13 @@ test('a refresh request is read and cleared, and one made during the read stays'
 })
 
 test('a reply read before a guest sign-in change is discarded by the generation check and read again', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   // The guest commits a new token after the read started, before any invalidation arrives.
@@ -649,12 +681,13 @@ test('a reply read before a guest sign-in change is discarded by the generation 
 })
 
 test('a delayed reply from before an invalidation is discarded and read again', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   let release!: (read: CatalogRead) => void
@@ -678,12 +711,13 @@ test('a delayed reply from before an invalidation is discarded and read again', 
 })
 
 test('an invalidation during a read discards its reply even before the generation moves', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   let release!: (read: CatalogRead) => void
@@ -703,13 +737,14 @@ test('an invalidation during a read discards its reply even before the generatio
 })
 
 test('a sign-in found by the generation poll marks the list stale and asks for a read', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   // Changed through the guest's management service, without the app's dialog.
@@ -736,12 +771,13 @@ test('a sign-in found by the generation poll marks the list stale and asks for a
 })
 
 test('a CLI version a turn reports that differs from the stored list asks for a read', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   await catalog.cliVersionReported('claude', 'subscription', '2.1.319')
@@ -753,13 +789,14 @@ test('a CLI version a turn reports that differs from the stored list asks for a 
 })
 
 test('a mode with no route to its key keeps the built-in list and clears its requests', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture, 'api_key')
   const catalog = worker(fixture, () => undefined, clock(), [
     { provider: 'claude', authentication: 'api_key', enabled: true },
   ])
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   // A list a host profile stored for this scope before it moved to the shared VM.
   await fixture.db.pool.query(
     `INSERT INTO agent_model_catalog
@@ -782,8 +819,9 @@ test('a mode with no route to its key keeps the built-in list and clears its req
 })
 
 test('on a host profile, an API-key reply is discarded when the key changed during the read', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'native-agent/2' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture, 'api_key')
   let key = 'sk-ant-api-first'
   const requests: { key: string | null; url: string }[] = []
@@ -801,7 +839,7 @@ test('on a host profile, an API-key reply is discarded when the key changed duri
   const catalog = worker(fixture, () => reader, clock(), [
     { provider: 'claude', authentication: 'api_key', enabled: true },
   ])
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   assert.deepEqual(
     requests.map((request) => request.key),
@@ -826,11 +864,12 @@ test('on a host profile, an API-key reply is discarded when the key changed duri
 })
 
 test('a host subscription read uses only the CLI and is stored with no generation or fence', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'native-agent/2' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const root = await mkdtemp(join(tmpdir(), 'catalog-host-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   const log = join(root, 'state', 'model-catalog', 'model-catalog-cli.log')
   const host = nativeAgentHost({
     INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
@@ -845,11 +884,11 @@ test('a host subscription read uses only the CLI and is stored with no generatio
     fetched++
     return original(...args)
   }
-  t.after(() => {
+  own(async () => {
     globalThis.fetch = original
   })
   const catalog = worker(fixture, () => hostClaudeSubscriptionReader(host))
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   const row = await claudeRow(fixture)
   assert.equal(row?.models?.length, 13)
@@ -894,12 +933,13 @@ test('the routes answer each provider and accept a refresh through CSRF', async 
 })
 
 test('a list read on another route is never served, in either direction, even when the new read fails', async (t) => {
+  const own = ownedResources(t)
   for (const [profileId, storedIn] of [
     ['shared-vm-agent/3', 'host'],
     ['native-agent/2', 'vm'],
   ] as const) {
     const fixture = await processingFixture({ profileId })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     await claudeOnly(fixture)
     await fixture.db.pool.query(
       `INSERT INTO agent_model_catalog
@@ -923,6 +963,7 @@ test('a list read on another route is never served, in either direction, even wh
       }),
     )
     const catalog = worker(fixture, () => reader)
+    own(() => closed(catalog))
     await catalog.pass()
     await readStarted(state, 1)
     // This route's read is running: it says so over the built-in list.
@@ -942,13 +983,14 @@ test('a list read on another route is never served, in either direction, even wh
 })
 
 test('the generation poll runs while a read of the same provider is still in flight', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   let release!: (read: CatalogRead) => void
@@ -974,8 +1016,9 @@ test('the generation poll runs while a read of the same provider is still in fli
 })
 
 test('a disabled provider with a stored list is still polled for sign-in changes', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
@@ -987,7 +1030,7 @@ test('a disabled provider with a stored list is still polled for sign-in changes
     now: time.now,
     providers: async () => [{ provider: 'claude', authentication: 'subscription', enabled }],
   })
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   enabled = false
   state.generation = 'rev-b'
@@ -1003,8 +1046,9 @@ test('a disabled provider with a stored list is still polled for sign-in changes
 })
 
 test('repeated admissions of one CLI version request one read, and an API list none', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'native-agent/2' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture, 'api_key')
   const fetcher: typeof fetch = async () =>
     Response.json({
@@ -1022,7 +1066,7 @@ test('repeated admissions of one CLI version request one read, and an API list n
       { provider: 'codex', authentication: 'subscription', enabled: false },
     ],
   )
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   for (let i = 0; i < 3; i++) {
     await catalog.cliVersionReported('claude', 'api_key', '2.1.319')
@@ -1032,7 +1076,7 @@ test('repeated admissions of one CLI version request one read, and an API list n
   // A CLI list: the first admission of a new version requests one read, the repeats none.
   const cli = fakeReader('rev-a')
   const other = worker(fixture, () => cli.reader)
-  t.after(() => other.close())
+  own(() => closed(other))
   await round(other)
   await other.cliVersionReported('claude', 'subscription', '2.1.320')
   await round(other)
@@ -1043,8 +1087,9 @@ test('repeated admissions of one CLI version request one read, and an API list n
 })
 
 test('removing a host API key marks its list stale until a read under a key lands', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'native-agent/2' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture, 'api_key')
   let key: string | undefined = 'sk-ant-api-first'
   const fetcher: typeof fetch = async () =>
@@ -1057,7 +1102,7 @@ test('removing a host API key marks its list stale until a read under a key land
   const catalog = worker(fixture, () => reader, time, [
     { provider: 'claude', authentication: 'api_key', enabled: true },
   ])
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'current')
 
@@ -1075,13 +1120,14 @@ test('removing a host API key marks its list stale until a read under a key land
 })
 
 test('a read that sampled a sign-in before a poll observed another never makes it current', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-a')
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
 
   let release!: (read: CatalogRead) => void
@@ -1106,8 +1152,9 @@ test('a read that sampled a sign-in before a poll observed another never makes i
 })
 
 test('a CLI version whose refresh request failed is asked for again by the next admission', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { reader } = fakeReader('rev-a')
   let failNextUpdate = false
@@ -1136,7 +1183,7 @@ test('a CLI version whose refresh request failed is asked for again by the next 
     now: clock().now,
     providers: async () => [{ provider: 'claude', authentication: 'subscription', enabled: true }],
   })
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   failNextUpdate = true
   await assert.rejects(catalog.cliVersionReported('claude', 'subscription', '2.1.320'))
@@ -1146,8 +1193,9 @@ test('a CLI version whose refresh request failed is asked for again by the next 
 })
 
 test('removing the host OpenAI key marks the Codex list stale until a read under a key lands', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'native-agent/2' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await saveAgentSettings(
     fixture.api.pool,
     fixture.config,
@@ -1157,7 +1205,7 @@ test('removing the host OpenAI key marks the Codex list stale until a read under
     }),
   )
   const root = await mkdtemp(join(tmpdir(), 'catalog-codex-key-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   const host = nativeAgentHost({
     INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
     INTAKE_CODEX_EXECUTABLE: fakeCli,
@@ -1176,7 +1224,7 @@ test('removing the host OpenAI key marks the Codex list stale until a read under
   const catalog = worker(fixture, () => reader, time, [
     { provider: 'codex', authentication: 'api_key', enabled: true },
   ])
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   const read = await readModelCatalog(fixture.api.pool, fixture.config)
   assert.equal(read.codex.state, 'current')
@@ -1196,8 +1244,9 @@ test('removing the host OpenAI key marks the Codex list stale until a read under
 })
 
 test("a poll's first observation, landing while the first read is out, fences that read too", async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const time = clock()
   const { state, reader } = fakeReader('rev-b')
@@ -1206,7 +1255,7 @@ test("a poll's first observation, landing while the first read is out, fences th
   let release!: (read: CatalogRead) => void
   state.answers.push(new Promise((resolve) => (release = resolve)))
   const catalog = worker(fixture, () => reader, time)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await catalog.pass()
   await readStarted(state, 1)
   // The next poll observes rev-b first; the held read's own check then still says rev-a.
@@ -1224,8 +1273,9 @@ test("a poll's first observation, landing while the first read is out, fences th
 })
 
 test("another route's attempts and reads aren't shown as this route's", async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'native-agent/2' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const insert = (models: AgentCatalogModelDto[] | null, readIn: string | null) =>
     fixture.db.pool.query(
@@ -1283,7 +1333,7 @@ test("another route's attempts and reads aren't shown as this route's", async (t
     }),
   )
   const catalog = worker(fixture, () => reader)
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await catalog.pass()
   await readStarted(state, 1)
   answer = await readModelCatalog(fixture.api.pool, fixture.config)
@@ -1359,8 +1409,9 @@ test('an observation waiting on the row lock compares with the generation commit
 })
 
 test('overlapping admissions of one new CLI version write one refresh request', async (t) => {
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await claudeOnly(fixture)
   const { reader } = fakeReader('rev-a')
   // Counts every query the worker sends; once its round is done it sends none of its own, and a
@@ -1384,7 +1435,7 @@ test('overlapping admissions of one new CLI version write one refresh request', 
     now: clock().now,
     providers: async () => [{ provider: 'claude', authentication: 'subscription', enabled: true }],
   })
-  t.after(() => catalog.close())
+  own(() => closed(catalog))
   await round(catalog)
   const seq = async () =>
     (

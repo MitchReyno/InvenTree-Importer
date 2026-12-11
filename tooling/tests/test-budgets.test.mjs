@@ -28,13 +28,13 @@ const JUNIT = `<?xml version="1.0" encoding="utf-8"?>
 const VITEST = {
   testResults: [
     {
-      name: `${ROOT}/frontend/src/lifecycle/write-gate.test.ts`,
+      name: `${ROOT}/frontend/src/lifecycle/write-gate.dom.test.ts`,
       startTime: 1000,
       endTime: 1050,
       assertionResults: [{ fullName: 'gates writes', duration: 40 }],
     },
     {
-      name: `${ROOT}/frontend/src/App.test.tsx`,
+      name: `${ROOT}/frontend/src/App.feature.test.tsx`,
       startTime: 2000,
       endTime: 14000,
       assertionResults: [
@@ -46,8 +46,8 @@ const VITEST = {
 }
 
 const VITEST_PROJECTS = [
-  { file: 'src/lifecycle/write-gate.test.ts', projectName: 'unit-dom' },
-  { file: 'src/App.test.tsx', projectName: 'feature' },
+  { file: 'src/lifecycle/write-gate.dom.test.ts', projectName: 'unit-dom' },
+  { file: 'src/App.feature.test.tsx', projectName: 'feature' },
 ]
 
 const NO_BUDGETS = { perFileSeconds: {}, perTestSeconds: {}, elapsedSeconds: {}, enforced: [] }
@@ -77,8 +77,8 @@ test('Vitest files take their kind from their project', () => {
   assert.deepEqual(
     files.map((file) => [file.file, file.kind, file.seconds]),
     [
-      ['frontend/src/lifecycle/write-gate.test.ts', 'unit', 0.05],
-      ['frontend/src/App.test.tsx', 'feature', 12],
+      ['frontend/src/lifecycle/write-gate.dom.test.ts', 'unit', 0.05],
+      ['frontend/src/App.feature.test.tsx', 'feature', 12],
     ],
   )
 })
@@ -116,13 +116,34 @@ test("a package's enforced budget fails its own file over it, and no other packa
   assert.match(result.notices[0], /\(report only\)/)
 })
 
-test('the enforced unit budget covers the moved packages, not the frontend yet', () => {
+test('the unit budget is enforced in every package, and the component budget in the frontend', () => {
   const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
-  assert.deepEqual(budgets.enforced, [
+  const files = budgets.enforced.filter((key) => key.startsWith('file:'))
+  assert.deepEqual(files, [
     'file:intake-server:unit',
     'file:contracts:unit',
     'file:media-decoder:unit',
+    'file:test-kit:unit',
+    'file:frontend:unit',
+    'file:frontend:component',
   ])
+})
+
+test('every fast run has an enforced elapsed gate, and every gate a value', () => {
+  const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
+  const gates = budgets.enforced.filter((key) => key.startsWith('elapsed:'))
+  assert.deepEqual(gates, [
+    'elapsed:contracts test:unit',
+    'elapsed:media-decoder test:unit',
+    'elapsed:test-kit test:unit',
+    'elapsed:intake-server test:unit',
+    'elapsed:frontend unit',
+    'elapsed:frontend unit-dom',
+    'elapsed:frontend policy',
+  ])
+  for (const gate of gates) {
+    assert.ok(budgets.elapsedSeconds[gate.slice('elapsed:'.length)] >= 10, gate)
+  }
 })
 
 test('an allow entry with its issue keeps an enforced file from failing', () => {
@@ -139,7 +160,7 @@ test('the per-test feature budget fails a slow feature test even when Vitest pas
   const budgets = { ...NO_BUDGETS, perTestSeconds: { feature: 5 }, enforced: ['test:feature'] }
   const result = evaluate(files, {}, budgets, [])
   assert.deepEqual(result.violations, [
-    'frontend/src/App.test.tsx > renders the app: 9.00 s over the feature per-test budget of 5 s',
+    'frontend/src/App.feature.test.tsx > renders the app: 9.00 s over the feature per-test budget of 5 s',
   ])
 })
 
@@ -353,4 +374,89 @@ test('every allow entry names a file that exists and the issue that tracks it', 
     assert.ok(existsSync(join(ROOT, entry.file)), entry.file)
     assert.ok(Number.isInteger(entry.issue) && entry.issue > 0, entry.file)
   }
+})
+
+function timedFiles(pkg, count, seconds) {
+  return Array.from({ length: count }, (_, index) => ({
+    file: `${pkg}/src/f${index}.test.tsx`,
+    package: pkg,
+    kind: 'component',
+    seconds,
+    tests: [],
+  }))
+}
+
+const SCALED_BUDGETS = {
+  ...NO_BUDGETS,
+  perFileSeconds: { component: 10 },
+  elapsedSeconds: { 'frontend component and feature': 100 },
+  enforced: ['file:frontend:component', 'elapsed:frontend component and feature'],
+  runSpeed: { minimumFileSeconds: 0.05, minimumFiles: 20, referenceMedianSeconds: { frontend: 1 } },
+}
+
+test('a run slower across the board scales file budgets, but a file slow beyond that still fails', () => {
+  const slowRun = timedFiles('frontend', 25, 1.5)
+  const withinScaled = { ...slowRun[0], file: 'frontend/src/near.test.tsx', seconds: 14 }
+  const beyondScaled = { ...slowRun[0], file: 'frontend/src/far.test.tsx', seconds: 16 }
+
+  const result = evaluate([...slowRun, withinScaled, beyondScaled], {}, SCALED_BUDGETS, [])
+  assert.equal(result.runSpeed.frontend, 1.5)
+  assert.deepEqual(result.violations, [
+    "frontend/src/far.test.tsx: 16.00 s over the component budget of 10 s × 1.50 for this run's speed",
+  ])
+})
+
+test('a fast run never tightens a budget, and a package with few timed files is not scaled', () => {
+  const at = { ...timedFiles('frontend', 1, 0)[0], file: 'frontend/src/at.test.tsx', seconds: 9.9 }
+  const fastRun = evaluate([...timedFiles('frontend', 25, 0.5), at], {}, SCALED_BUDGETS, [])
+  assert.equal(fastRun.runSpeed.frontend, 1)
+  assert.deepEqual(fastRun.violations, [])
+
+  const over = { ...at, file: 'frontend/src/over.test.tsx', seconds: 11 }
+  const fewFiles = evaluate([...timedFiles('frontend', 18, 3), over], {}, SCALED_BUDGETS, [])
+  assert.equal(fewFiles.runSpeed.frontend, undefined)
+  assert.deepEqual(fewFiles.violations, [
+    'frontend/src/over.test.tsx: 11.00 s over the component budget of 10 s',
+  ])
+})
+
+test('an elapsed gate is not scaled by the run speed', () => {
+  const result = evaluate(
+    timedFiles('frontend', 25, 2),
+    { 'frontend component and feature': 150 },
+    SCALED_BUDGETS,
+    [],
+  )
+  assert.equal(result.runSpeed.frontend, 2)
+  assert.deepEqual(result.violations, [
+    'frontend component and feature: 150.00 s elapsed over its gate of 100 s',
+  ])
+})
+
+test('the checked-in budgets scale only the frontend, so node:test timings cannot loosen a unit budget', () => {
+  const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
+  assert.deepEqual(Object.keys(budgets.runSpeed.referenceMedianSeconds), ['frontend'])
+
+  const slowIntegration = Array.from({ length: 40 }, (_, index) => ({
+    file: `intake-server/tests/integration/local/f${index}.test.ts`,
+    package: 'intake-server',
+    kind: 'integration',
+    seconds: 5,
+    tests: [],
+  }))
+  const unit = {
+    file: 'intake-server/tests/unit/local/slow.test.ts',
+    package: 'intake-server',
+    kind: 'unit',
+    seconds: 3.1,
+    tests: [],
+  }
+  const result = evaluate([...slowIntegration, unit], {}, budgets, [])
+  assert.equal(result.runSpeed['intake-server'], undefined)
+  assert.deepEqual(result.violations, [
+    'intake-server/tests/unit/local/slow.test.ts: 3.10 s over the unit budget of 2.6 s',
+  ])
+
+  const slowFrontend = timedFiles('frontend', 25, 0.582 * 1.5)
+  assert.equal(evaluate(slowFrontend, {}, budgets, []).runSpeed.frontend.toFixed(2), '1.50')
 })

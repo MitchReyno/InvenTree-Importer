@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import {
   MEDIA_TOOLCHAIN,
   viewLayout,
@@ -11,8 +11,6 @@ import {
   type MediaViewRecipeDto,
 } from '@invimport/contracts/media'
 import { parseViewOutput } from '#/media/decoder-output.ts'
-
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 const DECODER_MAIN = fileURLToPath(
   new URL('../../../../../media-decoder/src/decoder-main.ts', import.meta.url),
@@ -55,7 +53,12 @@ async function images(withPreview: boolean): Promise<Images> {
 }
 
 function entry(bytes: Buffer, size: { width: number; height: number }) {
-  return { width: size.width, height: size.height, byte_size: bytes.length, digest: sha(bytes) }
+  return {
+    width: size.width,
+    height: size.height,
+    byte_size: bytes.length,
+    digest: sha256Hex(bytes),
+  }
 }
 
 /** Frames images as the decoder does: the header line, then view, thumbnail and preview bytes. */
@@ -178,7 +181,7 @@ test('the decoder program frames a view that the parser accepts', async () => {
   const page = await solid(recipe.page_width, recipe.page_height).png().toBuffer()
   const header = {
     version: 'media-view/1',
-    digest: sha(page),
+    digest: sha256Hex(page),
     width: recipe.page_width,
     height: recipe.page_height,
     recipe,

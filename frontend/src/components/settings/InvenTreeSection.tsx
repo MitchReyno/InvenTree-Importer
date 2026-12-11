@@ -2,6 +2,7 @@ import styled from 'styled-components'
 import { Button, KeyValue, SettingRow, Small } from '#/components/ui'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { observationFresh, safeTargetNavigation, targetStatus } from '#/header/observations'
+import { approvalSentence, approvalTarget, designated } from '#/header/approval-target'
 import { useSharedHeaderObservations } from '#/context'
 import { ConnectionDot } from '#/components/masthead/ConnectionDot'
 import { IntakeConnectionLabel } from '#/components/masthead/IntakeConnectionLabel'
@@ -25,6 +26,8 @@ export function InvenTreeSection({
   const disconnected = observations?.disconnected ?? false
   const unavailable = observations?.scopedUnavailable ?? false
   const target = observations?.target
+  const writesTo = approvalTarget(target)
+  const writesSentence = approvalSentence(writesTo)
   const now = observations?.now ?? Date.now()
   const status = targetStatus(target, unavailable, now, disconnected)
   const current =
@@ -32,9 +35,9 @@ export function InvenTreeSection({
   const navigation = safeTargetNavigation(target?.navigation_url)
 
   return (
-    <SettingsSection title="InvenTree" lead="The server approvals write to.">
+    <SettingsSection title="InvenTree" lead="The server this app reads, and where approvals write.">
       <SettingsCard aria-label="Server">
-        <SettingRow label="Server" help="Approvals write here.">
+        <SettingRow label="Server" help="The InvenTree this app works with.">
           <Stack>
             <Status>
               <ConnectionDot tone={status.tone} />
@@ -78,11 +81,9 @@ export function InvenTreeSection({
             ) : (
               <Small>Open InvenTree unavailable</Small>
             )}
-            {target?.kind === 'owned_test' && (
-              <Small>Approvals write only to this test InvenTree, never to a real one.</Small>
-            )}
-            {target?.kind === 'configured' && (
-              <Small>Approvals write to this InvenTree, your live inventory.</Small>
+            {writesSentence && <Small>{writesSentence}</Small>}
+            {designated(writesTo) && writesTo?.writer && (
+              <Small>Approvals write to this server as {writesTo.writer}.</Small>
             )}
           </Stack>
         </SettingRow>

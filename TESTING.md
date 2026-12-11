@@ -1,8 +1,8 @@
 # Testing
 
-This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md) and [media decoder](media-decoder/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
+This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md), [media decoder](media-decoder/TESTING.md) and [test kit](test-kit/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
 
-Status: the taxonomy, the placement checks and the speed report are in place, and the intake server, contracts and media decoder tests are in the layout below. The OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/) moves the frontend's in a later pull request; until then, [its file](frontend/TESTING.md) marks the layout as the target.
+Status: the taxonomy, the placement checks, the speed report, the shared test kit and the run profiles are in place, and every TypeScript package's tests are in the layout below. Contract-validated builders, the frontend's contract-checked fake server and the end-to-end layer arrive in later pull requests of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
 
 ## Kinds of test
 
@@ -44,7 +44,7 @@ Each package file says how the kind shows in a path or a file name.
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
 - A test sits in a known kind and tier for its package. Unit, policy and contract tests are only in `local`.
-- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, `test:deep` in the contracts job, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported. A placed file must be run by its own tier's script and no other: `local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel` and `serial` by `test:process:serial`. The one exception is a `*.deep.test.ts` file, too slow for the local loop: `test:deep` is its one collector, `test` must leave it out, and CI runs both scripts.
+- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, `test:deep` in the contracts job, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported. A placed file must be run by its own tier's script and no other: `local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel` and `serial` by `test:process:serial`. The one exception is a `*.deep.test.ts` file, too slow for the local loop: `test:deep` is its one collector, `test` must leave it out, and CI runs both scripts. This checks which tier's script owns a file, not how often CI runs it: CI's timing step also reruns each `node:test` package's unit and policy files, and contracts' contract files except the deep one, through `test:unit`, to time them for its elapsed gate.
 - A `local` file reaches no database support. A `pg` file does.
 - A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
@@ -57,22 +57,29 @@ Each package file says how the kind shows in a path or a file name.
 `tooling/test-budgets/report.cjs` puts each file's time against its kind's budget, and each run's elapsed time against its gate, on the CI job summary.
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end. Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
-- Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own, and a project declared empty is skipped; component and feature share one run.
+- Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own; component and feature share one run. CI also times each `node:test` package's `test:unit` run whole. Each gate is twice the run's time measured on CI, and at least 10 s where it is enforced. The `test:unit` runs and the unit, unit-dom and policy projects fail CI over their gates; the scripts and component-and-feature runs report only, since their time depends on the machine.
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and process tiers'.
-- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file. The unit file budget is enforced for the intake server, contracts and media decoder, where a file over it fails CI. The frontend's budgets report only until its move pull request enforces its unit and component budgets.
+- Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the frontend's run-speed scaling below. Both are enforced in every package that has the kind, where a file over its budget fails CI. Other kinds report only.
+- A slow runner raises every file's time together, so the frontend's file budgets scale with the run's speed: the median time of its files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), never below 1, and only with at least 20 such files. The `node:test` packages' budgets do not scale. Elapsed gates do not scale either, so a slowdown across an enforced run still fails its gate; the component-and-feature gate reports only.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Run profiles and the test kit
 
-The shared test kit arrives in a later pull request of the change. It holds the seeded sequence harness, contract-validated builders and owned-resource disposal that several packages now copy. Sequence and property tests will then read their counts from a run profile, which `TEST_PROFILE` selects:
+[`@invimport/test-kit`](test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test cannot import them.
+
+The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects. Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
 | Profile | When | Counts |
 | --- | --- | --- |
-| `quick` | Local default | About a tenth of `ci` |
-| `ci` | Every CI job that runs tests | Today's counts, unchanged |
-| `deep` | Nightly and on demand | Ten times `ci` |
+| `quick` | Local default | A tenth of `ci`, at least 5 and never more than `ci` |
+| `ci` | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml`; `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
+| `deep` | `deep.yml`: nightly, on demand, and on pull requests that change the kit or the workflow | Ten times `ci` |
 
-Until then, every harness runs its full count everywhere.
+- Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
+- Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
+- Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started. CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
+- A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
+- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops starting new attempts after 20 s, waits for the one in flight, and reports the smallest case found.
 
 ## Good tests anywhere
 
@@ -91,7 +98,7 @@ Run from the repository root.
 | --- | --- |
 | `pnpm test` | The frontend, the fast intake tiers and the backend's normal suite |
 | `pnpm test:frontend` | Every frontend Vitest project |
-| `pnpm test:intake` | Contracts, media decoder and the intake server's fast tier |
+| `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's fast tier |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
 | `pnpm lint:tests` | The static placement check and its ESLint rule |

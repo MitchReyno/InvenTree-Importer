@@ -2,7 +2,7 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. Capture work SHALL run after settlement, in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure SHALL only mark the record incomplete.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record: at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or stdout refusal; refused stderr is counted in the totals only. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL only mark the record incomplete; a turn whose finalization fails or misses its wait SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
 
 #### Scenario: No record without a confirmed start or capture time
 
@@ -20,7 +20,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 - **GIVEN** a host turn under the default limits whose CLI prints a line over the frame limit or passes the output limit partway through a chunk, and a Claude VM tool turn whose consumer falls behind until the queued-byte limit is passed
 - **WHEN** the child refuses the output and the turn fails
-- **THEN** the record ends with a marker saying what was refused, its totals count the refused bytes and the rest of that chunk as refused, and output read after the failure is counted, not kept.
+- **THEN** the record holds a marker saying what was refused, its totals count the refused bytes and the rest of that chunk as refused, and output read after the failure is counted, not kept.
 
 #### Scenario: Stderr over its limit and a partial line at refusal
 
@@ -32,17 +32,17 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 - **GIVEN** a turn whose CLI exits after printing a last line with no newline
 - **WHEN** the turn ends however `AgentChild` reports it
-- **THEN** the record ends with a marker giving the unterminated line's size, and the turn's outcome is the same as without capture.
+- **THEN** the record holds a marker giving the unterminated line's size, and the turn's outcome is the same as without capture.
 
 #### Scenario: Capture fails
 
 - **GIVEN** a turn whose capture throws while handling a line
 - **WHEN** the turn finishes
-- **THEN** the turn settles as it would have without capture, and its record keeps what was captured before the error and is marked incomplete.
+- **THEN** the turn settles as it would have without capture, and its record keeps its totals, with the stdout lines captured before the error kept only as size markers, and is marked incomplete.
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
 
 #### Scenario: A Bearer word is redacted with everything in its reach
 
@@ -64,7 +64,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: Codex reasoning
 
-- **GIVEN** a Codex turn whose app-server notifications include reasoning items and reasoning delta events
+- **GIVEN** a Codex turn on an API key whose app-server notifications include reasoning items and reasoning delta events
 - **WHEN** its raw output record is read
 - **THEN** the reasoning text is replaced by a placeholder and each item's type and ID are kept.
 
@@ -112,7 +112,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription and host API keys. On the Claude VM route, it SHALL redact the environment token and every token read from the credential store at turn start and at finalization, as well as every `sk-ant-` token by pattern. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the environment token and every token read from the credential store at turn start and at finalization, as well as every `sk-ant-` token by pattern. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
@@ -180,7 +180,7 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. The worker SHALL store and sweep only through one raw output connection opened at startup, when the role, database and server have room for it. If that connection can't be opened, or is lost for any reason, storage and the sweep SHALL stop until the worker restarts. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
+The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. The worker SHALL store and sweep only through one raw output connection opened at startup, when the role, database and server have room for it. It SHALL store records only when a startup check on that connection finds that the database can't log a bound value; otherwise it SHALL store none, and still sweep while that connection stays open. If that connection can't be opened, or is lost for any reason, storage and the sweep SHALL stop until the worker restarts. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. A record SHALL read as unavailable 14 days after capture, and an hourly sweep SHALL delete it after that; application archives SHALL NOT contain records.
 
 #### Scenario: Each settled state stores its record
 
@@ -229,6 +229,12 @@ The runner SHALL store a turn's record in a transaction of its own after that tu
 - **GIVEN** a raw output table already holding its cap of 5,000 records
 - **WHEN** another turn settles, and later the sweep deletes expired records and a further turn settles
 - **THEN** the first turn settles as it would have with no record stored and a fixed event saying the cap was reached, and the later turn's record is stored.
+
+#### Scenario: The database could log stored values
+
+- **GIVEN** a worker whose coordinator role still has a parameter-logging limit other than `0`
+- **WHEN** it starts, turns settle and the sweep runs
+- **THEN** it logs `raw_output_logging_unsafe`, stores no record, settles each turn as it would have, and, while its raw output connection stays open, still deletes expired records.
 
 #### Scenario: Sweep backlog
 

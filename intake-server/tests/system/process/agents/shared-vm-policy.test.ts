@@ -13,9 +13,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { connect, type TLSSocket } from 'node:tls'
 import { fileURLToPath } from 'node:url'
 import { processingFixture } from '../../../support/processing.ts'
-import { freePort } from '../../../support/free-port.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import sharp from 'sharp'
+import { freePort } from '@invimport/test-kit/io'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { transaction } from '#/db/database.ts'
@@ -45,15 +46,16 @@ async function pairedToolTurn(
     root: string,
   ) => Promise<Awaited<ReturnType<typeof startSessionToolServer>>>,
 ) {
+  const own = ownedResources(t)
   const root = await mkdtemp(join(tmpdir(), 'bench-policy-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   // Apart from the host runner's own sessions directory under the same root.
   const sessionsRoot = join(root, 'guest-sessions')
   await mkdir(join(root, 'reap'))
   await mkdir(join(root, 'policy'))
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   const capture = await fixture.seedCapture()
   const { job, attempt } = await lotSession(fixture, capture, capture.packetA, {
     state: 'queued',
@@ -64,23 +66,29 @@ async function pairedToolTurn(
     },
   })
   const toolServer = await setup?.(fixture, capture, job, root)
-  if (toolServer) t.after(() => toolServer.close())
+  if (toolServer) {
+    own(() => toolServer.close())
+  }
   const port = await freePort()
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
     protectedHosts,
     confirmEvidence: toolServer?.confirmEvidence,
   })
-  t.after(() => bridge.close())
-  const session = runSessionTurn(
-    {
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-      toolUrl: toolServer?.url ?? 'http://127.0.0.1:1',
-      drivers: { 'shared-vm-agent/3': bridge.driver },
-    },
-    attempt,
-    AbortSignal.timeout(30000),
+  own(async () => {
+    bridge.close()
+  })
+  const session = ownedTask(own, (signal) =>
+    runSessionTurn(
+      {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+        toolUrl: toolServer?.url ?? 'http://127.0.0.1:1',
+        drivers: { 'shared-vm-agent/3': bridge.driver },
+      },
+      attempt,
+      AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    ),
   )
   const socket = connect({
     ...(await pairing(join(root, 'bench-guest'))),
@@ -88,7 +96,9 @@ async function pairedToolTurn(
     host: '127.0.0.1',
     servername: 'bench-coordinator',
   })
-  t.after(() => socket.destroy())
+  own(async () => {
+    socket.destroy()
+  })
   await once(socket, 'secureConnect')
   const { policyPath, runNative } = guest(root)
   await serveGuestTurn(socket, {
@@ -386,13 +396,16 @@ test(
   'a bridge started without protected hosts refuses tool turns',
   { timeout: 60000 },
   async (t) => {
+    const own = ownedResources(t)
     const root = await mkdtemp(join(tmpdir(), 'bench-no-hosts-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    own(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), await freePort())
-    t.after(() => bridge.close())
+    own(async () => {
+      bridge.close()
+    })
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, {
       state: 'queued',
@@ -402,16 +415,23 @@ test(
         settingsRevision: '1',
       },
     })
-    const result = await runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/3': bridge.driver },
-      },
-      attempt,
-      AbortSignal.timeout(30000),
+    const result = await ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/3': bridge.driver },
+        },
+        attempt,
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      ),
     )
     const {
       rows: [retained],
@@ -430,21 +450,24 @@ test(
   'a malformed protected-host list is refused before the supervisor writes anything',
   { timeout: 60000 },
   async (t) => {
+    const own = ownedResources(t)
     const root = await mkdtemp(join(tmpdir(), 'bench-bad-hosts-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    own(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     // Apart from the host runner's own sessions directory under the same root.
     const sessionsRoot = join(root, 'guest-sessions')
     await mkdir(join(root, 'reap'))
     await mkdir(join(root, 'policy'))
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const port = await freePort()
     // The coordinator passes its list through; the supervisor is the one that must refuse it.
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts: ['Not A Host'],
     })
-    t.after(() => bridge.close())
+    own(async () => {
+      bridge.close()
+    })
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, {
       state: 'queued',
@@ -455,16 +478,23 @@ test(
       },
     })
     const stop = new AbortController()
-    const session = runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/3': bridge.driver },
-      },
-      attempt,
-      AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
+    const session = ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/3': bridge.driver },
+        },
+        attempt,
+        AbortSignal.any([signal, stop.signal, AbortSignal.timeout(30000)]),
+      ),
     )
     const socket = connect({
       ...(await pairing(join(root, 'bench-guest'))),
@@ -472,7 +502,9 @@ test(
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    own(async () => {
+      socket.destroy()
+    })
     await once(socket, 'secureConnect')
     let starts = 0
     await assert.rejects(

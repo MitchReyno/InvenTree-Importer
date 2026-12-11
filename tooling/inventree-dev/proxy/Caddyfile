@@ -1,0 +1,31 @@
+# The local stack's front door at 127.0.0.1:4320, following InvenTree 1.5.0's own deployment
+# (contrib/container/Caddyfile at tag 1.5.0). Media is served only after InvenTree's `/auth/`
+# view accepts the request's session or `Authorization: Token`; everything else goes to gunicorn.
+# Differences from upstream: plain HTTP on loopback, access logs on stderr, and no CORS headers,
+# since only this stack's own origin reads the files.
+:80 {
+	encode gzip
+
+	request_body {
+		max_size 100MB
+	}
+
+	handle_path /static/* {
+		root * /var/www/static
+		file_server
+	}
+
+	handle_path /media/* {
+		root * /var/www/media
+		file_server
+
+		# Force download of media files, as upstream does.
+		header Content-Disposition attachment
+
+		forward_auth inventree-server:8000 {
+			uri /auth/
+		}
+	}
+
+	reverse_proxy inventree-server:8000
+}

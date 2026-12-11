@@ -7,13 +7,18 @@ import { nodeUnitTestFiles, unitTestImportRule } from './tooling/test-placement/
 
 const frontendSources = ['frontend/src/**/*.{ts,tsx}']
 // Plain JavaScript run by Node: the dev launcher, its tests and other repository tools.
-const toolingScripts = ['tooling/**/*.cjs', 'intake-server/scripts/**/*.cjs']
+const toolingScripts = [
+  'tooling/**/*.cjs',
+  'intake-server/scripts/**/*.cjs',
+  'test-kit/scripts/**/*.cjs',
+]
 const toolingModules = ['tooling/**/*.mjs', 'intake-server/scripts/**/*.mjs']
 // The frontend lints itself through frontend/eslint.config.js; these packages have no config of their own.
 const packageSources = [
   'intake-server/src/**/*.ts',
   'media-decoder/src/**/*.ts',
   'contracts/src/**/*.ts',
+  'test-kit/src/**/*.ts',
 ]
 
 export default [

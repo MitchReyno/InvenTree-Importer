@@ -157,12 +157,20 @@ function resolveInventory(settings) {
   return { targetSettings: { INTAKE_TARGET_PROFILE: 'fake' }, ignored: [] }
 }
 
-/** Only the owned mock can be written to; real servers are always read-only. */
+/**
+ * The mock and the local stack may be writable; `pnpm dev` designates the local stack itself. An
+ * external server is written only by a runner set up after `pnpm apply:designate`.
+ */
 function resolveReadOnly(settings, targetKind) {
   const requested = switchValue(settings, 'INTAKE_INVENTREE_READ_ONLY')
   const mock = targetKind === 'fake'
-  if (!mock && requested === false) {
-    throw new DevelopmentSettingsError('inventree_writes_not_supported')
+  if (targetKind === 'read-only' && requested === false) {
+    throw new DevelopmentSettingsError('inventree_writes_need_designation', [
+      {
+        name: 'INTAKE_INVENTREE_READ_ONLY',
+        hint: 'pnpm dev only reads an external InvenTree; designate it for writes with `pnpm apply:designate` (tooling/deployment/README.md) and leave this unset',
+      },
+    ])
   }
   return requested ?? !mock
 }
@@ -494,7 +502,10 @@ function defaultedValues(resolved) {
 
 /** What the app runs, in the terms of the switches that chose it. */
 function startupSummary(targetKind, resolved) {
-  const access = resolved.readOnly ? 'read-only' : 'writable'
+  let access = resolved.readOnly ? 'read-only' : 'writable'
+  if (!resolved.readOnly && targetKind === 'local-inventree') {
+    access = 'writable: approvals add records to it'
+  }
   const where = resolved.agentsInVm ? ' in the VM' : ''
   const lines = [
     `Inventory: ${INVENTORY_NAMES[targetKind]} (${access}).`,

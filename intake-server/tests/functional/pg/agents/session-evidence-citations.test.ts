@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import { validate } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '../../../support/processing.ts'
 import { lotSession, leadSession, seedPhoto } from '../../../support/sessions.ts'
 import { BlobStore } from '#/media/blob-store.ts'
@@ -18,8 +19,6 @@ import {
   sessionTools,
   SESSION_IMAGE_BUDGET_BYTES,
 } from '#/agents/tools/handlers.ts'
-
-const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
   test(`${mode}: fetched source cites original bytes and needs actual delivery`, async () => {
@@ -116,7 +115,7 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
         kind: 'media_version' as const,
         evidence_id: photo.evidence,
         version_id: photo.version,
-        sha256: digest(original),
+        sha256: sha256Hex(original),
       }
       const proposal = (cited = source) => ({
         proposal: {
@@ -137,11 +136,11 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
         throw new Error('expected fetched evidence')
       }
       assert.deepEqual(fetched.result.source, source)
-      assert.notEqual(source.sha256, digest(preview))
+      assert.notEqual(source.sha256, sha256Hex(preview))
       if (mode === 'original') {
         assert.deepEqual(Buffer.from(fetched.images![0]!.base64, 'base64'), original)
         assert.equal(fetched.result.delivered?.scale, 1)
-        assert.equal(fetched.result.delivered?.sha256, digest(original))
+        assert.equal(fetched.result.delivered?.sha256, sha256Hex(original))
         const releases = new TurnEvidenceReleases()
         const { releaseId } = releases.prepare(
           1,
@@ -173,7 +172,7 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
           /unknown_evidence_release/,
         )
       }
-      const wrong = await tools.propose(token, proposal({ ...source, sha256: digest(preview) }))
+      const wrong = await tools.propose(token, proposal({ ...source, sha256: sha256Hex(preview) }))
       assert.deepEqual(
         [wrong.result.ok, !wrong.result.ok && wrong.result.error],
         [false, 'source_not_delivered'],
@@ -181,11 +180,11 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
       assert.equal((await tools.propose(token, proposal())).result.ok, true)
       const restarted = sessionTools({ ...context, deliveredMedia: new Map() })
       assert.equal((await restarted.propose(token, proposal())).result.ok, false)
-      context.imageBudget.set(digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES)
+      context.imageBudget.set(sha256Hex(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES)
       const exhausted = await restarted.fetch_evidence(token, args)
       assert.equal(exhausted.images, undefined)
       assert.ok(exhausted.result.ok && exhausted.result.source === undefined)
-      const fileBudget = new Map([[digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
+      const fileBudget = new Map([[sha256Hex(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
       const filed = sessionTools({
         ...context,
         evidenceDelivery: 'file',
@@ -203,9 +202,9 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
       )
       assert.equal(deliveredAnyway.images?.length, 1)
       assert.equal(deliveredAnyway.result.ok && deliveredAnyway.result.source !== undefined, true)
-      assert.equal(fileBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
+      assert.equal(fileBudget.get(sha256Hex(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
       assert.equal(viewsAfter.rows[0]!.views, viewsBefore.rows[0]!.views + 1)
-      const unsetBudget = new Map([[digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
+      const unsetBudget = new Map([[sha256Hex(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
       const unset = sessionTools({
         ...context,
         evidenceDelivery: undefined,
@@ -214,7 +213,7 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
       })
       const byDefault = await unset.fetch_evidence(token, args)
       assert.equal(byDefault.images?.length, 1)
-      assert.equal(unsetBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
+      assert.equal(unsetBudget.get(sha256Hex(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
       context.imageBudget.clear()
       const cropped = await restarted.fetch_evidence(token, {
         ...args,

@@ -41,6 +41,16 @@ The tracker holds defects in merged code. A finding about behaviour a plan or un
 
 Agree a change's scope and the bar for a blocking review finding before the first review round, sized to the code's stakes: fixture agents such as the synthetic lead and other undeployed code warrant a lower bar than deployed paths. Findings outside them are recorded as above, not fixed in the loop.
 
+## Impact analysis before committing
+
+Before every commit, make an impact analysis pass over the staged changes and record it. The `impact-analysis` commit hook refuses a commit until the pass is recorded for exactly the staged content, but the rule applies without the hook too.
+
+1. Stage the final, formatted content.
+2. Run `pnpm impact report`. It lists each file's importers, the uses of the names the change touches, the code, configuration and docs that name the file, and the tests that reach it. Work through its checklist for every file: readers, siblings, order, state, and tests and docs. Fix what you find, re-stage and run the report again.
+3. Run `pnpm impact ack --summary "<what you checked, what you found and what you fixed>"`, then commit. Editing an acknowledged file afterwards voids its acknowledgement.
+
+Test files, docs and OpenSpec plans that nothing else names or reads (active spec deltas under `openspec/changes/<change>/specs/` do need a pass, because the overlap check reads them), formatting-only code edits (Prettier formats both versions identically) and merge results taken unchanged from the merged branch need no pass; `pnpm impact status` shows how each staged file is classed. Do not skip the hook (`SKIP=impact-analysis` or `--no-verify`) without explicit permission for that commit. Run the commands from the repository root, or as `pnpm -w impact` inside a package directory. The [impact analysis guide](docs/impact-analysis.md) has the commands, the exemptions and the tools' limits. A change's pre-review impact check still goes in its `notes.md`, as the project map says.
+
 ## Testing
 
 - [TESTING.md](TESTING.md) says which kind of test to write, where it goes and how placement and speed are checked. Each TypeScript package has its own `TESTING.md` for its layout and commands.

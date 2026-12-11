@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { viewLayout, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
 import { decode } from '../../../src/decode.ts'
 import { renderLitCrop } from '../../../src/lit-crop.ts'
 import {
@@ -13,7 +14,6 @@ import {
   parityFixtures,
   recipeForCrop,
   rgbRaster,
-  sha,
   type CropFixture,
   type Raster,
 } from '../../support/parity.ts'
@@ -60,7 +60,7 @@ async function benchPhoto(): Promise<Original> {
   const fixtures = await parityFixtures()
   const bytes = await fixtureBytes(fixtures.photo)
   const metadata = await sharp(bytes).metadata()
-  return { bytes, digest: sha(bytes), width: metadata.width, height: metadata.height }
+  return { bytes, digest: sha256Hex(bytes), width: metadata.width, height: metadata.height }
 }
 
 /** The derived crop, as approval would derive it: the original decoded with the recipe. */
@@ -127,7 +127,7 @@ async function solidPage(
   const bytes = await sharp(pixels, { raw: { width, height, channels: 3 } })
     .png()
     .toBuffer()
-  return { bytes, digest: sha(bytes), width, height }
+  return { bytes, digest: sha256Hex(bytes), width, height }
 }
 
 /** The whole page, unturned, with these light adjustments. */
@@ -185,7 +185,7 @@ test('straightened crops are free of gross geometry errors against the script', 
 test('straightened crops land within bounds of the ground truth, at least as close as crop.py', async () => {
   const fixtures = await parityFixtures()
   const bytes = await fixtureBytes(fixtures.source)
-  const source: Original = { bytes, digest: sha(bytes), width: 480, height: 360 }
+  const source: Original = { bytes, digest: sha256Hex(bytes), width: 480, height: 360 }
   assert.equal(fixtures.truths.length, 2)
   for (const truth of fixtures.truths) {
     const [crop] = await cropFixtures((item) => item.name === truth.crop)
@@ -586,7 +586,7 @@ test('a recipe /2 on an EXIF-oriented photo crops the upright source, then turns
     .withMetadata({ orientation: 6 })
     .toBuffer()
   assert.equal((await sharp(stored).metadata()).orientation, 6)
-  const original = { bytes: stored, digest: sha(stored), width: 300, height: 200 }
+  const original = { bytes: stored, digest: sha256Hex(stored), width: 300, height: 200 }
   const region: [number, number, number, number] = [180, 20, 280, 90]
   const recipe = recipeForCrop({ region, quarter_turns: 1, straighten: 0, wb: false }, original)
   const page = await derived(original, recipe)

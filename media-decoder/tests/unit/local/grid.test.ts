@@ -2,16 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
 import { decode } from '../../../src/decode.ts'
 import { renderGrid } from '../../../src/grid.ts'
 import type { GridInput, GridResult } from '../../../src/decoder-protocol.ts'
-import {
-  fixtureBytes,
-  parityFixtures,
-  rgbRaster,
-  sha,
-  type GridFixture,
-} from '../../support/parity.ts'
+import { fixtureBytes, parityFixtures, rgbRaster, type GridFixture } from '../../support/parity.ts'
 
 /** grid.py's default preview width. */
 const SCRIPT_DEFAULT_WIDTH = 1000
@@ -21,7 +16,7 @@ async function benchPage() {
   const original = await fixtureBytes(fixtures.photo)
   const decoded = await decode({
     version: 'media-decode/1',
-    digest: sha(original),
+    digest: sha256Hex(original),
     bytes: original,
   })
   assert.equal(decoded.state, 'ready')
@@ -41,7 +36,7 @@ function gridInput(
 ): GridInput {
   const input: GridInput = {
     version: 'media-grid/1',
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     bytes: page.bytes,
@@ -147,7 +142,7 @@ test('a dense grid labels every other line', async () => {
   const page = await benchPage()
   const result = await renderGrid({
     version: 'media-grid/1',
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     bytes: page.bytes,
@@ -170,7 +165,7 @@ test('a preview too tall for its width is over the limit', async () => {
     .toBuffer()
   const result = await renderGrid({
     version: 'media-grid/1',
-    digest: sha(bytes),
+    digest: sha256Hex(bytes),
     width: 10,
     height: 5000,
     bytes,
@@ -192,7 +187,7 @@ test('the line budget counts the lines drawn: 400 render, 401 are refused', asyn
       .toBuffer()
     return renderGrid({
       version: 'media-grid/1',
-      digest: sha(bytes),
+      digest: sha256Hex(bytes),
       width,
       height: 100,
       bytes,
@@ -212,7 +207,7 @@ test('a region is clipped to the page, as the script does, and one wholly outsid
   const page = await benchPage()
   const result = await renderGrid({
     version: 'media-grid/1',
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     bytes: page.bytes,
@@ -226,7 +221,7 @@ test('a region is clipped to the page, as the script does, and one wholly outsid
   assert.deepEqual(result.region, { x: 400, y: 0, width: 80, height: 100 })
   const outside = await renderGrid({
     version: 'media-grid/1',
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     bytes: page.bytes,
@@ -243,7 +238,7 @@ test('a label at the preview edge is drawn inside it, on the line’s other side
   const page = await benchPage()
   const result = await renderGrid({
     version: 'media-grid/1',
-    digest: sha(page.bytes),
+    digest: sha256Hex(page.bytes),
     width: page.width,
     height: page.height,
     bytes: page.bytes,
@@ -283,7 +278,7 @@ async function greyPage(width: number, height: number) {
   const bytes = await sharp({ create: { width, height, channels: 3, background: '#808080' } })
     .png()
     .toBuffer()
-  return { bytes, width, height, digest: sha(bytes) }
+  return { bytes, width, height, digest: sha256Hex(bytes) }
 }
 
 async function gridOf(

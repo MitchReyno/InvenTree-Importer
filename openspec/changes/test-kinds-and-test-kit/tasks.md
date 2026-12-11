@@ -47,10 +47,10 @@ Verification rows are numbered in the order of the design's verification table.
 | PR-A | <ul><li>root and per-package `TESTING.md` files</li><li>capability map and placement check, applied to the new paths only</li><li>budget report, report-only, with the first CI measurement</li><li>exclusive Vitest projects and mock restoration</li><li>`test:policy` and `test:tooling`</li><li>path-selection rules for the tooling</li><li>the deployment smoke script entry</li></ul> | 1 | The rules and measurement must exist before files move into them; no test moves here, so review is about tooling only | Plan merged | `main`, `test/test-kinds-and-test-kit-foundations`, `test(test-kinds-and-test-kit): add test kinds, placement check and budget report` | Independent exact-head review; `pnpm test`, `pnpm lint`, `pnpm typecheck`; tooling and `ci_paths` tests; each frontend file collected once; CI green with the budget report on the summary |
 | PR-B | Intake-server, contracts and media-decoder tests moved by kind with tiers kept, references rewritten, the check and unit budgets enforced there | 2 | Rename-only for one runner family keeps rename detection clean and the review mechanical | PR-A merged; merge on the day it is green | `main`, `test/test-kinds-and-test-kit-intake-moves`, `test(test-kinds-and-test-kit): move intake tests by kind` | Per-tier test-name multisets identical before and after (fast locally; PG and process summed across CI shards); `classification.json` reviewed; CI green |
 | PR-C | Frontend tests renamed by kind and project, the check and unit and component budgets enforced there | 3 | Independent of PR-B; a different runner and review surface | PR-A merged; independent of PR-B | `main`, `test/test-kinds-and-test-kit-frontend-moves`, `test(test-kinds-and-test-kit): move frontend tests by kind` | Vitest name multisets identical; each file in exactly one project; CI green |
-| PR-D | <ul><li>`@invimport/test-kit` with pinned profiles, the sequence module (fast-check or fallback), helpers, `owned` and the fake pool</li><li>duplicates migrated</li><li>`TEST_PROFILE=ci` in CI</li><li>#484 chunking</li><li>`deep.yml`</li><li>path selection for `test-kit/`</li></ul> | 4 | One reviewable package plus its first adopters; the fast-check decision is made and recorded here | PR-B merged | `main`, `test/test-kinds-and-test-kit-kit`, `test(test-kinds-and-test-kit): add the shared test kit` | Kit tests; fast-check proof on the PR; every harness's executed `ci` tuples equal the baseline; name multisets unchanged except the #484 chunk tests, which are compared by tuples; loaded #484 runs; CI green, including the `deep.yml` run that PR-D's own changes trigger |
+| PR-D | <ul><li>`@invimport/test-kit` with pinned profiles, the sequence module (fast-check or fallback), helpers, `owned` and the fake pool</li><li>duplicates migrated</li><li>`TEST_PROFILE=ci` in `test.yml` and `intake-database.yml`</li><li>#484 chunking</li><li>`deep.yml`</li><li>path selection for `test-kit/`</li></ul> | 4 | One reviewable package plus its first adopters; the fast-check decision is made and recorded here | PR-B merged | `main`, `test/test-kinds-and-test-kit-kit`, `test(test-kinds-and-test-kit): add the shared test kit` | Kit tests; fast-check proof on the PR; every harness's executed `ci` tuples equal the baseline; name multisets unchanged except the #484 chunk tests, which are compared by tuples; loaded #484 runs; CI green, including the `deep.yml` run that PR-D's own changes trigger |
 | PR-E | `@invimport/contracts/testing` builders, parity vectors with the server test, the frontend fake transport and the #522 and #523 fixtures rebuilt on them | 5 | The contract-shaped test data and the fake that consumes it are reviewed together | PR-C and PR-D merged | `main`, `test/test-kinds-and-test-kit-builders`, `test(test-kinds-and-test-kit): build fixtures from the contracts` | Builder and vector tests with a mutation each; PG functional check of the revision-to-cursor rule; CI green |
 | PR-F | `synthetic-lead.test.ts` and the PG stage-outputs test split by behaviour onto the kit | 6 | Server-side splits share the kit's sequence module and support | PR-D merged | `main`, `test/test-kinds-and-test-kit-intake-splits`, `test(test-kinds-and-test-kit): split the largest intake tests` | Name multisets preserved plus added unit cases; one mutation per split file; CI green |
-| PR-G | `App.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` split onto the fake transport and builders; feature budget enforced | 7 | Frontend splits share the fake transport | PR-E merged | `main`, `test/test-kinds-and-test-kit-frontend-splits`, `test(test-kinds-and-test-kit): split the largest frontend tests` | As PR-F; every feature file within its budget; loaded runs for #419; the #456 assertions; CI green |
+| PR-G | `App.feature.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` split onto the fake transport and builders; feature budget enforced | 7 | Frontend splits share the fake transport | PR-E merged | `main`, `test/test-kinds-and-test-kit-frontend-splits`, `test(test-kinds-and-test-kit): split the largest frontend tests` | As PR-F; every feature file within its budget; loaded runs for #419; the #456 assertions; CI green |
 | PR-H | <ul><li>`e2e/` package with five journeys against the intake server serving the built UI</li><li>`check-request-targets.cjs` fixed in place (#497)</li><li>`e2e` CI job, nightly step and path selection</li></ul> | 8 | A new runner and CI job, reviewed on its own | PR-C and PR-D merged; independent of PR-E to PR-G | `main`, `test/test-kinds-and-test-kit-e2e`, `test(test-kinds-and-test-kit): add end-to-end journeys` | Journey 1 proven first; every journey green in CI; deliberate route break fails journey 1; the Settings-only request RED; CI green |
 | PR-Z | Reconcile tasks, archive the change, update the index | 9 | Closes the change once its work has merged | PR-A to PR-H merged | `main`, `docs/test-kinds-and-test-kit-archive`, `docs(test-kinds-and-test-kit): sync specs and archive` | Overlap check; strict validation; no unchecked box; review; CI green |
 
@@ -80,8 +80,8 @@ Verification rows are numbered in the order of the design's verification table.
     - `tooling/test-budgets/report.cjs` and an empty `allow.json`;
     - CI writes JUnit for the fast intake, contracts and media-decoder tiers and Vitest JSON for the frontend, and the report prints to the job summary.
   - Frontend:
-    - the exclusive inline Vitest projects from the design, with the 9 DOM-using `*.test.ts` files listed explicitly in `unit-dom` until task 3 renames them;
-    - `restoreMocks`, `unstubGlobals` and `unstubEnvs`, with the three leaking files fixed.
+    - the exclusive inline Vitest projects from the design, with the 10 DOM-using `*.test.ts` files listed explicitly in `unit-dom` until task 3 renames them;
+    - Restoration for every project, with the three leaking files fixed. PR-A delivered it as the custom runner `frontend/scripts/vitest-runner.mjs` rather than the `restoreMocks`, `unstubGlobals` and `unstubEnvs` options.
   - Scripts and CI:
     - `test:policy` in each package and at the root; the static-only source-audit step uses it instead of its three-file list;
     - `test:tooling` by glob, excluding the listed tests that need a missing toolchain, a later-installed tool or already have their own CI step (`formatting`, `openspec-overlap`, `readability`, `unused-code`, `known-issues`), with `test:formatting` given its own step in `Lint / Formatting` after `uv` and the backend environment are provisioned, with a coverage test that every tooling test runs exactly once; `test:dev` and the named scripts kept as local aliases;
@@ -198,9 +198,9 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 2.5 Rerun the guard's controls through the real intake-server, contracts and media-decoder commands. Mark the layouts in `intake-server/TESTING.md`, `contracts/TESTING.md` and `media-decoder/TESTING.md` as current. Run `pnpm lint`, `pnpm typecheck`, `pnpm lint:unused` and `pnpm lint:markdown`.
 
-- [ ] 2.6 Independent exact-head review of the code and the classification; fix and re-review until clean.
+- [x] 2.6 Independent exact-head review of the code and the classification; fix and re-review until clean.
 
-- [ ] 2.7 CI green, including every PG and process shard; merge on the day it is green, with the old-to-new mapping in the PR body.
+- [x] 2.7 CI green, including every PG and process shard; merge on the day it is green, with the old-to-new mapping in the PR body. Merged as `c4ba787f`.
 
 ## 3. Move frontend tests by kind
 
@@ -209,9 +209,9 @@ Verification rows are numbered in the order of the design's verification table.
 - Outcome: feature, policy and DOM-unit files carry their suffixes, each file is in exactly one project without the temporary list, and the check and the unit and component budgets are enforced.
 
 - Scope and approach:
-  - The 9 DOM-using `*.test.ts` files reviewed one by one: each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
+  - The 10 DOM-using `*.test.ts` files reviewed one by one: each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component.
   - The feature files listed in the design renamed `*.feature.test.tsx`.
-  - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. The source-only part of `ProcessingProof` is split out as policy. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` and `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
+  - Policy tests: `lifecycle/request-targets` renamed `*.policy.test.ts`. `ProcessingProof` moves whole to `*.dom.test.ts`: both of its cases drive `window.history`, so it has no source-only part to split. The theme and masthead tests become `*.dom.test.ts`, because they use `renderHook` or build a root with `document`, and only cases that read text alone are split into policy. Each split compares case names and outcomes before and after.
   - The temporary `unit-dom` and `feature` lists removed.
   - The elapsed-time gate on each `node:test` package's `test:unit` run, deferred from PR-B (3.5).
 
@@ -231,19 +231,19 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: a `unit` file that touches the DOM indirectly, through a module side effect, fails in `node`. It becomes `*.dom.test.ts`, and the PR notes say why.
 
-- [ ] 3.1 RED: switch on frontend enforcement and see the check fail. Search `frontend/src` for `mkdtemp` and `writeFile`. Any `unit` file that writes files moves to a project that allows it, with the reason in the PR notes.
+- [x] 3.1 RED: switch on frontend enforcement and see the check fail. Search `frontend/src` for `mkdtemp` and `writeFile`. Any `unit` file that writes files moves to a project that allows it, with the reason in the PR notes.
 
-- [ ] 3.2 GREEN: rename the files, remove the temporary list, run every project.
+- [x] 3.2 GREEN: rename the files, remove the temporary list, run every project.
 
-- [ ] 3.3 Record the Vitest name multisets and collected files at the PR's exact base, then compare the head with them through the old-to-new path map. Re-record if the base moves. The permanent collection check passes.
+- [x] 3.3 Record the Vitest name multisets and collected files at the PR's exact base, then compare the head with them through the old-to-new path map. Re-record if the base moves. The permanent collection check passes.
 
-- [ ] 3.4 Rerun the guard's controls through the real frontend Vitest projects. Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
+- [x] 3.4 Rerun the guard's controls through the real frontend Vitest projects. Mark the layout in `frontend/TESTING.md` as current. Record `test:unit`'s wall-clock time and the slowest files in the PR body.
 
-- [ ] 3.5 Add the elapsed-time gate on each `node:test` package's `test:unit` run that the design's speed budgets describe, deferred from PR-B: time a separate run in each package's CI job and fail it over the gate.
+- [x] 3.5 Add the elapsed-time gate on each `node:test` package's `test:unit` run that the design's speed budgets describe, deferred from PR-B: time a separate run in each package's CI job and fail it over the gate.
 
-- [ ] 3.6 Independent exact-head review; fix and re-review until clean.
+- [x] 3.6 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 3.7 CI green; merge.
+- [x] 3.7 CI green; merge. Merged as `74ca5c06`.
 
 ## 4. Test-kit core and run profiles
 
@@ -251,13 +251,13 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Outcome:
   - One package holds the profiles, the sequence module, the common helpers, owned-resource disposal and the fake pool, and existing duplicates use it.
-  - Every CI job runs today's counts, pinned per harness, while the local default runs fewer.
+  - The profiled CI jobs (`test.yml`'s Frontend and Intake jobs, `intake-database.yml`) run today's counts, pinned per harness, while the local default runs fewer.
   - The synthetic lead's sequence test no longer runs its whole loop inside one 60 s test.
   - A nightly deep run exists, with time budgets.
 
 - Scope and approach:
   - New workspace package `test-kit/`, as in the design, with the `ci` count table copied from task 1.1.4.
-  - `TEST_PROFILE=ci` set in every CI job that runs tests.
+  - `TEST_PROFILE=ci` set in `test.yml`'s Frontend and Intake contracts and HTTP jobs and in every `intake-database.yml` shard. `deep.yml` sets `deep`.
   - Each harness logs the (variant ID, seed, steps) tuples it executed; the variant ID covers every scenario-changing input, such as `labelOnly`.
   - Duplicates migrated: `sha`, `freePort`, `until` and the hand-rolled pools.
   - The existing `ownedResources` helper moved into the kit unchanged. Its regression file stays in the intake fast tier with its import redirected, and the kit's own tests become a step in `Test / Intake contracts and HTTP`. The files listed in #425 move onto the kit's helper.
@@ -290,31 +290,31 @@ Verification rows are numbered in the order of the design's verification table.
   - fast-check may not find the historical defect; the fallback is in the design.
   - Lower local counts could hide a defect until CI. CI runs the pinned `ci` counts, so it still sees it.
 
-- [ ] 4.1 Identify the defect `raw-output-property.test.ts` was written to catch, and its commit, from the file's history and its change's `notes.md`. List each harness's seeds that ever caught a defect, from the same sources.
+- [x] 4.1 Identify the defect `raw-output-property.test.ts` was written to catch, and its commit, from the file's history and its change's `notes.md`. List each harness's seeds that ever caught a defect, from the same sources.
 
-- [ ] 4.2 RED: kit tests for `profile`, `helpers`, `owned` and `fake-pool`, and the #425 ordering regression.
+- [x] 4.2 RED: kit tests for `profile`, `helpers`, `owned` and `fake-pool`, and the #425 ordering regression.
 
-- [ ] 4.3 GREEN: the kit modules pass, with pure and I/O helpers as separate exports. Add the two capability-check cases for the kit (pure export passes, `/io` export fails under `unit`). Register the `test-kit` workspace (`pnpm-workspace.yaml`, lockfile, knip entry) with `pnpm lint:unused` passing. Add `fast-check` pinned exactly, with its license and version in the PR body.
+- [x] 4.3 GREEN: the kit modules pass, with pure and I/O helpers as separate exports. Add the two capability-check cases for the kit (pure export passes, `/io` export fails under `unit`). Register the `test-kit` workspace (`pnpm-workspace.yaml`, lockfile, knip entry) with `pnpm lint:unused` passing. Add `fast-check` pinned exactly, with its license and version in the PR body.
 
-- [ ] 4.4 fast-check proof of fit.
-  - [ ] 4.4.1 Write a fast-check version of `raw-output-property.test.ts` beside its legacy loops, which keep running in `ci`.
-  - [ ] 4.4.2 Reintroduce the defect and confirm that the `ci` profile finds it and that the printed `{ seed, path }` replays it.
-  - [ ] 4.4.3 Record the decision in `notes.md`. If the proof fails, swap the module to the mulberry32 fallback with the same interface and remove the dependency.
+- [x] 4.4 fast-check proof of fit.
+  - [x] 4.4.1 Write a fast-check version of `raw-output-property.test.ts` beside its legacy loops, which keep running in `ci`.
+  - [x] 4.4.2 Reintroduce the defect and confirm that the `ci` profile finds it and that the printed `{ seed, path }` replays it.
+  - [x] 4.4.3 Record the decision in `notes.md`. If the proof fails, swap the module to the mulberry32 fallback with the same interface and remove the dependency.
 
-- [ ] 4.5 Profiles in place.
-  - [ ] 4.5.1 The pinned `ci` table, logged counts, and `TEST_PROFILE=ci` in `test.yml` and every `intake-database.yml` shard.
-  - [ ] 4.5.2 The other harnesses' knobs on the profile, and the `SEQUENCE_SEED` fix.
-  - [ ] 4.5.3 Compare the executed tuples from a CI run with the baseline, every harness.
+- [x] 4.5 Profiles in place.
+  - [x] 4.5.1 The pinned `ci` table, logged counts, and `TEST_PROFILE=ci` in `test.yml` and every `intake-database.yml` shard.
+  - [x] 4.5.2 The other harnesses' knobs on the profile, and the `SEQUENCE_SEED` fix.
+  - [x] 4.5.3 Compare the executed tuples from a CI run with the baseline, every harness.
 
-- [ ] 4.6 #484: split the synthetic lead's sequence test into top-level chunk tests. Run the loaded runs with `TEST_PROFILE=ci` and no seed overrides, and compare each run's tuples with the baseline; compare the executed tuples, including variant IDs, with the baseline, run the variant-swap negative control, and record the five loaded runs.
+- [x] 4.6 #484: split the synthetic lead's sequence test into top-level chunk tests. Run the loaded runs with `TEST_PROFILE=ci` and no seed overrides, and compare each run's tuples with the baseline; compare the executed tuples, including variant IDs, with the baseline, run the variant-swap negative control, and record the five loaded runs.
 
-- [ ] 4.7 Migrate the duplicates and the #425 files; name multisets are unchanged, apart from the #484 chunk tests renamed in 4.6.
+- [x] 4.7 Migrate the duplicates and the #425 files; name multisets are unchanged, apart from the #484 chunk tests renamed in 4.6.
 
-- [ ] 4.8 `deep.yml` with job budgets and its path-filtered `pull_request` trigger, which runs green on PR-D itself, and `ci_paths.py` rules and tests for `test-kit/`. The first manual dispatch after merge is a post-merge check, not a gate. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
+- [x] 4.8 `deep.yml` with job budgets and its path-filtered `pull_request` trigger, which runs on PR-D itself with every job reaching its summary and failing only on the known defects `notes.md` lists (#664, #721, #722, #735), and `ci_paths.py` rules and tests for `test-kit/`. The first manual dispatch after merge is a post-merge check, not a gate. Add `test-kit` to the deployment Dockerfile stages and `.dockerignore` that install or typecheck its consumers, and build the UI and decoder images.
 
-- [ ] 4.9 Update the root `TESTING.md` and each package's `TESTING.md` with the kit and profiles, and write `test-kit/README.md`. `Fixes #425` and `Fixes #484` go in the PR body.
+- [x] 4.9 Update the root `TESTING.md` and each package's `TESTING.md` with the kit and profiles, and write `test-kit/README.md`. `Fixes #425` and `Fixes #484` go in the PR body.
 
-- [ ] 4.10 Independent exact-head review; fix and re-review until clean.
+- [x] 4.10 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 4.11 CI green; merge.
 
@@ -383,7 +383,7 @@ Verification rows are numbered in the order of the design's verification table.
   - `synthetic-lead.test.ts`:
     - split by behaviour area (retries, stale proposals, counts, removal and Undo, notes, checkpoints, the sequence test), with the shared world in `tests/support/`;
     - the `support/synthetic-lead-batch.ts` exports reused instead of redefined;
-    - if task 4 adopted fast-check, a fast-check sequence test added beside the legacy harness; if it chose the fallback, the harness moves onto the kit's `sequence` module with the same generator. Either way, the legacy corpus keeps running in `ci` and its executed tuples equal the baseline. Removing the legacy corpus is out of scope for this change.
+    - if task 4 adopted fast-check, a fast-check sequence test added beside the legacy harness, with `sequence` wrappers over `fc.commands` and `fc.scheduler` if the port needs them (task 4 deferred them); if it chose the fallback, the harness moves onto the kit's `sequence` module with the same generator. Either way, the legacy corpus keeps running in `ci` and its executed tuples equal the baseline. Removing the legacy corpus is out of scope for this change.
   - The stage-outputs test: split by stage, with the repeated "X stales what relied on it" variants as one table-driven test per stage.
 
 - Prerequisites: task 4.
@@ -416,10 +416,10 @@ Verification rows are numbered in the order of the design's verification table.
 
 - PR delivery: PR-G.
 
-- Outcome: `App.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` are split into feature files on the fake transport and builders. Every feature test meets the feature budget, which is enforced from this PR.
+- Outcome: `App.feature.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` are split into feature files on the fake transport and builders. Every feature test meets the feature budget, which is enforced from this PR.
 
 - Scope and approach:
-  - `App.test.tsx`:
+  - `App.feature.test.tsx`:
     - split by area: bootstrap and no-database transitions, live updates, restore, media, navigation and dirty editors;
     - its 17 `fetch` stubs and two socket fakes replaced by the fake transport and one shared socket fake that records when each socket opened;
     - its real-time waits replaced by fake timers;
@@ -445,7 +445,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: none beyond keeping every case.
 
-- [ ] 7.1 Split `App.test.tsx` onto the fake transport, with the #418, #456 and #557 fixes and the name-multiset and mutation evidence.
+- [ ] 7.1 Split `App.feature.test.tsx` onto the fake transport, with the #418, #456 and #557 fixes and the name-multiset and mutation evidence.
 
 - [ ] 7.2 Split `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx`, with the same evidence.
 

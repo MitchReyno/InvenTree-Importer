@@ -417,19 +417,86 @@ test('a route or request neither recorded nor in the /3 scope gets 501 fake_unmo
   }
 })
 
-test('a deleted stock item or Part reads as DRF’s 404', async () => {
+test('a deleted stock item, Part or attachment reads as recorded', async () => {
   const item = await createItem()
+  const attached = await upload(
+    { model_type: 'stockitem', model_id: String(item), comment: 'doomed' },
+    Buffer.from('doomed'),
+  )
   await fake.deleteItem(String(item))
   await fake.deletePart('144')
-  for (const [path, model] of [
-    [`/api/stock/${item}/`, 'StockItem'],
-    ['/api/stock/99999/', 'StockItem'],
-    ['/api/part/144/', 'Part'],
+  await db.pool.query('DELETE FROM fake_part_attachment WHERE pk = $1', [String(attached.body.pk)])
+  for (const [path, recording] of [
+    [`/api/stock/${item}/`, 'stock_read_deleted'],
+    ['/api/stock/99999/', 'stock_read_deleted'],
+    ['/api/part/144/', 'part_read_deleted'],
+    [`/api/attachment/${attached.body.pk}/`, 'attachment_read_deleted'],
   ] as const) {
-    const reply = await send('GET', path)
-    assert.equal(reply.status, 404, path)
-    assert.deepEqual(reply.body, { detail: `No ${model} matches the given query.` }, path)
+    assert.deepEqual(await send('GET', path), recordedCase(recording).response, path)
   }
+})
+
+/** A download as the media proxy answers it: status, the headers recorded, and the bytes. */
+async function download(path: string, token?: string) {
+  const response = await fetch(`${fake.origin}${path}`, {
+    headers: token === undefined ? {} : { authorization: `Token ${token}` },
+    redirect: 'manual',
+  })
+  return {
+    status: response.status,
+    type: response.headers.get('content-type'),
+    disposition: response.headers.get('content-disposition'),
+    bytes: Buffer.from(await response.arrayBuffer()),
+  }
+}
+
+function recordedDownload(step: RecordedStep) {
+  return {
+    status: step.response.status,
+    type: step.response.headers?.['content-type'] ?? null,
+    disposition: step.response.headers?.['content-disposition'] ?? null,
+    bytes: Buffer.from(step.response.bytes_base64 ?? '', 'base64'),
+  }
+}
+
+test('attachment downloads answer as the media proxy recorded, for any valid token', async () => {
+  const [, writer, reader, none, unknown] = recordedSteps('sequence_media_proxy_download')
+  assert.ok(writer && reader && none && unknown)
+  const item = await createItem()
+  const file = recordedDownload(writer).bytes
+  const uploaded = await upload(
+    { model_type: 'stockitem', model_id: String(item), comment: 'download' },
+    file,
+  )
+  const path = String(uploaded.body.attachment)
+  assert.deepEqual(await download(path, FAKE_WRITER_TOKEN), recordedDownload(writer))
+  assert.deepEqual(await download(path, FAKE_READER_TOKEN), recordedDownload(reader))
+  assert.deepEqual(await download(path), recordedDownload(none))
+  assert.deepEqual(await download(path, 'unknown-token'), recordedDownload(unknown))
+  const [, gone] = recordedSteps('sequence_deleted_attachment_file')
+  assert.ok(gone)
+  const missing = path.replace(/[^/]+$/, `bench-${randomUUID()}.png`)
+  assert.deepEqual(await download(missing, FAKE_WRITER_TOKEN), recordedDownload(gone))
+})
+
+test('Part image downloads answer as the media proxy recorded', async () => {
+  const [, writer, , none] = recordedSteps('sequence_part_image_proxy_download')
+  assert.ok(writer && none)
+  const path = `/media/part_images/bench-144-${randomUUID()}.png`
+  const bytes = recordedDownload(writer).bytes
+  await db.pool.query('INSERT INTO fake_part_image(path, part, bytes) VALUES ($1, $2, $3)', [
+    path,
+    '144',
+    bytes,
+  ])
+  assert.deepEqual(await download(path, FAKE_READER_TOKEN), recordedDownload(writer))
+  assert.deepEqual(await download(path), recordedDownload(none))
+  const [, gone] = recordedSteps('sequence_deleted_attachment_file')
+  assert.ok(gone)
+  assert.deepEqual(
+    await download(`/media/part_images/bench-144-${randomUUID()}.png`, FAKE_WRITER_TOKEN),
+    recordedDownload(gone),
+  )
 })
 
 test('faults: a lost link commits, an unreadable scan, a taken key and a two-row create', async () => {

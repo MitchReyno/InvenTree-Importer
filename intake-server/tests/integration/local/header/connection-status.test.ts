@@ -275,9 +275,52 @@ test('the scoped status keeps the target kind, so the owned mock is labelled as 
   for (const targetKind of ['owned_test', 'configured'] as const) {
     const config = { ...binding, targetKind, credentialRef: 'not-part-of-scope' }
     const scoped = statusBinding(config)
-    assert.deepEqual(scoped, { ...binding, targetKind })
+    assert.deepEqual(scoped, { ...binding, targetKind, applyTarget: undefined })
     const read = connectionStatus(scoped, undefined)
     assert.equal((await read()).target.kind, targetKind)
+  }
+})
+
+test('every connection state says where approvals write, with the designation label and writer', async () => {
+  const healthy = async () =>
+    new Response('{}', { headers: { 'content-type': 'application/json' } })
+  const cases = [
+    [{ writes: 'owned_test', label: null, writer: null }, 'owned_test'],
+    [
+      { writes: 'local_inventree', label: 'Local development InvenTree', writer: 'intake-writer' },
+      'configured',
+    ],
+    [
+      { writes: 'designated_server', label: 'Workshop InvenTree', writer: 'intake-writer' },
+      'configured',
+    ],
+    [{ writes: 'none', label: null, writer: null }, 'configured'],
+  ] as const
+  for (const [applyTarget, targetKind] of cases) {
+    const scoped = statusBinding({ ...binding, targetKind, applyTarget })
+    const expected = {
+      writes: applyTarget.writes,
+      write_label: applyTarget.label,
+      writer_username: applyTarget.writer,
+    }
+    const reads = [
+      connectionStatus(scoped, undefined),
+      connectionStatus(scoped, 'https://inventory.example.test/', healthy),
+    ]
+    for (const read of reads) {
+      const { target } = await read()
+      assert.equal(target.kind, targetKind)
+      assert.deepEqual(
+        {
+          writes: target.writes,
+          write_label: target.write_label,
+          writer_username: target.writer_username,
+        },
+        expected,
+      )
+    }
+    const unobserved = connectionStatus(scoped, 'https://inventory.example.test/', healthy)
+    assert.equal(unobserved.latest().target.writes, applyTarget.writes)
   }
 })
 

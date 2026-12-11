@@ -72,7 +72,19 @@ const PACKAGES = [
     tiers: ['local'],
     legacyLayout: false,
   },
+  {
+    name: 'test-kit',
+    directory: join(ROOT, 'test-kit'),
+    kinds: ['unit', 'integration'],
+    tiers: ['local'],
+    legacyLayout: false,
+  },
 ]
+
+// The shared test kit. Each of its exports is support code with capabilities of its own, so a
+// unit test may import the pure main export but not `/io`.
+const TEST_KIT = '@invimport/test-kit'
+const TEST_KIT_DIRECTORY = join(ROOT, 'test-kit')
 
 const FRONTEND = join(ROOT, 'frontend')
 const FRONTEND_TEST_NAME =
@@ -362,6 +374,8 @@ function resolveImport(fromFile, specifier) {
   let base
   if (specifier.startsWith('.')) {
     base = resolve(dirname(fromFile), specifier)
+  } else if (specifier === TEST_KIT || specifier.startsWith(`${TEST_KIT}/`)) {
+    return testKitExport(specifier)
   } else if (specifier.startsWith('#/')) {
     const root = packageRoot(fromFile)
     if (!root) {
@@ -382,6 +396,13 @@ function resolveImport(fromFile, specifier) {
   return (
     candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile()) ?? null
   )
+}
+
+/** The file a `@invimport/test-kit` specifier names, from the kit's export map. */
+function testKitExport(specifier) {
+  const manifest = JSON.parse(readFileSync(join(TEST_KIT_DIRECTORY, 'package.json'), 'utf8'))
+  const target = manifest.exports?.[`.${specifier.slice(TEST_KIT.length)}`]
+  return typeof target === 'string' ? join(TEST_KIT_DIRECTORY, target) : null
 }
 
 /** Capabilities a module has directly or through the relative modules it imports at runtime. */
@@ -433,6 +454,9 @@ function isSupportModule(file) {
   const parts = file.split(sep)
   const tests = parts.lastIndexOf('tests')
   if (tests >= 0 && (parts[tests + 1] === 'support' || parts[tests + 1] === 'fixtures')) {
+    return true
+  }
+  if (file.startsWith(join(TEST_KIT_DIRECTORY, 'src') + sep)) {
     return true
   }
   const root = packageRoot(file)

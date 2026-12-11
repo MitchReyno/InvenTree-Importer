@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../../../support/processing.ts'
-import { ownedResources, stoppable } from '../../../support/owned-resources.ts'
+import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 
 type Job = {
   id: string

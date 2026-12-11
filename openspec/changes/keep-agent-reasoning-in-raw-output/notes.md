@@ -1,0 +1,123 @@
+# Implementation notes
+
+Planning only so far: the plan PR is in review. PR-A, PR-B and PR-Z remain.
+
+## Changes to the plan
+
+None yet.
+
+## Unexpected challenges
+
+None yet.
+
+## Decisions made during implementation
+
+None yet.
+
+## Plan review
+
+Scope: the four raw output requirements in the delta, the budget measure and limits, the reasoning rule, compatibility with older guests, coordinators and stored rows, and the delivery map. Non-goals: the proposal's. A blocking finding is one where the plan, as written, would ship a defect a real operator or turn reaches in normal use, a requirement sentence that says more or less than the code will do, or a task that can't deliver its acceptance.
+
+### Adversarial pass (2026-12-11, before round 1)
+
+Tried the spec audit's 16 findings against the draft delta, older builds' records against the new contract, the tail against the ring and the backstop, and each scenario's numbers against the limits. Found and fixed:
+
+- The contract's stderr limit, counted as stored bytes at 64 KiB, would reject an older build's full 64 KiB of stderr, whose newlines escape to two bytes each: a dropped VM trailer or an unreadable stored row in ordinary use. The contract limits are now the larger of the new budget and the old limit's escaped worst case (stdout 1,536 KiB, stderr 384 KiB, `CAPTURE_MAX_BYTES` 2 MiB).
+- The ring's 4,096-line cap would stop a 1 MiB tail at about 256 bytes a line; raised to 16,384 lines.
+- The 500 ms finalize backstop and trailer wait were sized for a 224 KiB tail; PR-A measures first and stops for a decision if finalization takes more than half the backstop.
+- "A first line larger than the head" needed enough later lines to fill the tail; "Escaped text is counted as stored" now states the 1,088 KiB bound.
+- The audit's defect F2 is #713, fixed in PR-A; R2 is deliberate (code comment), so only its wording changes.
+
+### Round 1 (2026-12-11, gpt-6.2-sol on 880029c7)
+
+Five blocking findings and two non-blocking ones, all fixed in the plan:
+
+1. Deleting the embedded-JSON walk also removed the only redaction of a known value escaped two or more layers deep. Known values are now matched inside up to four layers of JSON string escaping, and the last check decodes as deep; new scenario "A secret inside nested JSON".
+2. The head was specified as one stored-size rule, but it is chosen live by printed size and trimmed at close. The spec states both steps; PR-A tests both directions.
+3. The last check runs after the trim, so a withholding marker can push a part past its budget and lose the record: a merged defect, filed as #714 and fixed in PR-A by checking each line before measuring it.
+4. A record that fits the frame can still miss the receivers' wait. Retention of a full record is conditional on the wait, and PR-A measures the two-hop Claude VM path along with finalization.
+5. Several sentences promised more than the code: the record is built, and stored as the storage requirement says; no record at the capture cutoff, including when the final store read stalls; the unterminated-line marker is for a turn that has not failed.
+6. (non-blocking) Mixed-version tests added to PR-A.
+7. (non-blocking) `contracts:generate` before `contracts:check`; the budget docs move to PR-A; BI-029's description is in the present tense, and BI-058 no longer claims the failure can't be pushed out.
+
+**Pre-review impact check.** Readers of known forms: `printedForms`, `knownForms` (also `learnFinalToken`'s change test, unaffected by more forms), `cutStart` (more endings to check, still bounded) and `leakPieces`, which stays on the plain and one-layer forms (design). Checking before measuring: `buildHead`, `buildTail` and `stderrText` all measure, `bytes_kept` already reads the checked text, and the gap and omission counts follow what is dropped after the check. Siblings searched with `grep -n "checked(\|knownForms()\|leakPieces\|bytes_kept" raw-output*.ts`: every match is one of those above.
+
+### Round 2 (2026-12-11, gpt-6.2-sol on 4014f4b4)
+
+Six blocking findings and one non-blocking one, all fixed in the plan:
+
+1. Deleting the embedded walk also lost base64 redaction inside nested JSON (escaped `/` splits a run). This is round 1's finding 1 again, so the shared rule is written down and tested directly: every redaction kind is found in one matching view with up to four layers of JSON string escaping undone, mapped back to the raw text, and a generated test covers each kind at depths one to four.
+2. The opaque registry would have marked a reasoning-shaped object inside a structured tool result. It now applies only in the walker's provider context; new scenario "A reasoning-shaped tool result".
+3. Markers added after choosing lines (cut, gap, closing, discarded, stderr omission) must also be checked and charged; one helper does both.
+4. The live head counts a line over the step limit as its size marker; the spec says so, with the scenario "An oversized frame at the start".
+5. The timing measurement repeats on PR-A's final head as a merge gate, and "retained" in the VM scenarios means arrived within the wait and accepted by storage.
+6. PR-A's RED step separates tests that must fail today from mixed-version controls that pass today, and the old stored row is one the old writer could persist.
+7. (non-blocking) The proposal says "much less likely", like BI-058.
+
+**Pre-review impact check.** Readers of the matching view: `Redactor.redact` (frames and stderr), `leaks` (the last check), `cutStart` (stderr of an early-ended turn, which must map its cut through the same view) and `knownForms`. Searched with `grep -n "cutStart\|leaks(\|redact(" raw-output*.ts`: every match is one of these. The `Bearer` reach keeps its own quoting rule; finding the word in the deeper view adds matches, never removes them. The view's work is charged to the work budget like today's decoding. Leak pieces stay on the plain and one-layer forms. The provider-context rule reads the walker's existing `Context`, which `toolOutputKey` already sets.
+
+### Round 3 (2026-12-11, gpt-6.2-sol on 52d2263c)
+
+Five blocking findings and one non-blocking one:
+
+1. and 2. The flat matching view missed a known value spelled only at an intermediate escape layer, and let a `Bearer` reach run past its JSON string into sibling fields. This was the third round in a row to find a redaction that the deleted embedded-JSON walk did. Rather than patch the view again, the design now keeps the walk for secret redaction and deletes only its reasoning parts, so redaction stays as reviewed and merged and the class can't recur. Rounds 1 and 2's view and leak-piece changes are withdrawn; the round-3 probes are added as tests that pass today and must still pass.
+3. The Claude fragment rule ran inside tool results too, and would have sized a `thinking_delta`-shaped tool result. The fragment rule, like the opaque registry, now applies only in the provider's own context.
+4. The stored-byte rule now covers only the kept head, tail and stderr; the live head and working limits count bytes as captured. The record is built only when settlement finalizes the capture.
+5. Task 1.2 measures with the new constants applied in the working tree only, since today's constants can't hold a 1 MiB tail.
+6. (non-blocking) PR-B repeats the timing measurement on its final head (task 2.6).
+
+**Pre-review impact check.** Keeping the walk restores every reader rounds 1 and 2 changed (`printedForms`, `leakPieces`, `cutStart` and `leaks` stay as merged). What PR-B deletes in `toolText`: the cut-JSON check, the residue checks and the `uncovered` text that only they read; `jsonSpans`, `embedded`, the attempt and level limits and the `uninspected` withholding stay. The provider-context gate reads `Context`, which `toolOutputKey` sets and embedded JSON never resets to `plain`. Searched with `grep -n "withheldToolText\|hasReasoningResidue\|hasCutReasoningJson\|fragmentField" raw-output-frames.ts`: each match is in the deletion list or gated by the context.
+
+### Round 4 (2026-12-11, gpt-6.2-sol on ad9a2d09)
+
+Five blocking findings and one non-blocking one, all plan precision:
+
+1. The `plain` context also covers a Claude tool call's `input`, so the opaque and fragment rules now apply only at the protocol positions that carry reasoning, passed down as a position flag; tests add a lookalike in a tool call's input.
+2. The embedded-JSON sentence now says deeper JSON is redacted as text, the size-only case is parse attempts or work budget, and stderr isn't walked.
+3. "A first line larger than the head" now needs text lines that fill the tail once rendered, not lines that shrink.
+4. Only the live head counts bytes as captured; the working-limits clause is dropped.
+5. PR-A's RED compatibility case is a 512 KiB plain record (today's limit rejects it); the control-character worst case is a control.
+6. (non-blocking) The rollout section names `contracts:generate`.
+
+**Pre-review impact check.** The position flag is new state in `FrameWalk.value`/`object`, set only on the named children of a recognized frame and never inside `toolOutputKey` subtrees or `EmbeddedScrub`; every reader of `REASONING_FIELDS` (`reasoningKeys`) and `fragmentField` now takes the flag. Searched with `grep -n "reasoningKeys(\|fragmentField(" raw-output-frames.ts`: `object` (gated) and `EmbeddedScrub.value` (its reasoning branch is deleted).
+
+### Round 5 (2026-12-11, gpt-6.2-sol on ec4dfc22)
+
+Five blocking findings and one non-blocking one:
+
+1. The Codex scenario mixed two wire formats: pinned 0.166.0 app-server reasoning items are `{ type, id, summary: string[], content: string[] }`, and `encrypted_content` exists only on raw response items, whose notification is opt-in and not requested. Codex leaves the opaque registry; Claude's positions are named exactly (`message.content[]`, `event.content_block`, `event.delta`).
+2. The real-VM test asserts the final store read redacts a token saved during the turn, but that read sees only the mounted version. Filed as #720 (Medium); task 2.5 drops that assertion with `TODO(#720)` and moves a known canary inside the reasoning text.
+3. The embedded-JSON sentence now names the bounded candidate scan and separates a withheld string from a whole frame refused for budget.
+4. "A long turn keeps its start and end" now uses plain tool output text that no rule shortens.
+5. Task 1.3 lists RED cases and controls separately.
+6. (non-blocking) The proposal says the 256 KiB tool-string limit stays.
+
+**Pre-review impact check.** Removing the Codex registry row: readers are the walker's opaque check (now Claude positions only) and the verification row and task 2.2, both updated; searched `grep -n "encrypted_content" openspec/changes/keep-agent-reasoning-in-raw-output/*.md` and the delta, and each match now says quoted, tool-output or raw-notification. The #720 test change touches only `shared-vm-raw-output-vm.test.ts`, which runs only on real VM turns (capture-agent-raw-output task 7.7), and the fixture's `thinking` text, read by the three tests task 2.5 lists.
+
+**Convergence.** Rounds 4 and 5 found the same two classes twice: a scenario premise that doesn't force its outcome once frames are rendered, and a sentence broader or narrower than the code. The shared rule is now written down and checked directly: the design's acceptance matrix gives each added or changed scenario the fixture property that forces its result, the deciding code, one expected result and its test, and tasks 1.8 and 2.8 check each PR's rows against the code as written. All of round 5's scenarios were re-read against their outcomes while building it; none was found wrong beyond those fixed above.
+
+### Round 6 (2026-12-11, gpt-6.2-sol on 54dab881)
+
+Five blocking findings and two non-blocking ones:
+
+1. The escaped-text fixture could pass on today's tail: it now uses numbered valid frames whose rendered bytes fit 1 MiB and stored bytes don't, and asserts exactly which lines are kept.
+2. The #713 fixture's stderr could shrink under 64 KiB after redaction: it now uses numbered plain-text lines that stay over 64 KiB, and asserts the kept lines and marker fit together.
+3. The timing gate named the direct-route test: task 1.2 now extends `guest-turn.ts` with `isolated: true` (the tool-worker hop) and names the measured interval.
+4. The stderr cutoff is the child's refusal, not any turn failure: stderr printed while a reaped child exits is still kept, with the early-end cut.
+5. A candidate the remaining work budget can't parse or re-serialize replaces only its string; only a refused walk sizes the whole frame.
+6. (non-blocking) Rollback: the list still shows a row over the old limits as saved; opening it reads as unavailable.
+7. (non-blocking) Task 1.4 corrects every comment that says the final read sees the current token, with `TODO(#720)`.
+
+**Pre-review impact check.** Findings 1, 2 and 3 change fixtures and a task, not behaviour; the matrix rows and scenarios were updated together. Findings 4 and 5 change only spec wording to match the merged code (`child-lifecycle.ts` reap and failure paths; `toolText`'s `skipped` and `WalkRefused`). Searched the delta for every "fails" and "work budget" sentence (`grep -n "fails\|work budget" spec.md`): the capture body and the redaction body were the only ones stating a stderr or budget boundary.
+
+**Convergence, again.** Round 6 found fixture-premise and wording slips again (1, 2, 4, 5), despite the matrix. Raised with Mitch before round 7.
+
+**Bar narrowed (Mitch, 2026-12-11).** From round 7, a plan finding blocks only when it is a design, scope or safety problem: the plan would ship a secret, credential or unbounded record on an ordinary path, lose a turn's outcome, break an older guest, coordinator or stored row, or leave a task unable to deliver its requirement by any reasonable test. A fixture that may not force its outcome, or a sentence slightly broader or narrower than the code, is non-blocking: it goes on the delivery PR's checklist (tasks 1.8 and 2.8), where each RED test must fail first, which catches a weak fixture.
+
+### Round 7 (2026-12-11, gpt-6.2-sol on 9d1e0e6e, narrowed bar)
+
+No blocking findings. Three non-blocking items:
+
+1. (High) Task 1.2's example supplied `runNative`, which bypasses the tool worker. Fixed in the plan: task 1.2 now runs a real worker with `toolWorkerListening` and `isolatedToolTurnAt`.
+2. (Medium, PR-A checklist) `jsonStringBytes` counts the two enclosing quotes; the contract limits are on the escaped payload. Make the subtraction explicit and test an older guest's exact 64 KiB NUL stderr through trailer receipt and the stored-row read.
+3. (Medium, PR-A checklist) The trailer receiver checks the deadline before validation but not after it, so a record whose check ends just past the cutoff can be kept. Add a controlled-clock case and either check again after validation or narrow the spec wording.

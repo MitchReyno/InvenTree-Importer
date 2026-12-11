@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect, createServer, type TLSSocket } from 'node:tls'
 import type { AddressInfo } from 'node:net'
+import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from './vm-pairing.ts'
-import { freePort } from './free-port.ts'
 import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
@@ -225,15 +225,6 @@ export async function toolWorker(
     opening: { text: 'Opening', instructions: 'Rules', tools: [] },
   })
   return { ...worker, peer, supervisor }
-}
-
-/** A promise with its resolver, to hold a controlled turn until the test lets it go. */
-export function deferred() {
-  let resolve = () => {}
-  const promise = new Promise<void>((settle) => {
-    resolve = settle
-  })
-  return { promise, resolve }
 }
 
 /** A paired TLS server standing in for the coordinator, and a connected guest socket. */

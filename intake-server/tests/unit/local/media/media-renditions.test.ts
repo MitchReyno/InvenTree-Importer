@@ -1,15 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import {
   expectedRenditionSizes,
   MEDIA_TOOLCHAIN,
   renditionDimensions,
 } from '@invimport/contracts/media'
 import { parseDecoderOutput, webpDimensions } from '#/media/decoder-output.ts'
-
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 function fakePng(width: number, height: number) {
   const bytes = Buffer.alloc(33)
@@ -54,7 +52,7 @@ function framed(
         width: spec.width,
         height: spec.height,
         byte_size: page.length,
-        digest: sha(page),
+        digest: sha256Hex(page),
         renditions: sizes.map((size) => {
           // An invalid size still needs bytes, so it falls back to the page's own dimensions.
           const target = renditionDimensions(spec.width, spec.height, size as 'thumb') ?? spec
@@ -66,7 +64,7 @@ function framed(
             width: target.width,
             height: target.height,
             byte_size: bytes.length,
-            digest: sha(bytes),
+            digest: sha256Hex(bytes),
           }
         }),
       }

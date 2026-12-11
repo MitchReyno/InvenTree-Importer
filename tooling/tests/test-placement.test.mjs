@@ -787,6 +787,14 @@ test('a unit file importing process support fails before it runs', () => {
   ])
 })
 
+test('a unit file may import the test kit and its fake pool, but not its I/O export', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/pure.test.ts': `import { sha256Hex, runs } from '@invimport/test-kit'\nimport { fakePool } from '@invimport/test-kit/fake-pool'\nimport { ownedResources } from '@invimport/test-kit/owned'\nsha256Hex; runs; fakePool; ownedResources\n`,
+    'pkg/tests/unit/local/io.test.ts': `import { freePort } from '@invimport/test-kit/io'\nfreePort\n`,
+  })
+  assert.deepEqual(rules(result), ['unit-imports-effectful-support tests/unit/local/io.test.ts'])
+})
+
 test('a type-only re-export carries no capability; a value re-export does', () => {
   const result = checkFixture({
     'pkg/tests/support/fake-pool.ts': `export { type Pool } from 'pg'\nexport function fakePool() { return {} }\n`,
@@ -1304,7 +1312,8 @@ test('an unexpectedly empty project fails, a declared empty one passes', () => {
 function runVitestProbe(source, { project = 'unit' } = {}) {
   const frontend = join(root, 'frontend')
   const scripts = project === 'scripts'
-  const suffix = scripts ? 'test.mjs' : project === 'unit-dom' ? 'dom.test.ts' : 'test.ts'
+  const suffixes = { scripts: 'test.mjs', 'unit-dom': 'dom.test.ts', policy: 'policy.test.ts' }
+  const suffix = suffixes[project] ?? 'test.ts'
   const name = `placement-probe-${process.pid}-${Date.now()}.${suffix}`
   const relativeFile = `${scripts ? 'scripts' : 'src'}/${name}`
   const file = join(frontend, relativeFile)
@@ -1358,6 +1367,42 @@ test('swallows a blocked write', () => {
   assert.equal(report.numTotalTests, 1, output)
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest policy files fail on a file write, and may read source', () => {
+  const write = runVitestProbe(
+    `
+import { test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+test('writes', () => {
+  try {
+    writeFileSync('/tmp/placement-probe-should-not-exist', 'x')
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+    { project: 'policy' },
+  )
+  assert.equal(write.report.numTotalTests, 1, write.output)
+  assert.notEqual(write.status, 0, write.output)
+  assert.match(write.output, /test_placement_guard: fs-write/)
+
+  const read = runVitestProbe(
+    `
+import { expect, test } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+test('reads the page', () => {
+  expect(readFileSync(join(__dirname, '..', 'index.html'), 'utf8')).toContain('<script')
+})
+`,
+    { project: 'policy' },
+  )
+  assert.equal(read.status, 0, read.output)
+  assert.equal(read.report.numPassedTests, 1, read.output)
 })
 
 test('Vitest unit files fail on a socket', () => {

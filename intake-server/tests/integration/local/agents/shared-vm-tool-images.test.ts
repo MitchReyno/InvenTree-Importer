@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
+import { sha256Hex } from '@invimport/test-kit'
+import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
-import { freePort } from '../../../support/free-port.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
 import { stageToolImage } from '#/agents/shared-vm/stage-evidence.ts'
@@ -24,8 +24,6 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-
 interface ToolImage {
   bytes: Buffer
   mediaType: string
@@ -40,7 +38,13 @@ function toolImageReply(
   fields: Record<string, unknown>,
   image: ToolImage,
   listed: Record<string, unknown>[] = [
-    { width: 640, height: 480, media_type: image.mediaType, sha256: sha(image.bytes), scale: 1 },
+    {
+      width: 640,
+      height: 480,
+      media_type: image.mediaType,
+      sha256: sha256Hex(image.bytes),
+      scale: 1,
+    },
   ],
 ) {
   const structured = { ok: true, images: listed, ...fields }
@@ -108,7 +112,7 @@ test('a grid and a logo sheet are staged as files in file delivery', async (t) =
     ).result
     const [file] = staged.structuredContent.local_files
     assert.equal(staged.structuredContent.local_files.length, 1)
-    assert.equal(file.sha256, sha(image.bytes))
+    assert.equal(file.sha256, sha256Hex(image.bytes))
     assert.equal(file.media_type, image.mediaType)
     assert.equal(file.byte_length, image.bytes.length)
     assert.deepEqual(await readFile(file.path), image.bytes)
@@ -117,7 +121,7 @@ test('a grid and a logo sheet are staged as files in file delivery', async (t) =
     for (const [key, value] of Object.entries(fields)) {
       assert.deepEqual(staged.structuredContent[key], value)
     }
-    assert.equal(staged.structuredContent.images[0].sha256, sha(image.bytes))
+    assert.equal(staged.structuredContent.images[0].sha256, sha256Hex(image.bytes))
     assert.equal(staged.structuredContent.source, undefined)
     assert.deepEqual(JSON.parse(staged.content[0].text), staged.structuredContent)
     assert.equal(staged.content.length, 2)
@@ -147,7 +151,7 @@ test('a tool image must match its listing, be alone, and grant no citation', asy
     width: 640,
     height: 480,
     media_type: 'image/png',
-    sha256: sha(grid.bytes),
+    sha256: sha256Hex(grid.bytes),
     scale: 1,
   }
   const withSource = JSON.parse(toolImageReply(5, gridFields, grid))
@@ -159,7 +163,9 @@ test('a tool image must match its listing, be alone, and grant no citation', asy
   const refusals: [string, string][] = [
     [
       'a digest the bytes do not have',
-      toolImageReply(5, gridFields, grid, [{ ...listing, sha256: sha(Buffer.from('other')) }]),
+      toolImageReply(5, gridFields, grid, [
+        { ...listing, sha256: sha256Hex(Buffer.from('other')) },
+      ]),
     ],
     [
       'another media type',
@@ -228,7 +234,7 @@ test('the guest proxy stages a tool image without confirming any release', async
   })
   assert.equal(status, 200)
   const result = JSON.parse(text).result
-  assert.equal(result.structuredContent.local_files[0].sha256, sha(grid.bytes))
+  assert.equal(result.structuredContent.local_files[0].sha256, sha256Hex(grid.bytes))
   assert.ok(!text.includes(grid.bytes.toString('base64')))
   assert.equal(requests.length, 1, 'no release acknowledgement follows a tool image')
 })
@@ -274,7 +280,7 @@ const CLAUDE_TOOL_GUEST = {
  * tool server's shape (`tools/server.ts` `toolResult`, `tools/handlers.ts` fetch result).
  */
 function fetchReply(id: number, image: Buffer) {
-  const digest = sha(image)
+  const digest = sha256Hex(image)
   const structured = {
     ok: true,
     id: 'v1',

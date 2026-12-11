@@ -4,6 +4,7 @@ import {
   appendFileSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   mkdirSync,
   writeFileSync,
   cpSync,
@@ -16,8 +17,11 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const impactAnalysisFiles = readdirSync(join(root, 'tooling/impact-analysis')).map(
+  (name) => `tooling/impact-analysis/${name}`,
+)
 
-function fixture(t) {
+function fixture(t, { impactGate = false } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'invimport-format-test-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   for (const file of [
@@ -30,10 +34,12 @@ function fixture(t) {
     'tooling/eslint/readability.mjs',
     'tooling/eslint/typed-rules.mjs',
     'tooling/test-placement/eslint.mjs',
+    ...impactAnalysisFiles,
     // The typed rules need each package's TypeScript project.
     'intake-server/tsconfig.json',
     'contracts/tsconfig.json',
     'media-decoder/tsconfig.json',
+    'test-kit/tsconfig.json',
   ]) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true })
     cpSync(join(root, file), join(cwd, file))
@@ -45,6 +51,12 @@ function fixture(t) {
   // the project from this fixture's path and points the shared environment's scripts at it.
   const env = { ...process.env, UV_NO_SYNC: '1' }
   delete env.VIRTUAL_ENV
+  // The impact-analysis gate has its own tests; here it would block every formatting commit.
+  if (impactGate) {
+    delete env.SKIP
+  } else {
+    env.SKIP = 'impact-analysis'
+  }
   const run = (command, args, status = 0) => {
     const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout: 120_000 })
     assert.equal(result.error, undefined)
@@ -170,6 +182,32 @@ test('real hooks report rewrites without staging them, then pass after explicit 
   assert.equal(read('probe.py'), python)
 })
 
+test('the impact-analysis hook blocks an unacknowledged commit until the pass is recorded', (t) => {
+  const { run, write, git } = fixture(t, { impactGate: true })
+  write('docs/notes.md', '# Notes\n')
+  write('probe.cjs', "module.exports = { message: 'hello' }\n")
+  git('add', '--', 'docs/notes.md', 'probe.cjs')
+  run('pnpm', ['hooks:install'])
+  const commit = ['-c', 'commit.gpgsign=false', 'commit', '-m', 'test: impact gate']
+  const refused = run('git', commit, 1)
+  assert.match(refused, /impact-analysis: this commit needs an impact analysis pass/)
+  assert.match(refused, /A probe\.cjs/)
+  assert.doesNotMatch(refused, /A docs\/notes\.md/)
+  assert.match(refused, /pnpm impact report/)
+  run('node', ['tooling/impact-analysis/cli.cjs', 'report'])
+  const summary = 'Checked probe.cjs: new module, nothing imports it yet; no tests needed.'
+  run('node', ['tooling/impact-analysis/cli.cjs', 'ack', '--summary', summary])
+  run('git', commit)
+  // `git commit -a` commits a temporary index; the hook must judge those bytes, not the old ones.
+  write('probe.cjs', "module.exports = { message: 'changed' }\n")
+  const all = ['-c', 'commit.gpgsign=false', 'commit', '-a', '-m', 'test: impact gate, all']
+  assert.match(run('git', all, 1), /probe\.cjs: changed since it was acknowledged/)
+  git('add', 'probe.cjs')
+  run('node', ['tooling/impact-analysis/cli.cjs', 'report'])
+  run('node', ['tooling/impact-analysis/cli.cjs', 'ack', '--summary', summary])
+  run('git', all)
+})
+
 test('partial staging is preserved and malformed code fails the actual hook', (t) => {
   const { write, read, git, hook } = fixture(t)
   const staged = 'module.exports = { message: "staged" };\n'
@@ -214,6 +252,7 @@ test('shared readability hook rejects missing separation without rewriting or st
   write('intake-server/src/probe.ts', 'export const value = 1\n')
   write('contracts/src/probe.ts', 'export const value = 1\n')
   write('media-decoder/src/probe.ts', 'export const value = 1\n')
+  write('test-kit/src/probe.ts', 'export const value = 1\n')
   const preserved = 'export const exactProtocol = {\n'
   write('intake-server/src/fixtures/protocol.ts', preserved)
   write('contracts/src/generated/protocol.ts', preserved)

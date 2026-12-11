@@ -184,7 +184,7 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
 
 - Change: `write-to-real-inventree`
-- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) merged in #649.
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) merged in #649. PR-F (writable local profile, local media proxy and approval target labels) is in progress.
 - Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
 - Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation, which switches on the `/3` effects deployment) before PR-E, and BI-022's archive (its PR-Z) before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
 - OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
@@ -473,10 +473,10 @@ While agents work, the browser polls the session list, Settings session totals, 
 
 #### BI-029 — Show raw agent output
 
-Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Eligible turns will keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+Eligible turns keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days, so a failed or surprising turn can be explained without reproducing it by hand; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
 
 - Change: `capture-agent-raw-output`
-- Status: Proposed — plan written and reviewed; not started.
+- Status: In progress — PR-A to PR-F merged, with retention on since #704; real VM turns on the merged build (task 7.7) and the archive remain.
 - Size: L — a bounded, redacted recorder in the agent child, storage at turn settlement with a retention sweep, a separate, negotiated, optional trailing frame carried through the VM worker, guest and coordinator, two scoped reads and a dialog, in four PRs.
 - Prerequisites: None.
 - OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
@@ -513,13 +513,23 @@ The evidence viewer and the question picture dialog zoom only by their buttons a
 
 #### BI-057 — Zoom previews with a pan-and-zoom library
 
-The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drags stop dead, the page and the preview fight over the wheel, and there is no double-click or touch. Switch the evidence viewer and the question picture dialog to `react-zoom-pan-pinch`, so they get eased buttons and double-click, drag momentum and touch, with thin adapters of our own where the app needs exact behaviour. A plain scroll moves around a zoomed picture and hands over to the page at its edge, while a pinch or ctrl+scroll zooms. The stepped sharper-image requests, the button levels and the settled announcement are kept.
+The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drags stop dead, the page and the preview fight over the wheel, and there is no double-click or touch. Switch the evidence viewer and the question picture dialog to `react-zoom-pan-pinch`, so they get eased buttons and double-click, drag momentum and touch, with thin adapters of our own where the app needs exact behaviour. A plain scroll moves around a zoomed picture, and a new scroll gesture that the picture can't take goes to the page, while a pinch or ctrl+scroll zooms. The stepped sharper-image requests, the button levels and the settled announcement are kept.
 
 - Change: `zoom-previews-with-pan-zoom-library`
-- Status: Planned
+- Status: Done — plan merged in #676; PR-A merged in #731 with its demo recording, review record and browser-matrix results on the PR. Manual checks on a trackpad, Safari's real pinch, a phone or tablet and a pen are listed there.
 - Size: M — a library wrapper and wheel guard wired into two previews, replacing the custom gesture hook, with a proof of fit first.
 - Prerequisites: BI-047 (Done, satisfied).
-- OpenSpec: [zoom-previews-with-pan-zoom-library](../openspec/changes/zoom-previews-with-pan-zoom-library/)
+- OpenSpec: [zoom-previews-with-pan-zoom-library](../openspec/changes/archive/2026-12-11-zoom-previews-with-pan-zoom-library/)
+
+#### BI-058 — Keep agent reasoning in raw output
+
+Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
+
+- Change: `keep-agent-reasoning-in-raw-output`
+- Status: Planned — PR-A (budgets) next.
+- Size: M — mostly deleting the reasoning search while keeping secret redaction as it is, plus one stored-bytes measure shared by the recorder, the contract and storage, in two PRs.
+- Prerequisites: BI-029 (`capture-agent-raw-output`, merged with retention on in #704, satisfied).
+- OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/keep-agent-reasoning-in-raw-output/)
 
 ## Maintenance
 

@@ -27,3 +27,25 @@ test('a run may carry when it was approved, and runs read before that stay valid
     assert.throws(() => validate('ManualRun', { ...run, approved_at }))
   }
 })
+
+test('a run names its plan capability and where each stock line goes', () => {
+  const operation = {
+    operation_key: id,
+    lot_id: id,
+    lot_label: 'Packet A',
+    quantity: '10',
+    certainty: 'unknown',
+    remote_pk: null,
+    recovery_allowed: false,
+  }
+  validate('ManualRun', {
+    ...run,
+    capability: 'inventree-effects/1',
+    operations: [{ ...operation, part_label: 'RES-0144 10k resistor', location_label: 'Drawer 3' }],
+  })
+  validate('ManualRun', { ...run, operations: [operation] })
+  assert.throws(() => validate('ManualRun', { ...run, capability: 'inventree-effects/9' }))
+  assert.throws(() =>
+    validate('ManualRun', { ...run, operations: [{ ...operation, part_label: 7 }] }),
+  )
+})

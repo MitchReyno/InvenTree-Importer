@@ -15,8 +15,6 @@ let watchers = 0
 
 /** Whether each event started a gesture, so every listener that sees it agrees. */
 const starts = new WeakMap<Event, boolean>()
-/** Events a preview has already applied, so a second listener never applies them again. */
-const handled = new WeakSet<Event>()
 
 /** Whether this event starts a new gesture; a new gesture has no owner until one claims it. */
 export function startsGesture(event: WheelEvent): boolean {
@@ -52,28 +50,23 @@ export function ownsGesture(claimant: object): boolean {
   return owner === claimant
 }
 
-export function markHandled(event: Event) {
-  handled.add(event)
-}
-
-export function wasHandled(event: Event): boolean {
-  return handled.has(event)
-}
-
 function trackWheel(event: WheelEvent) {
   startsGesture(event)
 }
 
-/** Follows every wheel event in the window, so a gesture that began elsewhere is known as such. */
+/**
+ * Follows every wheel event in the window, so a gesture that began elsewhere is known as such. It
+ * listens in the capture phase, before any handler can stop an event.
+ */
 export function watchWheelGestures(): () => void {
   if (watchers === 0) {
-    addEventListener('wheel', trackWheel, { passive: true })
+    addEventListener('wheel', trackWheel, { capture: true, passive: true })
   }
   watchers += 1
   return () => {
     watchers -= 1
     if (watchers === 0) {
-      removeEventListener('wheel', trackWheel)
+      removeEventListener('wheel', trackWheel, { capture: true })
     }
   }
 }

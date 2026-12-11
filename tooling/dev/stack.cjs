@@ -37,10 +37,13 @@ function apiTargetEnv(target, state, key, { readOnly } = {}) {
       ...(readOnly ? {} : { INTAKE_DEPLOYMENT_ID: state.runnerConfig.deploymentId }),
     }
   }
+  // A designated local stack's deployment lets the API say where approvals write and approve.
+  const deployment = state.version === 3 && state.writer && !readOnly
   return {
     INTAKE_CREDENTIAL_REF: target.credentialRef,
     INTAKE_DEV_API_KEY: key,
     INTAKE_READ_ORIGIN: target.origin,
+    ...(deployment ? { INTAKE_DEPLOYMENT_ID: state.writer.deploymentId } : {}),
   }
 }
 
@@ -112,12 +115,20 @@ function apiChildEnvironment({
   }
 }
 
-/** Only a writable mock runs the owned apply runner; local and external targets never do. */
+/**
+ * A writable mock runs the owned apply runner, and a writable local stack, once setup has
+ * designated it, runs its designated runner. An external target never does.
+ */
 function startsApplyRunner(state, readOnly) {
   if (typeof readOnly !== 'boolean') {
     throw new Error('read_only_decision_required')
   }
-  return state.version === 1 && !readOnly
+  return (state.version === 1 || (state.version === 3 && Boolean(state.writer))) && !readOnly
+}
+
+/** The runner's private configuration: the mock's from its fixture, the local stack's from setup. */
+function applyRunnerConfigPath(state) {
+  return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
 }
 
 /** Children share the supervisor's resolved state directory and never re-read an env file. */
@@ -204,6 +215,7 @@ module.exports = {
   prepareDevelopment,
   apiTargetEnv,
   startsApplyRunner,
+  applyRunnerConfigPath,
   serviceEnvironment,
   developmentNeedsDocker,
   confirmLocalInventree,

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -28,6 +28,7 @@ import {
   type ProcessingReceiptDto,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
+import { sha256Hex } from '@invimport/test-kit'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -35,8 +36,6 @@ import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.ts'
 import { startProcessing } from '#/processing/commands.ts'
 import { claimProcessingCommand } from '#/processing/runner.ts'
 import type { BlobStore as Store } from '#/media/blob-store.ts'
-
-const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
 
 interface Job {
   id: string
@@ -257,18 +256,18 @@ test('each of the three joins stales a proposal, and publication refuses removed
     kind: 'media_version' as const,
     evidence_id: photo.evidence,
     version_id: photo.version,
-    sha256: sha(content.original),
+    sha256: sha256Hex(content.original),
   }
   const otherSource = {
     kind: 'media_version' as const,
     evidence_id: other.evidence,
     version_id: other.version,
-    sha256: sha(kept.original),
+    sha256: sha256Hex(kept.original),
   }
   const noteSource = {
     kind: 'note' as const,
     note_id: noteId,
-    text_sha256: sha('Reel label reads 0603'),
+    text_sha256: sha256Hex('Reel label reads 0603'),
   }
   const observationSource = {
     kind: 'evidence_observation' as const,
@@ -467,7 +466,7 @@ test('a proposal citing a removed photo only in its catalogue goes stale, and In
     kind: 'media_version' as const,
     evidence_id: version.evidence,
     version_id: version.version,
-    sha256: sha(bytes),
+    sha256: sha256Hex(bytes),
   })
   const photoSource = source(photo, content.original)
   const otherSource = source(other, kept.original)
@@ -614,7 +613,7 @@ test('a native attempt sealed before a removal stages none of the removed item a
         schema_version: 'bench-intake-proposal/2',
         subject_id: capture.packetA.id,
         summary: 'From the reel label',
-        sources: [{ kind: 'note', note_id: noteId, text_sha256: sha(noteText) }],
+        sources: [{ kind: 'note', note_id: noteId, text_sha256: sha256Hex(noteText) }],
       }),
     /agent_uninspected_source/,
   )

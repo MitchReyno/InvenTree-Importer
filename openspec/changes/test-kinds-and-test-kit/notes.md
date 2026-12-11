@@ -9,7 +9,7 @@ PR-A (task 1) is in progress on `test/test-kinds-and-test-kit-foundations`.
 - **Layout example.** The design's example `tests/unit/agents/session/continuation.test.ts` omits the tier; the layout is `tests/unit/local/agents/session/continuation.test.ts`.
 - **`typescript` at the root.** `check.cjs` parses tests with the TypeScript compiler, which the root could not resolve, so `typescript` 6.0.3 is a root development dependency. `vitest` 5.0.5 is one too, because the unused-code check reads `tooling/test-placement/vitest-guard.mjs` as root code and it imports `vitest`.
 - **Machine-readable budgets.** Budgets live in `tooling/test-budgets/budgets.json`, which the report reads; `TESTING.md` explains them and will state the numbers from 1.7.
-- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may.
+- **Empty policy project.** The frontend `policy` project has no files in PR-A, so its runs pass `--passWithNoTests`; only a declared-empty project may. PR-C gives it files and drops the flag.
 - **Component and feature share a CI run.** Run apart they took 113 s and 71 s, losing the overlap that kept the job near its old length. The fast projects still run alone, so their elapsed time is gated.
 - **Three undocumented smoke scripts.** `fixture-smoke.sh`, `journal-recovery.sh` and `tool-worker-smoke.sh` were in no README section; the new "Manual smoke scripts" section describes them from their headers.
 
@@ -60,6 +60,26 @@ Known issues left in merged PR-A code, all Low:
 - #637: two kinds of frontend stub are not restored between tests.
 - #638: the speed report decodes a character reference written in a test name.
 - #639: a Vitest case that skips itself is left out of its file's time.
+
+Known issues PR-D leaves open. Filed by PR-D:
+
+- #721 (Low) and #722 (Medium): defects on `main` that `deep` finds.
+- #723 (Medium): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
+- #726 (Low): unowned turns and teardowns outside #425's file list.
+- #727 (Low): a filtered groups-continuation run records how many cases started, not which.
+- #729 (Low): `check`'s replay after an `fc.pre` skip-budget failure is unusable.
+- #732 (Low): the `killedGroup` tests report a failed spawn twice.
+- #735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
+
+Where the code site is single and traced, it carries a `TODO(#n)`: #723, #727, #729, #732 and #735. #513 is marked at the shared differential assertion. #721 and #722 are not yet traced to one site (#721 could be the lead or the test's world model), so the change that traces them adds the TODO. #726 spans 39 files.
+
+Earlier issues where PR-D added a new case or symptom:
+
+- #664 (Medium): `deep` found its second case, seed 437.
+- #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
+- #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
+
+PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
 
 ## Review rounds
 
@@ -154,7 +174,7 @@ Seven blocking findings and one minor. All were accepted and fixed in the next c
    - Fixed: Vitest files use their per-file elapsed time. `node:test` budgets are defined as summed case time, plus an elapsed-time gate on each package's whole `test:unit` run.
 4. **A dispatch-only `deep.yml` can't run before it is merged.**
    - Fixed: a path-filtered `pull_request` trigger proves it on PR-D; the first manual dispatch is a post-merge check.
-5. **The validating fake would block `App.test.tsx`'s deliberate malformed-reply test.**
+5. **The validating fake would block `App.feature.test.tsx`'s deliberate malformed-reply test.**
    - Fixed: a scoped `raw(...)` reply for adverse wire cases, which asserts that the malformed body reached the client boundary.
 6. **Screenshot retirement could move coverage out of the required frontend job.**
    - Fixed by descoping. The screenshot and masthead scripts stay unchanged, recorded as a deferred limit in the design's risks, until `e2e` is required.
@@ -668,7 +688,7 @@ Impact check: the key normalisation changes only how the runner records a proper
 
 Three blocking findings: two fixed, and one documented as a limit and recorded as Low.
 
-1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
+1. **The frontend ESLint probe borrowed a product test's path.** Typed linting needs a file on disk in the frontend project, so the probe linted as `src/lifecycle/write-gate.dom.test.ts`. Task 3's planned rename would have left it linting a missing file, and a change to that file does not select the Intake job that runs the probe. Fixed: each frontend probe writes its own temporary file under `frontend/src` and removes it. A type-only control was added, and it asserts the file parsed.
 2. **`pnpm lint:tests` did not run the frontend placement rule.** Only `lint:frontend` ran it. Fixed: `lint:tests` also runs the frontend ESLint config over `src/**/*.test.ts`, which takes about 6 seconds. CI's `Lint / TypeScript` job runs `lint:tests`; it is selected by frontend and intake changes and installs the whole workspace. A regression checks the command; it failed against `1c845d0d`'s `package.json`. `TESTING.md` now says that the rule covers frontend unit files.
 3. **Documented limit, Low: a Vitest case that skips itself while running is left out of its file's span.** Vitest 5.0.5 keeps the case's duration but reports no start time. The speed report is evidence for budgets, not a gate on any test, so this is documented in `TESTING.md` and will be filed as a Low known issue after merge.
 
@@ -996,3 +1016,486 @@ The commits after `e42655b2` change only that file's line wrapping and this entr
 1. **The contracts guide and the design said "only `test:unit`" leaves out the four client tests** (blocking: a false statement). `test:deep` and `test:policy` leave them out too. Both now say that `test` runs them in CI and `test:unit` leaves them out. Coverage is unchanged.
 
 No other finding. The reviewer checked that the three new #643 allow entries match the report's paths, and that an unlisted unit file over budget still fails. It also confirmed that the grid change only rewraps lines. No new placement disagreement beyond #656.
+
+### PR-B round 13 (2026-12-11, GPT-6.2 Sol, reviewed `94787d02..213575f0`)
+
+No blocking finding, so the loop ended. [#652](https://github.com/MitchReyno/InvenTree-Importer/pull/652) merged as `c4ba787f` on the reviewed head `213575f0`, with CI green on that SHA.
+
+## PR-C implementation
+
+- **Every one of the ten listed `*.test.ts` files needed a document.** With the temporary lists removed, all ten failed under `node` (78 cases), and `unit-dom` and `feature` collected nothing. The plan counted nine: `masthead-motion.test.ts` joined the list later.
+- **`write-gate` touches the DOM only indirectly.** Its case table reads the `location` global, so it is `*.dom.test.ts` although nothing in it renders or uses `document`.
+- **`location-fact` renders `ReviewTable`** through `createElement`, so it is `location-fact.test.tsx`, in `component`. Its content is unchanged.
+- **`ProcessingProof` has no source-only part.** Both of its cases drive `window.history`, so the whole file is `*.dom.test.ts` and nothing is split out as policy. This departs from the task text.
+- **Two cases read text alone and are split out as policy:** `theme`'s "runs before the app module" and `masthead-motion`'s "is set before first paint by the page script, under the same key". Each keeps its `describe` name, so its full name is unchanged. `masthead-style`'s pre-paint cases run the script against a document, so they stay in its DOM file.
+- **No `unit` file writes files.** A search of `frontend/src` tests for `mkdtemp` and `writeFile` found none.
+- **Budgets.** `file:frontend:unit` and `file:frontend:component` are enforced. Three files were over budget on #652's CI and are allowed under [#671](https://github.com/MitchReyno/InvenTree-Importer/issues/671): `AgentsSection.test.tsx` (27.5 s), `OperatorReview.test.tsx` (21.1 s) and `scene.dom.test.ts` (3.9 s).
+- **Elapsed gate for `node:test` packages (3.5).** `tooling/test-budgets/time-runs.cjs` times each package's `test:unit` run whole in the Intake job, and the speed report reads the times as elapsed gates. The gates report only until this PR's CI measures them.
+- **`main` failed CI on `c4ba787f`.** `App.media.test.tsx`'s "media requests require an explicit enabled bootstrap flag: true" timed out at 5 s in `Test / Frontend`. This is the load timeout #419 tracks, not a PR-B regression: PR-B changed no frontend file. A rerun of the job was cancelled when `main` moved on to `5962c3a7`, whose own run replaces it.
+- **Guard controls through the `policy` project.** The Vitest probes in `tooling/tests/test-placement.test.mjs` ran only through `unit` and `unit-dom`, because `policy` could not collect a file before. A control pair now runs through `policy`: a swallowed file write fails the file, and a read of `index.html` passes. With the guard removed from the `policy` project, the pair fails.
+- **The base comparison (3.3).** At `c4ba787f` and at the head, every project was run through `vitest-projects.cjs`. Both sides have 3,046 cases with identical full names through the path map, and every base file is collected once at the head, with the two split files added. Statuses differ only by local load timeouts: ten at the base, in files this PR does not touch, and one at the head in `App.feature.test.tsx`, which passed 75/75 alone. `main` moved to `5962c3a7` with no frontend or tooling change, so the baseline stands.
+
+### PR-C adversarial pass (before round 1, on `0f99c142`)
+
+A read-only pass tried each part against the projects' include and exclude patterns, the policy project's environment and guard, the report's package keys and allow paths, the new CI step's cwd, failure handling and missing-file handling, `ci_paths.py` routing, and stale references. No blocking finding. Fixed:
+
+1. `frontend/package.json`'s `test:policy` still passed `--passWithNoTests`, so an emptied policy project would have passed silently. The flag is dropped.
+2. The notes' PR-A entry on the empty policy project now says PR-C gives it files.
+3. The design's deferred limit on the `node:test` elapsed gate is now marked delivered by task 3.5.
+
+The "declared empty" mechanism in `vitest-projects.cjs` and the design stays: it is dormant, with `DECLARED_EMPTY` now empty, and its tests inject a set.
+
+### PR-C CI on `0f99c142` and the elapsed gates
+
+- Every test passed, but the frontend speed report failed: `RecordsStage.test.tsx` took 16.9 s against the 15.9 s component budget (15.4 s on #652's run). It sits at the line, and task 7 splits it, so it is allowed under #671 with the other three.
+- Elapsed gates are set from this run: twice each measured time, rounded up. The `frontend` unit and unit-dom gates also took #652's run into account, and use the larger time. The `policy` run's 1.4 s is mostly Vitest start-up, so enforced gates get a 10 s floor. The three `test:unit` gates and the frontend `unit`, `unit-dom` and `policy` gates are enforced; `scripts` and the component-and-feature run report only. Replaying this run's reports against the new budgets passes both jobs.
+
+### PR-C round 1 (2026-12-11, GPT-6.2 Sol, reviewed `3bceca44`)
+
+1. **Task 3 still said nine files and a `ProcessingProof` split** (blocking: a false statement in the active plan). It now says ten files, and that `ProcessingProof` moves whole.
+2. **Two design references to `App.feature.test.tsx` kept stale line numbers** (blocking: they pointed at other tests). The numbers were already stale at the base. Both now name their test instead.
+3. **The new policy guard probe writes to a fixed `/tmp` path** (non-blocking, Low). It copies the sibling unit probes' target; under the guard-removal mutation the file would be left behind. Filed as #684 for all the probes.
+
+Impact check: the fixes change only plan text. A search of `design.md`, `tasks.md` and `proposal.md` for `test.tsx:` and `test.ts:` line references to renamed files found no other.
+
+### PR-C CI on `3bceca44`: file budgets flake on a slow runner
+
+- Every test passed, but the speed report failed again. This runner was about 1.5× slower across the board: the median file took 1.53× its time on #652's run, and the component-and-feature run took 362 s against 276 s. `ProcessingWorkspace.test.tsx` took 19.2 s (12.3 s on #652) and `ProcessingProof.dom.test.ts` 3.4 s (1.9 s).
+- This is the second run in a row where a fixed budget failed a file that was slow only because the runner was. That is the same class twice, so the fix targets the rule rather than adding files to the allow list. File budgets now scale per package by the run's speed: the median of its files over 50 ms against the reference median from #652's run, never below 1, and only with at least 20 such files. Elapsed gates stay fixed, so a slowdown across every file still fails a gate.
+- Replaying the three CI runs (#652, `0f99c142`, `3bceca44`) through the new report passes every job; the slow run's frontend factor is 1.35. The scaling's tests cover a uniform slowdown, a file slow beyond it, a fast run, too few files and unscaled gates. Forcing the factor to 1 fails them.
+- `ProcessingProof.dom.test.ts` stays near its budget even scaled (3.38 s against 3.51 s), so it joins #671.
+- Impact check: the factor feeds only the per-file check in `evaluate`. Per-test feature budgets and elapsed gates read their budgets directly, and are unchanged. `markdown` shows the factors. The tooling tests that build budgets without `runSpeed` get no scaling, as before.
+
+
+### PR-C adversarial pass before round 2 (on `3932ee55`)
+
+- **A change that slows many files raises the median, and so loosens every file budget.** The unscaled elapsed gates still fail the unit, unit-dom, policy and `test:unit` runs. The component-and-feature gate reports only, so a slowdown across every component file would not fail CI. Before this PR, component files were not enforced at all, so this is a limit, not a regression.
+- **The frontend factor is computed over every kind**, mostly component files, and also scales its unit files. A slow runner slows both.
+- **media-decoder has 7 timed files**, under the 20 needed, so it is not scaled. Its slow unit files are allowed under #643.
+- **No reference median for media-decoder**, and none is needed while it has too few files.
+- **Round 1's fixes change only plan text.** No `design.md`, `tasks.md` or `proposal.md` still points at a renamed file by a line number.
+
+### PR-C round 2 (2026-12-11, GPT-6.2 Sol, reviewed `4eaaf7ad`)
+
+1. **The scaling loosened the existing `node:test` unit budget** (blocking: lowered CI coverage). In the Intake job, integration and functional timings set the package factor, so a slower integration sample let a 3.1 s unit file pass. Fixed: only the frontend has a reference median, so the `node:test` packages keep the fixed budgets they had before this PR. A regression test over the checked-in budgets shows a slow integration run leaves a 3.1 s unit file failing.
+2. **The guides promised failures CI does not make** (blocking: a false statement). They called 2.6 s and 15.9 s hard limits, and said a slowdown across every file fails an elapsed gate. They now say the frontend's budgets scale, and that only enforced gates fail. The component blind spot is recorded in the design and #689.
+3. **The design still said nine DOM files** (blocking: one more case of round 1's stale plan text). It now says ten, names `masthead-motion`, and says which two files have a policy case split out.
+4. **The 50 ms cutoff can move files into the cohort on a slow run, keeping the factor near 1** (non-blocking: a speed issue, which Mitch ruled non-blocking on 2026-12-11). Filed as #689 with the other two limits of the scaling.
+
+Impact check: the scaling's only reader is `evaluate`'s per-file check. Removing the `node:test` references makes those packages behave exactly as at the base. A search of the active docs for "2.6 s", "15.9 s" and "elapsed gate" found only the three updated statements.
+
+### PR-C adversarial pass before round 3 (on `c4a420af`)
+
+- CI on `4eaaf7ad` passed every job, the first CI run with the frontend scaling.
+- Round 2's fix only removes the `node:test` packages' reference medians. With no reference, `runSpeedFactors` leaves those packages unscaled, so their budgets behave exactly as at the base. The new regression test checks this over the checked-in budgets.
+- The frontend's factor still comes from every frontend file of 50 ms or more, so it carries #689's limits. Those are logged, and speed findings are non-blocking.
+- Doc statements on the budgets and gates were checked against `report.cjs` and `budgets.json`: the scaling is frontend only, the floor is 1, the cohort needs 20 files, and only the enforced gates fail.
+
+### PR-C round 3 (2026-12-11, GPT-6.2 Sol, reviewed `1d86e729`)
+
+1. **`TESTING.md` said each placed file runs under its tier's script and no other** (blocking: a false statement). The new timing step runs each `node:test` package's `test:unit` a second time. The guide now says the check is about which script owns a file, not how often CI runs it.
+2. **`push-agent-activity-live/notes.md` paired the renamed file with old line numbers** (blocking: one more case of round 1's stale anchors). The #456 reference now names its two tests. The other is history, so it names `App.test.tsx` as the file was then.
+3. **The design's project table gave no setup for the guarded projects, and said no project was empty in PR-A** (blocking: plan drift). The table now lists the placement guard, the `scripts` row no longer says "today", and the text says `policy` was declared empty until task 3.
+
+Impact check: all three fixes are text. A search of active docs and other changes' notes for a renamed file followed by `:<line>` finds none left (`grep -E "(feature|dom|policy)\.test\.tsx?:[0-9]"`).
+
+### PR-C adversarial pass before round 4
+
+Round 3's fixes are text only, in `TESTING.md`, the design and another change's notes. Each statement was checked against the code: `vite.config.ts` loads the guard in `unit`, `unit-dom` and `policy` and not in `scripts`; the workflow's timing step runs `test:unit` after `test`. A search for a renamed file with a line number found none left. No code changed since round 3.
+
+### PR-C round 4 (2026-12-11, GPT-6.2 Sol, reviewed `afdc326a`)
+
+1. **The design said policy tests run once** (blocking: a false statement). The timing step reruns them in the Intake job, and the design now says so.
+2. **`frontend/TESTING.md`'s project table left out the exclusions** (blocking: a reader picks the wrong project for a feature file). It now has an "Except" column, and the one-file command says to name the file's own project.
+3. **The design named the built-in restoration options, not the custom runner PR-A built** (blocking: following it would clear stubs an `aroundEach` hook sets). The design and task 1's text now name the runner.
+
+**The loop was not converging.** Rounds 2 to 4 each found new doc drift, so instead of another round of one-at-a-time fixes, a read-only sweep checked every statement in the sections PR-C touches against the code: the placement, speed and command sections of `TESTING.md`, all of `frontend/TESTING.md`, the design's frontend, budgets and CI sections, and task 3. It found five more mismatches, all fixed here:
+- contracts' `test:unit` also runs its contract files;
+- the collection check runs `vitest list` once;
+- `policy` and `scripts` also run alone;
+- `lint.yml`'s line range;
+- the formatting test's repair is history now.
+
+Tasks 3.1 to 3.5 are ticked. From round 5, drift in text PR-C did not write or edit is non-blocking.
+
+### PR-C round 5 (2026-12-11, GPT-6.2 Sol, reviewed `6addcb1f`)
+
+Four blocking doc findings and one non-blocking, all fixed here:
+1. The design's CI section treated static-only selection as workflow-wide. It is per package group, and the section now says when the intake server's policy tests run once, twice or not at all.
+2. `TESTING.md`'s timing note now leaves out the deep contract file, which only `test:deep` runs.
+3. The design's adverse-wire example said the test delays `Response.clone()`. It defers the first clone's `.json()` read, and the design now says so, because task 7 must keep that race.
+4. The design and task 3 grouped `masthead-motion` with the `renderHook` tests. It builds a root with `document` instead.
+5. (Non-blocking) Task 1's count of DOM files and the design's "runs nowhere in CI today" for `test:formatting` were stale history, and are corrected.
+
+The loop is not converging on doc wording: rounds 2 to 5 each found new, accurate, small doc drift, and no code or CI fault since round 2. Round 6 is the last. Any doc finding it makes is fixed without another round when the fix is a wording change checked against the code. Only a code, test or CI finding, or a doc error that would make a reader do something wrong in a planned task or ordinary use, gets another round.
+
+### PR-C round 6 (2026-12-11, GPT-6.2 Sol, reviewed `a7a7268a`)
+
+No blocking finding, so the loop ended. One Low finding: the proposal's benchmark, recorded at `1f428c9f`, named the renamed `App.feature.test.tsx`. It now names `App.test.tsx`, and says what the file is called now. Fixed in PR-D's first commit, so PR-C merged at its reviewed head. [#675](https://github.com/MitchReyno/InvenTree-Importer/pull/675) merged as `74ca5c06` on `a7a7268a`, with CI green on that SHA.
+
+
+## PR-D implementation
+
+### What the harnesses were written to catch (4.1)
+
+- **`raw-output-property.test.ts` targets a class, not one defect.** It came in with #362 (`13440e72`); its parent `a2ee1b24` has no recorder, so no commit has the defect with the test present. Its change's notes name the mutation it was proven with: turn the early-output cut off and the second test fails. The proof defect is therefore `if (this.early) {` → `if (false) {` in `intake-server/src/agents/raw-output.ts` (the `cutStart` cut in `stderrText`); only "the redaction steps hold the rule without the final check withholding a line" catches it. Two later defects were also candidates: the run-on loop in `raw-output-redaction.ts` (#534/#601, fixed in `1d1c62b9`, which failed that generator at seed 5) and a dropped `REASONING_FIELDS` entry in `raw-output-frames.ts` (#532/#670).
+- **Seeds that caught defects.** Synthetic lead: 4732 (`21846142a`), and 36, 95 and 1195 (`e36847a4f`), all pinned as regressions in the file. Child differential: 110, 18 and 28, then 5, 8, 12, 14 and 15 across its fixes. Continuation: `CONTINUATION_SEED=4900`. Turn keeper: 39. The fourth-effects sequence's catches were mutation seeds.
+- **No baseline seed table was ever recorded.** Only "Changes to the plan" lists the twelve harnesses. The baseline for 4.5.3 is therefore `main`'s knobs at `74ca5c06`, which the pinned `ci` table copies.
+- **`design.md` said "both 400-seed loops"; the file has five.** Four loops run `SEEDS` (400) and one runs `20 * SEEDS` (8,000). The profile scales all five through `SEEDS`, and the design now says so.
+- **Harnesses added since the plan's base stay on fixed counts.** The fourth-effects sequence, the stock-details and catalogue-draft captures, raw-output serialization, match work, the turn keeper's sequence and the frontend's `usePanZoom`, `workSegments`, `openBatch`, stock-details and catalogue-drafts sequences are not among the twelve. Moving them onto profiles is a deferred limit: it is mechanical, but each needs its own baseline tuples, which this PR's scope does not include. The PR body lists it.
+
+### Decisions and departures
+
+- **fast-check fits (4.4).** The port draws every choice from a fast-check tape of 32-bit values (zeros once it runs out), so the existing turn builder runs unchanged and shrinking moves every choice towards the first option. Both turn rules run as `intake/raw-output-property-fc` at 400 runs beside the legacy loops. With the proof defect reintroduced, the `ci` profile failed on run 1 and on run 7 in two runs. The printed `SEQUENCE_REPLAY` reran exactly one case and failed it in 0.24 s. The source was restored from a copy and its diff is empty. fast-check 4.11.0, MIT; its one dependency, `pure-rand` 8.4.2, is MIT.
+- **Shrinking has a 20 s limit.** Shrinking a 2,000-value tape took 260 s on the first try. `check` now finds a failure with `endOnFailure`, then shrinks from that case's path with `interruptAfterTimeLimit`. An interrupted shrink still reports a failure with the smallest case so far, and its path replays; a kit test covers that.
+- **Executed lines go to `process.stdout`.** Vitest 5 drops console output from passing tests, so `console.log` lines never reached the frontend's CI log. `check` returns its line, and the kit's tests assert on that instead of mocking stdout, which swallowed node:test's own reports (23 tests became 20).
+- **The executed line's profile follows the `env` passed in,** not `process.env`; under `CI` a kit test saw `ci` where it passed `quick`.
+- **Reach checks outside `quick`.** `ChatGPTSignIn`'s and `useRetainedCommand`'s `saw…` flags, `PersonalClaudeCredential`'s `lockChecks` and `MediaUpload`'s `settledPhases` run only when `fullCorpus()` holds. `MediaUpload` at 16 steps settled only `rev`. The child differential already gates its required-reach check on 600 seeds.
+- **Step-scaled harnesses.** `write-gate` and `MediaUpload` run one seed, so the profile scales their steps (120 and 160 in `ci`).
+- **`SEQUENCE_SEED`** replays one seed in each synthetic-lead variant; before, it also set the seed count to the seed's value.
+- **#484 chunks.** The synthetic lead's sequence is one top-level test per variant (`mode6`, `mode6-label-only`, `mode7-label-only`) and 25 seeds, in the old order. Each chunk took 0.5–1.2 s locally under `ci`.
+- **The decoder image needs no change.** Built without `test-kit/package.json`, it still installs: its filtered `--prod` install never reaches the kit. The app image's workspace stage copies the manifest and the `ui` stage copies `test-kit/src`, because the UI build runs `tsc -b` over tests that import the kit. Both images built.
+- **`deep.yml`** runs the kit, the contracts deep test and intake-server's local tiers in one job, the three seeded PostgreSQL harnesses in a second, and the frontend in a third. The budgets and the executed-line summary are in "Budgets for `deep`" below.
+- **Every raw-output-property loop logs its tuples.** The three loops added after the plan's base (Bearer, raw-text cut and quoted reasoning) log as variants `bearer`, `raw-text-cut` and `quoted-reasoning`, one step per seed.
+
+### Migrating the duplicates and #425 (4.7)
+
+- **Migrated.**
+  - SHA-256 helpers in 21 intake and media-decoder files and `parity.ts`'s `sha` became `sha256Hex`.
+  - Every `freePort` copy and `tests/support/free-port.ts` became the kit's `io` export.
+  - Ten `until` copies with the kit's shape became the kit's, each with a `what` label.
+  - Six `deferred` copies became the kit's.
+  - Four hand-written pools became `fakePool`. An instrumented run showed the channel and lock pools send no unknown SQL.
+- **#425.** The process and PG files that start a worker or relay after their fixture now register both through `ownedResources(t)`, so the fixture is released after its users. The files left on `t.after` or `finally` have no user after the fixture.
+- **Behaviour that changed.** Error codes changed: `free_port_unavailable`, `until_deadline` and `fake_pool_unknown_sql` replace codes no test asserted. Polls now run at 30 ms (`dbos` was 100 ms, `executor` 25 ms), and a deadline error carries the last value read.
+- **Left as they are.** Waiters with another shape: `until(condition, what)`, `until(read, done, label)`, `waitFor` and the purpose-built ones. Pools that control connect timing or failure.
+- **Titles.** The multiset of test titles over the 59 changed files is unchanged, and so is each file's count of `test`, `it` and `describe` calls.
+
+### The comparison with the baseline (4.5.3) and #484 (4.6)
+
+- **Baseline.** The tuples `main`'s knobs give at `74ca5c06`, read from the base source: 20 harness variants. Run with `TEST_PROFILE=ci`, all 20 match in harness, variant, count, tuples and variant order: the intake local files, the three PG files (69/69 passed) and the five frontend files (174/174 passed).
+- **Negative control.** With the two `/6` variants swapped, the tests still pass but the comparison fails on variant order. The file was restored from a copy and compared byte for byte.
+- **Five loaded runs.** The synthetic lead ran five times under `ci` with the intake fast tier alongside, at load averages of 10 to 19. All five passed 152/152 with matching tuples, taking 84, 27, 28, 30 and 31 s for the whole file.
+  - The fast tier running alongside failed once: `child-differential`'s `cancelledAtExit` probe saw a real ordering under load. That is the class #513 tracks, and the case was added there.
+
+### The first `deep` run found three defects on `main`
+
+Each reproduces at `74ca5c06` with the seed added. The run profile is not their cause.
+
+- **Synthetic lead, `mode6-label-only` seed 197:** a settled identity cites a crystal whose reading was edited midway through its write. Filed as #721 (Low).
+- **Raw output, quoted reasoning seed 437:** a cut fragment closed by `}` into `{"text": …}` keeps the reasoning. This is #664's second case; the reproduction was added there.
+- **ChatGPT sign-in, derived seed 2349019073:** a late answer after an update boundary releases the unconfirmed lock. Filed as #722 (Low).
+
+**Departure from 4.8.** The task asks for `deep.yml` to run green on PR-D, but it now fails until these three are fixed. Fixing them is outside this change. Skipping their seeds would hide what `deep` exists to find. `deep.yml` is not a required check, so 4.8 is accepted once PR-D's `deep` run fails only on these three and every job reaches its executed-tuples summary.
+
+### Budgets for `deep`
+
+- **The intake local harnesses** ran under `deep` in 163 s, every test inside the fast tier's 60 s limit.
+- **The PG harnesses** took 142 s (one-lot) and 124 s (groups) under `ci` on a loaded machine, so ten times that would overrun one 30-minute job. `deep.yml` runs one matrix job per file with a 60-minute budget.
+- **The frontend sequence tests** outrun Vitest's 5 s default at ten times the steps: `PersonalClaudeCredential`'s timed out, and its render broke the three tests after it. The `deep` frontend job passes `--testTimeout=120000`; `quick` and `ci` keep the default.
+
+### PR-D review scope and bar
+
+- **Scope:**
+  - the kit's modules and their exports;
+  - the run profiles and the pinned `ci` table, with every harness moved onto them;
+  - the executed lines, `check`'s search, shrink and replay, and the summary script;
+  - the #425 release order and the #484 chunks;
+  - the duplicate migration, which must not lose, rename or weaken a test;
+  - `deep.yml`, the `ci_paths.py` rules, the image stages, and the docs.
+- **Non-goals:** the builders, the frontend fake server and the end-to-end layer (PR-E and later). Fixing the defects `deep` found (#664, #721, #722). Moving the harnesses added after the plan's base onto profiles.
+- **Bar:** tooling. A finding blocks only if a repository file, script, workflow or planned task hits it. Speed and load findings are recorded as known issues and never block.
+
+### PR-D adversarial pass before round 1 (on `2a3067aa`)
+
+- **What the change does:**
+  - adds the kit and the profiles, moving twelve harnesses and the later raw-output loops onto them;
+  - adds the fast-check port and `check`;
+  - splits the #484 chunks and fixes the #425 release order;
+  - migrates the duplicates onto the kit;
+  - adds `deep.yml`, the `ci_paths` rule and the Dockerfile stages, and updates the docs.
+- **`deep.yml` against the jobs it copies.**
+  - The local and frontend jobs need nothing past the install, as in `test.yml`.
+  - The PG shards build the decoder and probe images, but the three PG harnesses use only `processingFixture`, which touches neither, so the `deep` PG job builds none. PR-D's own `deep` run checks this.
+  - `shell: bash` runs with `pipefail`, so a failing step that is piped through `tee` still fails.
+  - The summary script reads an empty log and prints "No executed lines found."
+  - A missing log makes the summary step fail, but only when an earlier step has already failed the job.
+- **Budgets.** The `deep` measurements (above) led to the per-file PG matrix and the frontend's 120 s test timeout.
+- **Images after the migration.**
+  - The decoder image copies only `src` and installs production dependencies, so media-decoder's new test-kit devDependency never reaches it.
+  - The app image's server stages copy only `src`.
+  - The frontend has not changed since the app image was built.
+- **The kit under `deep`.** Its tests pass 24/24 with `TEST_PROFILE=deep`; they pass their own profile in, not the environment's.
+- **Docs against the code.**
+  - The package guides said `quick` runs "a tenth" of CI's counts. It runs at least 5, so the 10-seed sign-in runs half. Fixed.
+  - The README listed the executed-line parser as a main export. Only the summary script uses it. Fixed.
+  - `owned.ts` is byte-identical to the base helper.
+  - `seedsFrom` checks the pinned list's length, as the README says.
+- **Migration behaviour.** Under `ownedResources`, a failed release keeps what was acquired before it, such as a bridge that fails to close keeping its fixture's database. This is the helper's documented default. The global setup drops databases left behind after 72 hours.
+- **Found and folded in:** the two doc fixes above, the PG matrix and the frontend timeout.
+
+### PR-D round 1 (2026-12-11, GPT-6.2 Sol, reviewed `4e7ce27a`)
+
+Five blocking findings and one non-blocking. All six are fixed in this change.
+
+1. **A replay ran unrelated cases.** fast-check's `path` with `endOnFailure` still tries the path's shrinks, and both fast-check properties in `raw-output-property` took the same replay. `check` now takes arbitraries and a predicate, and runs the predicate on the path's case alone. The replay names its harness and variant, and other checks ignore it. Regressions: a passing original path and a passing first-step path each run once, and a replay for another harness or variant leaves the search alone. Removing either guard fails its regression. The 4.4 proof was rerun: the reintroduced defect is found after 7 runs, and its replay reruns that one case in 1.5 s.
+2. **`concurrent-relay-turns` disposed the fixture under a held turn.** Another case of #425's ordering rule. Each turn now has an `AbortController`. A release registered last aborts and joins outstanding turns within 30 s, and the relay's release waits for the exit it observed from spawn. Control: an assertion injected while the first turn is held fails in 2.7 s with no cleanup error, and the other four tests pass.
+3. **Failing harnesses printed no executed line.** Every recorder now reports in a `finally`. The storage harness records its seed before running it, and the one-lot continuation reports its planned cases up front, as `write-gate` and `MediaUpload` do. The groups harness needs no change: its cases are subtests, and a failing subtest doesn't throw in the parent. At deep, the quoted-reasoning failure (#664) now prints `1-437@1`.
+4. **The summary was lossy and held the kit's probes.** Tuple lists in the table are cut at a tuple boundary and keep their last tuple. Each row gives the SHA-256 of the whole list, and each job keeps the lines whole as an `executed-…` artifact. Full lists can't go in the summary: `raw-text-cut` alone is 80,000 seeds at `deep`, past GitHub's 1 MiB step-summary limit. The kit's own tests no longer write to `deep.log`.
+5. **Plan drift.** `design.md` no longer lists contracts as a dependent. Its `sequence` row describes `check` and the re-exported `fc`, and names task 6 as the owner of `fc.commands` and `fc.scheduler` wrappers. It gives the 30- and 60-minute budgets. Task 4.8 now states the accepted condition, and task 6 carries the deferred wrappers.
+6. **Non-blocking: the summary script was a `.ts` entry point.** It is now `test-kit/scripts/executed-summary.cjs`, which imports `src/executed.ts` through native type stripping, as `tooling/codex-login.cjs` does. knip's entry follows it.
+
+**Found while fixing.** The `try` wrap in the three frontend files took in the `let saw…` counters declared after the recorder, so the reach checks after `finally` threw `ReferenceError`. The counters now sit above the `try`. The frontend typecheck and all three files pass.
+
+### PR-D impact check before round 2
+
+- **Readers of `check`.** A search for `check(` from `@invimport/test-kit/sequence` finds the kit's tests and the two properties in `raw-output-property`. Both moved to the arbitraries-and-predicate form. The README example and `TESTING.md`'s replay line follow the new shape.
+- **Siblings of the report rule.** A search for `executedTuples(` and `.report()` in `intake-server/tests` and `frontend/src` finds 15 harness sites:
+  - Twelve now report in `finally`: five `raw-output-property` loops, `child-lifecycle`, `turn-error`, `raw-output-storage`, `child-differential`'s `search`, the synthetic lead's last chunk, `PersonalClaudeCredential`, `ChatGPTSignIn` and `useRetainedCommand`.
+  - Three report before running: `write-gate`, `MediaUpload` and the one-lot continuation.
+  - The groups continuation reports after subtests that cannot throw into it.
+  - `shared-vm-deliveries` matched `.report()` but is a different API.
+- **Readers of the summary script.** A search for `executed-summary` and `test-kit/scripts` finds `deep.yml` (three jobs), the README and knip. All three are updated, and `ci_paths.py` already routes `test-kit/`.
+- **Order.** The new turn release runs before the relay, bridge, fixture and directory releases. An abort lands while the relay is still alive, so the turn can settle through it.
+- **Tuples.** Under `ci`, the changed local files' 15 executed lines and both fast-check lines match the baseline. The changed PG files pass 53/53, with the storage tuple still `20261209@24`.
+
+### PR-D adversarial pass before round 2
+
+- **Replay.**
+  - The old `{seed,path}` form now fails as invalid rather than running a search.
+  - A replay whose variant is mistyped is ignored, and that check runs its full search. The replay line is copied whole from the failure, so this was accepted.
+  - A predicate that throws only on later calls is never called again after the first.
+  - A replay that fails reports the same case with 0 shrinks.
+- **Reporting.**
+  - `report()` only writes, so it cannot mask the original error.
+  - If a non-last synthetic-lead chunk fails, the last chunk still reports every seed attempted.
+  - A `--test-name-pattern` that skips the last chunk reports nothing; that was already the case.
+  - Reach checks after `finally` still run only when the loop passed.
+- **Summary.**
+  - A list with no comma before the cut is shown whole.
+  - A missing log fails the summary step and the artifact upload warns; before, the script failed the same way.
+  - Artifact names are unique per matrix job (`strategy.job-index`).
+- **Teardown.**
+  - A relay that exited early has already settled its exit promise.
+  - A failed spawn settles it through `error`.
+  - Killing an exited group throws `ESRCH`, which is caught.
+  - Aborting a finished turn does nothing.
+- **Nothing new found** beyond the frontend `let` scoping above.
+
+### PR-D round 2 (2026-12-11, GPT-6.2 Sol, reviewed `bbe11cb4`)
+
+Four blocking findings and one non-blocking. Three repeat round 1's classes, so the loop was not converging on case-by-case fixes. Each class now has one rule, enforced in one place and tested directly.
+
+- **Turns outliving their fixture (#425's class).** Rule: a task that uses a fixture's pools is owned from its start, and its release aborts and joins it before anything acquired earlier is released.
+  - `ownedTask(own, start)` in `@invimport/test-kit/owned` enforces it. Its tests cover three cases: a task still running when its test ends settles before its fixture goes; a task that ignores the abort keeps the fixture and fails the release with `task_not_joined`; and a finished task releases at once. Removing the abort fails the first and third.
+  - Every turn in #425's files now starts through `ownedTask`: `guest-turn.ts`, `provider-status`, `shared-vm-terminal` (twice), `shared-vm-policy` (three times), `step-instructions`, `image-tools`, `shared-vm-tools` and `concurrent-relay-turns`, whose round-1 turn set it replaces.
+  - `guest-turn`'s raw-output writer, another pool user, is now owned too.
+  - About 200 turns in 39 other files are awaited at once, so they race only on a timeout. They are filed as #726 (Testing, Low), and `intake-server/TESTING.md` states the rule and names #726.
+- **Replay running other than one case.** Rule: a replay runs the predicate on exactly one case, or fails. A path that resolves to no case now throws `sequence_replay_unresolved` instead of passing with `count: 1`. The regression appends a segment past the last shrink, and removing the check fails it.
+- **Executed lines claiming unrun tuples.** Rule: a line names exactly the tuples whose run started, and is printed in `finally`.
+  - The three harnesses that reported their plan up front now count what they reached: the one-lot continuation counts cases, and `write-gate` and `MediaUpload` count steps. On a passing run the count equals the plan, so the baseline is unchanged; both frontend lines match it.
+  - The README and `TESTING.md` state the rule.
+- **Docs.**
+  - `TESTING.md` and `deep.yml` say the profile scales the harnesses registered in `CI_COUNTS`.
+  - `test-kit/TESTING.md` says the typecheck covers sources and tests; the `.cjs` script is linted.
+- **Non-blocking: the fake pool's `totalCount` was frozen at 0.** It is now a live getter defined on the pool, and the test checks it after `connect()`.
+
+### PR-D impact check before round 3
+
+- **Readers of `owned`.** `ownedTask` is new; `ownedResources` and `stoppable` are unchanged. Its callers are the ten sites above.
+  - Where a turn's start used to carry a deadline, the call passes `AbortSignal.any([signal, <old signal>])`, so the deadline and the test's own `stop` signal still apply.
+  - Each turn's release is registered at its start, so sockets opened after the turn are released before it, and the bridge, relay, tool server and fixture after it.
+- **Readers of `guest-turn.ts`.** A search for `guest-turn.ts` lists its callers. The writer release calls `close()`, which is idempotent: it sets a flag, stops and awaits the run. So the success path's own `idle()` and `close()` still work.
+- **Siblings of the report rule.** The same search as round 1 (`executedTuples(` and `.report()`):
+  - every harness site now reports in `finally`;
+  - the groups continuation reports after subtests, which run in full even when one fails.
+- **Siblings of the replay rule.** `check` is the only replay path.
+- **Tests run.**
+  - Kit: 33/33.
+  - Frontend: `write-gate` and `MediaUpload`, 69/69, with tuples matching the baseline under `ci`.
+  - Both typechecks pass.
+  - PG and process files are below.
+
+### PR-D adversarial pass before round 3
+
+- **`ownedTask`.**
+  - A start function that throws synchronously throws before any release is registered, the same as a direct call.
+  - Two releases racing cannot happen: `ownedResources` runs releases one at a time.
+  - A turn awaited directly in the test body (`await ownedTask(…)`) is joined at once on release.
+  - `AbortSignal.any` keeps each source's reason.
+- **Report rule.**
+  - `reached` is set before each step's body runs, so a step that throws is counted.
+  - A run that fails before its first step reports `seed@0`. That is a true line, and it differs from a passing run's.
+- **Replay.** A path that resolves only for some arbitraries is still checked by `reached`.
+- **Nothing new found.**
+
+**Round 2 fixes: PG and process files run one at a time.**
+- **Passed:**
+  - `session-continuation` under `ci`; its tuple matches the baseline.
+  - `shared-vm-terminal`, `shared-vm-policy`, `provider-status`, `concurrent-relay-turns`, `step-instructions` and `shared-vm-tools`: 63 passed in all, apart from `shared-vm-tools`' own skips.
+  - `provider-status`' docker test, with a local decoder image.
+- **`image-tools`** fails locally at "the Images session published images/1". It fails the same way with the file as it was before round 2, against that 4-day-old image, so the image is the cause, not the change. CI builds its own image for this job.
+
+### PR-D round 3 (2026-12-11, GPT-6.2 Sol, reviewed `0e733b10`)
+
+Four blocking findings. Two are more cases of rules (a) and (c); the fixes now apply each rule to every site it covers.
+
+- **`ownedTask` left its 30 s join timer running after the task won the race.** This held the process open and would fail the fast-tier time gate.
+  - `stoppable` had the same uncleared race. It is pre-existing, moved unchanged.
+  - Both now use one helper, `settlesWithin(promise, ms)`, which clears its timer in `finally`. `concurrent-relay-turns`' own `within()` duplicated it and now uses it too.
+  - The regression counts active `Timeout` resources before and after. Removing the clear fails it.
+- **Rule (a): #425's PG files still started turns directly.** These were `functional/pg/agents/provider-status` (`settledSession`, seven callers, which now take `own`) and `functional/pg/agents/image-tools`. Both now start their turns through `ownedTask`.
+  - The process `provider-status` listener was released by `await using`, which a runner timeout doesn't unwind. It now registers `worker.close()` with `own`, after the fixture, so it is released before the fixture.
+  - `model-catalog`, the other PG file #425 lists, starts no turns.
+- **Rule (c): filtered runs.**
+  - A synthetic-lead run filtered to a middle chunk printed no line. Each variant now reports from a file-level `after()`, so a filtered run prints the seeds it started, and an empty line for variants it skipped.
+  - The groups continuation reported every case even when a skip filter dropped some. It now counts cases inside each subtest and reports in `finally`.
+  - No repo script filters, so this was below the bar, but it was cheap and makes the rule hold.
+  - Search: every `executedTuples` file. The other harnesses add and run each tuple inside the same test, so a filter skips the line along with the run.
+- **Doc drift.** `test-kit/TESTING.md` said the summary script was linted, but no lint command covered it. `lint:tooling` and the eslint CommonJS scope now include `test-kit/scripts`, and the doc names the command.
+
+### PR-D impact check before round 4
+
+- **`settlesWithin`.**
+  - Readers: `ownedTask`, `stoppable` (so every `stoppable` caller: the intake process tests and the moved `owned-resources` regression) and `concurrent-relay-turns`.
+  - It treats a rejection as settled. `stoppable`'s and the relay's exit promises never reject, and `ownedTask` already did this.
+- **`settledSession`'s new `own` parameter.** All seven callers sit in one test, which owns `own`.
+- **The lead's `after()`.** It is registered once per variant at file level. Output order changes (the lines come after all chunks), and the tuple comparison is keyed by harness and variant.
+- **The groups count.** On an unfiltered pass, `started === GROUP_CASES`, so the line is unchanged. A failing case still increments the count, because it increments before running.
+
+### PR-D adversarial pass before round 4
+
+- **`settlesWithin`.**
+  - When the deadline is aborted after the race, its rejection is already handled by the race, so no unhandled rejection.
+  - A zero or negative `ms` loses at once.
+  - A promise that never settles returns false (tested).
+- **`own(() => worker.close())` replacing `await using`.** On a passing test the worker now closes at teardown rather than at the end of the body. Nothing in the body after it depends on the worker being closed.
+- **`after()` in the lead file.** Under `SEQUENCE_SEED` each variant runs one seed and reports it.
+- Nothing new found.
+
+### PR-D round 4 (2026-12-11, GPT-6.2 Sol, reviewed `70afa65d`)
+
+Six blocking findings and one non-blocking. Five are more cases of the same three rules, or of doc drift. The fixes:
+
+- **Rule (b): a shrink limit reached before the failure reproduced.** `check` treated `shrunk.failed` as a shrunk case, and printed a `path: null` replay that the kit then rejects. It now reports the original failure unless the shrink has a path.
+- **Rule (a): fast-check's time limit stops waiting for the predicate without cancelling it.** Each shrink attempt is now tracked and joined before `check` rejects. One regression covers both fixes: its predicate is slower than the limit, and the test checks that no attempt is still active, that the replay has a path and that the replay reproduces. Each mutation fails it.
+- **Rule (a) in #425's files.**
+  - PG `provider-status`: two workers and listeners used `await using`. All of them are now on one `ownedResources` stack. The held reply is released before `worker.close()`.
+  - PG `model-catalog`:
+    - all 31 worker disposals go through one `closed()` helper, which closes the worker and then confirms, through `settlesWithin`, that its reads ended, or fails and keeps the fixture;
+    - the fake reader ends a held answer when its signal aborts;
+    - the two-route test's unowned worker is owned.
+- **Lint.** The required readability lint skipped `test-kit/src`. It is now in the eslint package sources, both readability commands and the pre-commit filter. That surfaced one blank-line fix in `owned.ts`.
+- **Docs.** The intake and frontend guides now say the quick floor of 5 is capped at the `ci` count.
+- **Non-blocking, Low:** a filtered groups run records how many cases ran, not which. Filed as #727, with a TODO at the line.
+
+**The loop is not converging.** Each round finds further sites of the same rules (teardown, replay, reporting, doc drift) instead of new kinds of problem. Under the standing instruction, the recommendation was taken without asking:
+- fix this round's findings in full;
+- run one more round, round 5;
+- after that, cap the loop. A rare-path finding that a repo file, script or workflow doesn't hit becomes a known issue rather than another round, as the tooling bar already says.
+
+### PR-D impact check before round 5
+
+- **`check`'s shrink.**
+  - Its readers are the raw-output fast-check properties and the kit tests.
+  - The tracked predicate wraps the original. Search and replay are unchanged, and the shrink returns only after every attempt has settled.
+- **`closed()`.**
+  - Searches: `catalog.close()` and `.close())` in `model-catalog`. There are 31 owned sites, all converted. A mid-test `await catalog.close()` follows `idle()`, so its later owned `closed()` finds nothing in flight.
+  - The fake reader's abort race applies only to held answers. A plain answer returns as before.
+- **PG `provider-status`.**
+  - The listeners now close on teardown instead of at the end of the body.
+  - The worker is registered after the listeners, so it closes before them, and the held-reply release runs first.
+- **Lint scope.** The typed rules now also cover `test-kit/src`, and `lint:readability` passes. The hook test in `tooling/tests/formatting.test.mjs` builds a scratch repository, which now includes the kit's `tsconfig.json` and a probe source. `test:formatting` passes 7/7, and `impact-analysis`, `test_ci_paths` and the `raw-output-property` file under `ci` pass.
+
+### PR-D adversarial pass before round 5
+
+- **Shrink.**
+  - A predicate that throws synchronously becomes a rejected attempt, which is tracked and handled.
+  - The deadline lands while an attempt runs: tested.
+  - A shrink that finishes inside the limit returns with no attempts pending.
+- **`closed()`.**
+  - A read held past `JOIN_MS` throws `catalog_read_not_joined`, which keeps the fixture.
+  - The worker's own `HOST_READ_MS` signal now also ends a held fake read. No test holds one that long.
+- **`provider-status`.** A failure before `held` is first replaced calls the initial no-op `release`.
+- **Control.** An assertion injected into `model-catalog` while a read was held failed only that test, in 0.2 s, and teardown joined the read with no `catalog_read_not_joined`. The other 32 tests passed, and the file was restored byte-identical.
+- **Runs.** Kit 36/36; PG `provider-status` and `model-catalog` 37/37; `lint:readability`; `test:readability` 7/7.
+
+### PR-D round 5 (2026-12-11, GPT-6.2 Sol, reviewed `3834f24a`; the capped round)
+
+Four blocking findings and one Low. The fixes:
+
+- **Process relays were signalled but not joined, on every cleanup.**
+  - This was in `provider-status`, which swallowed every signal error. It is an ordinary path.
+  - The new kit helper `killedGroup(child)` is created at spawn. It sends `SIGKILL` to the group, ignores only `ESRCH`, and waits for the leader's exit or fails with `group_not_reaped`.
+  - `provider-status` and `concurrent-relay-turns` share it.
+  - New kit integration tests cover a kill, a group already gone and an unobserved exit.
+  - Search: `process.kill(-` in `intake-server/tests`. `system/process/agents/model-catalog` has the same unjoined kill, but it isn't in #425's list; it is noted on #726. The other matches are probes (`kill(-pid, 0)`) or support helpers this change doesn't touch (`parent-agent-child`, `process-group`, `host-decoder-supervisor`, `research-processing`), which were not reviewed here.
+- **PG `provider-status` held every pool client across an assertion.** They are now released in `finally`.
+- **Docs: the shrink deadline.** The README and `TESTING.md` say the shrink stops starting attempts at 20 s and waits for the one in flight.
+- **Docs: `deep.yml` uses `deep`, not `ci`.**
+  - `TESTING.md`'s profile table and `design.md`'s table and selection rule now name the `ci` jobs and the `deep.yml` exception.
+  - `tasks.md` 4.2's acceptance line had the same claim, and is fixed too.
+- **Low, #729:** a failure on `fc.pre`'s skip budget prints an unusable replay. Filed, with a TODO at the line.
+
+The loop is capped at this round. Its fixes get one confirming review of the fix commit only, held to the strict bar.
+
+### PR-D round 6 (2026-12-11, GPT-6.2 Sol, confirming review of `c288b14b` only)
+
+One blocking finding and two Low findings, all fixed:
+
+- **Blocking: `tasks.md` still said every CI test job sets `ci`.** This was task 4's scope line, with a looser form in the PR-D row. Both now name `test.yml` and `intake-database.yml`, and say `deep.yml` sets `deep`. `notes.md`'s older entries are a record of their time and were left as they are.
+- **Low: partial pool acquisition.** PG `provider-status` now takes its clients one at a time inside the `try`, so a failed checkout still releases those already taken. The file passes 4/4.
+- **Low: the `killedGroup` tests relied on the helper to stop their own children.** Each sleeper now has its own `t.after` fallback that kills it and waits for the exit. The timeout test hides only the helper's exit listener, the last one registered.
+  - With the group kill removed from `killedGroup`, the kill test fails, the fallback reaps the child, and no sleeper is left.
+  - Kit 39/39, and both typechecks pass.
+
+The loop is capped. This commit gets a confirming review of its own diff only.
+
+### PR-D round 7 (2026-12-11, GPT-6.2 Sol, confirming review of `785566c6` only)
+
+No blocking findings, so the loop has converged. It made two Low findings:
+
+- **The profile docs still said "every CI test job".** `test.yml`'s Backend job and `lint.yml`'s audits set no profile. The wording in `TESTING.md`, `design.md` and `tasks.md` now names the profiled jobs: `test.yml`'s Frontend and Intake contracts and HTTP jobs, and `intake-database.yml`. This is a docs-only fix.
+- **The `sleeper` fallback reports a failed spawn twice.** Filed as #732 (Testing, Low).
+
+### PR-D CI (2026-12-11, `bef85757`)
+
+- **Required checks.**
+  - PG shard 2/4 failed once on `provider-status.test.ts:146`. A late reply to a timed-out warm-up request landed after the replay step cleared its list. This is #426's step with a second symptom; the step is unchanged here, and the failure is noted on #426. The shard was rerun.
+- **The first CI `deep` run.**
+  - Frontend fails only on `ChatGPTSignIn` (#722). The local tiers fail only on seed 197 (#721) and seed 437 (#664).
+  - The groups harness failed cases 12 and 28 of seed 491. They are the only cases with a `failed` outcome, a lot that leaves, and earlier evidence edits. The cancellation returned `412 stale_attempt`. After each POST, the fixture runs `claimLotGroups` (`tests/support/processing.ts`). That sweep settles the failed group (`processing/lot-claim.ts`) and requeues its unfinished lots, clearing `current_attempt_id` (`processing/lot-work.ts`). The harness then sent a fresh revision with the turn's original attempt ID. Round 9 confirmed there is no product defect: Review sends both values from one snapshot.
+  - `ci`'s cases never generate this combination. It is filed as #735 (Testing, Low), with a TODO at the cancellation.
+  - The 4.8 departure now covers four known issues: #721, #722, #664's second case and #735.
+
+### PR-D rounds 8–12 (2026-12-11, GPT-6.2 Sol; confirming reviews of docs, comments and the known-issue record)
+
+- **Round 8** (`bef85757`, docs only): no blocking findings.
+- **Round 9** (`5fad6d53`): two blocking findings, both fixed in `952ad9d2`.
+  - #735's cause was attributed to the wrong code. It is the fixture's `claimLotGroups` sweep after each POST.
+  - #735 was missing from the open items.
+- **Round 10** (`952ad9d2`): two blocking findings, fixed in `9470717b`.
+  - The open items said "all Low".
+  - They left out #723, #513 and #426.
+- **Round 11** (`9470717b`): four blocking findings, fixed in `06784bad` and `64f763f0`, plus issue edits.
+  - #513's added probe was misnamed.
+  - #732 had no TODO.
+  - #722 is Medium.
+  - #723's headings were wrong.
+- **Round 12** (`64f763f0`): six blocking findings.
+  - #723 and #735 are Medium, because they fail configured runs.
+  - #513 gets a TODO at the shared assertion, and its new trace is named `group EPERM`.
+  - The #723 comments gave the wrong fake-time durations.
+  - The PR body overclaimed TODO coverage, replay and reporting.
+  - These rounds were missing from this record.
+
+**Not converging.** Rounds 9–12 each found more gaps in the known-issue record and the PR text, never a code defect. The rule they share: every issue the PR lists matches its field, headings, TODO and record, and every claim in the PR text matches the code. I audited all of them at once before round 12, and fixed round 12's findings in one pass. The final round blocks only on a false claim in a repo file or a broken known-issue rule. PR-body wording is fixed when found, but no longer blocks.
+
+**Impact check.** Every edit is a comment, a doc or an issue field. The TODO comments sit next to code they don't change. `HeaderStatus.test.tsx` passes 84/84, and the kit's `owned.test.ts` 3/3.
+
+### PR-D final CI (2026-12-11, `eed06b50`)
+
+- **Required checks:** all green.
+- **4.5.3:** CI's `ci`-profile executed lines match all 20 baseline variants from `74ca5c06` exactly. The intake job prints some lines twice, because its timing step reruns the suite; the repeats are identical. The kit's own tests print probe lines (`quick`, or one seed each), which are not harnesses.
+- **4.8:** `deep` fails only on #722 (frontend), #721 and #664 (local tiers) and #735 (groups cases 12 and 28). Every job reached its executed-tuples summary.
+- **4.10:** round 13 on `eed06b50` had no blocking findings. This commit, which only ticks tasks and adds this record, landed after it.

@@ -38,10 +38,18 @@ repos:
         name: ESLint (shared TypeScript readability)
         entry: pnpm lint:readability
         language: system
-        files: ^(?:(?:frontend/src|intake-server/src|contracts/src)/.*\.tsx?$|eslint\.config\.mjs$|tooling/eslint/)
+        files: ^(?:(?:frontend/src|intake-server/src|contracts/src|test-kit/src)/.*\.tsx?$|eslint\.config\.mjs$|tooling/eslint/)
         pass_filenames: false
       - id: remark
         name: remark (format and lint changed Markdown)
         entry: pnpm exec remark --frail --output --
         language: system
         types: [markdown]
+      # Last, so it judges the staged content the other hooks have accepted. See docs/impact-analysis.md.
+      - id: impact-analysis
+        name: Impact analysis acknowledged for the staged changes
+        entry: node tooling/impact-analysis/cli.cjs gate
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]

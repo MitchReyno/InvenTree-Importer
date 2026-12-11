@@ -37,6 +37,18 @@
         "tests/fixtures/**/*.{cjs,mjs}"
       ],
       "project": ["src/**/*.ts", "scripts/**/*.{ts,cjs,mjs}", "tests/**/*.{ts,cjs,mjs}"]
+    },
+    "test-kit": {
+      "entry": [
+        "src/index.ts",
+        "src/io.ts",
+        "src/owned.ts",
+        "src/fake-pool.ts",
+        "src/sequence.ts",
+        "tests/**/*.ts",
+        "scripts/*.cjs"
+      ],
+      "project": ["src/**/*.ts", "tests/**/*.ts"]
     }
   },
   "ignoreWorkspaces": ["tooling/openapi-generator"],
