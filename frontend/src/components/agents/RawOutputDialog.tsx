@@ -237,6 +237,7 @@ export function RawOutputDialog({
                   </Actions>
                 </Toolbar>
                 {copyMessage && <Muted role="status">{copyMessage}</Muted>}
+                {/* TODO(#701): a withheld turn that printed output reads as nothing printed. */}
                 <Output aria-label={stream} tabIndex={0}>
                   {shownText || <Muted as="span">Nothing was printed to {stream}.</Muted>}
                 </Output>

@@ -100,7 +100,7 @@ Backup and restore SHALL require a valid private external activation file that d
 
 ### Requirement: Operations coherent archive
 
-Backup SHALL capture one consistent cut of the application and scheduler database and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
+Backup SHALL capture one consistent cut of the application and scheduler database, without the rows of `agent_session_raw_output`, and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
 
 #### Scenario: Successful backup
 
@@ -125,6 +125,12 @@ Backup SHALL capture one consistent cut of the application and scheduler databas
 - **GIVEN** apply externally disabled
 - **WHEN** backup runs
 - **THEN** it share-locks every table in one repeatable-read transaction, verifies schema compatibility, size-checks and copies every blob, dumps the exported snapshot, and records the dump digest, external binding digest, media store ID, blob and migration digests with `credentials: excluded` and `activation: externally-disabled`.
+
+#### Scenario: Raw agent output is not archived
+
+- **GIVEN** stored raw agent output records
+- **WHEN** backup runs and the archive is later restored
+- **THEN** the dump keeps the `agent_session_raw_output` table and none of its rows, and the restored table is empty.
 
 ### Requirement: Operations quarantined restore
 

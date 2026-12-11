@@ -2,7 +2,7 @@
 
 ### Requirement: Developer details hidden when debug mode is off
 
-With debug mode off, the app SHALL NOT render internal identifiers, hashes, revisions, raw state codes or the page-footer local setup diagnostics. Operator-facing content SHALL stay: summaries, categories, recovery actions, and InvenTree record numbers and links. The one exception is a failed agent session's raw output, which SHALL be shown only when the operator opens it through its Raw output button. The design assessment lists the affected screens.
+With debug mode off, the app SHALL NOT render internal identifiers, hashes, revisions, raw state codes or the page-footer local setup diagnostics. Operator-facing content SHALL stay: summaries, categories, recovery actions, and InvenTree record numbers and links. The one exception is a failed agent attempt's raw output, which SHALL be shown only when the operator opens it through its Raw output button, including an earlier failed attempt of a session that has since run again. The design assessment lists the affected screens.
 
 #### Scenario: Changes and Capture details with debug mode off
 
