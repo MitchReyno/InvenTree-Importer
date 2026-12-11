@@ -674,7 +674,7 @@
   },
   {
     "from": "intake-server/tests/pg/agent-hints.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -800,7 +800,7 @@
   },
   {
     "from": "intake-server/tests/pg/designation.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "execution"
   },
@@ -938,7 +938,7 @@
   },
   {
     "from": "intake-server/tests/pg/image-tools.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1010,7 +1010,7 @@
   },
   {
     "from": "intake-server/tests/pg/media-admission.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "media"
   },
@@ -1316,7 +1316,7 @@
   },
   {
     "from": "intake-server/tests/pg/session-tool-refusal.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "agents"
   },
@@ -1892,7 +1892,7 @@
   },
   {
     "from": "intake-server/tests/shared-vm-credential-process.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "agents"
   },

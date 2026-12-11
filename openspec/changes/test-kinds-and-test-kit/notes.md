@@ -846,3 +846,25 @@ Two rounds in a row found more cases of the same two classes, so the loop was no
   - The rest are examples, planned files (`client-level`, `access-*`), history in notes, and the reference to a file that never existed.
 
 Impact check: the PG suite still lists 122 files and the process suite 40. No moved file is in `allow.json` or named by a workflow. `run-media-pg.cjs` and 18 docs were rewritten for the new paths. Placement check, intake typecheck, script-collection tests, `lint:tests` and `lint:markdown`: passed.
+
+### PR-B round 3 (2026-12-11, GPT-6.2 Sol, reviewed `a9f8e71d`)
+
+Both findings were gaps in round 2's rules, not new classes.
+
+1. **Rule A counted only the web app as an entry point** (blocking). It now covers every production entry point: each `src/**/*main.ts` program, `startSessionToolServer` and `startCredentialProcess`. A test is functional when its subject is one of them, used through its own interface. It stays integration when the program is a real collaborator at the boundary of the module under test.
+   - The script finds every integration test that reaches one, directly or through support. Excluding the processing-fixture users judged in round 2, it found 14.
+   - Six move to functional in their own tiers: `shared-vm-credential-process`, `agent-hints`, `image-tools`, `session-tool-refusal`, `designation` and `media-admission`.
+   - Eight stay integration:
+     - the decoder tests (another package's program) and `dispatcher-client`, which tests the client against a real peer;
+     - the two stand-in dispatcher users;
+     - `step-instructions` and `send-gate-sequence`, whose tool server is part of the lot pipeline they test.
+2. **Rule B missed the old tier shorthand** (blocking). The script now also rewrites `pg/<name>`, `process/<name>` and `process/serial/<name>` when they name a moved test: 38 references in `docs/tech-debt.md` and three other changes.
+   - This change's proposal and design keep their descriptions of the old layout, because those are what the change starts from.
+
+Stopping rule for the kind boundary: whether a test is integration or functional within a tier changes no runner, guard, budget or CI job. Further disagreement about a test the written rules place is therefore non-blocking under the tooling bar. A test the rules misplace is still blocking.
+
+Impact check:
+
+- The six moves keep each file's depth. References in `intake-server/TESTING.md`, `event-kinds.test.ts` and two notes files were rewritten.
+- The PG suite still lists 122 files.
+- Checks passed: placement check, intake typecheck, `lint:tests`, `lint:markdown`, script-collection tests, and the moved fast file with `event-kinds`.

@@ -64,7 +64,7 @@ The host child gets the container's Node flags, output bound and 25-second deadl
 
 The host decoder tests need a PID 1 that reaps orphaned processes, as a normal host or CI runner has; in a container, start it with `--init`.
 
-A test about the decoder itself, its container isolation or resource limits, admission, dispatching or the media pipeline uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `functional/pg/media/media.test.ts`, `integration/pg/media/media-admission.test.ts` and `system/process/media/media-decoder.test.ts` do. `tests/qualification/host-decoder-parity.ts` checks that both give the same readiness, page count, dimensions and rendition sizes for the test fixtures.
+A test about the decoder itself, its container isolation or resource limits, admission, dispatching or the media pipeline uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `functional/pg/media/media.test.ts`, `functional/pg/media/media-admission.test.ts` and `system/process/media/media-decoder.test.ts` do. `tests/qualification/host-decoder-parity.ts` checks that both give the same readiness, page count, dimensions and rendition sizes for the test fixtures.
 
 ### The fake's InvenTree 1.5.0 behaviour
 

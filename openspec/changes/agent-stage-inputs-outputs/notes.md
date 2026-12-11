@@ -560,7 +560,7 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 
 ### Departures
 
-- **2026-11-27, task 10:** the server tool tests (`tests/integration/pg/agents/image-tools.test.ts`) were written after the handlers, not before; a negative control (the Images-only check removed from `preview_images`) made them fail. The relay, media selection and frontend tests failed first.
+- **2026-11-27, task 10:** the server tool tests (`tests/functional/pg/agents/image-tools.test.ts`) were written after the handlers, not before; a negative control (the Images-only check removed from `preview_images`) made them fail. The relay, media selection and frontend tests failed first.
 - **2026-11-27, task 10:** the worktree was installed with `pnpm install --frozen-lockfile --offline`, as in task 2, because contracts changed; the lockfile is unchanged.
 - **2026-11-27, task 10:** the fixes for the first review round (an image returned after its photo was removed, a photo moved out of the lot, a second recipe on a page left unchecked, confirmation against the review's own media revision, drafts and unresolved requests kept per lot) were written before their regressions; each regression fails on the earlier code.
 - **2026-11-27, task 10:** the relay stages the image tools' replies on the `shared-vm-agent/3` tool-worker route the coordinator has today; the packaged `/4` worker and the dispatcher in the coordinator are task 11's, as the task says. (Now task 14's, delivered by PR-G2a, #510.)
