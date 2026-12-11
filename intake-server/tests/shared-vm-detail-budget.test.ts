@@ -105,14 +105,14 @@ test('a bounded wait ends at its deadline, keeps only a result that beat it, and
   const clock = detailClock(t)
   const never = new Promise<void>(() => {})
   let result: unknown
-  void settledBy(never, clock.now + DETAIL_WRITE_BUDGET_MS).then((value) => (result = value))
+  const waiting = settledBy(never, clock.now + DETAIL_WRITE_BUDGET_MS)
+  void waiting.then((value) => (result = value))
   await clock.armed()
   clock.advance(DETAIL_WRITE_BUDGET_MS - 1)
   await ioSettled()
   assert.equal(result, undefined, 'still waiting one millisecond before the deadline')
   clock.advance(1)
-  await ioSettled()
-  assert.deepEqual(result, { settled: false })
+  assert.deepEqual(await waiting, { settled: false })
   assert.deepEqual(clock.delays, [DETAIL_WRITE_BUDGET_MS])
 
   // A result that arrives after the deadline, before the overdue timer runs, isn't kept.
@@ -131,27 +131,31 @@ test('a pause between sampling the clock and arming the timer never carries the 
   const clock = detailClock(t)
   const never = new Promise<void>(() => {})
   // Past the deadline by the time the timer is armed: settled at once, the timer cleared.
+  // The clock is never advanced here, so a wait that settles did so without its timer.
   let start = clock.now
   clock.stepAfterNextRead(150)
-  let result: unknown
-  void settledBy(never, start + 100).then((value) => (result = value))
-  await ioSettled()
-  assert.deepEqual(result, { settled: false }, 'settled without the timer running')
+  assert.deepEqual(await settledBy(never, start + 100), { settled: false })
   assert.deepEqual(clock.delays, [100])
+
+  // A fractional budget spent by a sub-millisecond slip: settled at once, not left to the timer.
+  start = clock.now
+  clock.stepAfterNextRead(0.75)
+  assert.deepEqual(await settledBy(never, start + 0.5), { settled: false })
+  assert.deepEqual(clock.delays, [100, 0.5])
 
   // Part of the way there: armed again for what is left, so it ends at the deadline.
   start = clock.now
-  result = undefined
+  let result: unknown
   clock.stepAfterNextRead(30)
-  void settledBy(never, start + 100).then((value) => (result = value))
-  await clock.armed(3)
-  assert.deepEqual(clock.delays, [100, 100, 70])
+  const waiting = settledBy(never, start + 100)
+  void waiting.then((value) => (result = value))
+  await clock.armed(4)
+  assert.deepEqual(clock.delays, [100, 0.5, 100, 70])
   clock.advance(69)
   await ioSettled()
   assert.equal(result, undefined, 'still waiting a millisecond before the deadline')
   clock.advance(1)
-  await ioSettled()
-  assert.deepEqual(result, { settled: false })
+  assert.deepEqual(await waiting, { settled: false })
 })
 
 type WriteStep = 'create' | 'write' | 'sync' | 'close' | 'rename' | 'directory_sync'
@@ -452,7 +456,7 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
     settled,
     record: await sink?.take(),
     delays: clock.delays,
-    trailerDelays: clock.trailerDelays,
+    trailerTimers: clock.trailerTimers,
   }
 }
 
@@ -465,7 +469,7 @@ test('a failure inside the report reserve before the turn deadline waits for no 
 })
 
 test('a failure inside the report reserve before the capture cutoff still delivers its trailer', async (t) => {
-  const { settled, record, delays, trailerDelays } = await nearDeadline(
+  const { settled, record, delays, trailerTimers } = await nearDeadline(
     t,
     DETAIL_REPORT_RESERVE_MS - 1,
     true,
@@ -473,8 +477,10 @@ test('a failure inside the report reserve before the capture cutoff still delive
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
   assert.deepEqual(record, produced.record)
   assert.deepEqual(delays, [])
-  // The guest's capture wait and the coordinator's trailer wait were held to the clock.
-  assert.ok(trailerDelays.length >= 2, String(trailerDelays))
+  // The guest's capture wait and the coordinator's trailer wait were both held to the clock.
+  const origins = trailerTimers.map(({ origin }) => origin)
+  assert.ok(origins.includes('awaitTrailer'), origins.join(' '))
+  assert.ok(origins.includes('guest take'), origins.join(' '))
 })
 
 test('a failure with time to spare waits only what the reserve leaves', async (t) => {

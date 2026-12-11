@@ -1,4 +1,6 @@
 import * as fs from 'node:fs/promises'
+import timersPromises from 'node:timers/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import type { TestContext } from 'node:test'
 import type { JournalFiles } from '#/agents/shared-vm/journal.ts'
 
@@ -41,8 +43,11 @@ export function detailClock(
     now: start,
     /** The delay of each detail timer armed, in order. */
     delays,
-    /** The delay of each trailer timer armed, with `trailerTimers`. */
-    trailerDelays: [] as number[],
+    /**
+     * Each trailer timer armed, with `trailerTimers`, by origin: the coordinator's `awaitTrailer`,
+     * the guest's `RawOutputSink.take` (called from `serveGuestTurn`), or any other `take`.
+     */
+    trailerTimers: [] as { origin: 'awaitTrailer' | 'guest take' | 'other take'; ms: number }[],
     /** Resolves once `count` detail timers have been armed in all. */
     armed(count = 1) {
       return new Promise<void>((resolve) => {
@@ -91,7 +96,12 @@ export function detailClock(
         done: false,
       }
       timers.add(timer)
-      clock.trailerDelays.push(ms ?? 0)
+      const origin = stack.includes('awaitTrailer')
+        ? 'awaitTrailer'
+        : stack.includes('serveGuestTurn')
+          ? 'guest take'
+          : 'other take'
+      clock.trailerTimers.push({ origin, ms: ms ?? 0 })
       return timer as unknown as ReturnType<typeof setTimeout>
     }
     if (!stack.includes('settledBy')) {
@@ -178,4 +188,75 @@ export function watchingEntry(path: string, files: JournalFiles = fs) {
     },
   }
   return { files: watched, state }
+}
+
+/**
+ * Holds the journal probe's poll (`awaitRecordedEnd`'s wait between reads of an incomplete
+ * entry) to the test: each poll registers here and resolves only when `fire` runs, or rejects
+ * when its signal ends, so a test gates on the poll actually being armed, not on event-loop turns.
+ * Every other `timers/promises` wait keeps real time.
+ */
+export function pollClock(t: TestContext) {
+  const original = timersPromises.setTimeout
+  const pending = new Set<() => void>()
+  const waiters: { count: number; resolve: () => void }[] = []
+  const polls = {
+    /** How many polls have been armed in all. */
+    count: 0,
+    /** Resolves once `count` polls have been armed in all. */
+    armed(count?: number): Promise<void> {
+      const target = count ?? polls.count + 1
+      return new Promise<void>((resolve) => {
+        if (polls.count >= target) {
+          resolve()
+        } else {
+          waiters.push({ count: target, resolve })
+        }
+      })
+    },
+    /** Ends every poll armed so far, so its reader reads the entry again. */
+    fire() {
+      for (const run of [...pending]) {
+        pending.delete(run)
+        run()
+      }
+    },
+  }
+  t.mock.method(timersPromises, 'setTimeout', ((
+    ms?: number,
+    value?: unknown,
+    options?: { signal?: AbortSignal },
+  ) => {
+    if (!new Error().stack?.includes('awaitRecordedEnd')) {
+      return original(ms, value, options)
+    }
+    return new Promise<unknown>((resolve, reject) => {
+      const signal = options?.signal
+      const end = () => {
+        pending.delete(run)
+        reject(signal?.reason ?? new Error('aborted'))
+      }
+      const run = () => {
+        signal?.removeEventListener('abort', end)
+        resolve(value)
+      }
+      if (signal?.aborted) {
+        reject(signal.reason)
+        return
+      }
+      signal?.addEventListener('abort', end, { once: true })
+      pending.add(run)
+      polls.count += 1
+      for (const waiter of waiters.filter(({ count }) => polls.count >= count)) {
+        waiters.splice(waiters.indexOf(waiter), 1)
+        waiter.resolve()
+      }
+    })
+  }) as typeof timersPromises.setTimeout)
+  syncBuiltinESMExports()
+  t.after(() => {
+    timersPromises.setTimeout = original
+    syncBuiltinESMExports()
+  })
+  return polls
 }

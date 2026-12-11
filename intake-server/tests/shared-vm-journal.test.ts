@@ -13,18 +13,21 @@ import {
   commandDigest,
   journalTurn,
   journalTurnEnd,
-  ENTRY_POLL_MS,
   MAX_JOURNAL_DETAIL_BYTES,
   recordedEnd,
   type JournalFiles,
 } from '#/agents/shared-vm/journal.ts'
 import { journalEnvelope, type TurnEnd } from '#/agents/shared-vm/turn-end.ts'
-import { detailClock, watchingEntry } from './support/detail-clock.ts'
+import { detailClock, pollClock, watchingEntry } from './support/detail-clock.ts'
 
 // Every test reads records on one controlled clock: a detail read's timer never runs, so a read
 // ends by its own I/O, never by racing a live 200 ms timer. Entry waits keep their own timers.
+// The probe's poll is held to the test too (`pollClock`), and a probe's signal ends only when a
+// test aborts it, so no answer depends on a live timer.
+let polls: ReturnType<typeof pollClock>
 beforeEach((t) => {
   detailClock(t as TestContext)
+  polls = pollClock(t as TestContext)
 })
 
 test('an exact redelivery after a lost completion ACK returns the recorded outcome', async (t) => {
@@ -154,13 +157,31 @@ async function withEvents<T>(run: () => Promise<T>) {
   }
 }
 
-/** The guest's probe read (guest-turn.ts), with a short wait for an incomplete entry. */
-function probed(path: string, files?: JournalFiles, waitMs = 300) {
+/** The guest's probe read (guest-turn.ts) of a complete entry, under a signal that never ends. */
+function probed(path: string, files?: JournalFiles) {
   return awaitRecordedEnd(path, command, {
     envelope: claude,
     files,
-    signal: AbortSignal.timeout(waitMs),
+    signal: new AbortController().signal,
   })
+}
+
+/**
+ * The guest's probe read of an entry that never completes: the probe reads it, arms its poll, and
+ * gives up only when the test then ends its signal, as the coordinator's closed connection does.
+ */
+async function probedUntilAbandoned(path: string, files?: JournalFiles) {
+  const abandoned = new AbortController()
+  const armed = polls.armed()
+  const probe = awaitRecordedEnd(path, command, {
+    envelope: claude,
+    files,
+    signal: abandoned.signal,
+  })
+  void probe.catch(() => {})
+  await Promise.race([armed, probe])
+  abandoned.abort()
+  return probe
 }
 
 /** The guest's read of a replayed command (guest-turn.ts), which must not run the turn again. */
@@ -330,7 +351,7 @@ test('a failed outcome line leaves the entry for reconciliation, with no record 
     /outcome_line_failed/,
   )
   assert.deepEqual(await entries(root), ['attempt-1'])
-  await assert.rejects(probed(path), /turn_requires_reconciliation/)
+  await assert.rejects(probedUntilAbandoned(path), /turn_requires_reconciliation/)
   await assert.rejects(replayed(path), /turn_requires_reconciliation/)
 })
 
@@ -575,7 +596,7 @@ test('a partial outcome line leaves the entry for reconciliation, with or withou
     // The record comes after the outcome line, so none was written.
     assert.deepEqual(await entries(root), ['attempt-1'])
     const watched = watchingDetail()
-    await assert.rejects(probed(path, watched.files), /turn_requires_reconciliation/)
+    await assert.rejects(probedUntilAbandoned(path, watched.files), /turn_requires_reconciliation/)
     await assert.rejects(replayed(path, watched.files), /turn_requires_reconciliation/)
     assert.deepEqual(watched.opened, [])
   }
@@ -638,30 +659,28 @@ test('a probe that arrives before the outcome line waits for it, then reads the 
   // The turn has passed its abort check; the entry holds only its digest.
   await reachedOutcome.held
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
-  // The probe's poll runs only when the test moves its clock.
-  t.mock.timers.enable({ apis: ['setTimeout'] })
   const entry = watchingEntry(path)
   const watched = watchingDetail(entry.files)
   let settled = false
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     files: watched.files,
-    signal: AbortSignal.timeout(10_000),
+    signal: new AbortController().signal,
   }).finally(() => {
     settled = true
   })
-  // The probe has read the incomplete entry, and waits on its poll instead of answering.
-  await entry.state.sawIncomplete
-  await ioSettled()
+  // The probe read the incomplete entry and armed its poll instead of answering.
+  await polls.armed(1)
+  assert.equal(entry.state.reads, 1)
   assert.equal(settled, false)
   assert.deepEqual(watched.opened, [])
-  // The outcome line completes the entry while the record is still held; the next poll reads it.
+  // The outcome line completes the entry while the record is still held; the poll's next read,
+  // with no abort, answers.
   outcome.release()
   await reachedDetail.held
-  t.mock.timers.tick(ENTRY_POLL_MS)
+  polls.fire()
   assert.deepEqual(await probe, outcomeAlone)
-  assert.ok(entry.state.reads >= 2, String(entry.state.reads))
-  t.mock.timers.reset()
+  assert.equal(entry.state.reads, 2)
   detail.release()
   assert.deepEqual(await writing, memoryKill)
   assert.deepEqual(await replayed(path), memoryKill)
@@ -686,11 +705,9 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
       await writeFile(path + '.detail', digest + '\n{"cause":"agent_memory_exhausted"}\n')
     }
     const watched = watchingDetail()
-    // A controlled clock: the probe's wait ends exactly at its bound, and not a tick before.
-    t.mock.timers.enable({ apis: ['setTimeout'] })
     const bound = new AbortController()
-    setTimeout(() => bound.abort(), 200)
     let settled: unknown
+    const before = polls.count
     const probe = awaitRecordedEnd(path, command, {
       envelope: claude,
       files: watched.files,
@@ -700,14 +717,16 @@ test('an abandoned entry still requires reconciliation once the probe stops wait
       (error: Error) => error.message,
     )
     void probe.then((value) => (settled = value))
-    for (let tick = 0; tick < 199; tick += 1) {
-      t.mock.timers.tick(1)
-      await ioSettled()
+    // Each poll reads the entry again, finds it still incomplete, and arms another.
+    for (const count of [1, 2, 3]) {
+      await polls.armed(before + count)
+      assert.equal(settled, undefined, name + ': still waiting')
+      polls.fire()
     }
-    assert.equal(settled, undefined, name + ': still waiting a tick before the bound')
-    t.mock.timers.tick(1)
+    await polls.armed(before + 4)
+    // The probe's bound ends while a poll is armed: it gives up.
+    bound.abort()
     assert.equal(await probe, 'turn_requires_reconciliation', name)
-    t.mock.timers.reset()
     assert.deepEqual(watched.opened, [], name)
     // The probe wrote nothing.
     assert.equal(await readFile(path, 'utf8'), text, name)
@@ -729,25 +748,23 @@ test('a probe that arrives while the turn still runs reads the entry it complete
     { envelope: claude },
   )
   await running.held
-  t.mock.timers.enable({ apis: ['setTimeout'] })
   const entry = watchingEntry(path)
   let settled = false
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     files: entry.files,
-    signal: AbortSignal.timeout(10_000),
+    signal: new AbortController().signal,
   }).finally(() => {
     settled = true
   })
-  // The probe has read the digest-only entry, and waits on its poll.
-  await entry.state.sawIncomplete
-  await ioSettled()
+  // The probe read the digest-only entry and armed its poll.
+  await polls.armed(1)
   assert.equal(settled, false)
   finish.release()
   assert.deepEqual(await writing, { outcome: 'done' })
-  t.mock.timers.tick(ENTRY_POLL_MS)
+  polls.fire()
   assert.deepEqual(await probe, { outcome: 'done' })
-  t.mock.timers.reset()
+  assert.equal(entry.state.reads, 2)
 })
 
 test("another command's entry requires reconciliation at once, without waiting", async (t) => {
@@ -755,8 +772,7 @@ test("another command's entry requires reconciliation at once, without waiting",
   const other = commandDigest({ ...command, text: 'changed' })
   for (const text of [other + '\n', other + '\nagent_turn_failed\n']) {
     await writeFile(path, text)
-    // No timer can fire, so only an answer without waiting settles it.
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    // The signal never ends, so only an answer without a poll settles it.
     await assert.rejects(
       awaitRecordedEnd(path, command, {
         envelope: claude,
@@ -764,23 +780,23 @@ test("another command's entry requires reconciliation at once, without waiting",
       }),
       /turn_requires_reconciliation/,
     )
-    t.mock.timers.reset()
   }
+  assert.equal(polls.count, 0)
 })
 
 test('a probe stops waiting when its signal ends, as the closed connection ends it', async (t) => {
   const { path } = await journalRoot(t)
   await writeFile(path, commandDigest(command) + '\n')
-  // No timer can fire, so only the signal ends the poll's wait.
-  t.mock.timers.enable({ apis: ['setTimeout'] })
   const closed = new AbortController()
   const probe = awaitRecordedEnd(path, command, {
     envelope: claude,
     signal: closed.signal,
   })
-  await ioSettled()
+  // The poll is armed; ending the signal interrupts it, and no poll ever fires.
+  await polls.armed(1)
   closed.abort()
   await assert.rejects(probe, /turn_requires_reconciliation/)
+  assert.equal(polls.count, 1)
 })
 
 test('a detail record whose close fails gives the outcome alone and logs the drop', async (t) => {
@@ -886,7 +902,7 @@ test('a guest killed before its outcome line is submitted leaves the entry for r
   const { path } = await journalRoot(t)
   await killedAt(path, 'outcome')
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
-  await assert.rejects(probed(path), /turn_requires_reconciliation/)
+  await assert.rejects(probedUntilAbandoned(path), /turn_requires_reconciliation/)
   await assert.rejects(replayed(path), /turn_requires_reconciliation/)
 })
 
@@ -936,10 +952,3 @@ test('a record keeps its cause beside a provider error the reader drops', async 
   }
   assert.deepEqual(events, [dropped, dropped])
 })
-
-/** Lets pending file I/O and the callbacks after it run, without advancing any timer. */
-async function ioSettled() {
-  for (let turn = 0; turn < 5; turn += 1) {
-    await new Promise((resolve) => setImmediate(resolve))
-  }
-}

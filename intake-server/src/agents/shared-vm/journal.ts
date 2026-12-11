@@ -31,7 +31,7 @@ export function refusalOutcome(value: unknown): (typeof REFUSAL_OUTCOMES)[number
 export const MAX_JOURNAL_DETAIL_BYTES = 4096
 
 /** How often a probe reads an entry its guest is still completing. */
-export const ENTRY_POLL_MS = 100
+const ENTRY_POLL_MS = 100
 
 /**
  * The greeting flag and packet field that carry the host's remaining budget to a guest: a guest
@@ -375,19 +375,26 @@ export async function settledBy<Value>(
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
   const given = new Promise<{ settled: false }>((resolve) => {
-    // A pause between reading the clock and arming the timer must not carry it past the deadline:
-    // armed again for what is left, or settled at once once nothing is.
+    // A pause between reading the clock and arming the timer must not carry it past the deadline.
+    // A spent deadline settles at once. Otherwise a slip of a millisecond or more re-arms the
+    // timer for what is left; a smaller slip is left to the live timer, which can then fire up to
+    // a millisecond past the deadline, below a timer's own granularity. A result in that
+    // millisecond is still refused, since acceptance checks the deadline itself.
     let armedFor = ms
     timer = setTimeout(() => resolve({ settled: false }), armedFor)
-    for (let left = deadline - performance.now(); left < armedFor - 1;) {
-      clearTimeout(timer)
+    for (;;) {
+      const left = deadline - performance.now()
       if (left <= 0) {
+        clearTimeout(timer)
         resolve({ settled: false })
         break
       }
+      if (left >= armedFor - 1) {
+        break
+      }
+      clearTimeout(timer)
       armedFor = left
       timer = setTimeout(() => resolve({ settled: false }), armedFor)
-      left = deadline - performance.now()
     }
     onAbort = () => resolve({ settled: false })
     signal?.addEventListener('abort', onAbort, { once: true })

@@ -1979,3 +1979,62 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
+
+## 2026-12-11 — PR-D review round 12 (at 52005472)
+
+Five blocking findings, all introduced by this change. The reviewer accepted `ENTRY_POLL_MS` as a production constant. No test now imports it, so it is no longer exported.
+
+### Findings and fixes
+
+1. **A spent deadline after arming could leave the timer live.** `settledBy` now checks for a spent deadline first: with `left <= 0` it clears the timer and settles as late. Only then does it apply the timer-granularity tolerance: a slip of a millisecond or more re-arms the timer for what is left, and a smaller slip is left to the live timer. The comment in `journal.ts` documents that the live timer can then fire up to a millisecond past the deadline, below a timer's own granularity, and that a result in that millisecond is still refused by the acceptance check.
+   - **Regression:** a fractional case, 0.5 ms left and a 0.75 ms slip, now settles at once.
+   - **Mutation:** with the tolerance applied before the spent check, the wait never settles, and the test times out.
+2. **The pending-entry tests could pass without a poll waking the reader.** A new `pollClock` (`tests/support/detail-clock.ts`) intercepts `awaitRecordedEnd`'s poll at the `timers/promises` boundary (`syncBuiltinESMExports`). Each poll registers there and resolves only when the test fires it, or rejects when its signal ends.
+   - The three pending-entry tests now gate on the poll being armed (`polls.armed(1)`) and check that the reader read the entry once and hasn't answered. They then complete the entry, fire the poll, and require the second read and the answer with the signal never aborted.
+   - The cancellation test reuses the gate: abort interrupts an armed poll, and no poll ever fires.
+   - The abandoned-entry test fires three polls, each rereading the incomplete entry and arming another, and then ends the signal while a poll is armed.
+   - **Mutation:** a poll armed but never woken, so only the abort rereads, fails the three pending-entry tests and the abandoned-entry test. The cancellation test still passes, as it should.
+3. **Complete-entry tests raced a live 300 ms abort.**
+   - `probed()` now uses a signal that never ends, so a complete entry's answer can't be cut short by a stalled read.
+   - The three tests that probe an entry which never completes use `probedUntilAbandoned`: it waits for the probe to arm its poll, then aborts explicitly.
+   - The "another command's entry" test uses a signal that never ends, and checks that no poll was armed.
+   - **Correction:** the round-11 timer table said `probed()`'s `AbortSignal.timeout(300)` couldn't change a complete entry's answer. That was wrong: a primary read stalled past 300 ms would end the signal, and the record wouldn't be read. That timer is gone.
+4. **The trailer-timer proof could count the wrong timers.** `detailClock`'s trailer timers are recorded by origin: the coordinator's `awaitTrailer`, the guest's `take` (called from `serveGuestTurn`), or any other `take`. The near-cutoff test requires an `awaitTrailer` registration and a guest `take`.
+   - **Mutation:** when `awaitTrailer` isn't intercepted, the test fails.
+5. **Docs.**
+   - The design's test plan splits the kill-during-publication case at the rename. Before it, the entry recovers its outcome alone. After it, with the VM up, a reader with time recovers the record.
+   - The runbook and the design's crash points say the publication outlasted the wait it had (at most 200 ms, less or none near the host's deadline or without one), not "200 ms".
+
+### Gates and live timers in the PR's tests, after this round
+
+Search: the PR's changed test files and `tests/support/detail-clock.ts`, for `ioSettled()`, `setImmediate` and `AbortSignal.timeout(`.
+
+| Where | What | Status |
+| --- | --- | --- |
+| `shared-vm-detail-budget`, the `settledBy` tests | `ioSettled()` before "still waiting" | A negative check only. The controlled timer isn't due, so nothing can settle it. Every positive check now awaits the promise itself, under a clock that only the test advances. |
+| `shared-vm-detail-budget`, held-write and held-read tests | `ioSettled()` before "no report yet" or "still reading" | A negative check only. The I/O is held and the timer isn't due. The next step is the test advancing the clock, which doesn't depend on the turns. |
+| `shared-vm-detail-budget`, the setup-throw test | one `setImmediate` before asserting no unhandled rejection | A negative check, after the turn has finished serving. The publication task rejected during the commit, many turns earlier. |
+| `shared-vm-journal`, `shared-vm-turn-end` pending-entry and abandoned tests | were `ioSettled()` gates and mocked `setTimeout` ticks | Replaced by `pollClock` registration gates. |
+| `shared-vm-journal`, `probed()` | was `AbortSignal.timeout(300)` | Replaced by a signal that never ends; explicit aborts in `probedUntilAbandoned`. |
+| `shared-vm-journal`, the two pending-entry tests | were `AbortSignal.timeout(10_000)` | Replaced by signals that never end. |
+| `process/shared-vm-terminal` probe tests | `AbortSignal.timeout(30000)` as the turn's signal | A ceiling. The peer answers at once, and the abort can only turn a passing test into a timeout, never into a wrong answer. |
+| `tests/support/vm-hops.ts`, `coordinatorContext` | `AbortSignal.timeout(10_000)` | The same kind of ceiling, for bridge tests whose peers answer at once. |
+| `shared-vm-raw-output` (3) and `shared-vm-turn-end`'s worker helper | `AbortSignal.timeout` | `main`'s tests and helper, unchanged here. They read no detail record. |
+
+### Impact check
+
+- **`settledBy` callers.** The write wait and the read. Both now see a spent deadline settle at once.
+- **`awaitRecordedEnd`'s poll.** Unchanged in production; only the tests hold it.
+- **Wire.** Unchanged, so no VM run is needed, and none was started.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 121 of 121 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
+| `pnpm test:intake` | 295, 114 and 1380, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |
