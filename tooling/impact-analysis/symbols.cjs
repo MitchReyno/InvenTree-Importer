@@ -97,6 +97,36 @@ function exportListNames(list) {
     .filter((name) => /^[A-Za-z_$][\w$]*$/.test(name) && name !== 'default')
 }
 
+/** Local names that a module exports under another name: `export { a as b }`, `{ b: a }`. */
+function exportAliases(text, language) {
+  const aliases = new Map()
+  if (language !== 'script') {
+    return aliases
+  }
+  const add = (local, exported) => {
+    if (local !== exported && /^[A-Za-z_$][\w$]*$/.test(local)) {
+      aliases.set(local, [...(aliases.get(local) ?? []), exported])
+    }
+  }
+  for (const match of text.matchAll(/\bexport\s+(?:type\s+)?\{([^}]*)\}/g)) {
+    for (const item of match[1].split(',')) {
+      const [local, exported] = item.trim().split(/\s+as\s+/)
+      if (exported) {
+        add(local.trim(), exported.trim())
+      }
+    }
+  }
+  for (const match of text.matchAll(/\bmodule\.exports\s*=\s*\{([^}]*)\}/g)) {
+    for (const item of match[1].split(',')) {
+      const [exported, local] = item.split(':').map((part) => part.trim())
+      if (local) {
+        add(local, exported)
+      }
+    }
+  }
+  return aliases
+}
+
 /** Names a module makes available to other files. */
 function exportedNames(text, language) {
   const names = new Set()
@@ -180,11 +210,20 @@ function changedSymbols(path, oldText, newText, hunks) {
       .flatMap((text) => localNames(text, language))
       .filter((name) => !exported.has(name)),
   )
+  // Unexported top-level names and function locals cannot be used elsewhere; methods can, and a
+  // name exported under an alias is used by its alias.
+  const reachable = new Set([...touched].filter((name) => !fileLocal.has(name)))
+  for (const text of [oldText, newText].filter((value) => value !== null)) {
+    for (const [local, aliases] of exportAliases(text, language)) {
+      if (touched.has(local)) {
+        aliases.forEach((alias) => reachable.add(alias))
+      }
+    }
+  }
   return {
     language,
     touched: [...touched].sort(),
-    // Unexported top-level names and function locals cannot be used elsewhere; methods can.
-    reachable: [...touched].filter((name) => !fileLocal.has(name)).sort(),
+    reachable: [...reachable].sort(),
     removedExports: [...before].filter((name) => !after.has(name)).sort(),
     addedExports: [...after].filter((name) => !before.has(name)).sort(),
   }

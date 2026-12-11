@@ -8,6 +8,7 @@ const { dirname, join, resolve } = require('node:path')
 const test = require('node:test')
 
 const { isWhitespaceOnly, leafKind, namesFile } = require('../impact-analysis/classify.cjs')
+const { entriesOf, uncoveredEntries } = require('../impact-analysis/record.cjs')
 const { changedSymbols, exportedNames } = require('../impact-analysis/symbols.cjs')
 
 const ROOT = resolve(__dirname, '../..')
@@ -52,7 +53,12 @@ function repository(t, files) {
 
 const BASE_FILES = {
   'package.json': JSON.stringify({ name: 'root', scripts: { check: 'node tests/named.test.cjs' } }),
-  'app/package.json': JSON.stringify({ name: '@test/app', imports: { '#/*': './src/*' } }),
+  'app/package.json': JSON.stringify({
+    name: '@test/app',
+    imports: { '#/*': './src/*' },
+    scripts: { listed: 'node --test tests/listed.test.ts' },
+  }),
+  'app/tests/listed.test.ts': 'export {}\n',
   'app/src/price.ts': 'export function price(cents: number) {\n  return cents / 100\n}\n',
   'app/src/cart.ts':
     "import { price } from './price.js'\n\nexport function total(items: number[]) {\n  return items.map(price)\n}\n",
@@ -88,13 +94,27 @@ test('leaf files are recognised, and instructions never are', () => {
   }
 })
 
-test('a file is named by its path or a distinctive basename, not a shared one', () => {
-  assert.ok(namesFile('docs/read-by-code.md', "join('docs', 'read-by-code.md')"))
-  assert.ok(namesFile('docs/x/README.md', 'see docs/x/README.md'))
-  assert.ok(!namesFile('docs/x/README.md', 'see the README.md'))
-  assert.ok(namesFile('README.md', "read('README.md')"))
-  assert.ok(!namesFile('README.md', "read('frontend/README.md')"))
-  assert.ok(!namesFile('docs/guide.md', 'my-guide.md'))
+test('a file is named by its path, its path from the reader, or a distinctive basename', () => {
+  const tools = 'tools/load.cjs'
+  assert.ok(namesFile('docs/read-by-code.md', "join('docs', 'read-by-code.md')", tools))
+  assert.ok(namesFile('docs/x/README.md', 'see docs/x/README.md', tools))
+  assert.ok(!namesFile('docs/x/README.md', 'see the README.md', tools))
+  assert.ok(namesFile('README.md', "read('README.md')", tools))
+  assert.ok(!namesFile('README.md', "read('frontend/README.md')", tools))
+  assert.ok(!namesFile('docs/guide.md', 'my-guide.md', tools))
+  const manifest = 'intake-server/package.json'
+  const script = '"test": "node --test tests/unit/a.test.ts tests/event-kinds.test.ts"'
+  assert.ok(namesFile('intake-server/tests/event-kinds.test.ts', script, manifest))
+  assert.ok(
+    namesFile('intake-server/README.md', 'see README.md', 'intake-server/scripts/x.cjs') === false,
+  )
+  assert.ok(
+    namesFile(
+      'intake-server/README.md',
+      "join(dir, '../README.md')",
+      'intake-server/scripts/x.cjs',
+    ),
+  )
 })
 
 test('whitespace-only means only whitespace between tokens changed', () => {
@@ -103,6 +123,10 @@ test('whitespace-only means only whitespace between tokens changed', () => {
   assert.ok(!isWhitespaceOnly('return x', 'returnx'))
   assert.ok(!isWhitespaceOnly('foo(a, b)', 'foo(a, b,)'))
   assert.ok(!isWhitespaceOnly('same', 'same'))
+  assert.ok(!isWhitespaceOnly("const m = 'PAUSE   '\n", "const m = 'PAUSE '\n"))
+  assert.ok(!isWhitespaceOnly('const m = `a\n  b`\n', 'const m = `a\nb`\n'))
+  assert.ok(isWhitespaceOnly("// don't\nfoo( 'a b' )\n", "// don't\nfoo('a b')\n"))
+  assert.ok(!isWhitespaceOnly("a('x\n", "a( 'x\n"), 'an unclosed literal cannot be judged')
 })
 
 test('exports are read from ESM, CommonJS and Python modules', () => {
@@ -129,6 +153,29 @@ test('changed symbols name the enclosing declarations and removed exports', () =
   assert.ok(symbols.touched.includes('keep'))
   assert.ok(symbols.touched.includes('helper'))
   assert.deepEqual(symbols.reachable.sort(), ['gone', 'keep'])
+  const aliased = 'function digest(x) {\n  return x\n}\n\nexport { digest as planDigest }\n'
+  const edited = aliased.replace('return x', 'return x + 1')
+  const hunk = [{ oldStart: 2, oldCount: 1, newStart: 2, newCount: 1 }]
+  assert.deepEqual(changedSymbols('p.ts', aliased, edited, hunk).reachable, ['planDigest'])
+  const cjs = 'function digest(x) {\n  return x\n}\nmodule.exports = { planDigest: digest }\n'
+  const cjsEdited = cjs.replace('return x', 'return x + 1')
+  assert.deepEqual(changedSymbols('p.cjs', cjs, cjsEdited, hunk).reachable, ['planDigest'])
+})
+
+test('a record entry names the content before and after the change', () => {
+  const change = {
+    status: 'M',
+    path: 'a.ts',
+    oldPath: 'a.ts',
+    oldMode: '100644',
+    newMode: '100644',
+  }
+  const first = entriesOf([{ ...change, oldBlob: 'aaa', newBlob: 'ccc' }])
+  const second = entriesOf([{ ...change, oldBlob: 'bbb', newBlob: 'ccc' }])
+  assert.notEqual(first['a.ts'], second['a.ts'])
+  assert.deepEqual(uncoveredEntries({ entries: first }, second), [
+    { path: 'a.ts', why: 'changed since' },
+  ])
 })
 
 test('the gate passes with nothing staged and with only exempt changes', (t) => {
@@ -150,8 +197,10 @@ test('a leaf that code names is not exempt', (t) => {
   const { write, git, impact } = repository(t, BASE_FILES)
   write('tests/named.test.cjs', "require('node:assert/strict')\n")
   write('docs/read-by-code.md', '# Read by code, changed\n')
+  write('app/tests/listed.test.ts', 'export const listed = true\n')
   git('add', '-A')
   const refused = impact(['gate'], 1)
+  assert.match(refused, /M app\/tests\/listed\.test\.ts/, 'named by its package manifest')
   assert.match(refused, /M tests\/named\.test\.cjs/)
   assert.match(refused, /M docs\/read-by-code\.md/)
   assert.match(impact(['status']), /docs\/read-by-code\.md \(named by tools\/load\.cjs:1\)/)
@@ -230,15 +279,23 @@ test('a merge needs analysis only where the result matches neither side', (t) =>
   git('checkout', '--quiet', '-b', 'topic')
   write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 1000\n}\n')
   write('py/pkg/rates.py', 'RATE = 3\n\n\ndef rate():\n    return RATE\n')
-  git('commit', '--quiet', '-am', 'topic')
+  write('tools/run.sh', 'echo run\n')
+  git('add', '-A')
+  git('commit', '--quiet', '-m', 'topic')
   git('checkout', '--quiet', 'main')
   write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 10\n}\n')
   git('commit', '--quiet', '-am', 'main')
   exec('git', ['merge', '--no-edit', 'topic'], 1)
   write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 100\n}\n')
   git('add', '-A')
+  git('update-index', '--chmod=+x', 'tools/run.sh')
   const status = impact(['status'])
   assert.match(status, /exempt {2}M py\/pkg\/rates\.py: merge result identical/)
+  assert.match(
+    status,
+    /needs {3}A tools\/run\.sh/,
+    'same content with a new mode is not the incoming file',
+  )
   assert.match(status, /needs {3}M app\/src\/price\.ts/)
   impact(['gate'], 1)
 })
@@ -265,6 +322,20 @@ test('the report lists importers, references, docs, tests and removed exports', 
     json.files.map((file) => file.path),
     ['app/src/price.ts', 'py/pkg/rates.py'],
   )
+})
+
+test('script imports resolve as the compiler does, ignoring comments and strings', (t) => {
+  const { impact } = repository(t, {
+    'web/package.json': JSON.stringify({ name: '@test/web' }),
+    'web/tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '~/*': ['./src/*'] } } }),
+    'web/src/shared.ts': 'export const shared = 1\n',
+    'web/src/multi.ts': "import {\n  shared,\n} from '~/shared'\n\nexport const multi = shared\n",
+    'web/src/quoted.ts':
+      "// import { shared } from './shared'\nexport const code = \"import { shared } from './shared'\"\n",
+  })
+  const importers = impact(['importers', 'web/src/shared.ts'])
+  assert.match(importers, /Direct \(1\):\n {2}web\/src\/multi\.ts\n/)
+  assert.doesNotMatch(importers, /quoted/)
 })
 
 test('importers and refs answer questions about any tracked file or name', (t) => {

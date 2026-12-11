@@ -89,7 +89,9 @@ function pathMentions(root, source, changes) {
   return changes.map((change) => {
     const paths = changePaths(change)
     return matches.filter(
-      (match) => !paths.includes(match.path) && paths.some((path) => namesFile(path, match.text)),
+      (match) =>
+        !paths.includes(match.path) &&
+        paths.some((path) => namesFile(path, match.text, match.path)),
     )
   })
 }

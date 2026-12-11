@@ -40,9 +40,10 @@ const STEPS = `What to do:
   5. Commit again. Editing an acknowledged file afterwards voids its acknowledgement.
 
 Exempt without analysis: test files and docs that nothing else names, OpenSpec plans,
-whitespace-only edits to code where whitespace has no meaning, and merge results taken
+whitespace-only edits outside string literals in code where whitespace has no meaning, and merge results taken
 unchanged from the merged branch. \`pnpm impact status\` shows how each staged file is classed.
 
+Inside a package directory, run the commands as \`pnpm -w impact ...\`.
 Guide: ${GUIDE}
 Bypass: \`SKIP=${HOOK_ID} git commit ...\` is for people. An agent may use it only with
 explicit permission for that commit.`

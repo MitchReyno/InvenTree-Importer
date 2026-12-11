@@ -98,14 +98,15 @@ function changedFiles(root, source) {
   return parseRawDiff(output)
 }
 
-/** Blob id of `path` in `commit`, or null when the commit lacks it. */
-function blobAt(root, commit, path) {
+/** The `{ blob, mode }` of `path` in `commit`, or null when the commit lacks it. */
+function entryAt(root, commit, path) {
   const result = runGit(root, ['ls-tree', '-z', commit, '--', path])
   const entry = result.stdout.split('\0')[0]
   if (!entry) {
     return null
   }
-  return entry.split('\t')[0].split(' ')[2]
+  const [mode, , blob] = entry.split('\t')[0].split(' ')
+  return { blob, mode }
 }
 
 /** Every tracked file in the source, as `{ path, blob }`. Conflict stages are left out. */
@@ -230,10 +231,10 @@ function searchTracked(
 
 module.exports = {
   EMPTY_TREE,
-  blobAt,
   branchSource,
   changedFiles,
   diffHunks,
+  entryAt,
   gitPath,
   searchTracked,
   parseRawDiff,

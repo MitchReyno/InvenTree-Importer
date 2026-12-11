@@ -36,14 +36,14 @@ A staged file is exempt when nothing else can depend on it. `pnpm impact status`
 | Documentation: Markdown or text files, and images under `docs/`                 | Another file names it, such as a test that reads it. Agent instructions and behaviour specs are never exempt: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`, `.codex/`, `.github/`, `openspec/specs/` and `openspec/schemas/`. |
 | OpenSpec plans and notes under `openspec/changes/`                              | Another file names it.                                                                                                                                                                                                            |
 | Test files: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`                    | Another file names it, such as a `package.json` script that lists it. Test support files and `conftest.py` are not exempt.                                                                                                        |
-| Whitespace-only edits to TypeScript, JavaScript, JSON, CSS or HTML              | The file is Python, YAML, Markdown or another language where whitespace carries meaning.                                                                                                                                          |
+| Whitespace-only edits to TypeScript, JavaScript, JSON or CSS                    | The whitespace is inside a string literal, a string literal does not close cleanly, or the file is Python, YAML, Markdown, HTML or another language where whitespace carries meaning.                                             |
 | In a merge commit, a file whose result is the merged branch's version unchanged | The result differs from both sides, as a resolved conflict does.                                                                                                                                                                  |
 
 A commit with only exempt files passes the hook without an acknowledgement.
 
 ## Commands
 
-Run from anywhere in the repository. Each reads the staged content (the index), not the working tree.
+Run them from the repository root, or with `pnpm -w impact ...` from inside a package directory such as `frontend/`; plain `pnpm impact` there looks for a package script and fails. Each reads the staged content (the index), not the working tree.
 
 | Command                                 | What it does                                                                                                                                  |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,8 @@ The tools find candidates; they do not decide what breaks.
 - Imports are read with patterns, not a compiler. Relative paths, `#/` package imports, workspace packages by name and Python modules resolve. Computed specifiers, globs and runtime registration do not, so `refs` and the path mentions are there to cover them.
 - Names are matched as whole words. A common name such as `HELP` also matches unrelated code. Unexported top-level names and function locals are not searched, because no other file can use them.
 - Generated files (`**/generated/**`) and OpenSpec plans are not searched. Regenerate generated output from its source instead.
-- The whitespace rule compares the text with whitespace between tokens removed. It also treats a change of spacing inside a string literal as whitespace-only.
+- The whitespace rule removes whitespace between tokens and comments, and keeps string literals exactly. A quote inside a regular expression literal can make it misread a line; a literal that does not close cleanly then makes the change need analysis.
+- A merge that Git commits by itself, with no conflict, does not run the commit hook, even where both branches changed the same file. To check such a merge, run `git merge --no-commit`, then report, acknowledge and commit; only files whose result matches neither branch need the pass.
 - `git commit --amend` checks only what the amend adds to the previous commit, which its own commit already checked. Rebases, cherry-picks and reverts do not run the commit hook.
 - `pnpm hooks:check` runs every hook, this one included, so it also reports staged changes that are not acknowledged.
 - `git commit -a` and `git commit PATH` commit a temporary index that the hook reads, but `pnpm impact report` reads the real one. Stage with `git add` first, then report, acknowledge and commit.

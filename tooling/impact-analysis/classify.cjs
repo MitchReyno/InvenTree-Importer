@@ -5,7 +5,7 @@
 
 const { posix } = require('node:path')
 
-const { blobAt, searchTracked, readBlobs } = require('./git.cjs')
+const { entryAt, readBlobs, searchTracked } = require('./git.cjs')
 
 // Instructions that steer agents or define behaviour: always analysed, even though they are Markdown.
 const ALWAYS_ANALYSED = [
@@ -23,9 +23,9 @@ const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst)$/i
 const DOCS_ASSET = /^docs\/.+\.(?:png|jpe?g|gif|svg|webp)$/i
 const TEST_FILE = /(?:^|\/)(?:[^/]+\.(?:test|spec)\.[cm]?[jt]sx?|test_[^/]+\.py|[^/]+_test\.py)$/
 
-// Languages where a change of whitespace between tokens cannot change behaviour. Python, YAML and
-// Markdown are left out: their indentation or line breaks carry meaning.
-const WHITESPACE_INSENSITIVE = /\.(?:[cm]?[jt]sx?|jsonc?|css|scss|html?)$/i
+// Languages where whitespace between tokens cannot change behaviour. Python, YAML and Markdown are
+// left out because indentation or line breaks carry meaning, and HTML because text spacing can.
+const WHITESPACE_INSENSITIVE = /\.(?:[cm]?[jt]sx?|jsonc?|css|scss)$/i
 
 // Names shared by many files. A reference to one of these by bare name says nothing about which
 // file it means, so only the full path counts, except for the root-level file itself.
@@ -74,30 +74,103 @@ function escapeRegex(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** Does `text` name the file at `path`, by its full path or a distinctive basename? */
-function namesFile(path, text) {
+function boundedMention(name, text, { slashBefore }) {
+  const before = slashBefore ? '[^\\w.-]' : '[^\\w./-]'
+  return new RegExp(`(?:^|${before})${escapeRegex(name)}(?![\\w-])`).test(text)
+}
+
+/**
+ * Does `text`, a line of the file at `readerPath`, name the file at `path`? It does by the full
+ * path, by the path relative to the reader's directory, or by a distinctive basename.
+ */
+function namesFile(path, text, readerPath) {
   const basename = posix.basename(path)
   const isRootFile = basename === path
   if (!isRootFile && text.includes(path)) {
     return true
   }
-  if (!isRootFile && SHARED_BASENAMES.has(basename)) {
+  const relative = posix.relative(posix.dirname(readerPath), path)
+  if (boundedMention(relative, text, { slashBefore: false })) {
+    return true
+  }
+  if (isRootFile) {
+    return boundedMention(basename, text, { slashBefore: false })
+  }
+  if (SHARED_BASENAMES.has(basename)) {
     return false
   }
-  const bounded = new RegExp(`(?:^|[^\\w./-])${escapeRegex(basename)}(?![\\w-])`)
-  return bounded.test(text)
+  return boundedMention(basename, text, { slashBefore: true })
 }
 
-/** Collapse whitespace so that only changes between tokens remain visible. */
+function collapseCode(code) {
+  return code.replace(/\s+/g, ' ').replace(/ ?([^\w$ ]) ?/g, '$1')
+}
+
+/** End of the comment starting at `start`, or -1 when no comment starts there. */
+function commentEnd(text, start) {
+  if (text.startsWith('//', start)) {
+    const end = text.indexOf('\n', start)
+    return end === -1 ? text.length : end
+  }
+  if (text.startsWith('/*', start)) {
+    const end = text.indexOf('*/', start + 2)
+    return end === -1 ? text.length : end + 2
+  }
+  return -1
+}
+
+/** End of the string literal opened at `start`, or null when it does not close cleanly. */
+function literalEnd(text, start) {
+  const quote = text[start]
+  for (let at = start + 1; at < text.length; at += 1) {
+    if (text[at] === '\\') {
+      at += 1
+    } else if (text[at] === quote) {
+      return at + 1
+    } else if (text[at] === '\n' && quote !== '`') {
+      return null
+    }
+  }
+  return null
+}
+
+/**
+ * The text with whitespace between tokens removed and string literals kept exactly, or null when
+ * a literal does not close, so the change cannot be judged safely.
+ */
 function tokenText(text) {
-  return text
-    .replace(/\s+/g, ' ')
-    .replace(/ ?([^\w$ ]) ?/g, '$1')
-    .trim()
+  let result = ''
+  let code = ''
+  let at = 0
+  while (at < text.length) {
+    const comment = commentEnd(text, at)
+    if (comment !== -1) {
+      code += ' '
+      at = comment
+      continue
+    }
+    if (!'\'"`'.includes(text[at])) {
+      code += text[at]
+      at += 1
+      continue
+    }
+    const end = literalEnd(text, at)
+    if (end === null) {
+      return null
+    }
+    result += collapseCode(code) + text.slice(at, end)
+    code = ''
+    at = end
+  }
+  return (result + collapseCode(code)).trim()
 }
 
 function isWhitespaceOnly(oldText, newText) {
-  return oldText !== newText && tokenText(oldText) === tokenText(newText)
+  if (oldText === newText) {
+    return false
+  }
+  const before = tokenText(oldText)
+  return before !== null && before === tokenText(newText)
 }
 
 /**
@@ -119,7 +192,7 @@ function findReaders(root, source, paths) {
   })
   for (const match of matches) {
     for (const path of paths) {
-      if (match.path !== path && namesFile(path, match.text)) {
+      if (match.path !== path && namesFile(path, match.text, match.path)) {
         readers.get(path).push(match)
       }
     }
@@ -131,7 +204,11 @@ function mergeExemption(root, source, change) {
   if (!source.mergeHead) {
     return false
   }
-  return blobAt(root, source.mergeHead, change.path) === change.newBlob
+  const incoming = entryAt(root, source.mergeHead, change.path)
+  if (!incoming) {
+    return change.newBlob === null
+  }
+  return incoming.blob === change.newBlob && incoming.mode === change.newMode
 }
 
 function whitespaceExemption(change, blobs) {

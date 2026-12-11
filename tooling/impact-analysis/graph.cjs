@@ -1,19 +1,19 @@
 'use strict'
 
-// A reverse import graph of the repository's TypeScript, JavaScript and Python, built from import
-// statements with patterns. It resolves relative paths, `#/` package imports, workspace packages
-// by name and Python modules under their package roots. Dynamic or computed specifiers are missed;
-// the reference search covers those.
+// A reverse import graph of the repository's TypeScript, JavaScript and Python. Script imports are
+// read and resolved by the TypeScript compiler (script-resolver.cjs); workspace packages by name,
+// which it would find only through untracked node_modules, fall back to the package manifests
+// here. Python imports are read with patterns and resolved under their package roots. Computed
+// specifiers are missed; the reference search covers those.
 
 const { posix } = require('node:path')
 
 const { readBlobs, trackedFiles } = require('./git.cjs')
+const { createScriptResolver, scriptSpecifiers } = require('./script-resolver.cjs')
 
 const SCRIPT_SOURCE = /\.(?:[cm]?[jt]sx?)$/
 const PYTHON_SOURCE = /\.py$/
 const SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json']
-const SCRIPT_SPECIFIER =
-  /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\b(?:vi|jest)\.mock\(\s*)(['"])([^'"\n]+)\1/g
 const PYTHON_FROM = /^\s*from\s+(\.+[\w.]*|[\w.]+)\s+import\s+\(?([^)#\n]*)/gm
 const PYTHON_IMPORT = /^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gm
 
@@ -156,8 +156,9 @@ function resolvePython(importer, moduleName, context) {
 
 function scriptImports(path, text, context) {
   const targets = new Set()
-  for (const match of text.matchAll(SCRIPT_SPECIFIER)) {
-    const target = resolveScript(path, match[2], context)
+  for (const specifier of scriptSpecifiers(text)) {
+    const target =
+      context.scriptResolver.resolve(path, specifier) ?? resolveScript(path, specifier, context)
     if (target && target !== path) {
       targets.add(target)
     }
@@ -196,15 +197,21 @@ function buildGraph(root, source) {
     (file) => SCRIPT_SOURCE.test(file.path) || PYTHON_SOURCE.test(file.path),
   )
   const manifests = files.filter((file) => posix.basename(file.path) === 'package.json')
+  const configs = files.filter((file) =>
+    /^tsconfig(?:\.[\w-]+)?\.json$/.test(posix.basename(file.path)),
+  )
   const blobs = readBlobs(
     root,
-    [...sourceFiles, ...manifests].map((file) => file.blob),
+    [...sourceFiles, ...manifests, ...configs].map((file) => file.blob),
   )
   const packages = workspacePackages(manifests, blobs)
   const paths = new Set(files.map((file) => file.path))
+  const blobOf = new Map(files.map((file) => [file.path, file.blob]))
+  const readText = (path) => blobs.get(blobOf.get(path))?.toString('utf8') ?? null
   const context = {
     paths,
     packages,
+    scriptResolver: createScriptResolver(paths, readText),
     packageDirs: new Set([...packages.values()].map((info) => info.dir)),
     pythonRoots: pythonRoots([...paths]),
   }
@@ -223,7 +230,6 @@ function buildGraph(root, source) {
       importersOf.get(target).add(file.path)
     }
   }
-  const blobOf = new Map(files.map((file) => [file.path, file.blob]))
   return { importsOf, importersOf, paths, blobOf }
 }
 

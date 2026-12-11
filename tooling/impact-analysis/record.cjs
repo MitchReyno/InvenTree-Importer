@@ -9,16 +9,17 @@ const { join } = require('node:path')
 
 const { gitPath } = require('./git.cjs')
 
-const RECORD_VERSION = 1
+const RECORD_VERSION = 2
 const STATE_DIRECTORY = 'impact-analysis'
 
-/** One entry per change: the path, mapped to how it changed and its staged content. */
+/** One entry per change: the path, mapped to the whole change, its old and its new content. */
 function entriesOf(changes) {
   const entries = {}
   for (const change of changes) {
-    const from = change.oldPath && change.oldPath !== change.path ? ` from ${change.oldPath}` : ''
-    entries[change.path] =
-      `${change.status}${from} ${change.newBlob ?? 'deleted'} ${change.newMode}`
+    const from = change.oldPath ?? 'nothing'
+    const before = `${change.oldBlob ?? 'absent'} ${change.oldMode}`
+    const after = `${change.newBlob ?? 'deleted'} ${change.newMode}`
+    entries[change.path] = `${change.status} from ${from} ${before} to ${after}`
   }
   return entries
 }
