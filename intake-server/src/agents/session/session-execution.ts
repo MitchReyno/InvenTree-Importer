@@ -227,6 +227,7 @@ export const WAKE_SCAN_LIMIT = 50
  * drain it reads them in `claimOrder` among work this worker can claim, so no claim it wakes waits
  * on a session past the limit; otherwise oldest first.
  */
+// TODO(#753): without the fence this reads oldest first and counts other profiles' work.
 export async function wakeCandidates(
   pool: Pool,
   config: ProcessingConfig,

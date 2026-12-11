@@ -1406,6 +1406,18 @@ With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree co
 
 None. The two Medium out-of-scope findings of round 5 (the fence-off wake scan's oldest-first limit, and its counting of other profiles' work) are unchanged.
 
+### Review round 7 (Codex, on `2426d7d3`)
+
+No runtime finding. Codex confirmed that round 6's claim restores `main`'s outcomes with the fence off, and that under the fence the batch lock still orders the claim against parking and the job → attempt → session recheck orders it against settlement.
+
+It found three test gaps, each a mutation a test would miss with no defect in the code today: the held-slot start's hand-written VM command and unconditional reap proof, the API refusal tests probing health only after exit, and no sequence injection at settlement's requeue decision. Under the weak-test bar (a weak test blocks only when the missed mutation is a present defect) these are filed together as #754 (Testing, Low) and the loop stops here.
+
+### Open items
+
+- #753 (Medium, in merged code): without the fence, the wake scan reads its 50 oldest queued sessions and both it and the slot order count other profiles' work. Found in rounds 4 and 5; `TODO(#753)` at `wakeCandidates` and `queuedAhead`.
+- #754 (Low, Testing): round 7's three drain-test gaps.
+- **For task 11 or 18:** a mixed launch (a `/4` API beside a `/3` worker, or a drain API started while a switched worker is past its check) can create `/3` work after admission. `pnpm dev` starts both children with one profile, so a normal launch can't reach it.
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.

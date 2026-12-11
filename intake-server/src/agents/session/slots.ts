@@ -130,6 +130,7 @@ export function claimOrder() {
  * The queued sessions without a slot that a claim of `attemptId` lets go first: those before it
  * in `claimOrder` that could take a slot now.
  */
+// TODO(#753): without the fence other profiles' queued work still holds a place ahead.
 export async function queuedAhead(client: PoolClient, config: ProcessingConfig, attemptId: string) {
   const db = queryDatabase(client)
   const mine = await executeDatabaseQuery(
