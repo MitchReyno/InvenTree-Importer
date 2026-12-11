@@ -399,3 +399,83 @@ A background Codex check SHALL run for one sign-in version and stop at its own t
 - **GIVEN** a Codex check of version A in progress
 - **WHEN** a save chooses version B or none, and the next status read names it
 - **THEN** the check of A stops without being waited for, its result is never reported for B, and B is checked afresh. Completing a held login creates a version and stops no check.
+
+### Requirement: Relays carry concurrent turns
+
+A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`, 1–8, default 8) of turn connections at once. A current relay SHALL keep that capacity as open offers and launched lanes, and SHALL NOT keep a ready guest while idle. A turn connection that was not started from a lane offer, such as an older relay's ready guest, SHALL be refused. The coordinator SHALL admit every relay's turns at full capacity, apart from status and catalogue connections.
+
+#### Scenario: Two turns for one provider
+
+- **GIVEN** a session limit of 2 and one tool-capable Claude relay
+- **WHEN** two Claude sessions start turns at about the same time
+- **THEN** both turns run at once on separate guest connections, and neither fails
+
+#### Scenario: Idle relay
+
+- **GIVEN** a relay with no turns running
+- **WHEN** it has connected
+- **THEN** it holds one open offer and no guest containers
+
+#### Scenario: Capacity reached
+
+- **GIVEN** a relay with turn capacity 1 carrying a running turn
+- **WHEN** another turn for the same route needs a connection
+- **THEN** the relay opens no second connection until the running turn's guest exits
+
+#### Scenario: Older guest image
+
+- **GIVEN** an older relay whose connection starts with TLS and keeps a ready guest, or a guest that greets without the lane it was started for
+- **WHEN** it greets
+- **THEN** the coordinator refuses it as outdated, and no turn is sent to it
+
+#### Scenario: Relay stopped
+
+- **GIVEN** a relay carrying turns and an open offer
+- **WHEN** it receives SIGTERM
+- **THEN** it closes every connection, opens no new one and exits once their guests have exited
+
+### Requirement: Relays start guests only on demand
+
+A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only for one waiting turn or terminal probe of its route, with a start line naming the credential version the turn needs, the guest default, or a probe that mounts no credential. The guest SHALL greet with the start line it was started for, the version it mounted and its run, and only the waiter it was started for SHALL use it. The relay SHALL then open its next offer.
+
+#### Scenario: Unclaimed started guest
+
+- **GIVEN** a guest the coordinator asked for whose waiter has gone
+- **WHEN** no turn or probe takes its connection within 30 s
+- **THEN** the coordinator closes it and the guest's containers are removed
+
+#### Scenario: Full relay
+
+- **GIVEN** a relay at its turn capacity with every lane busy
+- **WHEN** a turn of its route waits out its connection wait
+- **THEN** the turn goes back to the queue, as for busy connections
+
+#### Scenario: Idle relay
+
+- **GIVEN** a relay with no turns
+- **WHEN** it has connected to the coordinator
+- **THEN** it holds one open offer and no guest containers
+
+#### Scenario: A turn needs a connection
+
+- **GIVEN** an idle relay with one open offer
+- **WHEN** a turn of its route starts
+- **THEN** the coordinator asks that offer for a guest for that turn, the relay starts one and opens another offer, and the turn runs on the new guest
+
+#### Scenario: Two turns across a credential change
+
+- **GIVEN** two waiting turns of one route, and a credential save between their starts
+- **WHEN** each turn's guest greets
+- **THEN** each turn runs on the guest started for it, with the version its start line named, and neither takes the other's guest
+
+#### Scenario: The started version is missing
+
+- **GIVEN** a turn whose start line names a version the guest no longer has, or a default of none
+- **WHEN** its guest greets that its credential is missing
+- **THEN** the turn sends nothing and waits for login
+
+#### Scenario: Startup reap check
+
+- **GIVEN** a worker starting with a held slot whose VM turn needs a removal proof
+- **WHEN** it checks held capacity
+- **THEN** it asks a relay of the turn's route for a probe guest, which mounts no credential, and that guest answers from the turn keeper's removal record of the turn's run, so a reap works after a sign-out or a deleted version

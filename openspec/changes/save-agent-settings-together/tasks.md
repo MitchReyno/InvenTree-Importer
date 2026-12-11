@@ -545,7 +545,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: none beyond design decision 6.
 
-- [ ] 14.1 Confirm the lane offer, greeting, claim and probe paths against design decision 6.
+- [x] 14.1 Confirm the lane offer, greeting, claim and probe paths against design decision 6.
 - [ ] 14.2 RED: add failing tests:
   - [ ] 14.2.1 A Claude or Codex subscription turn's start record carries its route and the version it mounted. Two waiting attempts of one route across a credential save each claim a peer of their own version. A reap after a sign-out starts with `go probe` and succeeds.
   - [ ] 14.2.2 The start line carries `<version_id>`, `default` or `probe`; `default` resolves once, when the keeper journals the run; a greeting binds to its offer, and only that attempt claims it; a start line split across reads is read whole.
