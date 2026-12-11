@@ -431,3 +431,13 @@ Token confinement checked out end to end. Findings, all fixed on top of `c44c34a
 - Sibling temporaries (searched `writePrivate(`): `saveDevState`'s `app.json.*.tmp` holds no token. The v1 fake's runner config holds only the fake's token.
 - Order in `up`: seeding still follows the server, now after the proxy too, so seeding through `127.0.0.1:4320` needs the proxy up, which it is.
 
+### Round 2 (PR-F, reviewed head `f39e7166`), 2026-12-11T14:38+11:00
+
+Every round-1 fix held. Findings, all fixed:
+
+- **R2-B1, the `changes-commit` delta contradicted the code.** The Added requirement offered "check by import reference" for any uncertain result, and "Lost create on a designated server" limited the lost-create wording to designated targets, while `RoundOutcome.uncertainStock` decides by the run's plan. The requirement bullet now says the check follows the run's plan; "Uncertain stock result" is limited to plans before `/4`; "Lost create under the `/4` plan" replaces the designated-only scenario and covers a read-only restart and an unread connection; "Matched stock under the `/4` plan" and "Run that names no plan" are new. Task 7's acceptance list names the new scenarios. Searched the change for "Lost create on a designated server" and "import reference": no other stale use.
+- **Minor 1.** `ChangesProof`'s runs name `owned-fake-effects/2`, matching their `bench-effects-plan/2` preparation, so the proof page shows the import-reference wording for its `/2` rounds.
+- **Minor 2, two setups of one namespace.** A supervisor-lock takeover can leave an earlier setup child running, and both could give the same role different passwords. Setup's writer step (`startLocalWriter`) now runs under a per-namespace advisory lock (`local-writer:<database>`) and reads app.json again inside it, so the later setup reuses the roles the earlier one saved; it refuses with `local_writer_setup_busy` after 30 seconds' wait. RED first against an unlocked version: both setups saved (two saves) and the held lock was ignored. State table row updated.
+
+**Impact check:** `startLocalWriter` is setup's only writer path (searched `ensureLocalWriter(` in `src`: `startLocalWriter` only). The lock is taken on setup's own pool, so every setup of a namespace locks in the same database. The re-read refuses (`local_dev_state_changed`) if app.json no longer names the same v3 namespace. The lock is released before the pooled client is returned, and `lock_timeout` is reset. The lock covers only the writer step; the rest of setup is unchanged by this change.
+

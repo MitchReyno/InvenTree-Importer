@@ -15,7 +15,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import pg from 'pg'
-import { ensureLocalWriter, localRoleName, removeLocalRunnerConfig } from '#/dev/local-writer.ts'
+import {
+  ensureLocalWriter,
+  localRoleName,
+  removeLocalRunnerConfig,
+  startLocalWriter,
+} from '#/dev/local-writer.ts'
 import { setupRefusal } from '#/dev/setup-refusal.ts'
 import type { LocalDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.ts'
@@ -295,6 +300,80 @@ test('setup’s refusals never print a token, whatever failed', async () => {
       for (const token of [WRITER, READER]) {
         assert.equal(printed.includes(token), false, printed)
       }
+    }
+  })
+})
+
+/** app.json as setup reads and saves it, counting saves. */
+function stateStore(initial: LocalDevState) {
+  let current = initial
+  let saves = 0
+  return {
+    read: async () => current,
+    save: async (next: LocalDevState) => {
+      current = next
+      saves += 1
+    },
+    get current() {
+      return current
+    },
+    get saves() {
+      return saves
+    },
+  }
+}
+
+test('two setups of one namespace at once leave app.json and the runner config agreeing', async () => {
+  await withLocalState(async ({ db, root, state }) => {
+    // An old setup child left running by a supervisor takeover, and the new one.
+    const store = stateStore(state)
+    await Promise.all(
+      [1, 2].map(() =>
+        startLocalWriter(
+          db.pool,
+          root,
+          state.databaseName,
+          { ...INPUT, send: localStack().send },
+          store,
+        ),
+      ),
+    )
+    assert.equal(store.saves, 1, 'the second setup reads the block the first one saved')
+    assert.ok(store.current.writer)
+    const config = await readRunnerConfig(store.current.writer.runnerConfigPath)
+    assert.equal(config.runnerDatabaseUrl, store.current.writer.runnerUrl)
+    assert.equal(config.applyDatabaseUrl, store.current.writer.applyUrl)
+    for (const url of [store.current.writer.runnerUrl, store.current.writer.applyUrl]) {
+      const client = new pg.Client({ connectionString: url })
+      await client.connect()
+      await client.end()
+    }
+  })
+})
+
+test('a setup refuses while another holds the namespace past the wait', async () => {
+  await withLocalState(async ({ db, root, state }) => {
+    const holder = await db.pool.connect()
+    try {
+      await holder.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        `local-writer:${state.databaseName}`,
+      ])
+      const store = stateStore(state)
+      await assert.rejects(
+        startLocalWriter(
+          db.pool,
+          root,
+          state.databaseName,
+          { ...INPUT, send: localStack().send },
+          store,
+          { lockTimeoutMs: 100 },
+        ),
+        /^Error: local_writer_setup_busy$/,
+      )
+      assert.equal(store.saves, 0)
+    } finally {
+      await holder.query('SELECT pg_advisory_unlock_all()')
+      holder.release()
     }
   })
 })

@@ -174,3 +174,50 @@ export async function removeLocalRunnerConfig(root: string) {
 export async function saveDevState(root: string, state: LocalDevState) {
   await writePrivate(join(root, 'app.json'), JSON.stringify(state))
 }
+
+/** app.json as setup reads and replaces it. */
+export interface DevStateStore {
+  read: () => Promise<LocalDevState>
+  save: (state: LocalDevState) => Promise<void>
+}
+
+/**
+ * Runs one setup's writer step for a namespace at a time. A supervisor takeover can leave an
+ * earlier setup running; without this both could give the same role different passwords and
+ * leave runner.json and app.json disagreeing. Each step reads app.json again under the lock, so
+ * the later one reuses the roles the earlier one saved.
+ */
+export async function startLocalWriter(
+  pool: Pool,
+  root: string,
+  databaseName: string,
+  input: LocalWriterInput,
+  store: DevStateStore,
+  { lockTimeoutMs = 30_000 }: { lockTimeoutMs?: number } = {},
+) {
+  const client = await pool.connect()
+  const key = `local-writer:${databaseName}`
+  try {
+    await client.query(`SET lock_timeout = ${Math.trunc(lockTimeoutMs)}`)
+    try {
+      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key])
+    } catch (error) {
+      if ((error as { code?: string }).code === '55P03') {
+        throw new Error('local_writer_setup_busy')
+      }
+      throw error
+    }
+    try {
+      const current = await store.read()
+      const writable = await ensureLocalWriter(pool, root, current, input)
+      if (!current.writer) {
+        await store.save(writable)
+      }
+    } finally {
+      await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
+    }
+  } finally {
+    await client.query('RESET lock_timeout').catch(() => undefined)
+    client.release()
+  }
+}

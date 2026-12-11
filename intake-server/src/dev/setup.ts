@@ -24,7 +24,7 @@ import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
 import { readLocalInventree, readLocalWriter } from './local-inventree.ts'
-import { ensureLocalWriter, removeLocalRunnerConfig, saveDevState } from './local-writer.ts'
+import { removeLocalRunnerConfig, saveDevState, startLocalWriter } from './local-writer.ts'
 import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { bindRetainedRunner, grantRetainedRunner } from './retained-grants.ts'
@@ -154,10 +154,22 @@ async function localWriter(pool: Pool, root: string, state: LocalDevState) {
     throw new Error('public_origin_required')
   }
   const tokens = await readLocalWriter(process.env)
-  const writable = await ensureLocalWriter(pool, root, state, { ...tokens, publicOrigin })
-  if (!state.writer) {
-    await saveDevState(root, writable)
-  }
+  await startLocalWriter(
+    pool,
+    root,
+    state.databaseName,
+    { ...tokens, publicOrigin },
+    {
+      read: async () => {
+        const current = await readDevState(root)
+        if (current.version !== 3 || current.databaseName !== state.databaseName) {
+          throw new Error('local_dev_state_changed')
+        }
+        return current
+      },
+      save: (next) => saveDevState(root, next),
+    },
+  )
 }
 
 async function main() {

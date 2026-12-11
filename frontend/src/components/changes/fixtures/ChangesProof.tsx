@@ -292,6 +292,8 @@ const runBase = (n: number) => ({
   revision: '4',
   round_number: String(n),
   approved_at: new Date(Date.UTC(2026, 10, 8, 9, 30 + n * 12)).toISOString(),
+  // The proof's preparations are `bench-effects-plan/2`, so its runs name that plan's capability.
+  capability: 'owned-fake-effects/2' as const,
   cancellation_requested: false,
   attributed_stock_ids: [] as string[],
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: String(n) },
