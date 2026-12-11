@@ -518,7 +518,7 @@ test('an answer lost after the command was sent is not a refusal before sending'
 })
 
 test("every legacy revision passes the app's Id contract, and each store state has its own", () => {
-  const id = new RegExp(Id.pattern ?? assert.fail("Id has no pattern"))
+  const id = new RegExp(Id.pattern ?? assert.fail('Id has no pattern'))
   const seen = new Set<string>()
   for (let generation = 0; generation < 4096; generation += 1) {
     const revision = legacyRevision({ epoch: 'e'.repeat(32), generation, default: null })
