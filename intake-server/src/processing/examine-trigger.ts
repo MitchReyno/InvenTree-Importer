@@ -15,7 +15,7 @@ import type { ProcessingConfig } from './attempts.ts'
 import { processingJobs } from './schema.ts'
 import { ProcessingError } from './model.ts'
 import { createSessionAttempt } from './session-attempts.ts'
-import { drainFenced } from '#/agents/vm-drain.ts'
+import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.ts'
 import { configuredInputVersion } from './stage-policy.ts'
 import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.ts'
@@ -37,13 +37,15 @@ interface Candidate {
 /**
  * Batches in this worker's account whose ready, present originals are not yet covered by an
  * evidence observation or an evidence notice, once no evidence has become ready for the quiet
- * period. Removed evidence never wakes the lead.
+ * period. Removed evidence never wakes the lead. With `leadless` false, only batches that
+ * already have a lead: a drained profile forms none, so those can't crowd out the notices.
  */
 async function candidates(
   pool: Pool,
   config: ProcessingConfig,
   quietMs: number,
   skipped: ReadonlyMap<string, string>,
+  leadless: boolean,
 ) {
   // Skipped batches are filtered before the limit, so they cannot crowd out the others.
   const keys = [...skipped].map(([batchId, signature]) => `${batchId}|${signature}`)
@@ -81,9 +83,10 @@ async function candidates(
          WHERE v.batch_id=b.id) <= now() - make_interval(secs => $4::double precision / 1000))
      SELECT batch_id, stream_id, lead_job_id, signature FROM candidate
      WHERE NOT (batch_id::text || '|' || signature = ANY($5::text[]))
+       AND ($6::boolean OR lead_job_id IS NOT NULL)
      ORDER BY updated_at, batch_id
      LIMIT 50`,
-    [config.actorId, config.targetId, config.targetContextId, quietMs, keys],
+    [config.actorId, config.targetId, config.targetContextId, quietMs, keys, leadless],
   )
   return rows.rows
 }
@@ -136,7 +139,9 @@ export async function triggerExamine(
   const created: string[] = []
   const notified: string[] = []
   const failed: string[] = []
-  for (const candidate of await candidates(pool, config, quietMs, skipped)) {
+  // A filter only: each new lead still checks the fence under its lock below.
+  const drained = profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
+  for (const candidate of await candidates(pool, config, quietMs, skipped, !drained)) {
     await transaction(pool, async (client) => {
       const capture = await captureInTransaction(client, config, candidate.batch_id, true)
       if (capture.snapshot.archived) {

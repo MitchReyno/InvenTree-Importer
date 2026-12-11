@@ -50,7 +50,13 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import type { EventKind } from '#/live/topics.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { commands } from '#/db/schema.ts'
-import { drainFenced, parkSession, sessionParked, type ParkReason } from '#/agents/vm-drain.ts'
+import {
+  drainFenced,
+  parkSession,
+  sessionParked,
+  withholdTurnInbox,
+  type ParkReason,
+} from '#/agents/vm-drain.ts'
 import {
   processingAttempts,
   processingInputs,
@@ -942,6 +948,19 @@ async function openingBriefForInput(client: PoolClient, manifest: ProcessingInpu
   return { ...manifest.brief, pages }
 }
 
+/** The new inbox items a turn's first prompt counts: none when its inbox is withheld. */
+async function turnPending(
+  client: PoolClient,
+  turn: { group: LotGroup | undefined; jobId: string; inboxWithheld: boolean },
+) {
+  if (turn.inboxWithheld) {
+    return 0
+  }
+  return turn.group
+    ? groupPendingInbox(client, turn.group, true)
+    : pendingSessionInbox(client, turn.jobId)
+}
+
 /** A claim that put its session back without a turn, with the state it settled in. */
 function isIdleClaim(claimed: unknown): claimed is readonly ['idle', SessionStateDto] {
   return Array.isArray(claimed)
@@ -1184,6 +1203,12 @@ export async function runSessionTurn(
       )
       const claimedTurn = claimedRows[0].turnCount
       await recordSlotTurn(client, attemptId, claimedTurn)
+      // Decided once, under the drain key: a turn claimed under the fence is given no inbox item,
+      // and the tool server reads the same record.
+      const inboxWithheld = fenced
+      if (inboxWithheld) {
+        await withholdTurnInbox(client, attemptId, claimedTurn)
+      }
       const capability = await issueSessionCapability(client, attemptId)
       const runnableLineages = new Set(
         group ? await deliveryLineages(client, group, row.turnCount > 0n) : [],
@@ -1221,9 +1246,8 @@ export async function runSessionTurn(
           : await owedModes(client, attemptId),
         lots,
         openingLots,
-        pending: group
-          ? await groupPendingInbox(client, group, true)
-          : await pendingSessionInbox(client, row.jobId),
+        inboxWithheld,
+        pending: await turnPending(client, { group, jobId: row.jobId, inboxWithheld }),
       }
     })
 
@@ -1309,6 +1333,9 @@ export async function runSessionTurn(
     tools: sessionToolNames(current.manifest),
     // At least once: items stay pending until the session acknowledges them with read_inbox.
     nextDelivery: async () => {
+      if (current.inboxWithheld) {
+        return undefined
+      }
       if (current.group) {
         return nextGroupDelivery(pool, current.group, groupDelivery)
       }
@@ -1439,9 +1466,7 @@ export async function runSessionTurn(
     // claim builds it from what is current.
     const openingChanged = async (client: PoolClient) => {
       // The count of new inbox items the first prompt gives, fresh or resumed.
-      const pending = current.group
-        ? await groupPendingInbox(client, current.group, true)
-        : await pendingSessionInbox(client, current.jobId)
+      const pending = await turnPending(client, current)
       if (pending !== current.pending) {
         return true
       }

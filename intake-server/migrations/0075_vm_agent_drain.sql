@@ -14,3 +14,10 @@ CREATE TABLE agent_session_parked (
     CHECK (reason IN ('paused', 'archived', 'inventory_gate', 'unstarted', 'startup_timeout')),
   parked_at timestamptz NOT NULL DEFAULT now()
 );
+-- A `/3` turn claimed while the fence was set, and every later turn of the attempt: given no inbox
+-- item, so items stay pending for the upgrade. A turn claimed before the fence keeps its delivery.
+CREATE TABLE agent_session_drain_turn (
+  attempt_id uuid PRIMARY KEY REFERENCES agent_session(attempt_id),
+  turn bigint NOT NULL CHECK (turn > 0),
+  claimed_at timestamptz NOT NULL DEFAULT now()
+);

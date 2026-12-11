@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { processingFixture } from '../../../support/processing.ts'
 import { legacySessionQuestion, lotSession, seedPhoto } from '../../../support/sessions.ts'
 import { formedBatch } from '../../../support/lot-pipeline.ts'
@@ -12,6 +13,7 @@ import { saveAgentSettings } from '#/agents/settings.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
 import {
+  closeWithin,
   queueSessionResume,
   runSessionTurn,
   type SessionDriver,
@@ -22,6 +24,7 @@ import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { startProcessing } from '#/processing/commands.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
 import { transaction } from '#/db/database.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   parkStrandedAttempts,
   requireDrainComplete,
@@ -44,7 +47,6 @@ const VM3_PROFILE = {
 /** A `/3` actor with a provider on, and the runner's dependencies with a scripted `/3` driver. */
 async function drainFixture(t: TestContext) {
   const fixture = await processingFixture({ profileId: VM3 })
-  t.after(() => fixture.dispose())
   await saveAgentSettings(
     fixture.api.pool,
     fixture.config,
@@ -56,11 +58,23 @@ async function drainFixture(t: TestContext) {
   )
   const root = await mkdtemp(join(tmpdir(), 'vm-agent-drain-'))
   t.after(() => rm(root, { recursive: true, force: true }))
+  // The real session tool server, so a turn's inbox reads go through `read_inbox`.
+  const tools = await startSessionToolServer({
+    pool: fixture.runner.pool,
+    writerPool: fixture.writer.pool,
+    config: fixture.config,
+    statusIntervalMs: 0,
+  })
+  // The server before the database it uses.
+  t.after(async () => {
+    await tools.close()
+    await fixture.dispose()
+  })
   const deps = (driver: SessionDriver) => ({
     pool: fixture.runner.pool,
     config: fixture.config,
     host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
-    toolUrl: 'http://127.0.0.1:1/unused',
+    toolUrl: tools.url,
     drivers: { [VM3]: driver },
   })
   const turn = (attemptId: string, driver: SessionDriver) =>
@@ -148,18 +162,21 @@ async function finished(fixture: Fixture, attemptId: string) {
   ])
 }
 
-test('the fence is written once, by whichever child starts first, and nothing clears it', async (t) => {
-  const { fixture } = await drainFixture(t)
-  assert.deepEqual(await fenceRow(fixture), [])
-  await fence(fixture, 'api')
-  const [first] = await fenceRow(fixture)
-  // The worker starting after the API changes nothing.
-  await fence(fixture, 'worker')
-  assert.deepEqual(await fenceRow(fixture), [first])
-  assert.equal(first.set_by, 'api')
-  assert.equal(first.completed_at, null)
-  // A worker or API restarted with the setting off writes nothing, so the fence stands.
-  assert.deepEqual(await fenceRow(fixture), [first])
+test('the fence keeps whichever setter wrote it first; a second setter changes nothing', async (t) => {
+  // The children themselves, in either order, are the process test's.
+  for (const [first, second] of [
+    ['worker', 'api'],
+    ['api', 'worker'],
+  ] as const) {
+    const { fixture } = await drainFixture(t)
+    assert.deepEqual(await fenceRow(fixture), [])
+    await fence(fixture, first)
+    const [row] = await fenceRow(fixture)
+    await fence(fixture, second)
+    assert.deepEqual(await fenceRow(fixture), [row])
+    assert.equal(row.set_by, first)
+    assert.equal(row.completed_at, null)
+  }
 })
 
 test('with the fence set, Start and replacement refuse before writing and the trigger forms no lead', async (t) => {
@@ -213,6 +230,17 @@ test('with the fence set, Start and replacement refuse before writing and the tr
 test('with the setting off and no fence ever set, Start, replacement and the trigger work as today', async (t) => {
   const { fixture } = await drainFixture(t)
   const capture = await fixture.seedCapture()
+  const interrupted = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: VM3_PROFILE,
+  })
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='interrupted' WHERE attempt_id=$1",
+    [interrupted.attempt],
+  )
+  await fixture.db.pool.query("UPDATE processing_attempt SET state='interrupted' WHERE id=$1", [
+    interrupted.attempt,
+  ])
   const other = await fixture.seedCapture()
   await seedPhoto(fixture, other.batch.id, { width: 640, height: 480 }, 'Tray', 60)
   const started = (await startProcessing(
@@ -228,9 +256,23 @@ test('with the setting off and no fence ever set, Start, replacement and the tri
     },
   )) as { attempt_ids: string[] }
   assert.equal(started.attempt_ids.length, 1)
+  const replaced = (await replaceSession(
+    fixture.api.pool,
+    fixture.config,
+    capture.batch.id,
+    interrupted.job,
+    randomUUID(),
+    {
+      expected_capture_revision: capture.batch.revision,
+      expected_revision: '1',
+      attempt_id: interrupted.attempt,
+    },
+  )) as { attempt_id: string }
+  assert.notEqual(replaced.attempt_id, interrupted.attempt)
   const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
   assert.equal(swept.created.length, 1)
-  assert.equal(await vm3Attempts(fixture), 2)
+  // The interrupted attempt, Start's, the replacement and the new lead.
+  assert.equal(await vm3Attempts(fixture), 4)
   assert.deepEqual(await fenceRow(fixture), [])
 })
 
@@ -318,6 +360,126 @@ test('a retained queued /3 attempt drains: its turn runs and settles finished wi
     slot: false,
   })
   assert.equal(await pending(fixture, queued.job), 1)
+})
+
+/** What one turn was given of its inbox, through the real tool server. */
+interface InboxSeen {
+  prompt: string
+  live: bigint[]
+  reads: { items: number; pending: number }[]
+}
+
+/**
+ * A driver that reads its inbox as a session does: live delivery, then `read_inbox` from the
+ * start and again acknowledging up to `ackTo`. `during` runs after the turn starts.
+ */
+function readsInbox(seen: InboxSeen, ackTo: () => Promise<string>, during?: () => Promise<void>) {
+  const driver: SessionDriver = async (turn) => {
+    seen.prompt = turn.text
+    await turn.onStarted({ providerSessionId: 'vm3-conversation', actualModel: 'haiku' })
+    await during?.()
+    const live = await turn.nextDelivery()
+    if (live) {
+      seen.live.push(live.seq)
+      turn.onDelivered(live.seq)
+    }
+    const client = new Client({ name: 'vm3-drain', version: '1' })
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(turn.toolUrl), {
+        requestInit: { headers: { Authorization: `Bearer ${turn.capability}` } },
+      }),
+    )
+    try {
+      for (const after of ['0', await ackTo()]) {
+        const result = await client.callTool({
+          name: 'read_inbox',
+          arguments: { after_seq: after },
+        })
+        const content = result.structuredContent as { items: unknown[]; pending_inbox: number }
+        seen.reads.push({ items: content.items.length, pending: content.pending_inbox })
+      }
+    } finally {
+      await closeWithin(client, 5_000)
+    }
+  }
+  return driver
+}
+
+/** A queued resume of a session whose earlier turn reached the provider. */
+async function resumable(fixture: Fixture, attemptId: string) {
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET turn_count=1, native_session_id='vm3-conversation' WHERE attempt_id=$1",
+    [attemptId],
+  )
+}
+
+async function lastSeq(fixture: Fixture, lineageId: string) {
+  const rows = await fixture.db.pool.query<{ seq: string }>(
+    'SELECT coalesce(max(seq),0)::text AS seq FROM agent_session_inbox WHERE session_lineage_id=$1',
+    [lineageId],
+  )
+  return rows.rows[0].seq
+}
+
+async function ackedSeq(fixture: Fixture, lineageId: string) {
+  const rows = await fixture.db.pool.query<{ acked: string }>(
+    'SELECT acked_seq::text AS acked FROM agent_session_cursor WHERE session_lineage_id=$1',
+    [lineageId],
+  )
+  return rows.rows[0]?.acked ?? '0'
+}
+
+test('a /3 turn claimed under the fence is given no inbox item, sent before or after the fence, and acknowledges none', async (t) => {
+  const { fixture, turn } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  const queued = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: VM3_PROFILE,
+  })
+  await resumable(fixture, queued.attempt)
+  await chat(fixture, queued.job, 'Sent before the fence.')
+  await fence(fixture)
+  await chat(fixture, queued.job, 'Sent after the fence.')
+  const seen: InboxSeen = { prompt: '', live: [], reads: [] }
+  const during = () => chat(fixture, queued.job, 'Sent while the turn runs.').then(() => undefined)
+  const driver = readsInbox(seen, () => lastSeq(fixture, queued.job), during)
+  assert.equal(await turn(queued.attempt, driver), 'finished')
+  assert.equal(seen.prompt, 'You have 0 new inbox item(s). Call read_inbox and continue.')
+  assert.deepEqual(seen.live, [])
+  assert.deepEqual(seen.reads, [
+    { items: 0, pending: 0 },
+    { items: 0, pending: 0 },
+  ])
+  assert.equal(await ackedSeq(fixture, queued.job), '0')
+  assert.equal(await pending(fixture, queued.job), 3)
+})
+
+test('a /3 turn claimed before the fence keeps its inbox when the fence is set mid-turn', async (t) => {
+  const { fixture, turn } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  const queued = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: VM3_PROFILE,
+  })
+  await resumable(fixture, queued.attempt)
+  await chat(fixture, queued.job, 'Sent before the claim.')
+  const seen: InboxSeen = { prompt: '', live: [], reads: [] }
+  const during = async () => {
+    await fence(fixture)
+    await chat(fixture, queued.job, 'Sent after the fence.')
+  }
+  const driver = readsInbox(seen, () => lastSeq(fixture, queued.job), during)
+  assert.equal(await turn(queued.attempt, driver), 'finished')
+  assert.equal((await fenceRow(fixture)).length, 1)
+  assert.equal(seen.prompt, 'You have 1 new inbox item(s). Call read_inbox and continue.')
+  assert.equal(seen.live.length, 1)
+  // Read from the start, both are still pending; the second read acknowledges them.
+  assert.deepEqual(seen.reads, [
+    { items: 2, pending: 2 },
+    { items: 0, pending: 0 },
+  ])
+  assert.equal(await ackedSeq(fixture, queued.job), await lastSeq(fixture, queued.job))
+  assert.equal(await pending(fixture, queued.job), 0)
 })
 
 test('a turn settling with unread items under the fence waits on its open question instead of requeueing', async (t) => {
@@ -490,6 +652,47 @@ test('the parking pass parks a paused batch’s attempt whose workflow ended, an
     capture.batch.id,
   ])
   assert.equal(pause.rowCount, 1)
+})
+
+test('the parking pass waits for a Resume committing on the batch and then leaves its attempt queued', async (t) => {
+  const { fixture } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  const resumed = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: VM3_PROFILE,
+  })
+  await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
+  await fence(fixture)
+  // A Resume's own statements (`setBatchPause` in `src/agents/pause.ts`): lock the batch, then
+  // delete its pause row, held open until the pass waits on the batch.
+  const holder = await fixture.db.pool.connect()
+  try {
+    await holder.query('BEGIN')
+    await holder.query('SELECT 1 FROM capture_batch WHERE id=$1 FOR UPDATE', [capture.batch.id])
+    await holder.query('DELETE FROM agent_batch_pause WHERE batch_id=$1', [capture.batch.id])
+    const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+      .rows[0].pid
+    const pass = parkStrandedAttempts(fixture.runner.pool, fixture.config)
+    for (let tries = 0; ; tries++) {
+      const blocked = await fixture.db.pool.query(
+        `SELECT 1 FROM pg_stat_activity
+          WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))`,
+        [holderPid],
+      )
+      if (blocked.rowCount) {
+        break
+      }
+      assert.ok(tries < 100, 'the pass never waited on the batch')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await holder.query('COMMIT')
+    assert.deepEqual(await pass, [])
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined)
+    holder.release()
+  }
+  assert.equal((await session(fixture, resumed.attempt)).parked, null)
+  assert.equal((await session(fixture, resumed.attempt)).session_state, 'queued')
 })
 
 test('the drain completes at once with no unfinished /3 session', async (t) => {

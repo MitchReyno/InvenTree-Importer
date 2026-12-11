@@ -19,7 +19,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
     processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor,
-    agent_vm_drain_fence,agent_session_parked TO ${role};
+    agent_vm_drain_fence,agent_session_parked,agent_session_drain_turn TO ${role};
     -- A group's inbox appends lock its lineage row, which FOR UPDATE needs an UPDATE privilege
     -- for; the row itself is immutable. A lot's part in a group ends without its attempt ending.
     GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
@@ -96,9 +96,11 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- Raw output records: stored and swept by key and age, their text never read back.
       GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};
       -- The drain: a drain start sets the fence, the first switched start stamps it, and the claim,
-      -- settlement and parking pass park a /3 attempt. Neither is ever deleted.
+      -- settlement and parking pass park a /3 attempt, and a claim under the fence withholds its
+      -- turn's inbox. None is ever deleted.
       GRANT INSERT, UPDATE(completed_at) ON agent_vm_drain_fence TO ${role};
-      GRANT INSERT ON agent_session_parked TO ${role};`,
+      GRANT INSERT ON agent_session_parked TO ${role};
+      GRANT INSERT ON agent_session_drain_turn TO ${role};`,
     )
   }
   await pool.query(`GRANT SELECT ON processing_profile,processing_input,processing_job,processing_attempt,
@@ -168,7 +170,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
       processing_proposal_match,processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor,
-      agent_vm_drain_fence,agent_session_parked TO ${role};
+      agent_vm_drain_fence,agent_session_parked,agent_session_drain_turn TO ${role};
     -- The lot-group claim seals a group, its lineage and memberships; a lot leaves a group by its
     -- membership, and a requeued lot waits unclaimed again.
     GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};

@@ -83,6 +83,32 @@ export async function parkSession(client: PoolClient, attemptId: string, reason:
   )
 }
 
+/**
+ * Records that a `/3` turn was claimed under the fence, in the claim's transaction: it and every
+ * later turn of the attempt are given no inbox item. The first such turn is kept.
+ */
+export async function withholdTurnInbox(client: PoolClient, attemptId: string, turn: bigint) {
+  await client.query(
+    `INSERT INTO public.agent_session_drain_turn(attempt_id,turn) VALUES($1,$2)
+     ON CONFLICT (attempt_id) DO NOTHING`,
+    [attemptId, turn.toString()],
+  )
+}
+
+/**
+ * Whether the attempt's running turn was claimed under the fence, so its inbox is withheld: the
+ * session tool server asks this for every read, acknowledgement and pending count.
+ */
+export async function turnInboxWithheld(client: PoolClient, attemptId: string) {
+  const rows = await client.query(
+    `SELECT 1 FROM public.agent_session_drain_turn d
+     JOIN public.agent_session s ON s.attempt_id=d.attempt_id
+     WHERE d.attempt_id=$1 AND d.turn <= s.turn_count`,
+    [attemptId],
+  )
+  return rows.rowCount === 1
+}
+
 /** A query condition: the attempt in `attemptId` is not parked. */
 export function notParked(attemptId: AnyColumn): SQL {
   return sql`NOT EXISTS (SELECT 1 FROM public.agent_session_parked p WHERE p.attempt_id=${attemptId})`
@@ -231,9 +257,14 @@ async function parkIfStranded(
   if (!(await drainFenced(client, config.actorId, DRAINED_PROFILE))) {
     return undefined
   }
+  await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR NO KEY UPDATE', [
+    candidate.batch_id,
+  ])
+  // A fresh statement under the lock: one that waited for a Resume or an archive to commit would
+  // still see the pause row from its own snapshot.
   const batches = await client.query<{ archived: boolean; paused: boolean }>(
     `SELECT b.archived, EXISTS (SELECT 1 FROM public.agent_batch_pause q WHERE q.batch_id=b.id) AS paused
-     FROM public.capture_batch b WHERE b.id=$1 FOR NO KEY UPDATE`,
+     FROM public.capture_batch b WHERE b.id=$1`,
     [candidate.batch_id],
   )
   const session = await client.query<{ session_state: string; attempt_state: string }>(

@@ -237,14 +237,15 @@ async function main() {
       throw new Error('database_version_quarantined')
     }
     const lock = await lockAgentSupervisor(db.pool, config)
-    if (phase === 'drain') {
-      await enterDrain(db.pool, config.actorId, 'worker')
-    }
+    // Owned first, so a failed fence write below still releases the lock's connection.
     owner = lock.owner
     owner.on('error', () => {
       ownerLost = true
       shutdown.abort()
     })
+    if (phase === 'drain') {
+      await enterDrain(db.pool, config.actorId, 'worker')
+    }
     // Pairing files and the listener are checked before recovery changes any retained session.
     if (vmBridge) {
       bridge = await startSessionBridge(vmBridge.pair, vmBridge.port, {

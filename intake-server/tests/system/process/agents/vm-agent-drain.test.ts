@@ -232,6 +232,21 @@ async function sessionOf(fixture: Fixture, attemptId: string) {
   return rows.rows[0]
 }
 
+function requeuedAfterTurn(fixture: Fixture, attemptId: string) {
+  return fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+    attemptId,
+  ])
+}
+
+/** Whether the attempt's claim found the fence: it withheld that turn's inbox. */
+async function claimedUnderFence(fixture: Fixture, attemptId: string) {
+  const rows = await fixture.db.pool.query(
+    'SELECT 1 FROM agent_session_drain_turn WHERE attempt_id=$1',
+    [attemptId],
+  )
+  return rows.rowCount === 1
+}
+
 function webReady(child: Child) {
   return child.output().includes('"web_ready"')
 }
@@ -342,6 +357,78 @@ test(
     await delay(3_000)
     assert.equal((await sessionOf(fixture, retained.attempt)).session_state, 'finished')
     assert.deepEqual(await fenceRows(fixture), [{ set_by: 'api', completed: false }])
+    await restarted.stop()
+  },
+)
+
+test(
+  'a drain worker started first fences an unfenced actor before its first claim; restarted with the setting off it still drains',
+  { timeout: 300_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    const first = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    // Requeued after an earlier turn, so the resume sweep, not a command workflow, runs it.
+    await requeuedAfterTurn(fixture, first.attempt)
+    assert.deepEqual(await fenceRows(fixture), [])
+    const drain = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'true' }
+
+    const worker = startWorker(own, fixture, root, port, drain, true)
+    const guest = await guestPeer(t, root, port)
+    const command = await within(guest.read(), 'first turn sent', worker)
+    assert.equal(command.attemptId, first.attempt)
+    // The worker wrote the fence, and before it claimed: the claim found it and withheld the inbox.
+    assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
+    assert.equal(await claimedUnderFence(fixture, first.attempt), true)
+    await guest.send({ provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' } })
+    await within(guest.read(), 'provider acknowledged', worker)
+    await guest.send({ done: true })
+    await until(
+      async () => (await sessionOf(fixture, first.attempt)).session_state,
+      (state) => state === 'finished',
+      'first turn settled',
+    )
+    await worker.stop()
+
+    // Work still retained when the worker comes back with the setting off.
+    const retained = await lotSession(fixture, capture, capture.packetB, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    await requeuedAfterTurn(fixture, retained.attempt)
+    const off = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'false' }
+    const restarted = startWorker(own, fixture, root, port, off, true)
+    const again = await guestPeer(t, root, port)
+    const resent = await within(again.read(), 'retained turn sent', restarted)
+    assert.equal(resent.attemptId, retained.attempt)
+    assert.equal(await claimedUnderFence(fixture, retained.attempt), true)
+    await submitSessionInbox(fixture.api.pool, {
+      binding: fixture.config,
+      lineageId: first.job,
+      actorId: fixture.identity.actor,
+      idempotencyKey: randomUUID(),
+      kind: 'chat',
+      payload: { text: 'Sent to the finished session under the fence.' },
+    })
+    await again.send({ provider: { providerSessionId: 'fixture-session-2', actualModel: 'haiku' } })
+    await within(again.read(), 'retained provider acknowledged', restarted)
+    await again.send({ done: true })
+    await until(
+      async () => (await sessionOf(fixture, retained.attempt)).session_state,
+      (state) => state === 'finished',
+      'retained turn settled',
+    )
+    // Several supervisor passes: the chat queued no turn, and the fence is the worker's still.
+    await delay(3_000)
+    assert.equal((await sessionOf(fixture, first.attempt)).session_state, 'finished')
+    const pending = await transaction(fixture.runner.pool, (client) =>
+      pendingSessionInbox(client, first.job),
+    )
+    assert.equal(pending, 1)
+    assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
     await restarted.stop()
   },
 )
