@@ -1070,3 +1070,15 @@ Impact check: the scaling's only reader is `evaluate`'s per-file check. Removing
 - Round 2's fix only removes the `node:test` packages' reference medians. With no reference, `runSpeedFactors` leaves those packages unscaled, so their budgets behave exactly as at the base. The new regression test checks this over the checked-in budgets.
 - The frontend's factor still comes from every frontend file of 50 ms or more, so it carries #689's limits. Those are logged, and speed findings are non-blocking.
 - Doc statements on the budgets and gates were checked against `report.cjs` and `budgets.json`: the scaling is frontend only, the floor is 1, the cohort needs 20 files, and only the enforced gates fail.
+
+### PR-C round 3 (2026-12-11, GPT-6.2 Sol, reviewed `1d86e729`)
+
+1. **`TESTING.md` said each placed file runs under its tier's script and no other** (blocking: a false statement). The new timing step runs each `node:test` package's `test:unit` a second time. The guide now says the check is about which script owns a file, not how often CI runs it.
+2. **`push-agent-activity-live/notes.md` paired the renamed file with old line numbers** (blocking: one more case of round 1's stale anchors). The #456 reference now names its two tests. The other is history, so it names `App.test.tsx` as the file was then.
+3. **The design's project table gave no setup for the guarded projects, and said no project was empty in PR-A** (blocking: plan drift). The table now lists the placement guard, the `scripts` row no longer says "today", and the text says `policy` was declared empty until task 3.
+
+Impact check: all three fixes are text. A search of active docs and other changes' notes for a renamed file followed by `:<line>` finds none left (`grep -E "(feature|dom|policy)\.test\.tsx?:[0-9]"`).
+
+### PR-C adversarial pass before round 4
+
+Round 3's fixes are text only, in `TESTING.md`, the design and another change's notes. Each statement was checked against the code: `vite.config.ts` loads the guard in `unit`, `unit-dom` and `policy` and not in `scripts`; the workflow's timing step runs `test:unit` after `test`. A search for a renamed file with a line number found none left. No code changed since round 3.

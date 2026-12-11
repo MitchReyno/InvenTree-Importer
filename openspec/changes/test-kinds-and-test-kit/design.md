@@ -140,17 +140,17 @@ Tests stay colocated, because the frontend guidelines and existing structure put
 
 | Project | Include | Exclude | Environment | Setup |
 | --- | --- | --- | --- | --- |
-| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | `node` | none |
-| `unit-dom` | `src/**/*.dom.test.ts` | – | `jsdom` | `src/test-setup.ts` |
+| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | `node` | the placement guard |
+| `unit-dom` | `src/**/*.dom.test.ts` | – | `jsdom` | `src/test-setup.ts` and the placement guard |
 | `component` | `src/**/*.test.tsx` | `*.feature.test.tsx` | `jsdom` | `src/test-setup.ts` |
 | `feature` | `src/**/*.feature.test.tsx` | – | `jsdom` | `src/test-setup.ts` |
-| `policy` | `src/**/*.policy.test.ts` | – | `node` | none |
-| `scripts` | `scripts/**/*.test.mjs` | – | `node` | none (today these run under jsdom by accident) |
+| `policy` | `src/**/*.policy.test.ts` | – | `node` | the placement guard |
+| `scripts` | `scripts/**/*.test.mjs` | – | `node` | none; before PR-A these ran under jsdom by accident |
 
 - **The kind follows behaviour, not the file extension.**
   - A unit test of a hook or a DOM helper that needs a document but renders no component is `*.dom.test.ts`: still a unit test, run in jsdom.
   - The 10 `.test.ts` files that touch the DOM are reviewed one by one. Each becomes `*.dom.test.ts`, or `.test.tsx` if it renders a component. The theme tests (`theme.test.ts`, `masthead-style.test.ts`, `masthead-motion.test.ts`) are among them: they use `renderHook` and `document`, even where they run `index.html`'s inline script. They become `*.dom.test.ts`, not policy tests. Only checks that read text and nothing else are split out as `*.policy.test.ts`, and the split compares case names and outcomes. `theme` and `masthead-motion` each have one such case.
-  - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`. The feature files get the same treatment: until task 3 adds the suffix, task 1 lists them explicitly in `feature` and excludes them from `component`, so no project is empty in PR-A.
+  - Before task 3 renames them, task 1 lists them explicitly in `unit-dom` and excludes them from `unit`. The feature files get the same treatment: until task 3 adds the suffix, task 1 lists them explicitly in `feature` and excludes them from `component`, so `unit-dom` and `feature` have files in PR-A. `policy` is declared empty until task 3 adds its first files.
   - Each per-project timing step first checks collection. A project declared empty is skipped with a note; a project that unexpectedly collects nothing fails the step.
 - **Commands:** `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`. `test` runs every project.
 - **Each file runs once.** A permanent CI check, `tooling/test-placement/vitest-collection.cjs`, lists each project's collected files (`vitest list --filesOnly --project <name>`). It compares them with the **current checkout's** test files: every test file is collected by exactly one project, and no project collects a file outside that inventory.
