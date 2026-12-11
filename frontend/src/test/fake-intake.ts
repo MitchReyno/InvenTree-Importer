@@ -269,7 +269,10 @@ async function sentOf(
     // The server's JSON parser refuses an empty body; Fastify's text parser reads an empty string.
     return media === 'application/json'
       ? { body: undefined, headers, refused: 'invalid_json (empty body)' }
-      : { body: media === 'text/plain' ? '' : undefined, headers }
+      : {
+          body: media === 'text/plain' && BODY_METHODS.has(request.method) ? '' : undefined,
+          headers,
+        }
   }
   // Both parsers share the server's byte limit on the wire (`createServer`, `installContracts`).
   if (bytes.length > JSON_BODY_LIMIT) {
@@ -279,9 +282,9 @@ async function sentOf(
       refused: `${media === 'text/plain' ? 'text' : 'json'}_too_large (${bytes.length} bytes)`,
     }
   }
-  // Fastify's default text parser hands the handler the string as sent.
+  // Fastify's default text parser hands the handler the string as sent, a leading BOM included.
   if (media === 'text/plain') {
-    return { body: new TextDecoder().decode(bytes), headers }
+    return { body: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), headers }
   }
   // The server's JSON parser: fatal UTF-8, then `strictJson` (`installContracts`).
   try {
@@ -510,19 +513,19 @@ export function fakeIntake(
 
     const operation = template ? clientOperation(method, template) : undefined
     const media = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    // On a method Fastify reads bodies for, a media type with no parser, or a body with no
-    // media type, is refused with 415, and a JSON body the server's parser refuses with 400, before
-    // any handler (`installContracts`, Fastify's `handle-request.js`). Online the route's request
+    // On a method Fastify reads bodies for, a body its parser refuses is answered 400 or 413
+    // before any handler (`installContracts`). Online, a media type with no parser, or a body with
+    // no media type, is refused with 415 (Fastify's `handle-request.js`), and the route's request
     // schema is then checked. With no database the guards run first and only bodiless setup routes
-    // exist, so a parsed body that passes meets the 404.
-    const unparsed = media === undefined ? request.body !== undefined : !PARSED_MEDIA.has(media)
-    const parseRefused = !BODY_METHODS.has(method)
-      ? undefined
-      : media === 'application/json' || media === 'text/plain'
-        ? sent.refused
-        : unparsed
-          ? `content-type ${media ?? 'absent'} has no parser (415)`
-          : undefined
+    // exist, so a body no parser reads meets the 404, as does one a parser accepts.
+    const parsedBy = media !== undefined && PARSED_MEDIA.has(media)
+    const parserRefused = BODY_METHODS.has(method) && parsedBy ? sent.refused : undefined
+    const unparsed = media === undefined ? request.body !== undefined : !parsedBy
+    const parseRefused =
+      parserRefused ??
+      (BODY_METHODS.has(method) && unparsed
+        ? `content-type ${media ?? 'absent'} has no parser (415)`
+        : undefined)
     const schemaRefused = !operation?.requestSchema
       ? undefined
       : request.body === undefined && media === undefined
@@ -544,7 +547,7 @@ export function fakeIntake(
       refuseRequest(parseRefused ?? schemaRefused, operation?.requestSchema)
     }
 
-    const reply = await answer(request, route, server, () => refuseRequest(parseRefused))
+    const reply = await answer(request, route, server, () => refuseRequest(parserRefused))
     const label = `${method} ${template ?? url.pathname} ${reply.status}`
 
     const refuse = (problem: string): never => {

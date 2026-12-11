@@ -707,6 +707,9 @@ test('without a database, a write meets the guards before its body is read, then
   expect((await send({ 'x-intake-csrf': csrf })).status).toBe(409)
   expect((await send(guarded, '{}')).status).toBe(404)
   expect(problemsOf(intake)).not.toMatch(/invalid request/)
+  const form = { ...guarded, 'content-type': 'application/x-www-form-urlencoded' }
+  expect((await send(form, 'a=1')).status).toBe(404)
+  expect(problemsOf(intake)).not.toMatch(/invalid request/)
   await send(guarded, '{"title":"a","title":"b"}').catch(() => undefined)
   expect(problemsOf(intake)).toMatch(/invalid request: POST \/api\/v1\/batches invalid_json/)
 })
@@ -763,9 +766,10 @@ test('a text/plain body reaches the handler as the string sent, within the byte 
 
   await send('true')
   await send('')
-  expect(bodies).toEqual(['true', ''])
+  await send('\uFEFFhi')
+  expect(bodies).toEqual(['true', '', '\uFEFFhi'])
   await send('a'.repeat(262145)).catch(() => undefined)
-  expect(bodies).toHaveLength(2)
+  expect(bodies).toHaveLength(3)
   expect(problemsOf(intake)).toMatch(/text_too_large \(262145 bytes\)/)
 })
 
@@ -775,6 +779,13 @@ test('a read with a JSON content type and no body is not parsed, as the server r
     headers: { 'content-type': 'application/json' },
   })
   expect(health.status).toBe(200)
+  const bodies: unknown[] = []
+  intake.on('GET /api/v1/bootstrap', (request) => {
+    bodies.push(request.body)
+    return bootstrapReply()
+  })
+  await intake.fetch(`${origin}/api/v1/bootstrap`, { headers: { 'content-type': 'text/plain' } })
+  expect(bodies).toEqual([undefined])
 })
 
 test('a JSON body the server parser refuses fails the check, as a repeated key does', async () => {

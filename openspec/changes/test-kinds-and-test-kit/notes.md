@@ -2585,3 +2585,24 @@ This is the fourth round in a row with an input that skipped its read's rules. E
 - **`checkedProcessing`.** It is read by `nextProcessing` and `batchRecords`.
 - **The fake's health branch and `sentOf`.** Their readers are all the users of the fake, covered by the full frontend suite.
 - **The import from `records.ts` to `processing.ts`.** It adds no cycle, as `processing.ts` does not import `records.ts`.
+
+### PR-E round 36 (2026-12-12, GPT-6.2 Sol, reviewed `29ca6f809`)
+
+One blocking finding and one Low one, both fixed. Round 35's fixes were confirmed.
+
+- **#1, no-database media types.** With no database, a form-encoded POST that passes the guards gets the server's 404, because Fastify lets the not-found handler run when no parser matches. The fake refused it as a 415.
+  - The 415 now applies only online.
+  - After the guards, the no-database phase applies only the refusals of the JSON and text parsers that run (`parserRefused`).
+- **#2 (Low, folded in).** The text parser keeps a leading BOM (`ignoreBOM`). A `text/plain` header on a GET leaves the body `undefined`, as Fastify parses no body there.
+
+Removing each fix made a test fail.
+
+### PR-E adversarial pass before round 37
+
+- **No-database JSON with duplicate keys after the guards.** It is still refused, under round 31's regression.
+- **No-database POST with no media type and a body.** It now meets the 404, consistent with the not-found path.
+- **Online 415.** It is unchanged.
+
+### PR-E impact check before round 37
+
+- **`serve`'s parse refusals and `sentOf`.** Their readers are all the users of the fake, covered by the full frontend suite.
