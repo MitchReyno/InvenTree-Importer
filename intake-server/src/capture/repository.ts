@@ -1112,7 +1112,13 @@ async function applyCatalogueDraftEdit(
     c,
     { batchId: b.id, actorId: b.actor_id, targetContextId: b.target_context_id },
     change,
-    { observations: current.observations, specs },
+    {
+      observations: current.observations,
+      specs,
+      supplierNames: (current.reference_drafts ?? []).flatMap((draft) =>
+        draft.kind === 'company' ? [draft.value.name] : [],
+      ),
+    },
     nextRevision,
   )
   if (change.op === 'create' && change.then) {

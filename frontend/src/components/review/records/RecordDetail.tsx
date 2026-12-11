@@ -440,8 +440,10 @@ export function RecordDetail({
       )}
       {record.catalogue_draft && (
         <CatalogueDraftEditor
+          key={record.catalogue_draft.draft_id}
           batch={batch}
-          record={record}
+          draftId={record.catalogue_draft.draft_id}
+          unapplied={record.catalogue_unapplied === true}
           save={save}
           disabled={disabled}
           report={report}

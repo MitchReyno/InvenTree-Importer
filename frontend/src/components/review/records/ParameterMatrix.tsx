@@ -1,11 +1,17 @@
 import { useId } from 'react'
 import styled from 'styled-components'
-import type { BatchRecordDto, CaptureSnapshotDto, SourceKindDto } from '@invimport/contracts'
+import {
+  parameterNamesDraft,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type SourceKindDto,
+} from '@invimport/contracts'
 import { parameterMatrix, type MatrixConflict } from '#/records/parameter-matrix'
 import { STEP_LABELS } from '#/records/model'
 import { color, font, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import { Button, Pill, Small, VisuallyHidden, raisedOnField } from '#/components/ui'
 import { AskControl } from './AskControl'
+import { parameterTarget } from './ParameterEditor'
 import { useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
 
@@ -158,16 +164,14 @@ export function ParameterMatrix({
                       values={conflict.alternatives.map((other) => other.value)}
                       change={(value) => ({
                         kind: 'record',
-                        target: {
-                          kind: 'parameter',
-                          part_subject_id: row.partId,
-                          template_pk: template.pk,
-                        },
+                        target: parameterTarget(row.partId, conflict.template),
                         operation: {
                           op: 'set_parameter',
                           template: conflict.template,
                           category_mapping: conflict.categoryMapping,
                           value,
+                          // TODO(#630): send the read parameter as the base for every value.
+                          ...(parameterNamesDraft(conflict.read) ? { base: conflict.read } : {}),
                         },
                       })}
                     />

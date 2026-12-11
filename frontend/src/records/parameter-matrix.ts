@@ -25,6 +25,8 @@ export type MatrixConflict = {
   /** What "Use <value>" sends back with the chosen alternative. */
   template: Parameter['template']
   categoryMapping: Parameter['category_mapping']
+  /** The parameter as read, sent as the base when it names a draft. */
+  read: Parameter
 }
 
 export type MatrixCell = {
@@ -147,5 +149,6 @@ function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
     step: origin.step,
     template: parameter.template,
     categoryMapping: parameter.category_mapping,
+    read: parameter,
   }
 }

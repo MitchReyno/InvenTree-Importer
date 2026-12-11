@@ -152,12 +152,16 @@ migration `0074_catalogue_drafts.sql`: an identity per draft and immutable versi
 with the batch revision that wrote it. `capture/catalogue-drafts.ts` applies the `catalogue_draft`
 capture edit (create, update with per-field bases, retire at a version) and checks the whole set
 with contracts' `checkCatalogueDrafts`: parent cycles, units on a checkbox template, twins by
-InvenTree's uniqueness key and references to unknown drafts. A create may carry a `then` record
+InvenTree's uniqueness key, a manufacturer draft with a supplier company draft's name
+(`company_draft_name_taken`, also checked when Batch settings adds a supplier draft) and references
+to unknown drafts. A create may carry a `then` record
 edit, applied in the same revision, so Review drafts and chooses in one save. A Part's capture spec
 names drafts by `{draft_id, kind}`; `validatePartSpec` checks them, the review model blocks such a
 Part with `catalogue_draft_unplanned` until `/5` plans creates, and the records read lists each
 draft as a new record, offering "create as draft" only while `catalogueDraftsDeployed` (the
-`catalogue_create` capability, admitted by no deployment yet) holds.
+`catalogue_create` capability, admitted by no deployment yet) holds. For local runs against the
+owned test fake, `INTAKE_TEST_CATALOGUE_CREATION=owned_test` admits it; `config.ts`
+`catalogueCreationSwitch` refuses to start with the switch set for any other target.
 
 ### Question figures
 

@@ -62,6 +62,8 @@ export interface CatalogueDraftState {
   observations: readonly CaptureObservationDto[]
   /** Every Part spec, so a draft a Part still names cannot be retired. */
   specs: readonly CapturePartSpecDto[]
+  /** The batch's supplier drafts' names, which a manufacturer draft can't share. */
+  supplierNames: readonly string[]
 }
 
 function refuse(error: unknown): never {
@@ -112,7 +114,7 @@ export async function applyCatalogueDraftChange(
 
   const check = (next: readonly (CaptureCatalogueDraftRecordDto | CatalogueDraftDto)[]) => {
     try {
-      checkCatalogueDrafts(next, owner.targetContextId, state.observations)
+      checkCatalogueDrafts(next, owner.targetContextId, state.observations, state.supplierNames)
     } catch (error) {
       refuse(error)
     }

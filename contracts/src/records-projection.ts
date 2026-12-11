@@ -682,7 +682,7 @@ function draftOffer(
     const taken = spec.parameters.some((existing) =>
       template
         ? specPk(existing.template) === template.pk
-        : usedName(existing.template)?.toLowerCase() === name.toLowerCase(),
+        : usedName(existing.template)?.toUpperCase() === name.toUpperCase(),
     )
     if (taken) {
       return 'drafted'

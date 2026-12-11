@@ -65,7 +65,7 @@ export const RecordOperation = Type.Union([
     ),
     drop_parameters: Type.Array(PositivePk, { maxItems: 32, uniqueItems: true }),
     drop_draft_parameters: Type.Optional(Type.Array(Id, { maxItems: 32, uniqueItems: true })),
-    /** The category the edit was made from; required when choosing a draft. */
+    /** The category the edit was made from; required when choosing or leaving a draft. */
     base: Type.Optional(CategoryReference),
   }),
   object({ op: Type.Literal('set_name'), value: text }),
@@ -79,15 +79,22 @@ export const RecordOperation = Type.Union([
     template: TemplateReference,
     category_mapping: LinkReference,
     value: text,
-    /** The parameter the edit was made from, null when absent; required when naming a draft. */
+    /**
+     * The parameter the edit was made from, null when absent; required when it or the edit names a
+     * draft.
+     */
     base: Type.Optional(Type.Union([Type.Null(), SpecParameter])),
   }),
-  object({ op: Type.Literal('remove_parameter') }),
+  object({
+    op: Type.Literal('remove_parameter'),
+    /** The parameter as read; required when it names a draft. */
+    base: Type.Optional(SpecParameter),
+  }),
   object({
     op: Type.Literal('set_mpn'),
     company: ManufacturerReference,
     mpn: text,
-    /** The manufacturer the edit was made from, null when none; required when naming a draft. */
+    /** The manufacturer the edit was made from, null when none; required when either is a draft. */
     base: Type.Optional(
       Type.Union([Type.Null(), object({ company: ManufacturerReference, mpn: text })]),
     ),
@@ -764,7 +771,7 @@ function namesDraft(
 
 /**
  * Refuses an edit made from an earlier read whose field has since been saved otherwise. A base is
- * required when the edit names a draft, so choosing one never overwrites a newer value.
+ * required when the edit chooses or leaves a draft, so neither overwrites a newer value.
  */
 function requireBase(
   base: unknown,
@@ -781,6 +788,10 @@ function requireBase(
   if (!sameValue(base, current ?? null)) {
     throw new RecordEditError('record_field_changed', partId)
   }
+}
+
+export function parameterNamesDraft(parameter: SpecParameterDto) {
+  return isDraftReference(parameter.template) || isDraftReference(parameter.category_mapping)
 }
 
 function withDescription(spec: CapturePartSpecDto, value: string | null): CapturePartSpecDto {
@@ -898,7 +909,8 @@ export function applyRecordChange(
         if (!('draft_id' in reference)) {
           observed(snapshot, reference)
         }
-        requireBase(operation.base, spec.category, { required: draft }, partId)
+        const leaving = isDraftReference(spec.category)
+        requireBase(operation.base, spec.category, { required: draft || leaving }, partId)
         const parameters = recategorised(snapshot, spec, operation, partId)
         next.set(partId, { ...spec, category: reference, parameters })
         break
@@ -937,7 +949,13 @@ export function applyRecordChange(
         }
         requireLink(snapshot, spec.category, parameter, partId)
         const existing = spec.parameters.find((item) => referenceKey(item.template) === key)
-        requireBase(operation.base, existing, { required: draftTemplate || draftLink }, partId)
+        const leaving = existing !== undefined && parameterNamesDraft(existing)
+        requireBase(
+          operation.base,
+          existing,
+          { required: draftTemplate || draftLink || leaving },
+          partId,
+        )
         next.set(partId, {
           ...spec,
           parameters: existing
@@ -953,9 +971,11 @@ export function applyRecordChange(
           throw invalid()
         }
         const key = parameterTarget(target)
-        if (!spec.parameters.some((item) => referenceKey(item.template) === key)) {
+        const existing = spec.parameters.find((item) => referenceKey(item.template) === key)
+        if (!existing) {
           throw new RecordEditError('record_not_found')
         }
+        requireBase(operation.base, existing, { required: parameterNamesDraft(existing) }, partId)
         next.set(partId, {
           ...spec,
           parameters: spec.parameters.filter((item) => referenceKey(item.template) !== key),
@@ -971,7 +991,8 @@ export function applyRecordChange(
         if (!('draft_id' in company)) {
           requireRole(snapshot, company, 'manufacturer')
         }
-        requireBase(operation.base, spec.manufacturer, { required: draft }, partId)
+        const leaving = spec.manufacturer !== null && isDraftReference(spec.manufacturer.company)
+        requireBase(operation.base, spec.manufacturer, { required: draft || leaving }, partId)
         next.set(partId, {
           ...spec,
           manufacturer: { company, mpn: operation.mpn },

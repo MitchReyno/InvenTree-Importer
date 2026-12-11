@@ -4,6 +4,7 @@ import {
   CatalogueDraftError,
   RecordEditError,
   applyRecordChange,
+  catalogueDraftTwin,
   checkCatalogueDrafts,
   checkPartSpecDrafts,
   draftDependants,
@@ -393,6 +394,7 @@ test('a draft category carries the Part’s draft parameters across with their l
             { template_draft_id: id(51), category_mapping: draftRef(52, 'category_parameter') },
           ],
           drop_parameters: [],
+          base: draftRef(50, 'category'),
         },
       }),
     'parameter_category_incompatible',
@@ -429,4 +431,78 @@ test('a create may carry the record edit that puts its draft to use', () => {
       },
     }),
   )
+})
+
+test('a manufacturer draft and a supplier draft can’t share a name, as InvenTree keeps one company', () => {
+  // Recorded in intake-server/tests/fixtures/inventree-1.5.0/manufacturer_create_clashes_with_supplier.json.
+  refusal(
+    () => checkCatalogueDrafts([manufacturer(53, 'GCT')], context, observations, ['GCT']),
+    'company_draft_name_taken',
+  )
+  // InvenTree compares company names in the same case, so another case is another company.
+  checkCatalogueDrafts([manufacturer(53, 'GCT')], context, observations, ['Gct'])
+})
+
+test('a twin is the draft InvenTree would treat as the same record, a template in any case', () => {
+  const held = [template(51, 'Tolerance'), category(50, 'Film', mapped(901, 'category'))]
+  const tolerance = {
+    kind: 'parameter_template' as const,
+    value: { name: 'TOLERANCE', units: '%', choices: [], checkbox: false },
+  }
+  assert.equal(catalogueDraftTwin(held, tolerance)?.draft_id, id(51))
+  assert.equal(
+    catalogueDraftTwin(held, { kind: 'category', value: { name: 'Film', parent: null } }),
+    undefined,
+  )
+  assert.equal(
+    catalogueDraftTwin(held, {
+      kind: 'category',
+      value: { name: 'Film', parent: mapped(901, 'category') },
+    })?.draft_id,
+    id(50),
+  )
+})
+
+test('leaving a draft needs the base it was left from, as choosing one does', () => {
+  const snapshot = snapshotWith(draftSpec())
+  const maker = (base?: unknown) =>
+    applyRecordChange(snapshot, {
+      kind: 'record',
+      target: { kind: 'manufacturer_part', part_subject_id: partId },
+      operation: {
+        op: 'set_mpn',
+        company: mapped(909, 'company'),
+        mpn: 'R-10',
+        ...(base === undefined ? {} : { base: base as never }),
+      },
+    })
+  refusal(() => maker(), 'record_base_missing')
+  refusal(() => maker({ company: mapped(909, 'company'), mpn: 'R-10' }), 'record_field_changed')
+  maker(draftSpec().manufacturer)
+
+  const remove = (base?: unknown) =>
+    applyRecordChange(snapshot, {
+      kind: 'record',
+      target: { kind: 'parameter', part_subject_id: partId, template_draft_id: id(51) },
+      operation: { op: 'remove_parameter', ...(base === undefined ? {} : { base: base as never }) },
+    })
+  refusal(() => remove(), 'record_base_missing')
+  refusal(() => remove({ ...draftSpec().parameters[0], value: '5%' }), 'record_field_changed')
+  assert.deepEqual(remove(draftSpec().parameters[0]).specs.get(partId)?.parameters, [])
+
+  const recategorise = (base?: unknown) =>
+    applyRecordChange(snapshot, {
+      kind: 'record',
+      target: { kind: 'part', part_subject_id: partId },
+      operation: {
+        op: 'set_category',
+        reference: mapped(901, 'category'),
+        parameter_mappings: [],
+        drop_parameters: [],
+        drop_draft_parameters: [id(51)],
+        ...(base === undefined ? {} : { base: base as never }),
+      },
+    })
+  refusal(() => recategorise(), 'record_base_missing')
+  recategorise(draftRef(50, 'category'))
 })

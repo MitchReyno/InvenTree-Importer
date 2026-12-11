@@ -8930,6 +8930,33 @@ export interface components {
                 } | {
                     /** @constant */
                     op: "remove_parameter";
+                    base?: {
+                        template: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "parameter_template";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "parameter_template";
+                        };
+                        category_mapping: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "category_parameter";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "category_parameter";
+                        };
+                        value: string;
+                    };
                 } | {
                     /** @constant */
                     op: "set_mpn";
@@ -9239,6 +9266,33 @@ export interface components {
                     } | {
                         /** @constant */
                         op: "remove_parameter";
+                        base?: {
+                            template: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "parameter_template";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "parameter_template";
+                            };
+                            category_mapping: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "category_parameter";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "category_parameter";
+                            };
+                            value: string;
+                        };
                     } | {
                         /** @constant */
                         op: "set_mpn";
@@ -10544,6 +10598,33 @@ export interface components {
         } | {
             /** @constant */
             op: "remove_parameter";
+            base?: {
+                template: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "parameter_template";
+                    /** Format: int64 */
+                    pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "parameter_template";
+                };
+                category_mapping: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "category_parameter";
+                    /** Format: int64 */
+                    pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "category_parameter";
+                };
+                value: string;
+            };
         } | {
             /** @constant */
             op: "set_mpn";
@@ -10781,6 +10862,33 @@ export interface components {
             } | {
                 /** @constant */
                 op: "remove_parameter";
+                base?: {
+                    template: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "parameter_template";
+                        /** Format: int64 */
+                        pk: string;
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "parameter_template";
+                    };
+                    category_mapping: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "category_parameter";
+                        /** Format: int64 */
+                        pk: string;
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "category_parameter";
+                    };
+                    value: string;
+                };
             } | {
                 /** @constant */
                 op: "set_mpn";
@@ -11091,6 +11199,33 @@ export interface components {
                 } | {
                     /** @constant */
                     op: "remove_parameter";
+                    base?: {
+                        template: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "parameter_template";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "parameter_template";
+                        };
+                        category_mapping: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "category_parameter";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "category_parameter";
+                        };
+                        value: string;
+                    };
                 } | {
                     /** @constant */
                     op: "set_mpn";
@@ -11462,6 +11597,33 @@ export interface components {
             } | {
                 /** @constant */
                 op: "remove_parameter";
+                base?: {
+                    template: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "parameter_template";
+                        /** Format: int64 */
+                        pk: string;
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "parameter_template";
+                    };
+                    category_mapping: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "category_parameter";
+                        /** Format: int64 */
+                        pk: string;
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "category_parameter";
+                    };
+                    value: string;
+                };
             } | {
                 /** @constant */
                 op: "set_mpn";
@@ -12150,6 +12312,33 @@ export interface components {
                 } | {
                     /** @constant */
                     op: "remove_parameter";
+                    base?: {
+                        template: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "parameter_template";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "parameter_template";
+                        };
+                        category_mapping: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "category_parameter";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "category_parameter";
+                        };
+                        value: string;
+                    };
                 } | {
                     /** @constant */
                     op: "set_mpn";
@@ -12982,6 +13171,33 @@ export interface components {
                     } | {
                         /** @constant */
                         op: "remove_parameter";
+                        base?: {
+                            template: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "parameter_template";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "parameter_template";
+                            };
+                            category_mapping: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "category_parameter";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "category_parameter";
+                            };
+                            value: string;
+                        };
                     } | {
                         /** @constant */
                         op: "set_mpn";
@@ -13657,6 +13873,33 @@ export interface components {
                 } | {
                     /** @constant */
                     op: "remove_parameter";
+                    base?: {
+                        template: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "parameter_template";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "parameter_template";
+                        };
+                        category_mapping: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "category_parameter";
+                            /** Format: int64 */
+                            pk: string;
+                        } | {
+                            draft_id: string;
+                            /** @constant */
+                            kind: "category_parameter";
+                        };
+                        value: string;
+                    };
                 } | {
                     /** @constant */
                     op: "set_mpn";
@@ -14552,6 +14795,33 @@ export interface components {
                         } | {
                             /** @constant */
                             op: "remove_parameter";
+                            base?: {
+                                template: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    /** @constant */
+                                    model: "parameter_template";
+                                    /** Format: int64 */
+                                    pk: string;
+                                } | {
+                                    draft_id: string;
+                                    /** @constant */
+                                    kind: "parameter_template";
+                                };
+                                category_mapping: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    /** @constant */
+                                    model: "category_parameter";
+                                    /** Format: int64 */
+                                    pk: string;
+                                } | {
+                                    draft_id: string;
+                                    /** @constant */
+                                    kind: "category_parameter";
+                                };
+                                value: string;
+                            };
                         } | {
                             /** @constant */
                             op: "set_mpn";
@@ -15227,6 +15497,33 @@ export interface components {
                     } | {
                         /** @constant */
                         op: "remove_parameter";
+                        base?: {
+                            template: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "parameter_template";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "parameter_template";
+                            };
+                            category_mapping: {
+                                observation_id: string;
+                                target_context_id: string;
+                                /** @constant */
+                                model: "category_parameter";
+                                /** Format: int64 */
+                                pk: string;
+                            } | {
+                                draft_id: string;
+                                /** @constant */
+                                kind: "category_parameter";
+                            };
+                            value: string;
+                        };
                     } | {
                         /** @constant */
                         op: "set_mpn";

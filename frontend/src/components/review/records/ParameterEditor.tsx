@@ -1,10 +1,12 @@
 import {
   isDraftReference,
+  parameterNamesDraft,
+  referenceKey,
   specReferenceLabel,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
-import { mappingsFor, partTemplates, referenceTo } from '#/records/model'
+import { linkChoices, templateChoices } from '#/records/catalogue-drafts'
 import { Button } from '#/components/ui'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
@@ -39,8 +41,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
   const name = templateLabel(batch, parameter)
   const target = parameterTarget(partId, parameter.template)
   // A parameter on a draft says what it was edited from, so a newer value is refused.
-  const drafted =
-    isDraftReference(parameter.template) || isDraftReference(parameter.category_mapping)
+  const drafted = parameterNamesDraft(parameter)
   return (
     <>
       <Label>
@@ -82,7 +83,15 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
           variant="ghost"
           disabled={disabled || busy || saving}
           onClick={() =>
-            void send({ kind: 'record', target, operation: { op: 'remove_parameter' } })
+            void send({
+              kind: 'record',
+              target,
+              operation: {
+                op: 'remove_parameter',
+                // Leaving a draft says what was removed, so a newer value isn't removed unseen.
+                ...(drafted ? { base: parameter } : {}),
+              },
+            })
           }
         >
           Remove {name}
@@ -94,7 +103,10 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
 
 type NewDraft = { template: string; mapping: string; value: string }
 
-/** Adds a parameter from an observed template mapped in the Part's category. */
+/**
+ * Adds a parameter from a template the Part can use, observed or drafted, linked in the Part's
+ * category by an observed mapping or a link draft.
+ */
 export function NewParameter({
   batch,
   partId,
@@ -108,23 +120,39 @@ export function NewParameter({
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const used = new Set(
-    spec.parameters.flatMap((item) => ('pk' in item.template ? [item.template.pk] : [])),
-  )
-  const templates = partTemplates(batch).filter((item) => !used.has(item.pk))
-  const template = templates.find((item) => item.id === draft.template)
-  // A draft category has no existing mappings; its parameters come from draft links.
-  const mappings =
-    template && 'pk' in spec.category ? mappingsFor(batch, spec.category.pk, template.pk) : []
-  const mapping = mappings.find((item) => item.id === draft.mapping)
+  const used = new Set(spec.parameters.map((item) => referenceKey(item.template)))
+  const templates = templateChoices(batch).filter((item) => !used.has(referenceKey(item.reference)))
+  const template = templates.find((item) => item.value === draft.template)
+  const mappings = template ? linkChoices(batch, spec.category, template.reference) : []
+  const mapping = mappings.find((item) => item.value === draft.mapping)
+
+  function add() {
+    if (!template || !mapping) {
+      return
+    }
+    // A new parameter naming a draft says it was absent, so one added meanwhile is refused.
+    const drafted = isDraftReference(template.reference) || isDraftReference(mapping.reference)
+    void send({
+      kind: 'record',
+      target: parameterTarget(partId, template.reference),
+      operation: {
+        op: 'set_parameter',
+        template: template.reference,
+        category_mapping: mapping.reference,
+        value: draft.value.trim(),
+        ...(drafted ? { base: null } : {}),
+      },
+    })
+  }
+
   return (
     <>
       <ChoicePicker
         label="Add a parameter"
         clearable
         noun="templates"
-        placeholder="Choose an observed template…"
-        choices={templates.map((item) => ({ value: item.id, label: item.label }))}
+        placeholder="Choose a template…"
+        choices={templates.map(({ value, label }) => ({ value, label }))}
         value={draft.template}
         disabled={disabled || busy}
         onChange={(value) => setDraft({ ...draft, template: value, mapping: '' })}
@@ -136,7 +164,7 @@ export function NewParameter({
             clearable
             noun="mappings"
             placeholder="Choose a mapping…"
-            choices={mappings.map((item) => ({ value: item.id, label: item.label }))}
+            choices={mappings.map(({ value, label }) => ({ value, label }))}
             value={draft.mapping}
             disabled={disabled || busy}
             onChange={(value) => setDraft({ ...draft, mapping: value })}
@@ -158,22 +186,7 @@ export function NewParameter({
         busy={busy}
         problem={problem}
         retry={retry}
-        onSave={() =>
-          void (
-            template &&
-            mapping &&
-            send({
-              kind: 'record',
-              target: { kind: 'parameter', part_subject_id: partId, template_pk: template.pk },
-              operation: {
-                op: 'set_parameter',
-                template: referenceTo(template),
-                category_mapping: referenceTo(mapping),
-                value: draft.value.trim(),
-              },
-            })
-          )
-        }
+        onSave={add}
       />
     </>
   )

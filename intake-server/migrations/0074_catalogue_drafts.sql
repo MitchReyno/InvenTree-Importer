@@ -1,6 +1,7 @@
 -- A batch's catalogue drafts: categories, parameter templates, category-template links and
--- manufacturers the operator made in Capture or Review. The identity fixes each draft's kind;
--- every change adds a version, and a draft is retired, never deleted, so history stays intact.
+-- manufacturers the operator drafted in Review. The identity fixes each draft's kind; every
+-- change adds a version, and a draft is retired, never deleted, so history stays intact. The
+-- unique (batch, draft, version) index serves the latest-version reads.
 CREATE TABLE capture_catalogue_draft_identity (
   batch_id uuid NOT NULL REFERENCES capture_batch(id),
   draft_id uuid NOT NULL,
@@ -23,7 +24,6 @@ CREATE TABLE capture_catalogue_draft (
   UNIQUE(batch_id,draft_id,version),
   FOREIGN KEY(batch_id,draft_id,kind) REFERENCES capture_catalogue_draft_identity(batch_id,draft_id,kind)
 );
-CREATE INDEX capture_catalogue_draft_latest ON capture_catalogue_draft(batch_id,draft_id,version DESC);
 CREATE TRIGGER capture_catalogue_draft_identity_immutable BEFORE UPDATE OR DELETE ON capture_catalogue_draft_identity
   FOR EACH ROW EXECUTE FUNCTION reject_authority_change();
 CREATE TRIGGER capture_catalogue_draft_immutable BEFORE UPDATE OR DELETE ON capture_catalogue_draft

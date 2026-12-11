@@ -63,10 +63,13 @@ export function stageEffectsDeployed(config: ManualConfig) {
     stageEffectsAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
-/** Whether this deployment can create catalogue drafts; until `/5` none can. */
-export function catalogueDraftsDeployed(config: ManualConfig) {
+/**
+ * Whether this deployment can create catalogue drafts; until `/5` none can. `testSwitch` is
+ * `catalogueCreationSwitch`, which only the owned test fake takes.
+ */
+export function catalogueDraftsDeployed(config: ManualConfig, testSwitch = false) {
   return async (client: PoolClient) =>
-    catalogueCreationAdmitted((await deploymentBinding(client, config))?.capability)
+    testSwitch || catalogueCreationAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {

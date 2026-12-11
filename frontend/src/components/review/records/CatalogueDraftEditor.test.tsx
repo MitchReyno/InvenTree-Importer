@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { render } from '#/test/render'
+import { listedOptions, picker } from '#/test/picker'
 import { RecordDetail } from './RecordDetail'
 
 const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
@@ -76,7 +77,38 @@ describe('CatalogueDraftEditor', () => {
     })
   })
 
-  it('blocks Save on a field saved meanwhile until the operator keeps theirs or takes the new value', async () => {
+  it('shows fields saved meanwhile, and taking one new value keeps the other edits', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(async () => true)
+    const view = render(detail(batchWith({}, '4'), save))
+
+    const field = (name: string) => screen.getByRole('textbox', { name })
+
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'Tol.')
+    await user.clear(field('Units'))
+    await user.type(field('Units'), 'ppm')
+    // Another editor saves the units and the choices.
+    view.rerender(detail(batchWith({ units: 'V', choices: ['1', '5'] }, '5'), save))
+    // A field left alone shows the value saved now.
+    expect(field('Choices')).toHaveValue('1, 5')
+    const units = screen.getByRole('group', { name: 'Units changed since you started editing' })
+    expect(units).toHaveTextContent('now V.')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await user.click(within(units).getByRole('button', { name: 'Take the new value' }))
+    expect(field('Units')).toHaveValue('V')
+    expect(field('Name')).toHaveValue('Tol.')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'catalogue_draft',
+      op: 'update',
+      draft_id: draftId,
+      update: { kind: 'parameter_template', set: { name: 'Tol.' }, base: { name: 'Tolerance' } },
+    })
+  })
+
+  it('keeping mine sends my value over the one saved meanwhile', async () => {
     const user = userEvent.setup()
     const save = vi.fn(async () => true)
     const view = render(detail(batchWith({}, '4'), save))
@@ -85,19 +117,129 @@ describe('CatalogueDraftEditor', () => {
 
     await user.clear(units())
     await user.type(units(), 'ppm')
-    // Another editor saves the units and the name.
     view.rerender(detail(batchWith({ units: 'V', name: 'Tol.' }, '5'), save))
-    expect(screen.getByText(/Units changed since you started editing: now V\./)).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Keep mine' }))
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Tol.')
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    // Only the field the operator typed is sent, over the value saved now.
     expect(save).toHaveBeenLastCalledWith({
       kind: 'catalogue_draft',
       op: 'update',
       draft_id: draftId,
       update: { kind: 'parameter_template', set: { units: 'ppm' }, base: { units: 'V' } },
+    })
+  })
+
+  it('takes choices with spaces and commas as typed, and sends them trimmed', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(async () => true)
+    render(detail(batchWith({}, '4'), save))
+
+    const field = (name: string) => screen.getByRole('textbox', { name })
+
+    await user.type(field('Choices'), '1 %, 5 %, ')
+    expect(field('Choices')).toHaveValue('1 %, 5 %, ')
+    await user.clear(field('Name'))
+    await user.type(field('Name'), '  Tolerance band ')
+    await user.clear(field('Units'))
+    await user.type(field('Units'), '   ')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'catalogue_draft',
+      op: 'update',
+      draft_id: draftId,
+      update: {
+        kind: 'parameter_template',
+        set: { name: 'Tolerance band', units: null, choices: ['1 %', '5 %'] },
+        base: { name: 'Tolerance', units: '%', choices: [] },
+      },
+    })
+  })
+
+  it('says which field won’t save, and sends nothing', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(async () => true)
+    render(detail(batchWith({}, '4'), save))
+
+    const field = (name: string) => screen.getByRole('textbox', { name })
+
+    await user.clear(field('Name'))
+    await user.type(field('Name'), '   ')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name.')
+    await user.type(field('Choices'), 'a, b, a')
+    await user.type(field('Name'), 'Mode')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Each choice must be different: a is listed twice.',
+    )
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('moves a category draft under another category, from the parent it had', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(async () => true)
+
+    const categoryDraft = (n: number, name: string) => ({
+      draft_id: id(n),
+      kind: 'category',
+      value: { name, parent: null },
+      version: '4',
+      actor_id: id(2),
+      created_at: '2026-12-11T00:00:00.000Z',
+    })
+
+    const batch = {
+      ...batchWith({}, '4'),
+      observations: [
+        {
+          id: id(901),
+          label: 'Resistors',
+          model: 'category',
+          pk: '81',
+          target_context_id: id(3),
+          mapping: { kind: 'category' },
+        },
+      ],
+      catalogue_drafts: [categoryDraft(50, 'Film'), categoryDraft(52, 'Thin')],
+    } as unknown as CaptureSnapshotDto
+    render(
+      <RecordDetail
+        batch={batch}
+        record={
+          {
+            ...record,
+            key: `category:draft:${id(52)}`,
+            type: 'category',
+            label: 'Thin (new)',
+            catalogue_draft: { draft_id: id(52), kind: 'category' },
+          } as unknown as BatchRecordDto
+        }
+        save={save}
+        disabled={false}
+        reportFor={() => vi.fn()}
+      />,
+    )
+    await user.click(picker('Parent category'))
+    // A category can't be its own parent.
+    expect(listedOptions()).toEqual(['Top level', 'Resistors', 'Film (new)'])
+    await user.click(screen.getByRole('option', { name: 'Resistors' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(save).toHaveBeenLastCalledWith({
+      kind: 'catalogue_draft',
+      op: 'update',
+      draft_id: id(52),
+      update: {
+        kind: 'category',
+        set: {
+          parent: {
+            observation_id: id(901),
+            target_context_id: id(3),
+            model: 'category',
+            pk: '81',
+          },
+        },
+        base: { parent: null },
+      },
     })
   })
 

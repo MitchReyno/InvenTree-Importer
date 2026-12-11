@@ -1,7 +1,12 @@
 import { useState } from 'react'
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  isDraftReference,
+  specReferenceLabel,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { companiesFor, partName, referenceTo, specOf } from '#/records/model'
-import { makerChange } from '#/records/catalogue-drafts'
+import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
 import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { CompanyDecision } from './CompanyDecision'
@@ -47,7 +52,15 @@ export function ProposedCompanyEditor({
         ? {
             kind: 'record',
             target: { kind: 'manufacturer_part', part_subject_id: partId },
-            operation: { op: 'set_mpn', company: reference, mpn: number },
+            operation: {
+              op: 'set_mpn',
+              company: reference,
+              mpn: number,
+              // Leaving a draft maker says which, so one chosen meanwhile isn't replaced unseen.
+              ...(spec?.manufacturer && isDraftReference(spec.manufacturer.company)
+                ? { base: spec.manufacturer }
+                : {}),
+            },
           }
         : {
             kind: 'record',
@@ -60,10 +73,30 @@ export function ProposedCompanyEditor({
   const blocked = disabled || busy || !number || !partId
   const chosen = companies.find((item) => item.id === other)
   const spec = partId ? specOf(batch, partId) : null
+  const clash = proposed.can_create ? manufacturerClash(batch, proposed.name) : undefined
+  const reused = offerReuses(
+    batch,
+    { field: 'manufacturer', name: proposed.name, reason: null },
+    null,
+  )
+  const reusedLabel = reused
+    ? specReferenceLabel(batch, { draft_id: reused.draft_id, kind: reused.kind })
+    : undefined
   // The Part's manufacturer as this page read it, so a newer one is refused, not replaced.
   const create =
-    proposed.can_create && proposed.role === 'manufacturer' && spec && partId && number
-      ? () => void send(makerChange(spec, partId, proposed.name, number, () => crypto.randomUUID()))
+    proposed.can_create && proposed.role === 'manufacturer' && !clash && spec && partId && number
+      ? {
+          label: reusedLabel
+            ? `Use ${reusedLabel} as the manufacturer`
+            : `Create ${proposed.name} as a new manufacturer`,
+          detail: reusedLabel
+            ? `This batch already drafts ${reusedLabel}, so the Part uses that draft.`
+            : 'It is kept with this batch as a draft until it is created.',
+          onClick: () =>
+            void send(
+              makerChange(batch, spec, partId, proposed.name, number, () => crypto.randomUUID()),
+            ),
+        }
       : undefined
   return (
     <>
@@ -76,8 +109,12 @@ export function ProposedCompanyEditor({
         scope={scope}
         disabled={blocked}
         onUseLikely={() => use(proposed.likely!.reference)}
-        note={record.decision?.detail ?? `Creating a new ${proposed.role} is not supported yet.`}
-        onCreate={create}
+        note={
+          clash ??
+          record.decision?.detail ??
+          `Creating a new ${proposed.role} is not supported yet.`
+        }
+        create={create}
       />
       {!number && (
         <Small>

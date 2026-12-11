@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  applyRecordChange,
   projectRecords,
   validate,
   type BatchMatchDto,
@@ -941,5 +942,69 @@ test('different confirmed crops for one target require a choice; the same crop i
     )
     assert.equal(image?.state, same ? 'ready' : 'needs_confirmation')
     if (!same) assert.match(image!.detail, /different photos/)
+  }
+})
+
+test('confirming a value over one naming a draft carries the value it replaces', () => {
+  const draftMaker = { draft_id: id(950), kind: 'manufacturer' }
+  const draftLink = { draft_id: id(951), kind: 'category_parameter' }
+  const drafted = {
+    ...diodeSpec,
+    parameters: [
+      { template: ref(903, 'parameter_template'), category_mapping: draftLink, value: '1 MHz' },
+    ],
+    manufacturer: { company: draftMaker, mpn: '1N4148W-7-F' },
+  }
+  const stamp = { version: '9', actor_id: id(2), created_at: '2026-12-11T00:00:00.000Z' }
+  const withDrafts = {
+    ...captureWith(
+      [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec: drafted } }],
+      [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+    ),
+    catalogue_drafts: [
+      { draft_id: id(950), kind: 'manufacturer', value: { name: 'Diodes' }, ...stamp },
+      {
+        draft_id: id(951),
+        kind: 'category_parameter',
+        value: { category: ref(901, 'category'), template: ref(903, 'parameter_template') },
+        ...stamp,
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  const proposed = research(diodeLots[0], {
+    manufacturer: {
+      company: { choice: 'existing', reference: ref(909, 'company'), sources: [note] },
+      mpn: '1N4148WS-7-F',
+      sources: [note],
+    },
+    category: (crystalResearch as { category?: unknown }).category,
+    parameters: (crystalResearch as { parameters?: unknown }).parameters,
+  })
+  const result = project({
+    capture: withDrafts,
+    processing: processing([job(701, diodeLots[0], 'research', [proposal(720, proposed)])]),
+  })
+  const values = byKey(result, `part:${diodePart}`).proposed_values ?? []
+  const confirm = (field: string) => values.find((value) => value.field === field)?.confirm
+  assert.deepEqual(confirm('mpn'), {
+    kind: 'record',
+    target: { kind: 'manufacturer_part', part_subject_id: diodePart },
+    operation: {
+      op: 'set_mpn',
+      company: ref(909, 'company'),
+      mpn: '1N4148WS-7-F',
+      base: drafted.manufacturer,
+    },
+  })
+  assert.deepEqual((confirm('parameter') as { operation: object }).operation, {
+    op: 'set_parameter',
+    template: ref(903, 'parameter_template'),
+    category_mapping: ref(905, 'category_parameter'),
+    value: '16 MHz',
+    base: drafted.parameters[0],
+  })
+  // Both apply, as the server applies them.
+  for (const field of ['mpn', 'parameter']) {
+    applyRecordChange(withDrafts, confirm(field) as never)
   }
 })

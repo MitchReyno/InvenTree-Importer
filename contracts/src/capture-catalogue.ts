@@ -395,18 +395,40 @@ function categoryCycle(
   return false
 }
 
-/** The identity InvenTree keeps unique for each kind (design D4), for refusing twins early. */
-function uniquenessKey(draft: CaptureCatalogueDraftRecordDto | CatalogueDraftDto) {
+/** A draft's kind and value, without its identity: what a create asks for. */
+export type CatalogueDraftShape = {
+  [K in CatalogueDraftKind]: Pick<Extract<CatalogueDraftDto, { kind: K }>, 'kind' | 'value'>
+}[CatalogueDraftKind]
+type AnyDraft = CatalogueDraftShape
+
+/**
+ * The identity InvenTree keeps unique for each kind (design D4), for refusing twins early. A
+ * template's name is compared in upper case, as InvenTree's case-insensitive check does through
+ * PostgreSQL's `UPPER`. A manufacturer shares the company key with a batch's supplier drafts, as
+ * InvenTree refuses two companies with the same name and no email whatever their roles.
+ */
+export function catalogueDraftKey(draft: AnyDraft) {
   switch (draft.kind) {
     case 'category':
       return `category:${draft.value.parent ? referenceKey(draft.value.parent) : 'top'}:${draft.value.name}`
     case 'parameter_template':
-      return `template:${draft.value.name.toLowerCase()}`
+      return `template:${draft.value.name.toUpperCase()}`
     case 'category_parameter':
       return `link:${referenceKey(draft.value.category)}:${referenceKey(draft.value.template)}`
     case 'manufacturer':
-      return `manufacturer:${draft.value.name}`
+      return companyDraftKey(draft.value.name)
   }
+}
+
+/** The key a supplier draft (a Batch settings company draft) shares with manufacturer drafts. */
+export function companyDraftKey(name: string) {
+  return `company:${name}`
+}
+
+/** The active draft InvenTree would treat as the same record as `draft`, if the batch holds one. */
+export function catalogueDraftTwin<D extends AnyDraft>(drafts: readonly D[], draft: AnyDraft) {
+  const key = catalogueDraftKey(draft)
+  return drafts.find((item) => catalogueDraftKey(item) === key)
 }
 
 /**
@@ -417,12 +439,14 @@ export function checkCatalogueDrafts(
   drafts: readonly (CaptureCatalogueDraftRecordDto | CatalogueDraftDto)[],
   contextId: string,
   observations: readonly CatalogueObservation[],
+  supplierNames: readonly string[] = [],
 ) {
   if (drafts.length > MAX_CATALOGUE_DRAFTS) {
     throw new CatalogueDraftError('capture_capacity')
   }
   const byId = new Map(drafts.map((draft) => [draft.draft_id, draft]))
   const keys = new Set<string>()
+  const suppliers = new Set(supplierNames.map(companyDraftKey))
   for (const draft of drafts) {
     if (draft.kind === 'category' && draft.value.parent !== null) {
       requireReference(draft.value.parent, 'category', byId, contextId, observations)
@@ -437,7 +461,10 @@ export function checkCatalogueDrafts(
       requireReference(draft.value.category, 'category', byId, contextId, observations)
       requireReference(draft.value.template, 'parameter_template', byId, contextId, observations)
     }
-    const key = uniquenessKey(draft)
+    const key = catalogueDraftKey(draft)
+    if (suppliers.has(key)) {
+      throw new CatalogueDraftError('company_draft_name_taken')
+    }
     if (keys.has(key)) {
       throw new CatalogueDraftError('catalogue_draft_duplicate')
     }

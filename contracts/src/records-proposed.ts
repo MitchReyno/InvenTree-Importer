@@ -1,7 +1,7 @@
-import { partImageChoice, pkOf } from './records.ts'
+import { parameterNamesDraft, partImageChoice, pkOf } from './records.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
-import type { CapturePartSpecDto } from './capture-catalogue.ts'
+import { isDraftReference, type CapturePartSpecDto } from './capture-catalogue.ts'
 import type { BatchMatchDto, MatchLotDto } from './match.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
@@ -182,8 +182,11 @@ interface Candidate {
   apply: (spec: CapturePartSpecDto) => CapturePartSpecDto
   /** The operator's value now, or undefined when the spec has none for the field. */
   current: (spec: CapturePartSpecDto) => string | undefined
-  /** The record edit confirming it alone on a Part with a spec; null with why when none. */
-  edit: (partId: string) => RecordConfirmChangeDto | { blocked: string }
+  /**
+   * The record edit confirming it alone on a Part with `spec`; null with why when none. One that
+   * replaces a field naming a draft carries the field as read, as leaving a draft needs.
+   */
+  edit: (partId: string, spec: CapturePartSpecDto) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
 }
 
@@ -279,11 +282,18 @@ function candidatesOf(input: PartInput): Candidate[] {
         parameters: [...spec.parameters.filter((own) => pkOf(own.template) !== template.pk), item],
       }),
       current: (spec) => spec.parameters.find((own) => pkOf(own.template) === template.pk)?.value,
-      edit: (partId) => ({
-        kind: 'record',
-        target: { kind: 'parameter', part_subject_id: partId, template_pk: template.pk },
-        operation: { op: 'set_parameter', ...item },
-      }),
+      edit: (partId, spec) => {
+        const own = spec.parameters.find((existing) => pkOf(existing.template) === template.pk)
+        return {
+          kind: 'record',
+          target: { kind: 'parameter', part_subject_id: partId, template_pk: template.pk },
+          operation: {
+            op: 'set_parameter',
+            ...item,
+            ...(own && parameterNamesDraft(own) ? { base: own } : {}),
+          },
+        }
+      },
     })
   }
   const mpn = mpnCandidate(input, research, applicable)
@@ -351,12 +361,19 @@ function mpnCandidate(
           ? `${spec.manufacturer.mpn} (another manufacturer)`
           : spec.manufacturer.mpn
         : undefined,
-    edit: (partId) =>
+    edit: (partId, spec) =>
       company
         ? {
             kind: 'record',
             target: { kind: 'manufacturer_part', part_subject_id: partId },
-            operation: { op: 'set_mpn', company, mpn: chosen.value },
+            operation: {
+              op: 'set_mpn',
+              company,
+              mpn: chosen.value,
+              ...(spec.manufacturer && isDraftReference(spec.manufacturer.company)
+                ? { base: spec.manufacturer }
+                : {}),
+            },
           }
         : { blocked: 'Choose the manufacturer company in Capture before confirming its MPN.' },
     ...(differs ? { identityCorrection: true as const } : {}),
@@ -409,7 +426,7 @@ export function partProposedValues(input: PartInput): {
         continue
       }
       const state = own === undefined ? 'proposed' : 'suggestion'
-      values.push(proposedValue(candidate, state, candidate.edit(input.part.id)))
+      values.push(proposedValue(candidate, state, candidate.edit(input.part.id, spec)))
       if (state === 'proposed' && candidate.apply(next) !== next) {
         next = candidate.apply(next)
       }

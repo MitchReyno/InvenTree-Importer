@@ -1,28 +1,41 @@
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { Banner, Button, Small } from '#/components/ui'
+import { useEffect, useState } from 'react'
+import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { Button, Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
-import { observed, referenceTo } from '#/records/model'
+import { useReportDirty } from '#/navigation/useReportDirty'
+import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
 import {
   DRAFT_KIND_LABELS,
+  NO_DRAFT_EDITS,
+  TOP_LEVEL,
+  categoryChoices,
   draftConflicts,
+  draftEditChange,
   draftOf,
   draftRetireChange,
-  draftUpdateChange,
-  draftValueText,
-  rebaseDraft,
-  type DraftValues,
+  draftTextWith,
+  editDraft,
+  keepDraftEdit,
+  settledDraftEdits,
+  takeSavedDraft,
+  type DraftEdits,
+  type DraftField,
+  type DraftText,
 } from '#/records/catalogue-drafts'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { SaveRow, useRecordSave, type Save } from './draft'
+
+type Draft = CaptureCatalogueDraftRecordDto
 
 type Props = {
   batch: CaptureSnapshotDto
-  record: BatchRecordDto
+  draftId: string
+  unapplied: boolean
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
 }
 
-const FIELD_NAMES: Record<string, string> = {
+const FIELD_NAMES: Record<DraftField, string> = {
   name: 'Name',
   parent: 'Parent category',
   units: 'Units',
@@ -30,26 +43,71 @@ const FIELD_NAMES: Record<string, string> = {
   checkbox: 'Checkbox',
 }
 
-const TOP_LEVEL = 'top'
+const isDirty = (edits: DraftEdits) => Object.keys(edits.bases).length > 0
 
 /**
- * Edits or retires one catalogue draft. Each change is sent with the value the editor started
- * from, and a field someone else has saved since must be kept or given up before Save.
+ * The fields the operator changed, each with the saved value it began from. An edit the saved
+ * draft catches up with is done; one whose field was saved otherwise since is a conflict.
  */
-export function CatalogueDraftEditor({ batch, record, save, disabled, report }: Props) {
-  const reference = record.catalogue_draft!
-  const saved = draftOf(batch, reference.draft_id)
-  const savedValues = (saved?.value ?? {}) as DraftValues
-  const [edited, setEdited, dirty, reset, base, rebase] = useDraft<DraftValues>(savedValues, report)
-  // The draft as the editor started from it, whose values an update sends as its bases.
-  const startedFrom = saved && ({ ...saved, value: base } as typeof saved)
-  const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  if (!saved || !startedFrom) {
+function useDraftEdits(saved: Draft | undefined, report: (dirty: boolean) => void) {
+  const [edits, setEdits] = useState<DraftEdits>(NO_DRAFT_EDITS)
+  const settled = saved ? settledDraftEdits(edits, saved) : edits
+  if (settled !== edits) {
+    setEdits(settled)
+  }
+  const dirty = isDirty(settled)
+  // A saved draft that catches up with the edits makes them clean with no event here.
+  useEffect(() => {
+    report(dirty)
+  }, [dirty, report])
+  useReportDirty(dirty, report)
+
+  function update(next: DraftEdits) {
+    setEdits(next)
+    report(isDirty(next))
+  }
+
+  return { edits: settled, dirty, update }
+}
+
+/**
+ * Edits or retires one catalogue draft. A save sends only the fields the operator changed, each
+ * with the value it began from, so a field saved meanwhile is kept. A field saved meanwhile in one
+ * they changed is shown, and nothing is sent until they keep or take each.
+ */
+export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled, report }: Props) {
+  const saved = draftOf(batch, draftId)
+  const { edits, dirty, update } = useDraftEdits(saved, report)
+  const { send, problem, busy, retry } = useRecordSave(batch, save)
+  const [invalid, setInvalid] = useState('')
+  if (!saved) {
     return <Small>This draft was retired.</Small>
   }
-  const conflicts = draftConflicts(startedFrom, saved, edited)
+  const off = disabled || busy
   const kind = DRAFT_KIND_LABELS[saved.kind]
-  const unapplied = record.catalogue_unapplied && (
+  const shown = draftTextWith(saved, edits)
+  const conflicts = draftConflicts(edits, batch, saved)
+
+  const type = (patch: Partial<DraftText>) => {
+    setInvalid('')
+    update(editDraft(edits, saved, patch))
+  }
+
+  async function saveDraft() {
+    if (!saved) {
+      return
+    }
+    const result = draftEditChange(batch, saved, edits)
+    if ('problem' in result) {
+      setInvalid(result.problem)
+      return
+    }
+    if (await send(result.change)) {
+      update(NO_DRAFT_EDITS)
+    }
+  }
+
+  const unappliedNote = unapplied && (
     <Small>
       Not created by this deployment yet: creating a {kind} needs the fifth effects version, which
       isn’t provisioned yet. The draft is kept with this batch.
@@ -59,7 +117,7 @@ export function CatalogueDraftEditor({ batch, record, save, disabled, report }: 
     <Button
       size="sm"
       variant="ghost"
-      disabled={disabled || busy || dirty}
+      disabled={off || dirty}
       onClick={() => void send(draftRetireChange(saved))}
     >
       Retire this draft
@@ -70,142 +128,103 @@ export function CatalogueDraftEditor({ batch, record, save, disabled, report }: 
     return (
       <>
         <Small>A link is fixed once drafted; retire it and draft another to change it.</Small>
-        {unapplied}
+        {unappliedNote}
         {retire}
         {problem && <Small role="alert">{problem}</Small>}
       </>
     )
   }
 
-  const set = (field: string, value: unknown) => setEdited({ ...edited, [field]: value })
+  /** A field saved by someone else since the operator began editing it. */
+  const changed = (field: DraftField) => {
+    const conflict = conflicts.find((item) => item.field === field)
+    return (
+      conflict && (
+        <StockFieldChanged
+          label={FIELD_NAMES[field]}
+          now={conflict.now}
+          disabled={off}
+          onKeep={() => update(keepDraftEdit(edits, saved, field))}
+          onTake={() => update(takeSavedDraft(edits, field))}
+        />
+      )
+    )
+  }
 
-  const categories = [
-    ...observed(batch, 'category').map((item) => ({
-      value: item.id,
-      label: item.label,
-      reference: referenceTo(item) as unknown,
-    })),
-    ...(batch.catalogue_drafts ?? [])
-      .filter((item) => item.kind === 'category' && item.draft_id !== saved.draft_id)
-      .map((item) => ({
-        value: `draft:${item.draft_id}`,
-        label: draftValueText(batch, 'parent', { draft_id: item.draft_id, kind: 'category' }),
-        reference: { draft_id: item.draft_id, kind: 'category' } as unknown,
-      })),
-  ]
-  const parent = edited.parent as { draft_id?: string; observation_id?: string } | null
-  const parentValue =
-    parent === null || parent === undefined
-      ? TOP_LEVEL
-      : parent.draft_id
-        ? `draft:${parent.draft_id}`
-        : (parent.observation_id ?? TOP_LEVEL)
+  const parents = categoryChoices(batch).filter((item) => item.value !== `draft:${saved.draft_id}`)
 
   return (
     <Fieldset>
       <legend>New {kind}</legend>
-      {unapplied}
+      {unappliedNote}
       <Label>
         Name
         <Input
-          value={String(edited.name ?? '')}
+          value={shown.name}
           maxLength={100}
-          disabled={disabled || busy}
-          onChange={(event) => set('name', event.target.value)}
+          disabled={off}
+          onChange={(event) => type({ name: event.target.value })}
         />
       </Label>
+      {changed('name')}
       {saved.kind === 'category' && (
-        <ChoicePicker
-          label="Parent category"
-          noun="categories"
-          placeholder="Choose a parent…"
-          choices={[
-            { value: TOP_LEVEL, label: 'Top level' },
-            ...categories.map(({ value, label }) => ({ value, label })),
-          ]}
-          value={parentValue}
-          disabled={disabled || busy}
-          onChange={(value) =>
-            set(
-              'parent',
-              value === TOP_LEVEL
-                ? null
-                : (categories.find((item) => item.value === value)?.reference ?? null),
-            )
-          }
-        />
+        <>
+          <ChoicePicker
+            label="Parent category"
+            noun="categories"
+            placeholder="Choose a parent…"
+            choices={[
+              { value: TOP_LEVEL, label: 'Top level' },
+              ...parents.map(({ value, label }) => ({ value, label })),
+            ]}
+            value={shown.parent}
+            disabled={off}
+            onChange={(value) => type({ parent: value })}
+          />
+          {changed('parent')}
+        </>
       )}
       {saved.kind === 'parameter_template' && (
         <>
           <Label>
             Units
             <Input
-              value={String(edited.units ?? '')}
+              value={shown.units}
               maxLength={25}
-              disabled={disabled || busy || edited.checkbox === true}
-              onChange={(event) =>
-                set('units', event.target.value.trim() ? event.target.value : null)
-              }
+              disabled={off}
+              onChange={(event) => type({ units: event.target.value })}
             />
           </Label>
+          {changed('units')}
           <Label>
             Choices
             <Input
-              value={(edited.choices as string[]).join(', ')}
-              disabled={disabled || busy}
-              onChange={(event) =>
-                set(
-                  'choices',
-                  event.target.value
-                    .split(',')
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                )
-              }
+              value={shown.choices}
+              disabled={off}
+              onChange={(event) => type({ choices: event.target.value })}
             />
           </Label>
           <Small>Separate choices with commas; a choice can’t contain one.</Small>
+          {changed('choices')}
           <CheckboxLabel>
             <input
               type="checkbox"
-              checked={edited.checkbox === true}
-              disabled={disabled || busy}
-              onChange={(event) => set('checkbox', event.target.checked)}
+              checked={shown.checkbox}
+              disabled={off}
+              onChange={(event) => type({ checkbox: event.target.checked })}
             />
             Checkbox
           </CheckboxLabel>
-          {edited.checkbox === true && edited.units !== null && (
-            <Small role="alert">A checkbox template has no units. Clear the units first.</Small>
-          )}
+          {changed('checkbox')}
         </>
       )}
-      {conflicts.map((field) => (
-        <Banner key={field} tone="warn">
-          {FIELD_NAMES[field] ?? field} changed since you started editing: now{' '}
-          {draftValueText(batch, field, savedValues[field])}.{' '}
-          <Button
-            size="sm"
-            variant="link"
-            onClick={() => rebase(rebaseDraft(startedFrom, saved, edited))}
-          >
-            Keep mine
-          </Button>{' '}
-          <Button size="sm" variant="link" onClick={reset}>
-            Take the new value
-          </Button>
-        </Banner>
-      ))}
+      {invalid && <Small role="alert">{invalid}</Small>}
       <SaveRow
-        disabled={disabled || !dirty || conflicts.length > 0 || !String(edited.name ?? '').trim()}
+        disabled={off || !dirty || conflicts.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}
-        onSave={() => {
-          const change = draftUpdateChange(startedFrom, edited)
-          if (change) {
-            void send(change)
-          }
-        }}
+        onSave={() => void saveDraft()}
       >
         {retire}
       </SaveRow>

@@ -1,8 +1,23 @@
+import { useState } from 'react'
 import styled from 'styled-components'
-import type { BatchRecordDto, CaptureSnapshotDto, CapturePartSpecDto } from '@invimport/contracts'
+import {
+  specReferenceLabel,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type CapturePartSpecDto,
+  type CategoryReferenceDto,
+} from '@invimport/contracts'
 import { color, radius, space } from '#/theme/generated/tokens'
 import { Button, Small } from '#/components/ui'
-import { offerChange } from '#/records/catalogue-drafts'
+import { ChoicePicker } from '#/forms'
+import {
+  TOP_LEVEL,
+  categoryChoices,
+  manufacturerClash,
+  offerChange,
+  offerReuses,
+} from '#/records/catalogue-drafts'
+import { referenceChoice } from '#/capture/editor-model'
 import { useRecordSave, type Save } from './draft'
 
 type Offer = NonNullable<BatchRecordDto['draft_offers']>[number]
@@ -13,21 +28,34 @@ const WHAT: Record<Offer['field'], string> = {
   manufacturer: 'manufacturer',
 }
 
-function offerText(offer: Offer) {
+/** An offer's identity among a Part's offers, which stays put as the list is read again. */
+const offerKey = (offer: Offer) =>
+  `${offer.field}:${offer.template?.pk ?? ''}:${offer.name.toUpperCase()}`
+
+function offerText(offer: Offer, reused: string | undefined, under: string) {
   if (offer.field === 'parameter') {
-    return offer.template
-      ? `Link ${offer.name} to this Part’s category and set it to ${offer.value}`
+    if (offer.template) {
+      return `Link ${offer.name} to this Part’s category and set it to ${offer.value}`
+    }
+    return reused
+      ? `Use ${reused} and set it to ${offer.value}`
       : `Create ${offer.name} as a new parameter template and set it to ${offer.value}`
   }
   if (offer.field === 'manufacturer') {
-    return `Create ${offer.name} as a new manufacturer, with part number ${offer.number}`
+    return reused
+      ? `Use ${reused} as the manufacturer, with part number ${offer.number}`
+      : `Create ${offer.name} as a new manufacturer, with part number ${offer.number}`
   }
-  return `Create ${offer.name} as a new category and move this Part into it`
+  return reused
+    ? `Use ${reused} and move this Part into it`
+    : `Create ${offer.name} as a new category under ${under} and move this Part into it`
 }
 
 /**
  * Proposed records this deployment can create, offered beside the existing choices. Taking one
- * drafts it and puts it to use on the Part in one save, from the Part as this page shows it.
+ * drafts it, or uses the draft the batch already has for it, and puts it to use on the Part in one
+ * save, from the Part as this page shows it. A category is drafted under the parent chosen here,
+ * which starts as the Part's current category.
  */
 export function DraftOffers({
   batch,
@@ -45,24 +73,73 @@ export function DraftOffers({
   disabled: boolean
 }) {
   const { send, problem, busy, retry } = useRecordSave(batch, save)
+  // The parent chosen for each category offer, by its key; absent means the Part's category.
+  const [parents, setParents] = useState<Record<string, string>>({})
+  const categories = categoryChoices(batch)
+
+  const parentOf = (key: string): CategoryReferenceDto | null => {
+    const chosen = parents[key] ?? referenceChoice(spec.category)
+    if (chosen === TOP_LEVEL) {
+      return null
+    }
+    return categories.find((item) => item.value === chosen)?.reference ?? spec.category
+  }
+
   return (
     <Offers aria-label="Create as a draft">
       <strong>Create as a draft</strong>
-      {offers.map((offer, index) => (
-        <div key={index}>
-          <Button
-            size="sm"
-            disabled={disabled || busy}
-            onClick={() => void send(offerChange(spec, partId, offer, () => crypto.randomUUID()))}
-          >
-            {offerText(offer)}
-          </Button>
-          {offer.reason && <Small>Proposed because: {offer.reason}</Small>}
-          <Small>
-            The new {WHAT[offer.field]} is kept with this batch as a draft until it is created.
-          </Small>
-        </div>
-      ))}
+      {offers.map((offer) => {
+        const key = offerKey(offer)
+        const parent = offer.field === 'category' ? parentOf(key) : null
+        const reused = offerReuses(batch, offer, parent)
+        const reusedLabel = reused
+          ? specReferenceLabel(batch, { draft_id: reused.draft_id, kind: reused.kind })
+          : undefined
+        const under = parent
+          ? (specReferenceLabel(batch, parent) ?? 'a missing category')
+          : 'the top level'
+        const clash =
+          offer.field === 'manufacturer' ? manufacturerClash(batch, offer.name) : undefined
+        return (
+          <div key={key}>
+            {offer.field === 'category' && (
+              <ChoicePicker
+                label={`Parent of ${offer.name}`}
+                noun="categories"
+                placeholder="Choose a parent…"
+                choices={[
+                  { value: TOP_LEVEL, label: 'Top level' },
+                  ...categories.map(({ value, label }) => ({ value, label })),
+                ]}
+                value={parent ? referenceChoice(parent) : TOP_LEVEL}
+                disabled={disabled || busy}
+                onChange={(value) => setParents({ ...parents, [key]: value })}
+              />
+            )}
+            <Button
+              size="sm"
+              disabled={disabled || busy || clash !== undefined}
+              onClick={() =>
+                void send(
+                  offerChange(batch, spec, partId, offer, () => crypto.randomUUID(), parent),
+                )
+              }
+            >
+              {offerText(offer, reusedLabel, under)}
+            </Button>
+            {offer.reason && <Small>Proposed because: {offer.reason}</Small>}
+            {clash ? (
+              <Small role="note">{clash}</Small>
+            ) : (
+              <Small>
+                {reused
+                  ? `This batch already drafts ${reusedLabel}, so the Part uses that draft.`
+                  : `The new ${WHAT[offer.field]} is kept with this batch as a draft until it is created.`}
+              </Small>
+            )}
+          </div>
+        )
+      })}
       {problem && <Small role="alert">{problem}</Small>}
       {retry && (
         <Button size="sm" variant="ghost" onClick={() => void retry()}>

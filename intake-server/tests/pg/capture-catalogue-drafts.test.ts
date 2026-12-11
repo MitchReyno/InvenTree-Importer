@@ -426,7 +426,12 @@ test('Review creates a manufacturer and chooses it for a Part in one revision; a
     const changed = await edit(repo, saved, {
       kind: 'record',
       target: { kind: 'manufacturer_part', part_subject_id: partId },
-      operation: { op: 'set_mpn', company: refs.company, mpn: 'R-11' },
+      operation: {
+        op: 'set_mpn',
+        company: refs.company,
+        mpn: 'R-11',
+        base: specOf(saved, partId).manufacturer,
+      },
     })
     await refused(
       edit(repo, changed, {
@@ -577,6 +582,67 @@ test('a Part moves into a draft category with a draft template linked by a draft
   }
 })
 
+/** A batch settings save holding one supplier company draft. */
+function supplierDraft(name: string) {
+  return {
+    kind: 'batch_settings',
+    title: 'Catalogue drafts',
+    default_location: { mode: 'unset' },
+    intent: {
+      supplier: { absent: false, selection: { mode: 'unset' } },
+      order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+      shared_tags: { manual: [], auto: true },
+    },
+    notes: { batch: null, order: null },
+    drafts: [
+      {
+        draft_id: randomUUID(),
+        kind: 'company',
+        value: { name, description: '', also_manufacturer: false, logo: null },
+      },
+    ],
+  }
+}
+
+test('a manufacturer draft and a supplier draft can’t share a name, whichever is drafted first', async () => {
+  const { db, repo, batch } = await setup()
+  try {
+    // Recorded in tests/fixtures/inventree-1.5.0/manufacturer_create_clashes_with_supplier.json.
+    let current = await edit(repo, batch, supplierDraft('Acme'))
+    await refused(
+      edit(repo, current, {
+        kind: 'catalogue_draft',
+        op: 'create',
+        drafts: [{ draft_id: randomUUID(), kind: 'manufacturer', value: { name: 'Acme' } }],
+      }),
+      'company_draft_name_taken',
+      422,
+    )
+    current = await edit(repo, current, {
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: randomUUID(), kind: 'manufacturer', value: { name: 'Bolt' } }],
+    })
+    await refused(edit(repo, current, supplierDraft('Bolt')), 'company_draft_name_taken', 422)
+    // Renaming a manufacturer draft onto the supplier's name is refused too.
+    const bolt = current.catalogue_drafts!.find((item) => item.kind === 'manufacturer')!
+    await refused(
+      edit(repo, current, {
+        kind: 'catalogue_draft',
+        op: 'update',
+        draft_id: bolt.draft_id,
+        update: { kind: 'manufacturer', set: { name: 'Acme' }, base: { name: 'Bolt' } },
+      }),
+      'company_draft_name_taken',
+      422,
+    )
+    const after = await checked(repo.read(current.id))
+    assert.equal(after.revision, current.revision)
+  } finally {
+    await db.dispose()
+  }
+})
+
 async function restructure(
   pool: Parameters<typeof transaction>[0],
   binding: Awaited<ReturnType<typeof setup>>['binding'],
@@ -607,6 +673,20 @@ const pick = <T>(random: () => number, values: readonly T[]) =>
   values[Math.floor(random() * values.length)]
 
 const NAMES = ['Film', 'Thin film', 'Metal', 'Wirewound']
+// Template names InvenTree compares in upper case, and company names it compares exactly.
+const TEMPLATE_NAMES = ['Tolerance', 'TOLERANCE', 'Power']
+const MAKER_NAMES = ['GCT', 'Acme']
+
+/** Pinned, so the drafts' order, which the snapshot sorts by ID, replays with the seed. */
+const pinnedId = (index: number) =>
+  `0b6f9a52-4e1d-4c1a-9f65-${index.toString(16).padStart(12, '0')}`
+
+/** The parameter target for a template, by PK or by draft. */
+function parameterTarget(partId: string, template: { pk: string } | { draft_id: string }) {
+  return 'pk' in template
+    ? { kind: 'parameter', part_subject_id: partId, template_pk: template.pk }
+    : { kind: 'parameter', part_subject_id: partId, template_draft_id: template.draft_id }
+}
 const UNITS = [null, '%', 'ppm', 'V']
 
 type Event =
@@ -614,6 +694,7 @@ type Event =
   | { kind: 'create'; draftKind: 'category' | 'parameter_template' | 'manufacturer' }
   | { kind: 'rename' | 'units' | 'reparent' | 'checkbox' | 'retire' }
   | { kind: 'choose_maker' | 'unchoose_maker' | 'choose_category' | 'unchoose_category' }
+  | { kind: 'create_link' | 'set_param' | 'remove_param' | 'create_then' }
   | { kind: 'confirm' | 'split' | 'merge' | 'save' }
 
 function nextEvent(random: () => number): Event {
@@ -639,6 +720,11 @@ function nextEvent(random: () => number): Event {
         'unchoose_maker',
         'choose_category',
         'unchoose_category',
+        'create_link',
+        'set_param',
+        'set_param',
+        'remove_param',
+        'create_then',
       ] as const),
     }
   }
@@ -694,6 +780,11 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
     refusedInUse: 0,
     acceptedFromOlderRead: 0,
     cycle: 0,
+    duplicate: 0,
+    refusedThen: 0,
+    linkCreated: 0,
+    draftParameterSet: 0,
+    draftParameterRemoved: 0,
   }
   try {
     let current = batch
@@ -738,12 +829,17 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
           if (error.code === 'category_draft_cycle') {
             seen.cycle += 1
           }
+          if (error.code === 'catalogue_draft_duplicate') {
+            seen.duplicate += 1
+          }
           return error
         }
       }
       const before = current
       const spec = specOf(read, partId)
       let outcome: 'accepted' | CaptureError | 'skipped' = 'skipped'
+      // The template of a parameter set or removed, to check it held what its writer read.
+      let parameterTemplate: CapturePartSpecDto['parameters'][number]['template'] | null = null
       let checkUpdate: {
         draft: Draft
         set: Record<string, unknown>
@@ -753,12 +849,12 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
       if (event.kind === 'read') {
         reads[editor] = current
       } else if (event.kind === 'create') {
-        // Pinned, so the drafts' order, which the snapshot sorts by ID, replays with the seed.
-        const draftId = `0b6f9a52-4e1d-4c1a-9f65-${index.toString(16).padStart(12, '0')}`
+        const draftId = pinnedId(index)
+        const repeated = random() < 0.4
         const value =
           event.draftKind === 'category'
             ? {
-                name: `${pick(random, NAMES)} ${index}`,
+                name: repeated ? pick(random, NAMES) : `${pick(random, NAMES)} ${index}`,
                 parent:
                   random() < 0.5 && ofKind('category').length
                     ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
@@ -766,12 +862,12 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
               }
             : event.draftKind === 'parameter_template'
               ? {
-                  name: `Template ${index}`,
+                  name: repeated ? pick(random, TEMPLATE_NAMES) : `Template ${index}`,
                   units: pick(random, UNITS),
                   choices: [],
                   checkbox: false,
                 }
-              : { name: `Maker ${index}` }
+              : { name: repeated ? pick(random, MAKER_NAMES) : `Maker ${index}` }
         outcome = await send({
           kind: 'catalogue_draft',
           op: 'create',
@@ -869,33 +965,121 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
             base: spec.manufacturer,
           },
         })
-      } else if (event.kind === 'choose_category' && ofKind('category').length) {
+      } else if (
+        (event.kind === 'choose_category' && ofKind('category').length) ||
+        event.kind === 'unchoose_category'
+      ) {
+        // A move drops every parameter, so no link has to be found in the new category.
         const dropped = spec.parameters.flatMap((item) =>
           'pk' in item.template ? [item.template.pk] : [],
+        )
+        const droppedDrafts = spec.parameters.flatMap((item) =>
+          'draft_id' in item.template ? [item.template.draft_id] : [],
         )
         outcome = await send({
           kind: 'record',
           target: { kind: 'part', part_subject_id: partId },
           operation: {
             op: 'set_category',
-            reference: draftRef(pick(random, ofKind('category')).draft_id, 'category'),
+            reference:
+              event.kind === 'choose_category'
+                ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
+                : refs.category,
             parameter_mappings: [],
             drop_parameters: dropped,
+            ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
             base: spec.category,
           },
         })
-      } else if (event.kind === 'unchoose_category') {
+      } else if (event.kind === 'create_link') {
+        // A link in the Part's category as read, to an existing or drafted template.
+        const templates = [
+          refs.parameter_template,
+          ...ofKind('parameter_template').map((item) =>
+            draftRef(item.draft_id, 'parameter_template'),
+          ),
+        ]
         outcome = await send({
-          kind: 'record',
-          target: { kind: 'part', part_subject_id: partId },
-          operation: {
-            op: 'set_category',
-            reference: refs.category,
-            parameter_mappings: [],
-            drop_parameters: [],
-            base: spec.category,
+          kind: 'catalogue_draft',
+          op: 'create',
+          drafts: [
+            {
+              draft_id: pinnedId(index),
+              kind: 'category_parameter',
+              value: { category: spec.category, template: pick(random, templates) },
+            },
+          ],
+        })
+        if (outcome === 'accepted') {
+          seen.linkCreated += 1
+        }
+      } else if (event.kind === 'set_param') {
+        type Link = { category: unknown; template: { pk: string } | { draft_id: string } }
+        const links = ofKind('category_parameter').filter(
+          (item) => canon((item.value as Link).category) === canon(spec.category),
+        )
+        if (links.length) {
+          const link = pick(random, links)
+          const template = (link.value as Link).template
+          parameterTemplate = template as never
+          const existing = spec.parameters.find((item) => canon(item.template) === canon(template))
+          outcome = await send({
+            kind: 'record',
+            target: parameterTarget(partId, template),
+            operation: {
+              op: 'set_parameter',
+              template,
+              category_mapping: draftRef(link.draft_id, 'category_parameter'),
+              value: `V${index}`,
+              base: existing ?? null,
+            },
+          })
+          if (outcome === 'accepted') {
+            seen.draftParameterSet += 1
+          }
+        }
+      } else if (event.kind === 'remove_param') {
+        const drafted = spec.parameters.filter(
+          (item) => 'draft_id' in item.template || 'draft_id' in item.category_mapping,
+        )
+        if (drafted.length) {
+          const parameter = pick(random, drafted)
+          parameterTemplate = parameter.template
+          outcome = await send({
+            kind: 'record',
+            target: parameterTarget(partId, parameter.template as never),
+            operation: { op: 'remove_parameter', base: parameter },
+          })
+          if (outcome === 'accepted') {
+            seen.draftParameterRemoved += 1
+          }
+        }
+      } else if (event.kind === 'create_then') {
+        // A create applying a maker edit; one sent from a maker the Part never had is refused whole.
+        const draftId = pinnedId(index)
+        const stale = random() < 0.5
+        outcome = await send({
+          kind: 'catalogue_draft',
+          op: 'create',
+          drafts: [{ draft_id: draftId, kind: 'manufacturer', value: { name: `Maker ${index}` } }],
+          then: {
+            kind: 'record',
+            target: { kind: 'manufacturer_part', part_subject_id: partId },
+            operation: {
+              op: 'set_mpn',
+              company: draftRef(draftId, 'manufacturer'),
+              mpn: 'R-10',
+              base: stale ? { company: refs.company, mpn: `Never ${index}` } : spec.manufacturer,
+            },
           },
         })
+        if (stale) {
+          assert.ok(
+            outcome instanceof CaptureError && outcome.code === 'record_field_changed',
+            `step ${index}: a create applied an edit from a maker the Part never had`,
+          )
+          seen.refusedThen += 1
+        }
       } else if (event.kind === 'confirm') {
         // Confirm writes a whole name with no base, as Review's Confirm does today.
         outcome = await send({
@@ -935,7 +1119,14 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
       const now = await checked(repo.read(current.id))
       assert.equal(now.revision, current.revision)
       const active = now.catalogue_drafts ?? []
-      checkCatalogueDrafts(active, now.target_context_id, now.observations)
+      checkCatalogueDrafts(
+        active,
+        now.target_context_id,
+        now.observations,
+        (now.reference_drafts ?? []).flatMap((item) =>
+          item.kind === 'company' ? [item.value.name] : [],
+        ),
+      )
       const nowSpec = specOf(now, partId)
       checkPartSpecDrafts(nowSpec, active)
       for (const draft of active) {
@@ -997,6 +1188,15 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
           `step ${index}: chose over a newer ${field}`,
         )
       }
+      if (parameterTemplate && outcome === 'accepted') {
+        const held = (part: CapturePartSpecDto) =>
+          canon(part.parameters.find((item) => canon(item.template) === canon(parameterTemplate)))
+        assert.equal(
+          held(specOf(before, partId)),
+          held(spec),
+          `step ${index}: wrote over a parameter its writer didn’t read`,
+        )
+      }
       // The Part names only drafts that are active.
       for (const draftId of partSpecDraftIds(nowSpec)) {
         assert.ok(
@@ -1013,6 +1213,11 @@ test('seeded sequences of draft edits, choices, Confirms, splits and merges neve
       assert.ok(seen.refusedInUse > 1, 'no retire was refused for a draft in use')
       assert.ok(seen.cycle > 0, 'no reparent made a cycle')
       assert.ok(seen.acceptedFromOlderRead > 1, 'no write from an older read was accepted')
+      assert.ok(seen.duplicate > 0, 'no create asked for a twin')
+      assert.ok(seen.refusedThen > 0, 'no create was refused for its edit')
+      assert.ok(seen.linkCreated > 0, 'no link was drafted')
+      assert.ok(seen.draftParameterSet > 0, 'no parameter was put on a draft')
+      assert.ok(seen.draftParameterRemoved > 0, 'no parameter on a draft was removed')
     }
   } catch (error) {
     console.error(`draft sequence seed ${seed}: ${JSON.stringify(trace)}`)

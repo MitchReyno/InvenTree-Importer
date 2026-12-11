@@ -75,6 +75,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'Another draft in this batch already names this record, and InvenTree would refuse a second one. Use that draft instead.',
   catalogue_draft_reference_invalid:
     'A draft this names was retired or is the wrong kind of record. Reload, then choose again.',
+  company_draft_name_taken:
+    'This batch already has a new company with this name, as a supplier or a manufacturer, and InvenTree keeps one company per name. Use one company for both, or rename one.',
   category_draft_cycle: 'A category can’t sit under itself or one of its own subcategories.',
   template_checkbox_units: 'A checkbox template has no units. Clear the units or untick Checkbox.',
   record_field_changed:
@@ -99,6 +101,7 @@ const DEFINITE_REFUSALS = new Set([
   'catalogue_draft_kind_changed',
   'catalogue_draft_duplicate',
   'catalogue_draft_reference_invalid',
+  'company_draft_name_taken',
   'category_draft_cycle',
   'template_checkbox_units',
   'record_field_changed',

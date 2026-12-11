@@ -109,7 +109,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 ## 3. Catalogue drafts in Capture and Review
 
 - PR delivery: PR-C.
-- Outcome: Category, template, category-template link and manufacturer drafts exist. Review offers "create as draft" beside existing choices. "Not supported yet" says the deployment can't create them until `/5` is provisioned.
+- Outcome: Category, template, category-template link and manufacturer drafts exist, and Review edits, retires and chooses them. Review's "create as draft" offers are built but stay hidden until a deployment admits `catalogue_create`, which the cutover (PR-H, task 8) does; until then "Not supported yet" says the deployment can't create them until `/5` is provisioned. Tests, and a local run against the owned test fake with `INTAKE_TEST_CATALOGUE_CREATION=owned_test`, show the offers.
 - Scope and approach:
   - **Data:** a migration with the draft tables (D4); capture commands following `capture/locations.ts` and `capture/catalogue.ts`.
   - **Records:** the records read, `contracts/src/catalogue-assessment.ts` choices, and the capability-aware unsupported text.

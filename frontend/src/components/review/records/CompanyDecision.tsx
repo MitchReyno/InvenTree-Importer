@@ -10,8 +10,11 @@ type Props = {
   onUseLikely: () => void
   /** What the deployment can do with a new company of this role, as the records read says. */
   note: string
-  /** Present when the deployment can create this company: drafts it and uses it. */
-  onCreate?: () => void
+  /**
+   * Present when the deployment can create this company: drafts it, or uses the batch's draft
+   * of it, on the Part. `label` names which, and `detail` says what happens.
+   */
+  create?: { label: string; detail: string; onClick: () => void }
   disabled?: boolean
 }
 
@@ -26,7 +29,7 @@ export function CompanyDecision({
   scope,
   onUseLikely,
   note,
-  onCreate,
+  create,
   disabled = false,
 }: Props) {
   return (
@@ -44,12 +47,12 @@ export function CompanyDecision({
           <Small>{likely.reason}</Small>
         </Option>
       )}
-      {onCreate && (
+      {create && (
         <Option>
-          <Button size="sm" disabled={disabled} onClick={onCreate}>
-            Create {proposed.name} as a new {role}
+          <Button size="sm" disabled={disabled} onClick={create.onClick}>
+            {create.label}
           </Button>
-          <Small>It is kept with this batch as a draft until it is created.</Small>
+          <Small>{create.detail}</Small>
         </Option>
       )}
       <Small>Or pick another observed {role} below.</Small>
