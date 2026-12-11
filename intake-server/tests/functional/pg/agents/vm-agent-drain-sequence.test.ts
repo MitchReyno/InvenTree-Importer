@@ -1,26 +1,21 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, type Fixture } from '../../../support/lot-pipeline.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { promptedInbox } from '../../../support/opening-prompt.ts'
-import {
-  closeWithin,
-  runSessionTurn,
-  type SessionDriver,
-  type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
+import { closeWithin, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
+import { SESSION_RESUME_WORKFLOW, wakePendingSessions } from '#/agents/session/session-execution.ts'
 import {
-  executeSessionCommand,
-  SESSION_RESUME_WORKFLOW,
-  wakePendingSessions,
-} from '#/agents/session/session-execution.ts'
+  ScriptedScheduler,
+  steppedClock,
+  type ScheduledWorkflow,
+} from '../../../support/session-scheduler.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
@@ -59,113 +54,6 @@ function generator(seed: number) {
   }
   const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]
   return { next, pick }
-}
-
-interface ScheduledWorkflow {
-  workflowID: string
-  workflowName: string
-  queueName: string
-  applicationVersion: string
-  workflowClassName: string
-  input: unknown[]
-  status: 'ENQUEUED' | 'PENDING' | 'SUCCESS' | 'ERROR'
-}
-
-/**
- * The scheduler as the dispatcher and the sweep use it, over `DBOSClient`
- * (`@dbos-inc/dbos-sdk` `dist/src/client.js`):
- * - `enqueue` records an `ENQUEUED` workflow under its ID; an ID already recorded under the same
- *   name is kept as it is (`initWorkflowStatus`), one under another name refuses.
- * - `getWorkflow` returns the recorded status, or undefined for an ID never enqueued; the sweep's
- *   `liveWorkflow` (`src/agents/session/session-execution.ts`) counts `PENDING` and `ENQUEUED`
- *   as live, and the dispatcher's `workflowConflict` (`src/workers/delivery.ts`) reads the name,
- *   version, queue and input.
- * - Only `run` executes a workflow, as the worker's registered `intakeCommand` and
- *   `sessionResume` do (`src/agents/session/session-worker-main.ts`): `PENDING` while it runs,
- *   then `SUCCESS`, or `ERROR` if it throws. Statuses are retained, as DBOS retains them.
- */
-class SequenceScheduler {
-  readonly workflows: ScheduledWorkflow[] = []
-
-  client() {
-    return {
-      enqueue: async (
-        options: {
-          workflowID: string
-          workflowName: string
-          queueName: string
-          appVersion: string
-        },
-        ...input: unknown[]
-      ) => {
-        const existing = this.find(options.workflowID)
-        if (existing) {
-          if (existing.workflowName !== options.workflowName) {
-            throw new Error('conflicting_workflow')
-          }
-          return
-        }
-        this.workflows.push({
-          workflowID: options.workflowID,
-          workflowName: options.workflowName,
-          queueName: options.queueName,
-          applicationVersion: options.appVersion,
-          workflowClassName: '',
-          input,
-          status: 'ENQUEUED',
-        })
-      },
-      getWorkflow: async (workflowID: string) => this.find(workflowID),
-    } as unknown as DBOSClient
-  }
-
-  find(workflowID: string) {
-    return this.workflows.find((workflow) => workflow.workflowID === workflowID)
-  }
-
-  /** Enqueued workflows, oldest first, as the queue hands them out. */
-  enqueued() {
-    return this.workflows.filter((workflow) => workflow.status === 'ENQUEUED')
-  }
-
-  /** The attempt a workflow runs: a command's payload names it, a resume is given it. */
-  static attemptOf(workflow: ScheduledWorkflow) {
-    if (workflow.workflowName === SESSION_RESUME_WORKFLOW) {
-      return workflow.input[0] as string
-    }
-    return (workflow.input[0] as { attempt_id: string }).attempt_id
-  }
-
-  async run(workflow: ScheduledWorkflow, deps: SessionRunnerDeps) {
-    workflow.status = 'PENDING'
-    const signal = new AbortController().signal
-    try {
-      const outcome =
-        workflow.workflowName === SESSION_RESUME_WORKFLOW
-          ? await runSessionTurn(deps, SequenceScheduler.attemptOf(workflow), signal)
-          : await executeSessionCommand(deps, workflow.workflowID, workflow.input[0], signal)
-      workflow.status = 'SUCCESS'
-      return outcome
-    } catch (error) {
-      workflow.status = 'ERROR'
-      throw error
-    }
-  }
-}
-
-/** `Date.now` stepped forward on demand, so the sweep's one-minute wake bucket can turn over. */
-function steppedClock(t: TestContext) {
-  const realNow = Date.now
-  let offset = 0
-  Date.now = () => realNow() + offset
-  t.after(() => {
-    Date.now = realNow
-  })
-  return {
-    advance: (ms: number) => {
-      offset += ms
-    },
-  }
 }
 
 /** A session a worker would claim and run: queued, not parked, its attempt still live. */
@@ -258,7 +146,7 @@ async function sequence(t: TestContext, seed: number) {
   const { fixture, batchId } = world
   const other = await fixture.seedCapture()
   const log: string[] = []
-  const scheduled = new SequenceScheduler()
+  const scheduled = new ScriptedScheduler()
   const scheduler = scheduled.client()
   const clock = steppedClock(t)
 
@@ -314,7 +202,7 @@ async function sequence(t: TestContext, seed: number) {
     const rows = await vm3Rows(fixture)
     const keys = new Map<ScheduledWorkflow, string>()
     for (const workflow of scheduled.enqueued()) {
-      const row = rows.find((item) => item.attempt_id === SequenceScheduler.attemptOf(workflow))!
+      const row = rows.find((item) => item.attempt_id === ScriptedScheduler.attemptOf(workflow))!
       // A resume's ID ends in its turn count and wake bucket; a command has one per attempt.
       const turnAndBucket = workflow.workflowID.split(':').slice(2).join(':')
       keys.set(workflow, `${await nameOf(row)} ${workflow.workflowName} ${turnAndBucket}`)
@@ -543,7 +431,7 @@ async function sequence(t: TestContext, seed: number) {
     if (injecting) {
       await inject('claim')
     }
-    const row = await sessionRow(SequenceScheduler.attemptOf(workflow))
+    const row = await sessionRow(ScriptedScheduler.attemptOf(workflow))
     const claimedAfterFence = fenced
     const before = await cursors()
     let outcome: string

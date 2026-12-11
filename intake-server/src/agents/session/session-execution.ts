@@ -1,4 +1,5 @@
-import { notParked } from '#/agents/vm-drain.ts'
+import { DRAINED_PROFILE, drainFenceSet, notParked } from '#/agents/vm-drain.ts'
+import { workerRunsColumn } from './worker-profiles.ts'
 import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
 import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -173,6 +174,11 @@ export async function wakePendingSessions(
   for (const lineageId of [...lineages].sort()) {
     await transaction(pool, (client) => queueSessionResume(client, lineageId))
   }
+  // During the drain, as the slot order does: work this worker can't claim fills no row below.
+  const drainOnly =
+    config.profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
+      ? workerRunsColumn(config.profileId, processingAttempts.profileId)
+      : undefined
   const queued = await executeDatabaseQuery(
     db
       .select({
@@ -195,6 +201,7 @@ export async function wakePendingSessions(
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
           // A parked attempt never runs again.
           notParked(agentSessions.attemptId),
+          drainOnly,
           // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
           // A lot group takes one while any of its lots is not held.
           attemptNotHeld(db),

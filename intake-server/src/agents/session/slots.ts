@@ -1,4 +1,5 @@
-import { notParked } from '#/agents/vm-drain.ts'
+import { drainFenced, notParked } from '#/agents/vm-drain.ts'
+import { workerRunsColumn } from './worker-profiles.ts'
 import {
   and,
   asc,
@@ -111,6 +112,10 @@ export async function claimSessionSlot(
       .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
       .where(eq(agentSessions.attemptId, attemptId)),
   )
+  // During the drain, work this worker can't claim holds no place ahead of work it can.
+  const drainOnly = (await drainFenced(client, config.actorId, config.profileId ?? ''))
+    ? workerRunsColumn(config.profileId, processingAttempts.profileId)
+    : undefined
   const queuedAt = mine[0]?.queuedAt ?? sql`now()`
   // Examine lead sessions (no subject) go before per-lot sessions, whose lots they form.
   const lead = mine[0] !== undefined && mine[0].subjectId === null
@@ -146,6 +151,7 @@ export async function claimSessionSlot(
           // A cancelled attempt never runs, so it holds no place in the queue.
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
           notParked(agentSessions.attemptId),
+          drainOnly,
           isNull(agentSlots.slotIndex),
           lead
             ? and(isNull(processingJobs.subjectId), older)

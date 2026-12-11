@@ -1134,6 +1134,113 @@ With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree co
 
 None.
 
+### Review round 4 (Codex, on `5ba1b4f9`)
+
+Two blocking findings, one Medium and one Low, all fixed here.
+
+1. **Blocking: other profiles' queued work could hold `/3` back forever.** The slot order (`claimSessionSlot`, `agents/session/slots.ts`) counted every older queued session ahead, whatever its sealed profile, and the resume sweep's queued scan (`wakePendingSessions`) read its 50 oldest queued sessions the same way. A `/1` lead left queued by a launch with VM tools off is never claimed by the `/3` worker (the claim's paired-profile wait), so with one free slot `/3` never ran, and 50 such sessions kept the sweep from reaching any `/3` turn. The claim's rule now lives in one helper, `workerRuns` (`agents/session/worker-profiles.ts`), and its SQL form `workerRunsColumn` over `processing_attempt.profile_id`. The claim uses `workerRuns`; while the fence is set, a `/3` worker's slot order and queued scan use `workerRunsColumn`. Both columns come from the same `profileId` when the attempt is created (`createSessionAttempt`), and nothing changes either later. Regression: one slot, the fence set, an older queued `/1` lead and 52 older queued `/1` lot sessions, then a requeued `/3` session; the real sweep enqueues only the `/3` resume, the scheduled run finishes it, the lead stays queued, and the completion check passes. Dropping the filter from the slot order leaves the `/3` turn `queued`; dropping it from the scan enqueues nothing.
+   - **Decided:** the completion check counts `/3` work only, as before. A queued session of another profile holds no slot and can't be run by the `/3` worker, so it never blocks the drain; it waits for a worker of its profile or task 18's upgrade. A slot that another profile's turn still holds does block it, since the design requires every slot of the actor free (the switched-start test holds one with a real `/1` turn).
+   - Without the fence the order and the scan are unchanged; that limit is merged behaviour and is reported for the register below.
+2. **Blocking: the ended-workflow regressions never ran a workflow.** The PG test now pauses two batches, starts each with a real Start, dispatches both commands (`dispatchProcessingCommands`) to the scripted scheduler, and runs each workflow through `executeSessionCommand`. Each ends `SUCCESS` with its attempt `queued` and unparked. It then archives the second batch through the edits route, sets the fence with `enterDrain`, checks that the real sweep enqueues nothing and that the drain is incomplete, runs the pass (paused and archived, then nothing more), and checks that the drain completes with the pause row kept and the driver never run. In the process test, a non-drain `/3` worker first runs the paused batch's real command workflow; the test waits for `processing:<attempt>` to reach `SUCCESS` through a `DBOSClient` (created once the worker has made DBOS's tables), stops the worker, checks that the attempt is queued and unparked, and only then makes the drain launch. Making `parkStrandedAttempts` a no-op fails both.
+   - The scripted scheduler moved to `tests/support/session-scheduler.ts` (`ScriptedScheduler`, `steppedClock`), with its DBOS citations, so the drain scenarios and the sequence test share it.
+3. **Medium: a stale claim could park a session that is no longer queued.** The claim's paused and archived branches parked whenever the fence was set; they now park only when the locked session state is `queued`, and otherwise return `paused` or `archived` as before. Regression: a competing transaction stands in for a first claim and a Pause. It holds the batch for update; the stale claim waits on it (`pg_blocking_pids`); the holder sets the session and attempt running and adds the pause row, then commits. The stale claim returns without running anything, and the session stays `running` with no mark. Restoring the old branch writes a `paused` mark.
+4. **Low: `pnpm agents:reap` refused a drain setting it would have dropped.** The launcher resolved the settings before the recover-only branch stripped the drain setting, so `INTAKE_VM_AGENT_DRAIN=true` with `/1` selected failed `vm_agent_drain_requires_vm_agents`. `tooling/dev.cjs` now drops it with `withoutDrain` (`tooling/dev/stack.cjs`, also used by `recoverOnlyEnv`) as soon as it sees `--reap-agents`, before anything is resolved. Regression (`tooling/tests/dev-docker.test.cjs`): the real launcher entry, `tooling/dev.cjs --reap-agents` with those settings, reaches setup (the fake Docker's stopped-engine sentence) without the drain error; the same settings without `--reap-agents` are still refused. Restoring the old launcher fails it.
+
+#### Impact check before round 5
+
+- **Readers of the slot order and the queued scan:** `claimSessionSlot` is called only by the claim; `wakePendingSessions` only by the supervisor pass and the sequence test's worker pass. The filter applies only while the fence is set and the worker serves `/3`: `drainFenced` returns false for any other profile, and the scan checks `config.profileId === DRAINED_PROFILE` first. A retired `/2` attempt still counts, since the `/3` worker settles it.
+- **Sibling search for profile rules:** `grep -rn "vmProfile\|workerRuns\|'shared-vm-agent/2'\|shared-vm-agent/1'" src` and `grep -rn "processingAttempts.profileId\|a.profile_id\|profile_id=" src`. The claim's paired-profile wait was the only rule about which worker runs which profile; it now calls `workerRuns`. The other matches are input and policy definitions (`session-input.ts`, `model.ts`, `session-policy.ts`, `read.ts`, `config.ts`, `session-attempts.ts:107`, `handlers.ts:2209`, `guest-turn.ts:130`), which describe a profile and don't decide which worker claims it, and per-profile reads (`stage-reads.ts`, `capability.ts`, `history.ts`, `authority.ts`, `answers.ts`, `sessions.ts`), which don't order claims. `retainedVmWork` and `parkStrandedAttempts` already filter on `/3`.
+- **What moved:** the local `vmProfile` left `session-runner.ts` for `worker-profiles.ts`. In the claim, the paused and archived branches now read the locked state, which was already read before them. In the launcher, the drain setting is dropped before `resolveDevelopmentSettings` on the reap path only; `recoverOnlyEnv` still drops it from the shared env.
+- **Lock order:** the slot claim reads the fence through `drainFenced` after the actor's slot lock. Under the fence, the claim already holds the drain key shared from its own earlier `drainFenced`, so this read takes no new lock. For another profile, `drainFenced` takes no lock at all. `enterDrain` takes only the drain key, so no cycle is possible.
+- **Set and cleared:** no new stored state. The parked mark is now written only for a queued session; nothing else about when it is set or cleared changed.
+
+#### Adversarial pass on the fixes
+
+- **The fence set between the scan's fence read and its query:** the scan's read is a plain read. One pass may run unfiltered, and the next pass filters. The slot claim reads under the drain key, so it is consistent with its own transaction.
+- **A `/1` session with new chat while the `/3` worker is fenced:** `queueSessionResume` doesn't refuse it (its profile isn't drained), so it is requeued as before. It isn't claimable, is filtered out of the order, and doesn't count toward completion.
+- **The stale claim finds the session `finished`, `waiting_input` or `failed`** rather than `running`: no mark is written, and it returns as an unfenced claim did. The cancelled and superseded paths never compute `fenced`.
+- **`--reap-agents` with an invalid drain value (`drain`):** ignored, since the check is never a drain launch; a normal launch still refuses it (`dev-settings`). Other settings are still resolved and refused as before.
+- **The process DBOS client:** opened only after `session supervisor ready`, read-only (`getWorkflow`), pool size 1, destroyed at the end of the test.
+
+#### Test audit: each scenario's seam and the mutation that fails it
+
+Rounds 1, 2 and 4 each found a test that didn't exercise what it claimed, so every task-17 scenario and every test title in the changed test files was checked. Scenarios whose named path was stood in for by hand-set rows or direct helper calls were rewritten to drive it: the ended workflow (finding 2), chat to a finished session (now the real sweep, not a direct `queueSessionResume`), the retained-turn drain (now a real Start and dispatch), the inbox tests (now requeued by a real first turn, not a hand-set `turn_count`), the open-question settlement (now the real `ask` tool), completion at once (now a real finished turn), and the unconfirmed reap and held slot (now a real turn cancelled through `cancelProcessing`, with the reap pending, then released by `recoverHeldCapacity`). "Seeded" below marks a precondition row inserted with `lotSession` or `leadSession`. Each is a state the real system produces; the path under test is real.
+
+| Scenario | Test (file: title) | Seam driven | Mutation that fails it |
+| --- | --- | --- | --- |
+| Fence kept first-writer | PG: the fence keeps whichever setter wrote it first | `enterDrain` twice | Upsert `set_by`: fails |
+| Each boundary refuses under the fence | PG: with the fence set, Start and replacement refuse before writing and the trigger forms no lead | `startProcessing`, `replaceSession`, `triggerExamine` | Both Start checks removed: fails. Either one alone is covered by the other in the same transaction (removing only `refuseWhileDraining` passes) |
+| Setting off, no fence: as today | PG: with the setting off and no fence ever set, … work as today | Same functions | `drainFenced` always true for `/3`: fails, with the other controls (4 tests) |
+| Stable identity queues no successor | PG: under the fence a stable identity queues no /3 successor | Real lead turn through the lot pipeline (`formedBatch`) | Identity fence check removed: fails |
+| Chat to a finished lead stays pending | PG: chat to a finished /3 session stays pending under the fence | Real turn, chat via `submitSessionInbox` (the route's handler), real sweep | Wake's fence check removed: fails |
+| Control | PG: without the fence, chat to a finished /3 session queues its resume | Same | Always-fenced: fails |
+| Retained `/3` work drains | PG: a retained queued /3 attempt drains … | Start before the fence, dispatch, scheduled workflow run, chat mid-turn | Settle's unread fence check removed: fails |
+| Evidence during a running turn; nothing given after the fence | PG: a /3 turn claimed under the fence is given no inbox item … | Real requeue, real `read_inbox` and live delivery | `inboxWithheld` false: fails |
+| Control | PG: a /3 turn claimed before the fence keeps its inbox … | Same | Always-fenced: fails |
+| Fresh opening counts nothing | PG: a fresh /3 turn claimed under the fence counts no pending item … | Real claim and prompt | Round 2: `turnPending` ignores the withhold: fails |
+| Unread items settle without requeue | PG: a turn settling with unread items under the fence waits on its open question | Real `ask` tool, real settle | Settle's unread fence check removed: fails |
+| Control | PG: without the fence a turn with unread items goes back to the queue | Real settle | Always-fenced: fails |
+| Unstarted turn and admission timeout parked | PG: under the fence an unstarted turn and an admission timeout are parked | Real errors through the runner | Unstarted park removed: fails. Round 2: timeout park removed fails seeds 5 and 8 |
+| Paused batch and gated Inventory parked; unpause keeps it | PG: a fenced claim parks a paused batch's attempt and a gated Inventory | Real claim and `setBatchPause` | `parkable` false: fails |
+| Control | PG: without the fence a paused batch's attempt stays queued | Real claim | Always-fenced: fails |
+| Ended workflow parked by the pass | PG: a paused batch's command workflow ends with its attempt queued … | Start, dispatch, workflow run, edits route, `enterDrain`, sweep, pass | Pass no-op: fails |
+| Other profiles hold no place | PG: during the drain, queued work of a profile this worker can't run holds no place … | Real sweep, scheduled run, real slot claim | Slot filter removed; scan filter removed: each fails |
+| Pass ordered against Resume | PG: the parking pass waits for a Resume committing | Competing transaction as `setBatchPause` | Round 1: combined statement fails |
+| Duplicate claim's park seen | PG: a claim waits for a duplicate claim that parks the attempt | Competing transaction as a claim | Round 3: round 1's claim fails |
+| Running session never waited on | PG: a claim of a running session refuses without waiting | Competing transaction as a tool call | Round 3: no early refusal fails |
+| Claim and sweep lock order | PG: a claim and the cancellation sweep … take its locks in one order | Real sweep and claim | Round 3: round 2's claim deadlocks |
+| Stale claim writes no mark | PG: a stale claim that finds its session already running … | Real claim, competing transaction | Park without the state check: fails |
+| Completes at once | PG: the drain completes at once with no unfinished /3 session | Real turn, `requireDrainComplete` | Counting `finished` as running: fails |
+| Cancelled, reap unconfirmed | PG: a cancelled attempt whose reap is unconfirmed keeps the drain incomplete … | Real turn, `cancelProcessing`, reap pending, `recoverHeldCapacity` | Treating a cancelled attempt's session and slot as gone: fails |
+| Switched start refuses, then admits | PG: the switched start refuses retained /3 work with no fence ever set … | Real turn; a real `/1` turn holding the slot | Held slots ignored: fails |
+| Stamp once | PG: a set fence is stamped completed once … | `stampDrainCompleted`, real sweep | Stamp without `completed_at IS NULL`: fails |
+| Fresh actor admits | PG: a genuinely fresh actor admits a switched start | `requireDrainComplete` on all three pools | Control |
+| Sequence | Sequence: drain sequence, seed N | Real tool handlers, Review events, scripted scheduler | The six sequence mutations below |
+| Shipped build refuses the setting | Process: the shipped build refuses a drain start in both children | Real children | The `vm_agent_drain_disabled` refusal removed: fails (times out waiting for the refusal) |
+| Shipped build refuses a fenced actor | Process: the shipped build refuses to start either child on an actor whose fence is set | Real children | Round 3: old start orders fail |
+| Recover-only sets no fence | Process: the recover-only check sets no fence … | Real worker check mode | Round 3: guard removed fails |
+| Drain launch, restart with setting off | Process: a drain launch fences the actor and drains a retained /3 turn … | Real API, worker and guest; command workflow ended first; the retained resume is seeded with the state a settle with unread items leaves (cited) | Pass no-op: fails |
+| Worker first fences before its first claim | Process: a drain worker started first fences an unfenced actor … | Real worker and guest; retained resumes seeded as above | Worker's `enterDrain` removed: fails |
+| Switched API refuses before `web_ready` | Process: the switched API refuses before web_ready … | Real API child | API admission removed: fails (times out waiting for the refusal) |
+| Switched worker refuses, then stamps | Process: the switched worker refuses under its lock … | Real worker child | Worker admission removed: fails (times out) |
+| Cutover phase | Unit: the four `cutoverPhase` tests | `cutoverPhase` | Disabled refusal removed; `/3`-only check removed; switched phase removed: each fails |
+| Setting accepted from `.env` | Tooling: the switches load from the file … | `developmentEnvironment` on a real file | Dropped from the dotenv allowlist: fails |
+| `dev:intake` API child gets it | Tooling: dev:intake passes the drain setting to its API child | `apiEnvironment`, which `tooling/dev/api.cjs` calls | Dropped from `API_SETTINGS`: fails |
+| Launcher's drain row | Tooling: the drain setting serves shared-vm-agent/3 with the fence … | `resolveDevelopmentSettings` | Refusal removed: fails |
+| Both `pnpm dev` children get it | Tooling: a drain launch gives both children the drain setting … | `apiChildEnvironment` and `agentChildEnvironment`, which `tooling/dev.cjs` calls | `drainSetting` empty: fails |
+| Recover-only gets none | Tooling: the recover-only check never gets the drain setting … | `recoverOnlyEnv` | `withoutDrain` dropped: fails |
+| `agents:reap` launch | Tooling: pnpm agents:reap ignores a drain setting … | `tooling/dev.cjs --reap-agents` entry | Old launcher: fails |
+
+The `pnpm dev` child environments are tested at the functions `tooling/dev.cjs` calls, not through a full `pnpm dev` run, which needs PostgreSQL, the VM and the services. The `agents:reap` entry test stops at Docker, after the settings are resolved.
+
+#### Invariants and mutations on the final tree
+
+The six sequence mutations of round 3 were rerun on this tree, each over seeds 1–8 and restored from a backup copy. Each fails the same seeds as in round 3:
+
+| Invariant | Mutation | Result |
+| --- | --- | --- |
+| No `/3` attempt created after the fence | Start and `createSessionAttempt` skip `drainFenced` | Fails seeds 1, 3, 4, 5, 7 and 8 |
+| The completion check agrees with the rows | `drainComplete` ignores queued work | Fails seeds 1–8 |
+| A parked attempt is never claimed or run | The claim skips `sessionParked` | Fails seed 1 |
+| No requeue or resume after the fence | Settlement doesn't park a startup timeout under the fence | Fails seeds 5 and 8 |
+| Nothing given to a post-fence turn | `turnPending` ignores `inboxWithheld` | Fails seeds 2, 5, 6, 7 and 8 |
+| The drain always finishes | The sweep never enqueues | Fails seed 7 |
+
+#### Checks on the round-4 fix commit
+
+With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree committed here:
+
+- `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tests`, `pnpm format:check`, `pnpm lint:markdown`, `pnpm test:known-issues`, `git diff --check`: passed.
+- `pnpm test:intake` (fast suite), run alone: 2,070 passed. `pnpm test:tooling`: 599 passed.
+- PG, individually: `vm-agent-drain` (27), `examine-trigger` (7), `examine-lead` (1), `session-tools` (22), `session-slots` (6), `stable-identity` (17), `session-questions` (18), `session-continuation-groups` (16), `lot-groups` (43), `session-replacement` (4), `startup-timeouts` (8), `turn-capacity` (4), `send-gate-sequence` (6): passed.
+- Sequence: seeds 1–8, then a search over seeds 9–40: passed. Seed 7 traced twice gave the same trace.
+- Process: `tests/system/process/agents/vm-agent-drain.test.ts`: 7 passed.
+- Not run locally: the full PG and process tiers, left to CI. The branch predates the `pnpm impact` tooling on `main`, so the impact check is the one recorded above, not a recorded `pnpm impact ack`.
+
+#### Deferred limits
+
+None. One finding in merged code is out of scope: without the fence, a worker's slot order and queued scan still count other profiles' queued sessions, so a retained `/1` lead can hold a `/3` or `/4` worker's turns until it runs. This is reported for the known-issue register.
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.

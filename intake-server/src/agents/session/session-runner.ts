@@ -108,6 +108,7 @@ import {
   type SessionTurn,
 } from './session-adapters.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+import { workerRuns } from './worker-profiles.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**
@@ -164,14 +165,6 @@ export function sessionToolNames(manifest: SessionInputDto) {
 }
 
 /** Profiles that run on a paired VM deployment, whose turns only that deployment drains. */
-function vmProfile(profileId: string | undefined) {
-  return (
-    profileId === 'shared-vm-agent/1' ||
-    profileId === 'shared-vm-agent/3' ||
-    profileId === 'shared-vm-agent/4'
-  )
-}
-
 const LEAD_INSTRUCTIONS = [
   'You are this batch’s Examine lead session: find the items in the evidence, group them into lots and identify each lot, looping until the lots are stable.',
   'Fetch each photo with fetch_evidence. Whole photos can arrive at original size; give regions in the page sizes it returns. A photo can hold several items, and one item can appear in several photos.',
@@ -1078,9 +1071,11 @@ export async function runSessionTurn(
         return 'parked' as const
       }
 
+      // Only a queued attempt is parked: a stale claim may find it already running or settled.
+      const parkable = fenced && row.state === 'queued'
       if (batch[0].archived) {
         // Archived work does not run; it stays queued and is not woken while archived.
-        return fenced ? park('archived') : ('archived' as const)
+        return parkable ? park('archived') : ('archived' as const)
       }
       // A paused batch's sessions stay queued, their inbox kept, until Resume.
       const paused = await executeDatabaseQuery(
@@ -1090,7 +1085,7 @@ export async function runSessionTurn(
           .where(eq(agentBatchPauses.batchId, row.batchId)),
       )
       if (paused.length) {
-        return fenced ? park('paused') : ('paused' as const)
+        return parkable ? park('paused') : ('paused' as const)
       }
       const manifest = decodeSessionInput(row.inputBytes, row.inputDigest)
       // No worker runs `shared-vm-agent/2` any more, so whichever worker finds one of its
@@ -1119,10 +1114,7 @@ export async function runSessionTurn(
       }
       // Drain a sealed VM turn on its paired deployment. A VM worker must also leave
       // pre-existing host turns for their original worker.
-      if (
-        (vmProfile(manifest.profile_id) || vmProfile(config.profileId)) &&
-        manifest.profile_id !== config.profileId
-      ) {
+      if (!workerRuns(config.profileId, manifest.profile_id)) {
         return 'waiting' as const
       }
       if (

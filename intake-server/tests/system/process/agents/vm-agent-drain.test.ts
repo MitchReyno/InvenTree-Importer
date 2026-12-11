@@ -17,6 +17,8 @@ import { singleProvider } from '../../../support/agent-settings.ts'
 import { lotSession } from '../../../support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { setBatchPause } from '#/agents/pause.ts'
+import { DBOSClient } from '@dbos-inc/dbos-sdk'
+import { startProcessing } from '#/processing/commands.ts'
 import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
@@ -233,6 +235,11 @@ async function sessionOf(fixture: Fixture, attemptId: string) {
   return rows.rows[0]
 }
 
+/**
+ * The state a turn that settled with unread items leaves (`settle` in `runSessionTurn`,
+ * `agents/session/session-runner.ts`, with `pending > 0` and no fence): queued with the turn
+ * counted, so the resume sweep runs it. The PG drain tests reach it through a real turn.
+ */
 function requeuedAfterTurn(fixture: Fixture, attemptId: string) {
   return fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
     attemptId,
@@ -403,11 +410,46 @@ test(
     const { root, own, fixture, port } = await vm3World(t)
     const capture = await fixture.seedCapture()
     const pausedBatch = await fixture.seedCapture()
-    const retained = await lotSession(fixture, capture, capture.packetA, {
-      state: 'queued',
-      profile: VM3_PROFILE,
+
+    // Before the drain: a Start on a paused batch, whose command workflow a `/3` worker runs to
+    // its end, leaving the attempt queued with nothing left to wake it.
+    await setBatchPause(fixture.api.pool, fixture.config, pausedBatch.batch.id, true)
+    const started = (await startProcessing(
+      fixture.api.pool,
+      fixture.config,
+      pausedBatch.batch.id,
+      randomUUID(),
+      {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: pausedBatch.batch.revision,
+        subject_ids: [pausedBatch.packetA.id],
+        stages: ['research'],
+      },
+    )) as { attempt_ids: string[] }
+    const stranded = { attempt: started.attempt_ids[0] }
+    const vm3 = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' }
+    const before = startWorker(own, fixture, root, port, vm3, true)
+    // DBOS creates its system tables as the worker launches.
+    await until(
+      async () => before.output(),
+      (text) => text.includes('session supervisor ready'),
+      'first worker ready',
+    )
+    const scheduler = await DBOSClient.create({
+      systemDatabaseUrl: fixture.scheduler.url,
+      systemDatabasePoolSize: 1,
     })
-    const stranded = await lotSession(fixture, pausedBatch, pausedBatch.packetA, {
+    own(() => scheduler.destroy())
+    await until(
+      async () => (await scheduler.getWorkflow(`processing:${stranded.attempt}`))?.status,
+      (status) => status === 'SUCCESS',
+      'paused command workflow ended',
+    )
+    await before.stop()
+    assert.equal((await sessionOf(fixture, stranded.attempt)).session_state, 'queued')
+    assert.equal((await sessionOf(fixture, stranded.attempt)).parked, null)
+
+    const retained = await lotSession(fixture, capture, capture.packetA, {
       state: 'queued',
       profile: VM3_PROFILE,
     })
@@ -415,7 +457,6 @@ test(
     await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
       retained.attempt,
     ])
-    await setBatchPause(fixture.api.pool, fixture.config, pausedBatch.batch.id, true)
     const drain = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'true' }
 
     // The API starts first, as `pnpm dev` starts it, and sets the fence before it listens.
@@ -458,6 +499,10 @@ test(
       pendingSessionInbox(client, retained.job),
     )
     assert.equal(pending, 1)
+    const pause = await fixture.db.pool.query('SELECT 1 FROM agent_batch_pause WHERE batch_id=$1', [
+      pausedBatch.batch.id,
+    ])
+    assert.equal(pause.rowCount, 1)
     await worker.stop()
     await api.stop()
 
