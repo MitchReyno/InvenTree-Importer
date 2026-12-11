@@ -25,9 +25,9 @@ export function detailClock(
   }: {
     start?: number
     /**
-     * Also holds the raw-output trailer's timers to the clock: the guest's `RawOutputSink.take`
-     * and the coordinator's `awaitTrailer`, so real frames decide a trailer's fate, not a live
-     * 500 ms timer racing a loaded runner.
+     * Also holds the raw-output trailer's timers to the clock: the guest's `RawOutputSink.take`,
+     * the coordinator's `awaitTrailer` and its source's cutoff expiry (`trailerSource`), so real
+     * frames decide a trailer's fate, not a live timer racing a loaded runner.
      */
     trailerTimers?: boolean
   } = {},
@@ -47,7 +47,10 @@ export function detailClock(
      * Each trailer timer armed, with `trailerTimers`, by origin: the coordinator's `awaitTrailer`,
      * the guest's `RawOutputSink.take` (called from `serveGuestTurn`), or any other `take`.
      */
-    trailerTimers: [] as { origin: 'awaitTrailer' | 'guest take' | 'other take'; ms: number }[],
+    trailerTimers: [] as {
+      origin: 'awaitTrailer' | 'trailerSource' | 'guest take' | 'other take'
+      ms: number
+    }[],
     /** Resolves once `count` detail timers have been armed in all. */
     armed(count = 1) {
       return new Promise<void>((resolve) => {
@@ -88,7 +91,8 @@ export function detailClock(
   ) => {
     const stack = new Error().stack ?? ''
     const trailer =
-      trailerTimers && (stack.includes('awaitTrailer') || stack.includes('RawOutputSink.take'))
+      trailerTimers &&
+      ['awaitTrailer', 'trailerSource', 'RawOutputSink.take'].some((name) => stack.includes(name))
     if (trailer) {
       const timer: DetailTimer = {
         at: clock.now + (ms ?? 0),
@@ -98,11 +102,13 @@ export function detailClock(
       timers.add(timer)
       const origin = stack.includes('awaitTrailer')
         ? 'awaitTrailer'
-        : stack.includes('serveGuestTurn')
-          ? 'guest take'
-          : 'other take'
+        : stack.includes('trailerSource')
+          ? 'trailerSource'
+          : stack.includes('serveGuestTurn')
+            ? 'guest take'
+            : 'other take'
       clock.trailerTimers.push({ origin, ms: ms ?? 0 })
-      return timer as unknown as ReturnType<typeof setTimeout>
+      return heldTimer(timer)
     }
     if (!stack.includes('settledBy')) {
       return realSetTimeout(callback, ms, ...rest)
@@ -118,7 +124,7 @@ export function detailClock(
       waiters.splice(waiters.indexOf(waiter), 1)
       waiter.resolve()
     }
-    return timer as unknown as ReturnType<typeof setTimeout>
+    return heldTimer(timer)
   }) as typeof setTimeout)
   t.mock.method(globalThis, 'clearTimeout', ((handle?: unknown) => {
     if (timers.has(handle as DetailTimer)) {
@@ -129,6 +135,16 @@ export function detailClock(
     realClearTimeout(handle as Parameters<typeof clearTimeout>[0])
   }) as typeof clearTimeout)
   return clock
+}
+
+/** A held timer as callers use one: `unref` and `ref` are no-ops, since it never keeps a process up. */
+function heldTimer(timer: DetailTimer) {
+  const handle = Object.assign(timer, {
+    unref: () => handle,
+    ref: () => handle,
+    hasRef: () => false,
+  })
+  return handle as unknown as ReturnType<typeof setTimeout>
 }
 
 /** Lets pending file and socket I/O and the callbacks after it run, without moving the clock. */

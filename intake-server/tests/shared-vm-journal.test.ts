@@ -867,17 +867,25 @@ async function killedAt(path: string, stop: 'outcome' | 'detail' | 'renamed') {
     ],
     { stdio: ['ignore', 'pipe', 'inherit'], cwd: fileURLToPath(new URL('..', import.meta.url)) },
   )
-  const exited = once(child, 'exit')
-  let announced = ''
-  for await (const chunk of child.stdout) {
-    announced += String(chunk)
-    if (announced.includes('\n')) {
-      break
+  const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
+  try {
+    let announced = ''
+    for await (const chunk of child.stdout) {
+      announced += String(chunk)
+      if (announced.includes('\n')) {
+        break
+      }
     }
+    assert.equal(announced, stop + '\n')
+    assert.equal(child.kill('SIGKILL'), true, 'the writer was still running at its step')
+    // Killed, not exited on its own: only a kill tests the forced teardown.
+    assert.deepEqual(await exited, [null, 'SIGKILL'])
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL')
+    }
+    await exited
   }
-  assert.equal(announced, stop + '\n')
-  child.kill('SIGKILL')
-  await exited
 }
 
 test('a guest killed before it renames the record leaves a complete entry without one', async (t) => {

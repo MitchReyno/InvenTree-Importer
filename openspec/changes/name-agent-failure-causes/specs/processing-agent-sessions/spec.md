@@ -290,7 +290,7 @@ When a VM turn settled from the guest's journal failed, it SHALL keep each field
 
 #### Scenario: Final report lost after an admission timeout
 
-- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report, and whose guest's record of the cause is valid
+- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report, whose guest's record of the cause is valid, and whose session has startup retries left
 - **WHEN** the journal probe answers, the coordinator having sent its time left, and the record's read fits that budget
 - **THEN** the turn goes back to the queue as a startup timeout, as it would have with the final report
 
@@ -362,7 +362,7 @@ Detail SHALL never drop or change a turn's recorded outcome: the guest SHALL com
 
 - **GIVEN** a failed turn whose outcome line is synced with less time left before the host's turn deadline, or the capture cutoff, than the final frame and any available trailer need
 - **WHEN** the guest reports the turn
-- **THEN** it adds no wait for the record and sends its final frame, and any trailer it has, at once
+- **THEN** it adds no wait for the record and sends its final frame at once, and any trailer follows under the existing capture bounds
 
 #### Scenario: A record lost after the outcome
 

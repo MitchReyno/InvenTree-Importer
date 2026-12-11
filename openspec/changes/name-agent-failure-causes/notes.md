@@ -2262,3 +2262,45 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
 | The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 (one fewer than before: the combined-field process test moved to the codec file) |
 
+## 2026-12-11 — PR-D review round 16 (at bf4b343e)
+
+Three blocking findings and two Low items, all in tests and docs. There were no runtime blockers.
+
+### Findings and fixes
+
+1. **The near-cutoff test raced `trailerSource`'s expiry timer.**
+   - `detailClock`'s `trailerTimers` mode now also holds the source's cutoff expiry (`raw-output-trailer.ts`, `trailerSource`), with origin `trailerSource`.
+   - Held timers now support `unref`, `ref` and `hasRef`, since the source calls `unref`.
+   - The near-cutoff trailer test asserts that it held all three: the guest's `take`, the source's expiry, and `awaitTrailer`.
+   - **Search:** every `setTimeout` in `raw-output.ts` and `shared-vm/raw-output-trailer.ts`. There are three: `RawOutputSink.take`, `awaitTrailer` and `trailerSource`'s expiry. `nextCaptureUnit` and `nextTask` use `setImmediate`, which isn't a deadline.
+   - **This PR's tests that need a trailer:**
+     - the guest-only tests in `shared-vm-detail-budget`;
+     - the probe and replay tests in `shared-vm-raw-output`;
+     - the near-cutoff test.
+   - The guest-only tests and the two `shared-vm-raw-output` tests run only the guest's `take`, which is held and asserted. Only the near-cutoff test runs the coordinator side, and it holds and asserts all three. No other test this PR adds or changes reads a trailer (searched for `raw_output`, `rawOutput` and `trailer` in `shared-vm-turn-end`, `shared-vm-journal` and `process/shared-vm-terminal`). `main`'s own raw-output tests are unchanged here.
+   - **Mutation:** a clock that doesn't hold `trailerSource` fails the near-cutoff test.
+2. **The crash tests could pass without a kill.**
+   - The journal writer fixture now arms a referenced timer at its step, so it stays alive until it is killed.
+   - The parent asserts that `kill` reached a running writer and that the exit was by `SIGKILL`. It also reaps the child in `finally`.
+   - **Mutation:** the writer exits on its own at its step, and a detached shell announces the step 300 ms later, so the exit always comes first. It fails all three crash tests at the new guard, in three of three runs. Without the delayed announcement, the parent's kill usually won the race.
+3. **The spec promised an immediate trailer near the cutoff.** The scenario now says the guest adds no wait for the record and sends its final frame at once, and that any trailer follows under the existing capture bounds.
+4. **(Low) The admission-timeout probe scenario** now requires the session to have startup retries left, as the replay scenario does. The design's recovery sentence says the same and names `MAX_STARTUP_RETRIES`.
+5. **(Low)** The trailing blank line at the end of this file is gone.
+
+### Impact check
+
+- **Production code** is unchanged.
+- **The held `trailerSource` timer** affects only tests that pass `trailerTimers: true`. Without it the source's expiry keeps real time. Clearing the timer still works, since `clearTimeout` matches the same object.
+- **The writer's timer** lives only in the fixture's child process, which every test now kills and reaps.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 32, 31, 29 and 17 of each, all passing every time |
+| `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
+| `pnpm test:intake` | 327, 114 and 1472, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |

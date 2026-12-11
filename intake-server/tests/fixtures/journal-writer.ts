@@ -9,11 +9,11 @@ import { journalTurnEnd, type JournalFiles } from '#/agents/shared-vm/journal.ts
 import { journalEnvelope } from '#/agents/shared-vm/turn-end.ts'
 
 const [path, commandJson, stop] = process.argv.slice(2)
-const forever = new Promise<never>(() => {})
-
 const halt = async (step: string): Promise<never> => {
+  // A referenced timer keeps the process alive at the step until the test kills it.
+  setInterval(() => {}, 60_000)
   process.stdout.write(step + '\n')
-  return forever
+  return new Promise<never>(() => {})
 }
 
 let entryWrites = 0

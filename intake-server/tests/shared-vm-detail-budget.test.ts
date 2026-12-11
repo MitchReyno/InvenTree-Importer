@@ -596,10 +596,12 @@ test('a failure inside the report reserve before the capture cutoff still delive
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
   assert.deepEqual(record, produced.record)
   assert.deepEqual(delays, [])
-  // The guest's capture wait and the coordinator's trailer wait were both held to the clock.
+  // The guest's capture wait, the coordinator's source expiry and its trailer wait were all
+  // held to the clock.
   const origins = trailerTimers.map(({ origin }) => origin)
-  assert.ok(origins.includes('awaitTrailer'), origins.join(' '))
-  assert.ok(origins.includes('guest take'), origins.join(' '))
+  for (const origin of ['guest take', 'trailerSource', 'awaitTrailer'] as const) {
+    assert.ok(origins.includes(origin), origins.join(' '))
+  }
 })
 
 test('a failure with time to spare waits only what the reserve leaves', async (t) => {
