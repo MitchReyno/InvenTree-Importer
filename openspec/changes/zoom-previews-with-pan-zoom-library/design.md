@@ -176,12 +176,14 @@ No server, contract or stored state changes. Client state:
 | --- | --- | --- | --- | --- | --- |
 | Library transform | What the stage shows | The library (pan, fling, touch, double-click); our 1 ms and eased `setTransform`, and `resetTransform` | A `contentKey` remount | The browser; `onTransform` | Scale within the range; position within bounds when larger than the stage, centred when smaller |
 | Pending zoom target | Wheel and Safari zoom not yet applied | Each zoom event, composed onto it | Applied on the next frame; discarded by a button, key or Fit; the remount | The frame callback | Events between frames add up; at most one frame scheduled |
+| Submitted zoom target | The last frame's target, which the library applies on a later frame (`handleSetupAnimation`, 123–162) | The frame callback | Its animation's promise (applied, or cancelled by a newer animation or the library's own gesture); a button, key or Fit; the remount | The next zoom event's base | An event never composes from a scale the library is about to replace |
+| Open library zoom pairs | The library's zoom start/stop pairs not yet stopped (Fit's reset, a double-click, its inner reset) | `onZoomStart` | `onZoomStop`; the remount | `onZoomStop` | The library input ends only when its last open pair stops |
 | Last loaded level | The request level of the last source that loaded for the page and retry | The image's `load` | A new page or retry | The viewer's request; `onError` | An upgrade failure never hides a loaded image |
-| Shown zoom | The latest scale | `onTransform` | The remount | The label; the buttons | Equals the library's scale as of the last frame |
+| Shown zoom | The latest scale | `onTransform` | The remount; the parent keeps it per mount (`useKeyedState`), so a page or picture shown again starts at Fit | The label; the buttons | Equals the library's scale as of the last frame |
 | Zoom sequence | The number of the latest zoom input | Each start in D3 | The remount | D3's ends | Only the latest input's end settles |
-| Settled zoom | The zoom after the latest input ended, snapped at the ends | D3's ends | Reset to 1 on the remount | `requestZoom`; the announcement; the dialog's tab stop | Equals the library's scale when it was set |
+| Settled zoom | The zoom after the latest input ended, snapped at the ends | D3's ends | Reset to 1 on the remount, kept per mount like the shown zoom | `requestZoom`; the announcement; the dialog's tab stop | Equals the library's scale when it was set |
 | Wheel gesture | Owner and last moving time | A gesture's first moving event over the stage | A new gesture | D2 | One owner per gesture; `native` events never reach the library; `zoom` and `pan` events are always prevented |
-| Zoom holder | The window listener while a ctrl-wheel gesture is the preview's | The gesture's first event | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage | Bound only during a `zoom` gesture |
+| Zoom holder | The window listener while a ctrl-wheel gesture is the preview's | The gesture's first event | The gesture's 200 ms gap; unmount | Ctrl-wheel events outside the stage, which also put off the gesture's settle | Bound only during a `zoom` gesture; the gesture settles once, after its last event wherever it lands |
 | Safari pinch | The scale at `gesturestart`; the twin window | `gesturestart` | 200 ms after `gestureend`; disabled; unmount | `gesturechange`; D2's ctrl-wheel path | One zoom path per pinch |
 
 **Failure behavior:**

@@ -491,6 +491,43 @@ test('a zoomed picture takes focus and keeps the arrow keys for moving around it
   }
 })
 
+test('above Fit, an arrow the picture can’t move with does nothing, even up or down', async () => {
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    const stage = within(dialog).getByTestId('figure-stage')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    act(() => latestLibrary().move({ ...latestLibrary().state, positionY: 0 }))
+    stage.focus()
+    const calls = latestLibrary().calls.length
+    // At its top edge, the picture has no room to move up: the modal mustn't scroll instead.
+    expect(fireEvent.keyDown(stage, { key: 'ArrowUp' })).toBe(false)
+    expect(latestLibrary().calls).toHaveLength(calls)
+    expect(dialog).toHaveTextContent('Picture 1 of 4')
+  } finally {
+    restore()
+  }
+})
+
+test('going back to a zoomed picture shows it afresh at Fit', async () => {
+  const restore = stubStage()
+  try {
+    const dialog = await openDialog()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(within(dialog).getByRole('group', { name: 'Zoom' })).toHaveTextContent('150%')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Next picture' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Previous picture' }))
+    expect(dialog).toHaveTextContent('Picture 1 of 4')
+    expect(latestLibrary().state.scale).toBe(1)
+    expect(within(dialog).getByRole('group', { name: 'Zoom' })).toHaveTextContent('100%')
+    expect(within(dialog).getByTestId('figure-stage')).toHaveAttribute('tabindex', '-1')
+  } finally {
+    restore()
+  }
+})
+
 test('previous and next buttons, thumbnails and arrow keys move between pictures', async () => {
   const dialog = await openDialog()
 

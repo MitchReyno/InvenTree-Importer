@@ -715,6 +715,28 @@ test('opens another page afresh at Fit, not where the last page was', async () =
   }
 })
 
+test('going back to a zoomed page shows it afresh at Fit, label and request included', async () => {
+  const restore = stubLayout(680, { width: 340, height: 460 })
+  try {
+    const user = userEvent.setup()
+    render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
+    const fitSizes = screen.getByRole('img').getAttribute('sizes')
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await settleLibrary()
+    expect(screen.getByText('200%')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Document page'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Document page'), { target: { value: '1' } })
+    expect(latestLibrary().state.scale).toBe(1)
+    expect(screen.getByText('100%')).toBeVisible()
+    expect(screen.getByText('Zoom 100%')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeDisabled()
+    expect(screen.getByRole('img').getAttribute('sizes')).toBe(fitSizes)
+  } finally {
+    restore()
+  }
+})
+
 test('the image area’s focus ring is the stage’s photo ring, drawn inside the stage', () => {
   render(<EvidenceViewer batchId="b" evidence={[evidence]} />)
   const scroller = screen.getByRole('group', { name: STAGE_LABEL })

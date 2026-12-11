@@ -1,14 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { libraries, latestLibrary, type LibraryStub } from '#/test/pan-zoom-library'
+import { libraries, latestLibrary, type LibraryStub, type StubCall } from '#/test/pan-zoom-library'
 import {
   boundedTransform,
   panStep,
   settle,
   startPlacement,
   stepZoom,
-  wheelZoom,
   type Transform,
 } from '#/media/zoom'
 import type { Size } from '#/media/photo-frame'
@@ -167,6 +166,15 @@ function transformOf(library: LibraryStub): Transform {
   return { scale: library.state.scale, x: library.state.positionX, y: library.state.positionY }
 }
 
+/** Checks a library call's target against hand-worked numbers, to within rounding. */
+function expectTarget(call: StubCall | undefined, target: Transform, duration: number) {
+  expect(call?.kind).toBe('setTransform')
+  expect(call?.duration).toBe(duration)
+  expect(call?.target.scale).toBeCloseTo(target.scale, 9)
+  expect(call?.target.positionX).toBeCloseTo(target.x, 9)
+  expect(call?.target.positionY).toBeCloseTo(target.y, 9)
+}
+
 function asStub(transform: Transform) {
   return { scale: transform.scale, positionX: transform.x, positionY: transform.y }
 }
@@ -290,19 +298,22 @@ describe('the wheel (design D2)', async () => {
     wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 0 })
     expect(latestLibrary().calls).toEqual([])
     await nextFrame()
-    const expected = wheelZoom(wheelZoom(1, -50, RANGE), -50, RANGE)
-    const once = boundedTransform(
-      start,
-      wheelZoom(1, -50, RANGE),
-      { x: 250, y: 200 },
-      STAGE,
-      LANDSCAPE,
-      RANGE,
-    )
-    const twice = boundedTransform(once, expected, { x: 250, y: 200 }, STAGE, LANDSCAPE, RANGE)
-    expect(latestLibrary().calls).toEqual([
-      { kind: 'setTransform', target: asStub(twice), duration: 1 },
-    ])
+    // 100 px of travel is 1.2×; about (250, 200) from (0, 12.5) that is (−50, −25).
+    expect(start).toEqual({ scale: 1, x: 0, y: 12.5 })
+    expect(latestLibrary().calls).toHaveLength(1)
+    expectTarget(latestLibrary().calls[0], { scale: 1.2, x: -50, y: -25 }, 1)
+  })
+
+  test('a notch between a frame’s zoom and the library applying it builds on that zoom', async () => {
+    setup()
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 })
+    await nextFrame()
+    // The library hasn't applied the first target yet when the second notch arrives.
+    expect(latestLibrary().state.scale).toBe(1)
+    wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 0 })
+    await nextFrame()
+    expect(latestLibrary().calls).toHaveLength(2)
+    expectTarget(latestLibrary().calls[1], { scale: 1.2, x: -50, y: -25 }, 1)
   })
 
   test('a button pressed before the frame discards the pending zoom and steps from the shown one', async () => {
@@ -323,6 +334,23 @@ describe('the wheel (design D2)', async () => {
     expect(wheel(document.body, { deltaY: -50, ctrlKey: true, gap: GAP }).defaultPrevented).toBe(
       false,
     )
+  })
+
+  test('a zoom gesture that strays off the stage and back settles once, when it ends', async () => {
+    const { onSettle } = setup()
+    wheel(picture(), { deltaY: -20, ctrlKey: true, gap: 1000 })
+    await nextFrame()
+    await finish()
+    for (let i = 0; i < 4; i += 1) {
+      wheel(document.body, { deltaY: -20, ctrlKey: true, gap: 100 })
+      await wait(1)
+    }
+    expect(onSettle).not.toHaveBeenCalled()
+    wheel(picture(), { deltaY: -20, ctrlKey: true, gap: 100 })
+    await wait(GAP + 50)
+    await finish()
+    await wait(50)
+    expect(onSettle).toHaveBeenCalledTimes(1)
   })
 
   test('the holder lets go when the stage unmounts mid-gesture', async () => {
@@ -449,6 +477,23 @@ describe('settling (design D3)', async () => {
     await nextFrame()
     await nextFrame()
     expect(onSettle).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  test('a double-click inside Fit’s zoom pair settles where the double-click ends', async () => {
+    const { handle, onSettle } = setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => handle.current?.fit())
+    await finish()
+    await wait(50)
+    // The double-click starts before the library's timer closes Fit's pair, and ends after it.
+    act(() => latestLibrary().fire('onZoomStart'))
+    place({ scale: 2, x: -250, y: -175 })
+    await wait(200)
+    expect(onSettle).not.toHaveBeenCalled()
+    act(() => latestLibrary().fire('onZoomStop'))
+    await nextFrame()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(2)
   })
 
   test('Fit settles once, and its library zoom pair isn’t a new input', async () => {
@@ -594,6 +639,15 @@ describe('the shown zoom and the cursor', async () => {
     act(() => latestLibrary().fire('onPanningStart'))
     expect(stage().dataset.pan).toBe('dragging')
     act(() => latestLibrary().fire('onPanningStop'))
+    expect(stage().dataset.pan).toBe('ready')
+  })
+
+  test('a plain wheel that moves the picture keeps the open hand', async () => {
+    setup({ content: DOCUMENT, alignTop: true })
+    expect(stage().dataset.pan).toBe('ready')
+    wheel(picture(), { deltaY: 100, gap: 1000 })
+    expect(latestLibrary().reached).toHaveLength(1)
+    await wait(GAP + 50)
     expect(stage().dataset.pan).toBe('ready')
   })
 
@@ -782,8 +836,15 @@ describe('seeded random sequences', () => {
         () => {
           const deltaY = [-120, -40, 40, 120][nextInt(4)]
           const gap = [0, 16, 100, 250][nextInt(4)]
-          log.push(`ctrl-wheel ${deltaY} after ${gap}`)
-          wheel(picture(), { deltaY, ctrlKey: true, gap, x: nextInt(500), y: nextInt(400) })
+          const off = nextInt(4) === 0
+          log.push(`ctrl-wheel ${deltaY} after ${gap}${off ? ' off the stage' : ''}`)
+          wheel(off ? document.body : picture(), {
+            deltaY,
+            ctrlKey: true,
+            gap,
+            x: nextInt(500),
+            y: nextInt(400),
+          })
         },
         () => {
           const gap = [16, 250][nextInt(2)]

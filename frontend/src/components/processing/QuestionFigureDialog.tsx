@@ -17,6 +17,7 @@ import {
 } from '#/components/ui'
 import type { QuestionFigureSize } from '#/media/types'
 import type { Size } from '#/media/photo-frame'
+import { useKeyedState } from '#/media/useKeyedState'
 import { batchHref } from '#/navigation/batch-route'
 import { figureAspect, figureShownLine, markText, pageBadge } from '#/processing/question-figures'
 import {
@@ -51,10 +52,11 @@ const STAGE_HEIGHT = 'min(60vh, 560px)'
 
 /** The zoom of one picture; another picture starts again at Fit. */
 interface ZoomState {
-  key: number
   shown: number
   settled: number
 }
+
+const AT_FIT: ZoomState = { shown: FIT, settled: FIT }
 
 /** The largest box of the picture's shape that fits the stage. */
 function fitted(stage: Size, ratio: number): Size | null {
@@ -84,7 +86,6 @@ export function QuestionFigureDialog({
   const [index, setIndex] = useState(initial)
   // Kept while moving between pictures, so hidden marks stay hidden.
   const [showMarks, setShowMarks] = useState(true)
-  const [zoomState, setZoomState] = useState<ZoomState | null>(null)
   const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 })
   const [whole, setWhole] = useState(false)
   const stage = useRef<PanZoomHandle>(null)
@@ -99,18 +100,19 @@ export function QuestionFigureDialog({
     : figureAspect(figure)
   const marks = figure.marks ?? []
   const page = pageBadge(figure)
-  const zoom = zoomState?.key === shown ? zoomState : { key: shown, shown: FIT, settled: FIT }
+  // Each picture's stage starts at Fit, so its zoom does too, even on a picture shown before.
+  const [zoom, setZoom] = useKeyedState(String(shown), AT_FIT)
   const percent = Math.round(zoom.shown * 100)
   const announced = Math.round(zoom.settled * 100)
   const zoomed = zoom.shown > FIT
   const content = fitted(stageSize, aspect.width / aspect.height)
 
   function showZoom(next: number) {
-    setZoomState((current) => ({ ...(current?.key === shown ? current : zoom), shown: next }))
+    setZoom((current) => ({ ...current, shown: next }))
   }
 
   function settleZoom(next: number) {
-    setZoomState((current) => ({ ...(current?.key === shown ? current : zoom), settled: next }))
+    setZoom((current) => ({ ...current, settled: next }))
   }
 
   function show(next: number) {
@@ -126,7 +128,7 @@ export function QuestionFigureDialog({
     if (event.defaultPrevented) {
       return
     }
-    const arrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+    const arrow = event.key.startsWith('Arrow')
     // A zoomed picture's arrows belong to it, even at an edge it can't pan past.
     const onStage =
       event.target instanceof HTMLElement && event.target.hasAttribute('data-pan-zoom-stage')

@@ -30,6 +30,7 @@ import { batchHref } from '#/navigation/batch-route'
 import { useDevicePixelRatio } from '#/browser/useDevicePixelRatio'
 import { pageShape, STRIP_MIN_STAGE, viewerFit, type Size } from '#/media/photo-frame'
 import { requestZoom } from '#/media/zoom'
+import { useKeyedState } from '#/media/useKeyedState'
 
 /** The narrowest viewer that places a rail beside a portrait page rather than below it. */
 const RAIL_BESIDE_MIN_WIDTH = 560
@@ -83,11 +84,12 @@ type Selection = EvidenceSelection
 
 /** The zoom of one page, retry and stage; any new one starts again at Fit. */
 interface ZoomState {
-  key: string
   shown: number
   atStart: boolean
   settled: number
 }
+
+const AT_FIT: ZoomState = { shown: 1, atStart: true, settled: 1 }
 
 /** The request level of the last source that loaded, for one page and retry (design D6). */
 interface LoadedLevel {
@@ -147,7 +149,6 @@ export function EvidenceViewer({
     }
     return null
   })
-  const [zoomState, setZoomState] = useState<ZoomState | null>(null)
   const [loaded, setLoaded] = useState<LoadedLevel | null>(null)
   const stageHandle = useRef<PanZoomHandle>(null)
   // The area the image can fill at Fit: the stage's width and the unshortened sizer's height,
@@ -189,10 +190,8 @@ export function EvidenceViewer({
     railPlacement = beside ? 'beside' : 'below'
   }
   const contentKey = page ? `${page.preview_id}:${loadAttempt}` : ''
-  // A stage the rail's move remounts starts again at Fit, so its zoom does too.
-  const zoomKey = `${contentKey}:${beside}`
-  const zoom =
-    zoomState?.key === zoomKey ? zoomState : { key: zoomKey, shown: 1, atStart: true, settled: 1 }
+  // Each mount of the stage starts at Fit, so its zoom does too, even on a page it showed before.
+  const [zoom, setZoom] = useKeyedState(`${contentKey}:${beside}`, AT_FIT)
   // The browser picks its source by the settled zoom's step, so a zoom refetches once it ends.
   const loadedLevel = loaded?.key === contentKey ? loaded : null
   const requested = loadedLevel?.capped
@@ -200,18 +199,11 @@ export function EvidenceViewer({
     : requestZoom(zoom.settled)
 
   function showZoom(shown: number, atStart: boolean) {
-    setZoomState((current) => ({
-      ...(current?.key === zoomKey ? current : zoom),
-      shown,
-      atStart,
-    }))
+    setZoom((current) => ({ ...current, shown, atStart }))
   }
 
   function settleZoom(settled: number) {
-    setZoomState((current) => ({
-      ...(current?.key === zoomKey ? current : zoom),
-      settled,
-    }))
+    setZoom((current) => ({ ...current, settled }))
   }
 
   function handleLoad() {

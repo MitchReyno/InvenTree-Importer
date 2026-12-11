@@ -8,15 +8,18 @@
  * - it starts at the start placement: centred, or at the top with `initialPositionY: 'top'`
  *   (`centerOnInit`; design O2), which `resetTransform` returns to;
  * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2804–2835;
- *   O4); a ctrl-wheel isn't panned (`isWheelPanningAllowed`, 2072–2097);
+ *   O4), firing `onPanningStart` with the wheel event and never its stop, which waits on the
+ *   wheel zoom's `previousWheelEvent` (2177–2182, 2338–2377); a ctrl-wheel isn't panned
+ *   (`isWheelPanningAllowed`, 2072–2097);
  * - `setTransform` animates to its target without clamping it (1418–1431) and returns a promise
  *   that resolves after the final frame (`handleSetupAnimation`, 123–162);
  * - a new animation cancels the running one, whose promise resolves at once (110–121; O10);
  * - `resetTransform` from anywhere but the start fires `onZoomStart`, and `onZoomStop` on a timer
  *   once its animation time has passed, even when the animation is cancelled first
  *   (`runZoomAnimation`, 1107–1124); from the start it resolves at once with no events (1290–1297);
- * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086); a
- *   pinch that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`);
+ * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086), each
+ *   stop firing only for a gesture under way (`onPanningStop`'s `isPanning`, 2913–2928); a pinch
+ *   that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`);
  * - unmounting cancels the animation and resolves its promise (2608–2611, 2674–2679).
  *
  * A test decides when an animation finishes (`finish`) and drives the library's own gestures
@@ -80,6 +83,7 @@ export class LibraryStub {
   /** The content box `TransformComponent` was given. */
   content: { width: number; height: number } | null = null
   pinching = false
+  panning = false
   mounted = true
   private subscribers = new Set<(state: StubTransform) => void>()
   private running: Animation | null = null
@@ -186,10 +190,30 @@ export class LibraryStub {
     }
   }
 
-  fire(name: Callback) {
+  /** Fires one of the library's gesture callbacks; a stop fires only for a gesture under way. */
+  fire(name: Callback, event: Event = new Event(name)) {
+    if ((name === 'onPanningStop' && !this.panning) || (name === 'onPinchStop' && !this.pinching)) {
+      return
+    }
+    if (!(event instanceof WheelEvent)) {
+      this.track(name)
+    }
     const callback = this.props[name] as
       ((ref: ReactZoomPanPinchRef, event: Event) => void) | undefined
-    callback?.(this.handle, new Event(name))
+    callback?.(this.handle, event)
+  }
+
+  private track(name: Callback) {
+    if (name === 'onPanningStart') {
+      this.panning = true
+    } else if (name === 'onPanningStop') {
+      this.panning = false
+    } else if (name === 'onPinchStart') {
+      this.pinching = true
+      this.panning = false
+    } else if (name === 'onPinchStop') {
+      this.pinching = false
+    }
   }
 
   unmount() {
@@ -268,16 +292,14 @@ function bindWrapper(stub: LibraryStub, element: HTMLDivElement) {
     const panning = stub.props.trackPadPanning?.disabled === false
     if (panning && !event.ctrlKey && event.cancelable) {
       event.preventDefault()
+      stub.fire('onPanningStart', event)
     }
   }
 
   function handleTouchEnd(event: Event) {
     stub.reached.push(event)
     stub.fire('onPanningStop')
-    if (stub.pinching) {
-      stub.pinching = false
-      stub.fire('onPinchStop')
-    }
+    stub.fire('onPinchStop')
   }
 
   element.addEventListener('wheel', handleWheel, { passive: false })

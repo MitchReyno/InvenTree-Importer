@@ -52,7 +52,7 @@ export interface PanZoomController {
     onZoomStop: () => void
     onPinchStart: () => void
     onPinchStop: () => void
-    onPanningStart: () => void
+    onPanningStart: (ref: ReactZoomPanPinchRef, event: Event) => void
     onPanningStop: () => void
   }
   /** Refreshes the cursor when something other than a transform changes it. */
@@ -97,6 +97,9 @@ export function createPanZoomController(
   // Our own setTransform and resetTransform animations still running.
   let ownAnimations = 0
   let libraryZoom: number | null = null
+  // The library's zoom start/stop pairs still open: every start gets exactly one stop (1107–1124,
+  // 2458–2467), and overlapping pairs (Fit's, a double-click's) are one input.
+  let libraryPairs = 0
   let pinchZoom: number | null = null
   let wheelZoomInput: number | null = null
   let wheelEndTimer: ReturnType<typeof setTimeout> | undefined
@@ -105,6 +108,8 @@ export function createPanZoomController(
 
   // The pending wheel or Safari zoom, applied once per frame (design D2).
   let pending: Transform | null = null
+  // The last frame's zoom, which the library applies on a later frame: the next one builds on it.
+  let submitted: Transform | null = null
   let frame: number | null = null
 
   // The zoom holder: prevents ctrl-wheel outside the stage while a zoom gesture is the stage's.
@@ -212,6 +217,7 @@ export function createPanZoomController(
 
   function discardPending() {
     pending = null
+    submitted = null
     if (frame !== null) {
       cancelAnimationFrame(frame)
       frame = null
@@ -222,14 +228,20 @@ export function createPanZoomController(
     const next = pending
     discardPending()
     if (next) {
-      void apply(next, INSTANT_MS)
+      submitted = next
+      void apply(next, INSTANT_MS).finally(() => {
+        // Applied, or cancelled by a newer animation or the library's own gesture.
+        if (submitted === next) {
+          submitted = null
+        }
+      })
     }
   }
 
   /** Composes a zoom by `factor` around a point onto the pending target. */
   function composeZoom(scaleOf: (scale: number) => number, point: Point) {
     const { content, range } = options()
-    const base = pending ?? current()
+    const base = pending ?? submitted ?? current()
     if (!content || !base) {
       return
     }
@@ -271,6 +283,10 @@ export function createPanZoomController(
       event.preventDefault()
     }
     hold()
+    if (zoomGesture) {
+      // Still our gesture, so it settles once, when the gesture ends wherever the pointer is.
+      endWheelZoomLater()
+    }
   }
 
   function chooseOwner(event: WheelEvent): 'zoom' | 'pan' | 'native' {
@@ -531,6 +547,7 @@ export function createPanZoomController(
     clearTimeout(wheelEndTimer)
     sequence += 1
     libraryZoom = null
+    libraryPairs = 0
     pinchZoom = null
     wheelZoomInput = null
     safari = null
@@ -584,14 +601,12 @@ export function createPanZoomController(
         reportTransform({ scale: state.scale, x: state.positionX, y: state.positionY })
       },
       onZoomStart: () => {
-        // A toggle back to Fit fires a second, inner pair: it belongs to the same input.
-        if (libraryZoom !== null) {
-          return
-        }
-        libraryZoom = startZoom()
+        libraryPairs += 1
+        libraryZoom = libraryZoom === null ? startZoom() : latest(libraryZoom)
       },
       onZoomStop: () => {
-        if (libraryZoom === null) {
+        libraryPairs = Math.max(0, libraryPairs - 1)
+        if (libraryPairs > 0 || libraryZoom === null) {
           return
         }
         const input = libraryZoom
@@ -605,7 +620,11 @@ export function createPanZoomController(
         refresh()
       },
       onPinchStop: endPinch,
-      onPanningStart: () => {
+      onPanningStart: (_ref, event) => {
+        // A wheel pan starts here too, but never stops: only a drag closes the hand.
+        if (event instanceof WheelEvent) {
+          return
+        }
         dragging = true
         refresh()
       },
