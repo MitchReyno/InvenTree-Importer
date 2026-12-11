@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,7 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { singleProvider } from '../../../support/agent-settings.ts'
+import { readFinalFrame, readProbeAnswer, turnEndError } from '#/agents/shared-vm/turn-end.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -26,7 +27,12 @@ function guestAdmissionTimeout() {
   })
 }
 
-async function runWith(fixture: Fixture, attempt: string, driver: SessionDriver) {
+async function runWith(
+  fixture: Fixture,
+  attempt: string,
+  driver: SessionDriver,
+  profile: 'synthetic-session/1' | 'shared-vm-agent/1' = 'synthetic-session/1',
+) {
   const root = await mkdtemp(join(tmpdir(), 'startup-timeouts-'))
   try {
     return await runSessionTurn(
@@ -35,7 +41,7 @@ async function runWith(fixture: Fixture, attempt: string, driver: SessionDriver)
         config: fixture.config,
         host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
         toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'synthetic-session/1': driver },
+        drivers: { [profile]: driver },
       },
       attempt,
       new AbortController().signal,
@@ -82,6 +88,7 @@ test('an admission timeout goes back to the queue twice, then fails as a startup
   const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
   const turns: string[] = []
 
+  // TODO(#623): a synthetic-session/1 session whose driver throws a native VM admission timeout.
   const timesOut: SessionDriver = async (_turn, context) => {
     turns.push(context.identity.turn)
     await context.recordChild!({ kind: 'vm', command: '{}' })
@@ -109,12 +116,80 @@ test('an admission timeout goes back to the queue twice, then fails as a startup
   assert.equal(await heldSlots(fixture, attempt), 0)
 })
 
+/**
+ * A driver whose VM turn ends with `frame`, decoded as the coordinator decodes it: `probe` for a
+ * journal probe's answer after a lost report, `final` for a final frame.
+ */
+function decodedBy(hop: 'probe' | 'final', frame: Record<string, unknown>): SessionDriver {
+  return async (_turn, context) => {
+    await context.recordChild!({ kind: 'vm', command: '{}' })
+    const provider = context.manifest.agent?.provider
+    const end = hop === 'probe' ? readProbeAnswer(frame, provider) : readFinalFrame(frame, provider)
+    assert.ok(end, 'a turn end')
+    const error = turnEndError(end)
+    if (error) {
+      throw error
+    }
+  }
+}
+
+/** A native Claude VM session, the route whose guest reports an admission timeout. */
+async function vmSession(t: TestContext) {
+  const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: {
+      id: 'shared-vm-agent/1',
+      agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+      settingsRevision: '1',
+    },
+  })
+  return { fixture, attempt }
+}
+
+/** Runs the VM session three times with `driver` and checks it is requeued twice, then fails. */
+async function requeuedTwiceThenFails(fixture: Fixture, attempt: string, driver: SessionDriver) {
+  for (const expectedTurns of ['1', '2']) {
+    assert.equal(await runWith(fixture, attempt, driver, 'shared-vm-agent/1'), 'queued')
+    assert.equal((await sessionRow(fixture, attempt)).turn_count, expectedTurns)
+    assert.equal(await heldSlots(fixture, attempt), 0)
+    assert.deepEqual(await failures(fixture, attempt), [])
+  }
+  assert.equal(await runWith(fixture, attempt, driver, 'shared-vm-agent/1'), 'failed')
+  const [failure] = await failures(fixture, attempt)
+  assert.equal(failure.code, 'agent_admission_timeout')
+  assert.equal(failure.category, 'timeout')
+  assert.equal(await heldSlots(fixture, attempt), 0)
+}
+
+test('an admission timeout recovered by the journal probe goes back to the queue', async (t) => {
+  const { fixture, attempt } = await vmSession(t)
+  // Produced: the guest's probe answer (guest-turn.ts, probeAnswer of the journal's recorded end)
+  // for an admission timeout (claude-session-admission.ts:110).
+  const answer = { terminalOutcome: 'agent_turn_failed', cause: 'agent_admission_timeout' }
+  await requeuedTwiceThenFails(fixture, attempt, decodedBy('probe', answer))
+})
+
+test('an admission timeout replayed in a final frame goes back to the queue', async (t) => {
+  const { fixture, attempt } = await vmSession(t)
+  // Produced: the guest's final frame for a negotiated replay, a command re-sent with the
+  // coordinator's time left to a journalled entry with that cause, whose record's read fits that
+  // time (shared-vm-turn-end.test.ts checks the guest sends it). It goes through the final-frame
+  // decoder, unchanged by this change. An older coordinator sends no time left, so its replay
+  // gets the outcome alone.
+  const frame = { failure: 'agent_turn_failed', cause: 'agent_admission_timeout' }
+  await requeuedTwiceThenFails(fixture, attempt, decodedBy('final', frame))
+})
+
 test('a turn that runs resets the startup timeouts', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
   const capture = await fixture.seedCapture()
   const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
 
+  // TODO(#623): a synthetic-session/1 session whose driver throws a native VM admission timeout.
   const timesOut: SessionDriver = async () => {
     throw guestAdmissionTimeout()
   }

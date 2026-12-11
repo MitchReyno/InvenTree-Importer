@@ -13,7 +13,8 @@ import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
+import { journalTurn, recordedEnd } from '#/agents/shared-vm/journal.ts'
+import { probeAnswer } from '#/agents/shared-vm/turn-end.ts'
 
 test(
   'a replacement paired peer resolves a lost terminal ACK without a second provider start',
@@ -36,6 +37,7 @@ test(
         settingsRevision: '1',
       },
     })
+    // TODO(#711): the runner and its peers are unowned, so an early failure leaves them running.
     const session = runSessionTurn(
       {
         pool: fixture.runner.pool,
@@ -75,9 +77,11 @@ test(
     t.after(() => legacy.socket.destroy())
     first.socket.destroy()
     const next = await peer()
-    const probe = await next.frames.read()
+    // The probe carries the time it has left (coordinator.ts, probeTerminal).
+    const { deadline_ms: left, ...probe } = await next.frames.read()
     assert.deepEqual(probe, { inspectTerminal: command })
-    await next.frames.send({ terminalOutcome: await recordedOutcome(path, command) })
+    assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
+    await next.frames.send(probeAnswer(await recordedEnd(path, command)))
     assert.equal(await session, 'finished')
     assert.equal(starts, 1)
     next.socket.destroy()

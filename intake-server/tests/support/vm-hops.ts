@@ -1,6 +1,5 @@
 // Each VM hop's real endpoints with the test in place of its peer: the tool worker with a
 // controlled turn, the guest's turn handler on a paired TLS socket, and raw frame I/O.
-import type { TestContext } from 'node:test'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -22,6 +21,8 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { TestScope } from './test-scope.ts'
+import { scopedFiles } from './detail-clock.ts'
 
 export type Provider = 'claude' | 'codex'
 
@@ -131,16 +132,29 @@ export function guestManifest(
   )
 }
 
-/** One request and reply through the provider proxy to the controlled provider. */
-export async function viaProxy(port: number) {
-  const socket = createConnection({ port, host: '127.0.0.1' })
+/**
+ * One request and reply through the provider proxy to the controlled provider. The connection
+ * is the scope's from the start, and a connection closed without a reply fails the request.
+ */
+export async function viaProxy(scope: TestScope, port: number) {
+  const socket = scope.socket(createConnection({ port, host: '127.0.0.1' }))
   try {
     socket.write('ping')
-    const [reply] = (await once(socket, 'data')) as [Buffer]
-    return String(reply)
+    return await new Promise<string>((resolve, reject) => {
+      socket.once('data', (reply: Buffer) => resolve(String(reply)))
+      socket.once('error', reject)
+      socket.once('close', () => reject(new Error('proxy_closed_without_reply')))
+    })
   } finally {
     socket.destroy()
   }
+}
+
+/** A temporary directory owned by `scope`, removed once its work and connections are done. */
+async function scopedDirectory(scope: TestScope, prefix: string) {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  scope.resource(() => rm(root, { recursive: true, force: true }))
+  return root
 }
 
 export type ControlledTurn = (proxyPort: number, events: string[]) => typeof nativeTurn
@@ -149,31 +163,37 @@ export type ControlledTurn = (proxyPort: number, events: string[]) => typeof nat
  * The real tool worker entrypoint, listening, with a real provider proxy relaying to a controlled
  * provider and `turn` in place of the provider CLI. `events` records, in order, each frame the
  * worker writes, its end of the connection and the proxy's close; the turn may add its own.
+ *
+ * `scope` owns the worker from its start: its run is observed at once, a run still waiting for
+ * its supervisor is cancelled in teardown, and the connection it accepts is the scope's.
  */
 export async function toolWorkerListening(
-  t: TestContext,
+  scope: TestScope,
   turn: ControlledTurn,
   provider: Provider,
   rawOutputHandshake?: boolean,
 ) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  const root = await scopedDirectory(scope, 'turn-end-tool-worker-')
   const egressRoot = join(root, 'egress')
   await mkdir(egressRoot)
   const upstream = createNetServer((socket) => {
+    scope.socket(socket)
     socket.on('data', () => socket.write('pong'))
     socket.on('error', () => {})
   })
   upstream.listen(join(egressRoot, provider + '.sock'))
   await once(upstream, 'listening')
-  t.after(() => upstream.close())
+  scope.resource(() => upstream.close())
   const port = await freePort()
   const proxy = await providerProxy(provider, { port, egressRoot })
-  t.after(() => proxy.close())
+  scope.resource(() => proxy.close())
 
   const events: string[] = []
   const server = createNetServer()
+  let accepted = false
   server.on('connection', (socket: Socket) => {
+    accepted = true
+    scope.socket(socket)
     const write = socket.write.bind(socket) as (...args: unknown[]) => boolean
     const end = socket.end.bind(socket) as (...args: unknown[]) => Socket
     socket.write = ((chunk: Buffer, ...rest: unknown[]) => {
@@ -188,34 +208,43 @@ export async function toolWorkerListening(
   const socketPath = join(root, 'worker.sock')
   server.listen(socketPath)
   await once(server, 'listening')
-  t.after(() => server.close())
-
-  const running = runToolWorker({
-    provider,
-    delivery: 'file',
-    server,
-    proxy: {
-      close: () => {
-        events.push('proxy closed')
-        return proxy.close()
-      },
-    },
-    sessionsRoot: join(root, 'sessions'),
-    runNative: turn(port, events),
-    rawOutputHandshake,
+  scope.resource(() => server.close())
+  // The worker waits for its one connection (`runToolWorker`); an error on its listener is the
+  // only way to end that wait, so teardown cancels a worker that was never connected.
+  scope.onRelease(() => {
+    if (!accepted) {
+      accepted = true
+      server.emit('error', new Error('test_scope_cancelled: the worker was never connected'))
+    }
   })
+
+  const running = scope.start(
+    runToolWorker({
+      provider,
+      delivery: 'file',
+      server,
+      proxy: {
+        close: () => {
+          events.push('proxy closed')
+          return proxy.close()
+        },
+      },
+      sessionsRoot: join(root, 'sessions'),
+      runNative: turn(port, events),
+      rawOutputHandshake,
+    }),
+  )
   return { socketPath, events, running, port }
 }
 
 /** The entrypoint as above, with the test as its supervisor, the command already sent. */
 export async function toolWorker(
-  t: TestContext,
+  scope: TestScope,
   turn: ControlledTurn,
   provider: Provider = 'claude',
 ) {
-  const worker = await toolWorkerListening(t, turn, provider)
-  const supervisor = createConnection(worker.socketPath)
-  t.after(() => supervisor.destroy())
+  const worker = await toolWorkerListening(scope, turn, provider)
+  const supervisor = scope.socket(createConnection(worker.socketPath))
   await once(supervisor, 'connect')
   const peer = wire(supervisor)
   // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
@@ -236,45 +265,64 @@ export function deferred() {
   return { promise, resolve }
 }
 
-/** A paired TLS server standing in for the coordinator, and a connected guest socket. */
-export async function pairedGuestSocket(t: TestContext, root: string) {
-  const accepted: TLSSocket[] = []
+/** How long a paired fixture waits for its server to accept the guest's connection. */
+const ACCEPT_WAIT_MS = 5_000
+
+/**
+ * A paired TLS server standing in for the coordinator, and a connected guest socket. Both ends
+ * are the scope's from the moment they exist.
+ */
+export async function pairedGuestSocket(scope: TestScope, root: string) {
   const server = createServer({
     ...(await pairing(join(root, 'bench-coordinator'))),
     requestCert: true,
   })
-  server.on('secureConnection', (socket) => accepted.push(socket))
+  // TODO(#716): the accept wait and its timer aren't the scope's, so a failed handshake can
+  // leave the timer running past teardown.
+  const accepted = new Promise<TLSSocket>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('paired_accept_timeout')), ACCEPT_WAIT_MS)
+    server.on('secureConnection', (socket: TLSSocket) => {
+      scope.socket(socket)
+      clearTimeout(timer)
+      resolve(socket)
+    })
+  })
+  // Observed now: a connection that fails first must not leave the wait unhandled.
+  accepted.catch(() => {})
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => server.close())
-  const socket = connect({
-    ...(await pairing(join(root, 'bench-guest'))),
-    port: (server.address() as AddressInfo).port,
-    host: '127.0.0.1',
-    servername: 'bench-coordinator',
-  })
-  t.after(() => socket.destroy())
+  scope.resource(() => server.close())
+  const socket = scope.socket(
+    connect({
+      ...(await pairing(join(root, 'bench-guest'))),
+      port: (server.address() as AddressInfo).port,
+      host: '127.0.0.1',
+      servername: 'bench-coordinator',
+    }),
+  )
   await once(socket, 'secureConnect')
-  while (!accepted.length) {
-    await new Promise((settle) => setTimeout(settle, 10))
-  }
-  const coordinator = wire(accepted[0])
-  t.after(() => accepted[0].destroy())
+  const coordinatorSocket = await accepted
+  const coordinator = wire(coordinatorSocket)
   /** Closes the coordinator's end, as a coordinator that shuts down does. */
-  const close = () => accepted[0].destroy()
+  const close = () => coordinatorSocket.destroy()
   return { socket, coordinator, close }
 }
 
-export async function guestRoot(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-guest-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+export async function guestRoot(scope: TestScope) {
+  const root = await scopedDirectory(scope, 'turn-end-guest-')
   await pairedCertificates(root)
   await mkdir(join(root, 'sessions'))
   return root
 }
 
-export function guestOptions(root: string) {
+/**
+ * The plain guest's options for a turn under `root`. Its journal I/O is `scope`'s, so a record
+ * still publishing after the turn reports, as one with no host deadline does, is joined in
+ * teardown before its directory goes.
+ */
+export function guestOptions(scope: TestScope, root: string) {
   return {
+    journalFiles: scopedFiles(scope),
     provider: undefined,
     isolated: false,
     reapProof: false,
@@ -284,6 +332,42 @@ export function guestOptions(root: string) {
   }
 }
 
+/**
+ * The time a coordinator says it has left, sent beside a guest's command or probe
+ * (`DEADLINE_FIELD`, coordinator.ts). Without it the guest neither waits for nor reads a record.
+ */
+export const HOST_BUDGET = { deadline_ms: 30_000 }
+
+/**
+ * The greeting a real plain guest sends (guest-turn.ts, `serveGuestTurn`), configured for
+ * `provider`'s subscription or, without one, the API-key route. A `legacy` guest, from before
+ * journal detail, sends it without `deadline_ms`. Fields the guest leaves undefined are absent,
+ * as JSON drops them. `the fixture greeting is the real guest's` pins it to the guest.
+ */
+export function guestGreeting(provider?: Provider, { legacy = false } = {}) {
+  return {
+    reapProof: false,
+    ready: protocol,
+    terminalProbe: true,
+    builtinTools: false,
+    evidenceFiles: false,
+    turnPolicy: false,
+    claudeSubscription: provider === 'claude',
+    codexSubscription: provider === 'codex',
+    providerStatus: true,
+    modelCatalog: true,
+    credentialCommands: true,
+    raw_output: true,
+    ...(legacy ? {} : { deadline_ms: true }),
+  }
+}
+
+/** The runner sets a turn's capture cutoff this long before its deadline (session-runner.ts, `RAW_OUTPUT_CUTOFF_RESERVE_MS`). */
+export const RUNNER_CUTOFF_RESERVE_MS = 2_000
+
+/** The capture cutoff a coordinator sends beside `HOST_BUDGET`, as the runner sets it. */
+export const HOST_CAPTURE = { cutoff_ms: HOST_BUDGET.deadline_ms - RUNNER_CUTOFF_RESERVE_MS }
+
 export const TIMING = {
   toolWorkerPeerWaitMs: 1500,
   peerWaitMs: 1500,
@@ -292,9 +376,9 @@ export const TIMING = {
   startedIdleMs: 1000,
 }
 
-export async function bridgeFixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-bridge-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+/** The real coordinator's bridge; it and every guest connection to it are the scope's. */
+export async function bridgeFixture(scope: TestScope) {
+  const root = await scopedDirectory(scope, 'turn-end-bridge-')
   await pairedCertificates(root)
   const port = await freePort()
   const bridge = await startSessionBridge(
@@ -305,7 +389,7 @@ export async function bridgeFixture(t: TestContext) {
     undefined,
     TIMING,
   )
-  t.after(() => bridge.close())
+  scope.resource(() => bridge.close())
 
   /** A paired subscription guest that has greeted; `terminalProbe` makes it a prober. */
   const guest = async (
@@ -313,13 +397,14 @@ export async function bridgeFixture(t: TestContext) {
     provider: Provider = 'claude',
     greeting: Record<string, unknown> = {},
   ) => {
-    const socket: TLSSocket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
-    t.after(() => socket.destroy())
+    const socket: TLSSocket = scope.socket(
+      connect({
+        ...(await pairing(join(root, 'bench-guest'))),
+        port,
+        host: '127.0.0.1',
+        servername: 'bench-coordinator',
+      }),
+    )
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
     await frames.send({
@@ -331,7 +416,21 @@ export async function bridgeFixture(t: TestContext) {
     return { socket, frames }
   }
 
-  return { bridge, guest }
+  /** A paired connection to the bridge, for a real guest handler to greet on. */
+  const connectGuest = async () => {
+    const socket: TLSSocket = scope.socket(
+      connect({
+        ...(await pairing(join(root, 'bench-guest'))),
+        port,
+        host: '127.0.0.1',
+        servername: 'bench-coordinator',
+      }),
+    )
+    await once(socket, 'secureConnect')
+    return socket
+  }
+
+  return { bridge, guest, connectGuest }
 }
 
 export const coordinatorTurn = {
@@ -352,6 +451,8 @@ export function coordinatorContext(provider: Provider = 'claude'): SessionDriver
     } as unknown as SessionDriverContext['manifest'],
     cwd: '/unused',
     signal: AbortSignal.timeout(10_000),
+    // The turn's deadline, which the coordinator tells a guest that offers `deadline_ms`.
+    deadline: performance.now() + 10_000,
     recordChild: async () => {},
   }
 }

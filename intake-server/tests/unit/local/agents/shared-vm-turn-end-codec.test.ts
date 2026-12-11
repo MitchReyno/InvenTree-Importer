@@ -4,12 +4,14 @@
 // input no current sender produces (a newer or forged peer, or a mutated error).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   finalFrame,
+  journalDetail,
   probeAnswer,
   readFinalFrame,
+  readJournalDetail,
   readProbeAnswer,
   readWorkerFrame,
   turnEndError,
@@ -19,6 +21,7 @@ import {
   type FieldDrop,
   type TurnEnd,
 } from '#/agents/shared-vm/turn-end.ts'
+import type { TurnOutcome } from '#/agents/shared-vm/journal.ts'
 
 // Claude's failed result (session-adapters.ts:289–296).
 const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
@@ -147,7 +150,7 @@ test("the worker decides a failure's outcome in its own order, the guest in anot
   }
 })
 
-test('the worker and final envelopes send the same fields under their own keys', () => {
+test('the worker, final, probe and journal envelopes send the same fields under their own keys', () => {
   const cases: [string, TurnEnd, Record<string, unknown>, Record<string, unknown>][] = [
     // produced: a finished turn (worker-turn.ts, guest-turn.ts)
     ['done', { outcome: 'done' }, { outcome: 'done' }, { done: true }],
@@ -172,7 +175,7 @@ test('the worker and final envelopes send the same fields under their own keys',
       { outcome: 'agent_turn_failed', provider_error: codexRateLimit },
       { failure: 'agent_turn_failed', provider_error: codexRateLimit },
     ],
-    // produced: child-lifecycle.ts:532
+    // produced on the tool route, whose supervisor journals and reports it: child-lifecycle.ts:533
     [
       'a failed turn with a cause',
       { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
@@ -218,8 +221,16 @@ test('the worker and final envelopes send the same fields under their own keys',
   for (const [name, end, worker, final] of cases) {
     assert.deepEqual(workerFrame(end), worker, name)
     assert.deepEqual(finalFrame(end), final, name)
+    // The probe answer and the journal's detail record carry the final frame's fields.
+    const { failure, done: _done, ...fields } = final
+    const detail = Object.keys(fields).length > 0 ? fields : undefined
+    assert.deepEqual(
+      probeAnswer(end),
+      { terminalOutcome: failure ?? 'done', ...fields },
+      `probe: ${name}`,
+    )
+    assert.deepEqual(journalDetail(end), detail, `journal: ${name}`)
   }
-  assert.deepEqual(probeAnswer('agent_turn_failed'), { terminalOutcome: 'agent_turn_failed' })
 })
 
 type Reader = (
@@ -227,13 +238,30 @@ type Reader = (
   report: (drop: FieldDrop) => void,
 ) => TurnEnd | undefined
 
-const READERS: Record<'worker' | 'final', { key: string; read: Reader }> = {
+type Envelope = 'worker' | 'final' | 'probe' | 'journal'
+
+const ENVELOPES = ['worker', 'final', 'probe', 'journal'] as const
+
+/** The journal's detail record has no outcome key: the outcome comes from the journal file. */
+function journalReader(provider: 'claude' | 'codex' | undefined): Reader {
+  return (frame, report) => {
+    const { outcome, ...fields } = frame
+    return readJournalDetail(outcome as TurnOutcome, fields, provider, report)
+  }
+}
+
+const READERS: Record<Envelope, { key: string; read: Reader }> = {
   worker: { key: 'outcome', read: (frame, report) => readWorkerFrame(frame, 'claude', report) },
   final: { key: 'failure', read: (frame, report) => readFinalFrame(frame, 'claude', report) },
+  probe: {
+    key: 'terminalOutcome',
+    read: (frame, report) => readProbeAnswer(frame, 'claude', report),
+  },
+  journal: { key: 'outcome', read: journalReader('claude') },
 }
 
 /** Reads `fields` under the envelope's outcome key, returning the end and the drops reported. */
-function read(envelope: 'worker' | 'final', outcome: string, fields: Record<string, unknown>) {
+function read(envelope: Envelope, outcome: string, fields: Record<string, unknown>) {
   const drops: FieldDrop[] = []
   const { key, read: reader } = READERS[envelope]
   const end = reader({ [key]: outcome, ...fields }, (drop) => drops.push(drop))
@@ -241,7 +269,7 @@ function read(envelope: 'worker' | 'final', outcome: string, fields: Record<stri
 }
 
 test('each provider error shape is kept, normalized or dropped with its reason', () => {
-  for (const envelope of ['worker', 'final'] as const) {
+  for (const envelope of ENVELOPES) {
     // Only `listed` is produced; every other shape is injected by a forged peer.
     const cases: [string, unknown, TurnEnd, FieldDrop[]][] = [
       ['listed', listed, { outcome: 'agent_turn_failed', providerError: listed }, []],
@@ -332,6 +360,16 @@ test("each reader checks a provider error against the turn's own provider", () =
       { outcome, providerError: kept },
       `final: ${name}`,
     )
+    assert.deepEqual(
+      readProbeAnswer({ terminalOutcome: outcome, ...frame }, provider, () => {}),
+      { outcome, providerError: kept },
+      `probe: ${name}`,
+    )
+    assert.deepEqual(
+      journalReader(provider)({ outcome, ...frame }, () => {}),
+      { outcome, providerError: kept },
+      `journal: ${name}`,
+    )
   }
 })
 
@@ -340,7 +378,17 @@ test('a provider error is dropped on a route with no provider', () => {
   for (const [envelope, reader, key] of [
     ['worker', readWorkerFrame, 'outcome'],
     ['final', readFinalFrame, 'failure'],
-  ] as const) {
+    ['probe', readProbeAnswer, 'terminalOutcome'],
+    [
+      'journal',
+      (frame, _provider, report) => journalReader(undefined)(frame, report ?? (() => {})),
+      'outcome',
+    ],
+  ] as const satisfies [
+    Envelope,
+    (...args: Parameters<typeof readFinalFrame>) => unknown,
+    string,
+  ][]) {
     const drops: FieldDrop[] = []
     const end = reader({ [key]: 'agent_turn_failed', provider_error: listed }, undefined, (drop) =>
       drops.push(drop),
@@ -351,9 +399,9 @@ test('a provider error is dropped on a route with no provider', () => {
 })
 
 test('each cause is kept or dropped with its reason', () => {
-  for (const envelope of ['worker', 'final'] as const) {
+  for (const envelope of ENVELOPES) {
     const unregistered: FieldDrop[] = [{ hop: envelope, field: 'cause', reason: 'unregistered' }]
-    // produced: a memory kill (child-lifecycle.ts:532) and an untyped error; the rest injected.
+    // produced: a memory kill (child-lifecycle.ts:533) and an untyped error; the rest injected.
     const cases: [string, unknown, TurnEnd, FieldDrop[]][] = [
       [
         'registered',
@@ -392,12 +440,12 @@ test('each envelope accepts fields only on the outcomes it carries them for', ()
   const both = { provider_error: listed, cause: 'agent_timeout' }
   const kept = { providerError: listed, cause: 'agent_timeout' }
 
-  const refused = (hop: 'worker' | 'final'): FieldDrop[] => [
+  const refused = (hop: Envelope): FieldDrop[] => [
     { hop, field: 'provider_error', reason: 'not_accepted' },
     { hop, field: 'cause', reason: 'not_accepted' },
   ]
 
-  const cases: ['worker' | 'final', string, TurnEnd, FieldDrop[]][] = [
+  const cases: [Envelope, string, TurnEnd, FieldDrop[]][] = [
     ['worker', 'agent_login_required', { outcome: 'agent_login_required', ...kept }, []],
     ['final', 'agent_login_required', { outcome: 'agent_login_required', ...kept }, []],
     // The supervisor drops a refusal's fields; the coordinator keeps them.
@@ -408,6 +456,15 @@ test('each envelope accepts fields only on the outcomes it carries them for', ()
     ['worker', 'resume_unavailable', { outcome: 'resume_unavailable' }, refused('worker')],
     ['final', 'resume_unavailable', { outcome: 'resume_unavailable' }, refused('final')],
     ['worker', 'done', { outcome: 'done' }, refused('worker')],
+    // The probe answer and the journal's detail record follow the final frame.
+    ['probe', 'agent_login_required', { outcome: 'agent_login_required', ...kept }, []],
+    ['journal', 'agent_login_required', { outcome: 'agent_login_required', ...kept }, []],
+    ['probe', 'agent_tool_refused', { outcome: 'agent_tool_refused', ...kept }, []],
+    ['journal', 'agent_policy_refused', { outcome: 'agent_policy_refused', ...kept }, []],
+    ['probe', 'resume_unavailable', { outcome: 'resume_unavailable' }, refused('probe')],
+    ['journal', 'resume_unavailable', { outcome: 'resume_unavailable' }, refused('journal')],
+    ['probe', 'done', { outcome: 'done' }, refused('probe')],
+    ['journal', 'done', { outcome: 'done' }, refused('journal')],
   ]
   for (const [envelope, outcome, end, drops] of cases) {
     assert.deepEqual(read(envelope, outcome, both), { end, drops }, `${envelope}: ${outcome}`)
@@ -436,15 +493,14 @@ test('a frame that is not a turn end reads as none, with nothing dropped', () =>
   assert.equal(readFinalFrame({ progress: true }, 'claude', report), undefined)
   // injected: `done` as a failure
   assert.equal(readFinalFrame({ failure: 'done', cause: 'x' }, 'claude', report), undefined)
-  // produced: the removal receipt (guest-turn.ts:151); an empty answer is injected
-  assert.equal(readProbeAnswer({ terminalOutcome: 'worker_removed' }, report), undefined)
-  assert.equal(readProbeAnswer({}, report), undefined)
+  // produced: the removal receipt (guest-turn.ts:169); an empty answer is injected
+  assert.equal(readProbeAnswer({ terminalOutcome: 'worker_removed' }, 'claude', report), undefined)
+  assert.equal(readProbeAnswer({}, 'claude', report), undefined)
   assert.deepEqual(drops, [])
 })
 
-// produced: the guest's probe answer (guest-turn.ts); the answer with detail is injected, a newer
-// guest's.
-test('a probe answer carries the outcome alone', () => {
+// produced: an older guest's probe answer, which carries the journal's outcome alone.
+test('a probe answer without detail reads as its outcome, with nothing dropped', () => {
   for (const outcome of [
     'done',
     'resume_unavailable',
@@ -455,23 +511,11 @@ test('a probe answer carries the outcome alone', () => {
   ] as const) {
     const drops: FieldDrop[] = []
     assert.deepEqual(
-      readProbeAnswer({ terminalOutcome: outcome }, (drop) => drops.push(drop)),
+      readProbeAnswer({ terminalOutcome: outcome }, 'claude', (drop) => drops.push(drop)),
       { outcome },
     )
     assert.deepEqual(drops, [])
   }
-  const drops: FieldDrop[] = []
-  assert.deepEqual(
-    readProbeAnswer(
-      { terminalOutcome: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
-      (drop) => drops.push(drop),
-    ),
-    { outcome: 'agent_turn_failed' },
-  )
-  assert.deepEqual(drops, [
-    { hop: 'probe', field: 'provider_error', reason: 'not_accepted' },
-    { hop: 'probe', field: 'cause', reason: 'not_accepted' },
-  ])
 })
 
 test('a dropped field is logged as a fixed event without its value', (t) => {
@@ -520,4 +564,35 @@ test('turnEndError rebuilds the error each end stands for', () => {
   assert.ok(bare instanceof NativeSessionError)
   assert.equal(bare.providerError, undefined)
   assert.equal(bare.cause, undefined)
+})
+
+test('a probe answer with both fields settles as a final frame with them would (injected)', () => {
+  // Injected: no guest records both. Claude's failed result carries a provider error and no cause
+  // (session-adapters.ts:290–297), and the turn's latch keeps one failure, never combining it
+  // with the child's frame-capacity failure (turn-error.ts:143–160). The process tier runs the
+  // two produced single-field answers; this pins the decoders on the pair.
+  const fields = { provider_error: listed, cause: 'agent_frame_capacity' }
+  const drops: FieldDrop[] = []
+  const report = (drop: FieldDrop) => drops.push(drop)
+  const probed = readProbeAnswer(
+    { terminalOutcome: 'agent_turn_failed', ...fields },
+    'claude',
+    report,
+  )
+  const reported = readFinalFrame({ failure: 'agent_turn_failed', ...fields }, 'claude', report)
+  assert.deepEqual(probed, reported)
+  assert.deepEqual(drops, [])
+  const context = {
+    attemptId: '00000000-0000-4000-8000-000000000001',
+    lineageId: '00000000-0000-4000-8000-000000000002',
+    turn: '1',
+    stage: 'turn' as const,
+    provider: 'claude' as const,
+  }
+  const stored = (end: TurnEnd | undefined) => {
+    const { category, code, provider_error, causes } = sessionFailure(turnEndError(end!), context)
+    return { category, code, provider_error, causes }
+  }
+  assert.deepEqual(stored(probed), stored(reported))
+  assert.equal(stored(probed).causes[0]?.code, 'agent_frame_capacity')
 })

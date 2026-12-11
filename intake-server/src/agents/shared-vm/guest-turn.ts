@@ -10,19 +10,32 @@ import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-
 import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
 import {
+  awaitRecordedEnd,
   commandDigest,
-  journalTurn,
-  recordedOutcome,
+  commitTurnEnd,
+  DEADLINE_FIELD,
+  DETAIL_ANSWER_RESERVE_MS,
+  DETAIL_REPORT_RESERVE_MS,
+  DETAIL_WRITE_BUDGET_MS,
+  detailDeadline,
+  settledBy,
+  type JournalFiles,
   writeNewDurably,
-  type TurnOutcome,
 } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
-import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
+import { finalFrame, journalEnvelope, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
 import { nativeTurn } from './native-turn.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
+
+/**
+ * How long a probe waits for an entry its original guest is still completing, such as a detail
+ * record being synced after that guest's connection dropped. The coordinator's probe budget
+ * (`JOURNAL_PROBE_MS`) closes the connection sooner if it ends first, which ends this wait too.
+ */
+const PROBE_ENTRY_WAIT_MS = 12_000
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 
@@ -47,6 +60,8 @@ export interface GuestTurnOptions {
   onClaimed?: () => void
   /** The VM's total memory, which the coordinator sizes concurrent turns by; absent if unread. */
   memoryBytes?: number
+  /** The journal's file operations, the file-system boundary its tests hold or fail; `node:fs`. */
+  journalFiles?: JournalFiles
 }
 
 /** Serves exactly one turn or terminal probe on `socket`, then ends it. */
@@ -95,12 +110,22 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     credentialCommands: true,
     // And send a turn's raw output record after its final frame when the command asks.
     [RAW_OUTPUT_FIELD]: true,
+    // And take the host's remaining budget beside the command, for optional detail I/O.
+    [DEADLINE_FIELD]: true,
     memoryBytes: options.memoryBytes,
   })
   const received = await frames.read()
   // The cutoff travels beside the command, so the journal digests the command the coordinator
   // recorded, and a recovery probe, which never carries it, still matches.
-  const { [RAW_OUTPUT_FIELD]: rawOutputField, ...packet } = received
+  const {
+    [RAW_OUTPUT_FIELD]: rawOutputField,
+    [DEADLINE_FIELD]: deadlineField,
+    ...packet
+  } = received
+  // When the host stops waiting for this turn or probe; unknown from an older coordinator.
+  const hostDeadline = receivedDeadline(deadlineField, greetedAt)
+  // A record is read only while an answer still fits before the host's deadline.
+  const readBy = hostDeadline === undefined ? -Infinity : hostDeadline - DETAIL_ANSWER_RESERVE_MS
   options.onClaimed?.()
   const probe = 'inspectTerminal' in packet
   if (
@@ -147,6 +172,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   }
   const policy = isolated && !probe ? turnPolicy(manifest, command.protected_hosts) : undefined
   const identity = { lineage: command.lineage, attemptId: command.attemptId, turn: command.turn }
+  // A recorded provider error is checked against the route the turn ran on.
+  const journal = {
+    envelope: journalEnvelope(manifest.agent?.provider),
+    ...(options.journalFiles ? { files: options.journalFiles } : {}),
+  }
   const cwd = join(options.sessionsRoot, identity.lineage)
   const path = join(cwd, command.attemptId + '-' + command.turn)
   if (probe) {
@@ -167,7 +197,14 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       socket.end()
       return
     }
-    await frames.send(probeAnswer(await recordedOutcome(path, command)))
+    const waitBy = performance.now() + PROBE_ENTRY_WAIT_MS
+    const end = await awaitRecordedEnd(path, command, {
+      ...journal,
+      readBy,
+      waitBy,
+      signal: AbortSignal.any([AbortSignal.timeout(PROBE_ENTRY_WAIT_MS), closedSignal(socket)]),
+    })
+    await frames.send(probeAnswer(end))
     socket.end()
     return
   }
@@ -184,7 +221,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   abort.signal.addEventListener('abort', () => rawOutput?.discard(), { once: true })
   socket.once('close', () => abort.abort())
 
-  const execute = async (): Promise<TurnOutcome> => {
+  const execute = async (): Promise<TurnEnd> => {
     if (reapProof) {
       // This directory is visible only to the paired supervisor and the VM-side launcher. The
       // claim is on disk before the worker acts, so a receipt still due survives a guest crash.
@@ -240,7 +277,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           )
         },
       })
-      return ran.outcome
+      return ran
     } else {
       await frames.send({ started: true })
       if ((await frames.read()).ok !== true) {
@@ -267,18 +304,36 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       // A synthetic turn has no provider, so it reports no provider error.
       const { providerError: _none, ...synthetic } = end
       ran = synthetic
-      return ran.outcome
+      return ran
     }
   }
 
-  const outcome = await journalTurn(path, command, execute, abort.signal)
-  // A replayed turn has no record. Otherwise it is finalized only once the final frame is sent,
-  // so nothing the record needs, the tool worker's trailer included, runs ahead of the outcome.
+  // A replayed command gets the recorded end, with its detail when the entry has a record.
+  const { end, detail } = await commitTurnEnd(path, command, execute, {
+    ...journal,
+    signal: abort.signal,
+    readBy,
+  })
+  // A replayed turn has no record.
   if (!ran) {
     rawOutput?.discard()
   }
+  // The record usually lands first, so the relay's teardown after the report keeps it. It gets
+  // only time the report and trailer can spare before the host's deadline and the cutoff, and
+  // none when the host sent no deadline; a slower record keeps publishing in the background.
+  if (hostDeadline !== undefined) {
+    const deadline = detailDeadline(
+      performance.now(),
+      DETAIL_WRITE_BUDGET_MS,
+      hostDeadline - DETAIL_REPORT_RESERVE_MS,
+      cutoff === undefined ? undefined : cutoff - DETAIL_REPORT_RESERVE_MS,
+    )
+    await settledBy(detail, deadline)
+  }
+  // The raw-output record is finalized only once the final frame is sent, so nothing the record
+  // needs, the tool worker's trailer included, runs ahead of the outcome.
   try {
-    await frames.send(finalFrame(ran ?? { outcome }))
+    await frames.send(finalFrame(end))
   } catch (error) {
     rawOutput?.discard()
     throw error
@@ -289,4 +344,22 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     await frames.sendBytes(bytes).catch(() => {})
   }
   socket.end()
+}
+
+/** Aborts once `socket` closes, as the coordinator's probe deadline closes it. */
+function closedSignal(socket: TLSSocket) {
+  const closed = new AbortController()
+  if (socket.destroyed) {
+    closed.abort()
+  } else {
+    socket.once('close', () => closed.abort())
+  }
+  return closed.signal
+}
+
+/** The host's deadline from the milliseconds it had left, counted from `from`, or undefined. */
+function receivedDeadline(field: unknown, from: number) {
+  return typeof field === 'number' && Number.isSafeInteger(field) && field >= 0
+    ? from + field
+    : undefined
 }

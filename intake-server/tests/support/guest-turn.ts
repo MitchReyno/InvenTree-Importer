@@ -138,9 +138,10 @@ export async function guestTurn(
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Record<string, unknown>)
-  // The guest's journal for this turn: the command digest, then the outcome it recorded.
-  const turns = (await readdir(join(sessionsRoot, job))).filter((name) =>
-    name.startsWith(attempt + '-'),
+  // The guest's journal for this turn: the command digest, then the outcome it recorded. Its
+  // name has no extension; a failed turn's detail record beside it is `<name>.detail`.
+  const turns = (await readdir(join(sessionsRoot, job))).filter(
+    (name) => name.startsWith(attempt + '-') && !name.includes('.'),
   )
   const journal =
     turns.length === 1 ? await readFile(join(sessionsRoot, job, turns[0]), 'utf8') : ''

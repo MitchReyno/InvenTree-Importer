@@ -280,43 +280,67 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 
-When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is present under its final name and valid for that entry when the probe or a re-sent command reads it, the turn SHALL keep them, and SHALL be retained and settled as it would have been from the final report. An entry without such a record SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
+When a VM turn settled from the guest's journal failed, it SHALL keep each field of the guest's record of its cause and provider error that the reader accepts, and settle as it would have from the final report, only when the coordinator sent the time it has left and the record's read fits the budget that leaves. Otherwise it SHALL settle from its recorded outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
 
-#### Scenario: Final report lost after a failure with a cause
+#### Scenario: Final report lost after a failure with a cause or a provider error
 
-- **GIVEN** a VM turn that failed with cause `agent_frame_capacity`, whose connection drops before the coordinator reads its final report, and whose guest's record of the cause is present and valid when the probe reads the entry
-- **WHEN** another paired peer answers the journal probe
-- **THEN** the turn is stored as `agent_turn_failed` caused by `agent_frame_capacity`, with that cause's category and guidance
-
-#### Scenario: Final report lost after a provider error
-
-- **GIVEN** a VM turn that failed with the provider error kind `rate_limit`, whose connection drops before its final report, and whose guest's record of it is present and valid when the probe reads the entry
-- **WHEN** the journal probe answers
-- **THEN** the turn is stored with that provider error kind, as it would have been from the final report
+- **GIVEN** a VM turn that failed with cause `agent_frame_capacity`, or with the provider error kind `rate_limit`, whose connection drops before the coordinator reads its final report, and whose guest's record of it is valid
+- **WHEN** another paired peer answers the journal probe, the coordinator having sent its time left, and the record's read fits that budget
+- **THEN** the turn is stored as `agent_turn_failed` with that cause or provider error, as it would have been from the final report
 
 #### Scenario: Final report lost after an admission timeout
 
-- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report, and whose guest's record of the cause is present and valid when the probe reads the entry
-- **WHEN** the journal probe answers
+- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report, whose guest's record of the cause is valid, and whose session has startup retries left
+- **WHEN** the journal probe answers, the coordinator having sent its time left, and the record's read fits that budget
 - **THEN** the turn goes back to the queue as a startup timeout, as it would have with the final report
+
+#### Scenario: A command replayed by a coordinator that sends its time left
+
+- **GIVEN** a guest that journals the cause, a valid record of an admission timeout beside a complete entry, and a coordinator that re-sends the same command with the time its turn has left
+- **WHEN** the guest replays the recorded end, and the record's read fits that time
+- **THEN** the frame carries the recorded cause, and the turn goes back to the queue as a startup timeout while its retries remain, and fails with `agent_admission_timeout` once they are spent
+
+#### Scenario: No time to read the record
+
+- **GIVEN** a complete failed entry with a valid record, and a probe or re-sent command from a coordinator that sent no time left (every coordinator before this change) or too little for the read (a late replacement peer, or a probe whose wait has already ended)
+- **WHEN** the guest answers
+- **THEN** it doesn't read the record, nothing is logged, and the turn settles from its recorded outcome alone, as before
+
+#### Scenario: A read that runs out
+
+- **GIVEN** a complete failed entry whose record read has started within its budget
+- **WHEN** the read doesn't finish before its deadline, or the probe's wait ends while it runs
+- **THEN** the turn settles from its recorded outcome alone, and the dropped record is logged as `late`
+
+#### Scenario: No record
+
+- **GIVEN** a complete failed entry with no record beside it: one a guest from before this change wrote, or one whose record wasn't published, or not yet
+- **WHEN** the journal probe answers or a command is replayed, and the record's absence is established within the read budget
+- **THEN** the turn settles from its recorded outcome alone, and nothing is logged; a look for the record that runs out first is a read that runs out, and logs `late`
+
+#### Scenario: A record read but not usable
+
+- **GIVEN** a complete journal entry whose record is malformed, oversized, for a different command, or can't be read or closed
+- **WHEN** the record is read within its budget
+- **THEN** the turn settles from its outcome alone, the dropped record is logged with a fixed event and reason, and no record text is logged
+
+#### Scenario: Each field kept or dropped on its own
+
+- **GIVEN** a complete journal entry whose record holds a valid provider error and a cause that isn't a registered code
+- **WHEN** the record is read within its budget
+- **THEN** the turn keeps the provider error and settles as it would from a final report with that provider error alone, and the dropped cause is logged with a fixed event and reason, without its value
+
+#### Scenario: The cause can't be recorded
+
+- **GIVEN** a guest that can't confirm a failed turn's recorded cause on disk: creating, writing, syncing or renaming it fails, or its directory sync fails
+- **WHEN** the turn's outcome is recorded
+- **THEN** the outcome is still recorded, the guest logs a fixed event with a reason and no detail text, and a later recovery uses only a valid record it finds at the final name when it reads, and otherwise the outcome alone
 
 #### Scenario: A guest from before the change
 
 - **GIVEN** a guest that journals only the outcome
 - **WHEN** a lost final report is recovered from its journal
-- **THEN** the turn is stored as a generic failed turn, as before
-
-#### Scenario: A coordinator from before the change
-
-- **GIVEN** a guest that journals the cause, and a coordinator that reads only the outcome
-- **WHEN** a lost final report is recovered
-- **THEN** the turn is stored as a generic failed turn and its slot is freed, as before
-
-#### Scenario: A command replayed to a coordinator from before the change
-
-- **GIVEN** a guest that journals the cause, a valid record of an admission timeout beside a complete entry, and a coordinator from before this change that re-sends the same command
-- **WHEN** the guest replays the recorded end in its final frame
-- **THEN** the frame carries the recorded cause, and the coordinator settles the turn as it would have settled the first report: it goes back to the queue as a startup timeout while its retries remain, and fails with `agent_admission_timeout` once they are spent, not as a generic failed turn as before
+- **THEN** the turn settles from its recorded outcome alone, as before: an `agent_turn_failed` outcome is stored as a generic failed turn, and any other outcome keeps its own result
 
 #### Scenario: A guest image rolled back
 
@@ -324,35 +348,45 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** the coordinator probes it
 - **THEN** the older guest answers with the recorded outcome, as it does for its own entries
 
-#### Scenario: No detail recorded
+### Requirement: The journal keeps a turn's outcome first
 
-- **GIVEN** a complete journal entry with no recorded cause beside it, such as one a guest from before this change wrote
-- **WHEN** the journal probe answers or a command is replayed
-- **THEN** the turn settles from its outcome alone, and nothing is logged
+Detail SHALL never drop or change a turn's recorded outcome: the guest SHALL complete the journal entry with its outcome before writing the record. Publishing the record SHALL add no wait inside the time the host needs for the final frame and any available trailer, and none when the coordinator sent no time left. A probe that finds the entry still being completed for the same command SHALL wait for it without running the turn, answering only an entry it validated as complete within its wait.
 
-#### Scenario: Detail that can't be read
+#### Scenario: Interrupted before the outcome
 
-- **GIVEN** a complete journal entry whose recorded cause is present but malformed, oversized, for a different command or not a registered code
-- **WHEN** the journal probe answers or a command is replayed
-- **THEN** the turn settles from its outcome alone, the dropped detail is logged with a fixed event and reason, and no detail text is logged
+- **GIVEN** a guest that stops after the turn ends but before its outcome line is written
+- **WHEN** the journal probe reads the entry and it stays incomplete until the probe's wait ends
+- **THEN** the turn awaits reconciliation, as before
 
-#### Scenario: The cause can't be recorded
+#### Scenario: The report close to the host's deadline
 
-- **GIVEN** a guest that can't confirm a failed turn's recorded cause on disk (writing, syncing or renaming it fails, including when every byte was written but syncing the file failed), so no record reaches its final name
-- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
-- **THEN** the outcome is still recorded, neither uses the cause, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
+- **GIVEN** a failed turn whose outcome line is synced with less time left before the host's turn deadline, or the capture cutoff, than the final frame and any available trailer need
+- **WHEN** the guest reports the turn
+- **THEN** it adds no wait for the record and sends its final frame at once, and any trailer follows under the existing capture bounds
 
-#### Scenario: A confirmed cause whose directory entry can't be confirmed
+#### Scenario: A record lost after the outcome
 
-- **GIVEN** a guest that synced a failed turn's recorded cause and gave it its final name, but whose directory sync failed, so it logged a fixed event with a reason and no detail text and tried to remove the name, best effort
-- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
-- **THEN** both use only what is at the final name when they read: a valid record there, because the removal failed or a crash undid a removal whose directory sync failed, gives the outcome with that cause, since its contents were confirmed; no record there, because the removal took effect or a crash lost the name, gives the outcome alone, as before
+- **GIVEN** a failed turn whose outcome line is synced, and whose record is lost: the guest is removed after its report while the record is still publishing, or the VM crashes before the record's directory sync
+- **WHEN** the journal probe or a re-sent command later reads the entry
+- **THEN** the turn settles from its recorded outcome alone, rather than awaiting reconciliation
 
-#### Scenario: Interrupted while recording
+#### Scenario: A probe while the guest completes the entry
 
-- **GIVEN** a guest that stops after recording a turn's cause but before its outcome
-- **WHEN** the journal probe reads the entry
-- **THEN** the entry is incomplete and the turn awaits reconciliation, as before
+- **GIVEN** a guest still completing a turn's entry for the probed command when the probe arrives
+- **WHEN** the probe reads the entry and validates it as complete before its wait ends
+- **THEN** the probe answers with the completed entry, and an entry for a different command is refused at once
+
+#### Scenario: The entry completes after the probe's wait
+
+- **GIVEN** a probe waiting for an entry its guest is still completing, with its connection still open
+- **WHEN** the probe's own wait ends, and the guest completes the entry only afterwards
+- **THEN** the probe answers nothing from that entry, and the turn awaits reconciliation
+
+#### Scenario: The entry completes in time but is read too late
+
+- **GIVEN** a probe waiting for an entry its guest is still completing, with its connection still open
+- **WHEN** the guest completes the entry before the probe's wait ends, but the probe's next read of it starts or returns only after the wait ends
+- **THEN** the probe answers nothing from that entry, settles when its wait ends even with the read still in flight, and the turn awaits reconciliation
 
 ## MODIFIED Requirements
 
@@ -371,8 +405,8 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 
 - **GIVEN** a CLI killed for memory whose guest connection drops before its final report, so the coordinator recovers the outcome from the guest's turn journal
 - **WHEN** the turn's failure is retained
-- **THEN** when the guest's record of the cause is present and valid as the probe reads the entry, it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, as when the final report arrives.
-- **AND** with a guest or coordinator that doesn't journal or read the cause, or without a valid record when the probe reads the entry, it is stored as a generic failed turn without the memory cause.
+- **THEN** when the guest's record of the cause is present and usable as the probe reads the entry, it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, as when the final report arrives.
+- **AND** with a guest or coordinator that doesn't journal or read the cause, or without a usable record when the probe reads the entry (including when the relay removed the guest while it wrote the record), it is stored as a generic failed turn without the memory cause.
 
 #### Scenario: A write to the dying CLI fails first
 
