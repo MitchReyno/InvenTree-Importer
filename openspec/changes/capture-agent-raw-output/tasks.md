@@ -114,7 +114,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - migration `NNNN_agent_session_raw_output.sql`, numbered with the next free number when this PR is written, with the `captured_at` index, and the drizzle schema;
   - grants in `processing/grants.ts`: runner INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE; API SELECT;
   - `retainRawOutput`, called by the runner after settlement commits on a path that stores a record: size checked in the app, then one transaction of its own with an aggregate 2-second deadline, each statement's `statement_timeout` and `lock_timeout` (capped at 1 second) set to the time remaining, holding the parameter-logging `current_setting` check and the insert guarded by the 5,000-row cap and by the session having reached the turn, with `ON CONFLICT DO NOTHING`;
-  - retention is switched on by one constant, `RAW_OUTPUT_RETENTION`, which is `false` in PR-B, PR-C and PR-D (tests switch it on). PR-E sets it to `true` in the same delivery that syncs the main specs, so no deployed build keeps output while the main spec still forbids it;
+  - retention is switched on by one constant, `RAW_OUTPUT_RETENTION`, which is `false` in PR-B to PR-E (tests switch it on). PR-F sets it to `true` in the same delivery that syncs the main specs, so no deployed build keeps output while the main spec still forbids it;
   - the runner takes the snapshot before any error is replaced, and stores it on the normal settlement path and on the startup-timeout requeue;
   - `startRawOutputSweep` in the agent worker process: no overlapping runs, 20 batches of 500 per run, and an early stop at shutdown;
   - `--exclude-table-data` in `operations/pg-tools.ts`;
@@ -238,8 +238,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
 ## 7. Retention on
 
-- PR delivery: PR-E (split from PR-D on 2026-12-11, Mitch's decision, so PR-D shipped the reads and UI with retention still off).
-- Outcome: retention is switched on only once capture work, raw output's connection and its events meet the stated bounds in `design.md` ("Turning retention on safely (PR-E)"), with the remaining windows named under its accepted limits. The main specs are synced in the same PR.
+- PR delivery: PR-E, tasks 7.1–7.5 (split from PR-D on 2026-12-11, Mitch's decision, so PR-D shipped the reads and UI with retention still off), and PR-F, tasks 7.6–7.7 (split from PR-E on 2026-12-11, Mitch's decision).
+- Outcome: retention is switched on only once capture work, raw output's connection and its events meet the stated bounds in `design.md` ("Turning retention on safely (PR-E)"), with the remaining windows named under its accepted limits. PR-F switches it on and syncs the main specs.
 - Scope and approach: `design.md`, "Turning retention on safely (PR-E)".
 - Prerequisites: PR-D merged (#572). #532 and #534 merged, from their own PRs.
 - Acceptance: the change's delta specs, all synced into the main specs.
@@ -277,8 +277,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - **Per-turn admission (7.2, 7.3):** one decision before driver entry says whether the turn captures. Turns already past it at startup (DBOS recovery) have no record. After raw output stops, later turns install no tap and ask no VM peer for a trailer.
   - **The #533 regression (7.1):** a test-only cutoff and deadline relationship, on a controlled clock, so capture is active at the near-deadline success. A separate test checks that production timing stops capture at its configured cutoff.
 
-- [ ] 7.6 (PR-F) Switch `RAW_OUTPUT_RETENTION` to `true`, check the delta specs against this plan's bounds and accepted limits (amended for round 3), sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
-- [ ] 7.7 (PR-F) After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog and searched for the guest-local capability. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
+- [x] 7.6 (PR-F) Switch `RAW_OUTPUT_RETENTION` to `true`, check the delta specs against this plan's bounds and accepted limits (amended for round 3), sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
+- [ ] 7.7 (PR-F) After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog. A row that keeps text (Claude VM subscription, or an API key) is searched for the guest-local capability; a Codex subscription row is checked to be withheld, with totals and no text. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -288,8 +288,9 @@ For each bundle, record the reviewed commit, check results and merge state only 
 - [x] PR-B reviewed independently at its exact head, CI green, migration evidence attached, merged.
 - [x] PR-C reviewed independently at its exact head, CI green, VM and credential evidence attached, merged (#547).
 - [x] PR-D reviewed independently at its exact head, CI green, demo attached, merged (#572).
-- [ ] PR-E reviewed independently at its exact head, CI green, merged with task 7.1, so retention starts in the same delivery that makes it allowed.
-- [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all five have merged with their acceptance evidence.
-- [ ] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.
+- [x] PR-E reviewed independently at its exact head, CI green, merged with tasks 7.1–7.5 and retention still off (#629).
+- [ ] PR-F reviewed independently at its exact head, CI green, merged with task 7.6, which turns retention on; task 7.7's real VM turns follow on the merged build.
+- [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all six have merged with their acceptance evidence and task 7.7 is done.
+- [x] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.
 
 Keep `notes.md` current with departures, surprises and open items as they happen. Evidence goes on the PRs, not in this directory.
