@@ -158,8 +158,6 @@ interface World {
   labels: Map<string, number>
   /** Items whose stock someone took or deleted. */
   disturbed: Set<string>
-  /** Items someone deleted. */
-  deleted: Set<string>
 }
 
 /** The supervisor's stop signal for the current attempt. */
@@ -193,9 +191,6 @@ async function land(
         ? f.fixture.fake.takeFromItem(item.pk)
         : f.fixture.fake.deleteItem(item.pk))
       world.disturbed.add(item.pk)
-      if (step.kind === 'delete_stock') {
-        world.deleted.add(item.pk)
-      }
     }
   } else if (step.kind === 'foreign_key') {
     const unkeyed = (await f.fixture.fake.items()).find((item) => item.barcode_hash === '')
@@ -411,15 +406,8 @@ async function drain(
   }
   const states = await f.states(runId)
   const settled = (await f.snapshot(runId)).state !== 'recovery_required'
-  // An unknown upload whose item was deleted can only be verified again: a recorded limit
-  // (design "Risks and open decisions").
-  const goneUpload = (state: SupportedState) =>
-    state.kind === 'stock_attachment' && world.deleted.size > 0
-  const stuck = states
-    .filter((state) => state.certainty === 'unknown')
-    .every((state) => state.remotePks.length !== 1 || goneUpload(state))
   assert.ok(
-    settled || stuck,
+    settled || onlyManualInspection(states),
     'recoveries settle the run, or leave only unknowns InvenTree alone can settle',
   )
 }
@@ -441,7 +429,7 @@ async function sequence(seed: number) {
       evidence: [version],
       attachments: [f.attachment('a', version)],
     })
-    const world: World = { labels: new Map(), disturbed: new Set(), deleted: new Set() }
+    const world: World = { labels: new Map(), disturbed: new Set() }
     await f.fixture.fake.fault(RESTING_FAULT)
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       let recoveryIds: string[] = []

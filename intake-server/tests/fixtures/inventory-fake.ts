@@ -2,6 +2,7 @@ import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
 import {
   commitDeferredLinks,
   deleteItem,
+  deletePart,
   dropDeferredLinks,
   keyItem,
   takeFromItem,
@@ -244,6 +245,10 @@ export async function inventoryFake(
     /** Deletes an item, as someone removing it in InvenTree would. */
     async deleteItem(pk: string) {
       await deleteItem(pool, pk)
+    },
+    /** Deletes a Part, as someone removing it in InvenTree would. */
+    async deletePart(pk: string) {
+      await deletePart(pool, pk)
     },
     /** Puts another writer's barcode on an item. */
     async keyItem(pk: string, data: string) {

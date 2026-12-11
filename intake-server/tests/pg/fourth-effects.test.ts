@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { partTransferKey, type PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
@@ -906,6 +907,103 @@ test('a resend whose item is gone is stopped by its read, and the link then sett
     const final = await f.apply(runId, { recoveryIds: [settle] })
     assert.equal(final.state, 'settled_incomplete', JSON.stringify(final))
     assert.equal((await f.requests('POST', '/api/barcode/link/')).length, 1, 'never resent')
+  } finally {
+    await f.dispose()
+  }
+})
+
+/** A stock attachment left unknown with its PK: the upload's download served other bytes. */
+async function unknownStockAttachment(f: FourthEffects) {
+  const version = await f.seedVersion('image/png', image('parent'))
+  const attachment = f.attachment('a', version)
+  const { runId } = await f.reserve({ evidence: [version], attachments: [attachment] })
+  await f.fixture.fake.fault('attachment_wrong_bytes')
+  const result = await f.apply(runId)
+  await f.fixture.fake.fault('')
+  assert.equal(result.state, 'recovery_required')
+  const key = stockAttachmentKey(attachment.artifactKey)
+  const state = await stateOf(f, runId, key)
+  assert.equal(state.certainty, 'unknown')
+  assert.equal(state.conflict, null, 'an item that still exists settles nothing')
+  return { runId, key }
+}
+
+test('an unknown stock attachment whose item was deleted settles as never attached', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await unknownStockAttachment(f)
+    const [item] = await f.fixture.fake.items()
+    await f.fixture.fake.deleteItem(item.pk)
+    const verify = await f.recover(runId, key, 'verify_effect')
+    const result = await f.apply(runId, { recoveryIds: [verify] })
+    assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+    const state = await stateOf(f, runId, key)
+    assert.equal(state.conflict, 'attachment_parent_missing')
+    assert.equal(state.certainty, 'none')
+    assert.deepEqual(await offer(f, runId, state), {
+      recovery_action: null,
+      conflict: 'attachment_parent_missing',
+    })
+    await assert.rejects(f.recover(runId, key, 'verify_effect'), /effect_conflict_recorded/)
+    assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('an unknown stock attachment whose item can’t be read stays unknown and verifiable', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const { runId, key } = await unknownStockAttachment(f)
+    const [item] = await f.fixture.fake.items()
+    await f.fixture.fake.deleteItem(item.pk)
+    await f.fixture.fake.fault('read_unavailable')
+    const unreadable = await f.recover(runId, key, 'verify_effect')
+    assert.equal((await f.apply(runId, { recoveryIds: [unreadable] })).state, 'recovery_required')
+    await f.fixture.fake.fault('')
+    const state = await stateOf(f, runId, key)
+    assert.equal(state.certainty, 'unknown')
+    assert.equal(state.conflict, null)
+    assert.equal((await offer(f, runId, state)).recovery_action, 'verify_effect')
+    const verify = await f.recover(runId, key, 'verify_effect')
+    const result = await f.apply(runId, { recoveryIds: [verify] })
+    assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+    assert.equal((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('an unknown /4 Part attachment whose Part was deleted settles as never attached', async () => {
+  const f = await fourthEffectsFixture()
+  try {
+    const version = await f.seedVersion(
+      'application/pdf',
+      Buffer.from('%PDF-1.7\n% RES-0144 notes\n%%EOF\n'),
+    )
+    const transfer: PartTransfer = {
+      artifactKey: randomUUID(),
+      partSubjectId: f.capture.partId,
+      destinationKey: 'existing:144',
+      part: '144',
+      partOperationKey: null,
+      version,
+      prior: null,
+    }
+    const { runId } = await f.reserve({ evidence: [version], partAttachments: [transfer] })
+    await f.fixture.fake.fault('attachment_wrong_bytes')
+    assert.equal((await f.apply(runId)).state, 'recovery_required')
+    await f.fixture.fake.fault('')
+    const key = partTransferKey(transfer)
+    assert.equal((await stateOf(f, runId, key)).certainty, 'unknown')
+    await f.fixture.fake.deletePart('144')
+    const verify = await f.recover(runId, key, 'verify_effect')
+    const result = await f.apply(runId, { recoveryIds: [verify] })
+    assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
+    const state = await stateOf(f, runId, key)
+    assert.equal(state.conflict, 'attachment_parent_missing')
+    assert.equal(state.certainty, 'none')
+    assert.equal((await f.requests('POST', '/api/attachment/')).length, 1)
   } finally {
     await f.dispose()
   }

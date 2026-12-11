@@ -65,7 +65,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
 - A full "run stays queued" scenario test waits for a designated deployment that runs `/4` (task 7). A designated runner with `mediaBlobRoot` is admitted since PR-D.
-- An unknown stock attachment with an attributed PK whose item was deleted offers only a verification that can't succeed (design "Risks and open decisions"); Part attachments follow the same rule in merged code. Reported to the coordinator with round 3 for a decision.
+- Merged `/3` code: a Part attachment left unknown whose Part was deleted offers only a verification that can't succeed, and the run stays `recovery_required`. `/3` and `/4` datasheet fills, Part images and parameter fills (stage effects) do the same. Reported to the coordinator for a known issue; its number and `TODO` follow.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
@@ -289,3 +289,34 @@ Impact check:
 - The UI's settle text still holds: a settle after a changed stock line also leaves the item without its barcode.
 
 Checks: PG 212/212 across the twelve files; fast suite 1380/1380; frontend 3044/3044; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
+
+### Round 3 follow-up: attachments on deleted records, 2026-12-11T12:06+11:00
+
+The coordinator ruled the stuck attachment found in round 3 a blocking liveness defect in new code, and asked for it to be fixed in this PR for `/4`.
+
+The decision (design D6, "A deleted record settles its upload"):
+
+- When a verification of a `/4` stock or Part attachment left unknown doesn't find it, apply reads the record it belongs to (`settleMissingParent`), journalled as a verification.
+- A 404 records `attachment_parent_missing` (migration 0073, contracts, Added view sentence). `supportedStates` counts it as settled, so the run settles. Apply never sends the attachment again, and Review offers nothing for it.
+- Any other answer leaves the attachment unknown, with `verify_effect` still offered.
+- `/1`–`/3` are unchanged: the check is gated on `/4`, and no `/3` Part attachment can record a conflict.
+- The drain's allowance for a stuck run after a deletion is removed, and the design's Risks entry and the open item are dropped.
+
+The fake now answers 404 with DRF's "No <model> matches the given query." for a missing stock item, Part or attachment, instead of 501. This is unrecorded. It is cited from DRF's `get_object` and InvenTree 1.5.0's `exception_handler`. The deletion of a record's attachments with it is cited from 1.5.0's `InvenTreeAttachmentMixin.delete`. `fake.deletePart` is new.
+
+Regressions:
+
+- "an unknown stock attachment whose item was deleted settles as never attached";
+- "an unknown stock attachment whose item can’t be read stays unknown and verifiable";
+- "an unknown /4 Part attachment whose Part was deleted settles as never attached".
+
+With the parent check disabled, all three fail, and the drain fails at `mixed` seed 13 and `lost_links` seed 28.
+
+Impact check:
+
+- Readers of the conflict: `supportedStates` (settled rule), recovery selection (refuses with `effect_conflict_recorded`), Review's projection (conflict, no action), the Added view, and both attachment applies, which now skip an effect with a conflict. Searched `current.conflict` and `state.conflict`; the stage effects and link applies already skip one.
+- Siblings: searched `verifyPartAttachment(` (Part and stock attachment applies, both covered) and verify paths in `stage-effects-apply.ts`. `/4` datasheet fills, Part images and parameter fills run the merged `/3` stage-effects code and share the defect. Reported to the coordinator with the `/3` Part attachment site, not fixed here.
+- An unknown attachment's normal apply now reads its record once after a failed verification. The existing wrong-bytes and redirect tests still pass, and no test pins that request sequence.
+
+Checks: PG 216/216 across the twelve files (the 1.5.0 fake file reran after its missing-read case moved to the new 404 test); fast suite 1380/1380; frontend 3045/3045; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
+

@@ -272,3 +272,19 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 - **GIVEN** a stock attachment upload whose response is lost before a PK is retained
 - **WHEN** recovery is offered
 - **THEN** no upload is offered again, and the Added view names the stock item to inspect in InvenTree.
+
+### Requirement: An attachment on a deleted record settles
+
+Under `bench-effects-plan/4`, when a verification of a stock or Part attachment left unknown doesn't find it, apply SHALL read the record it belongs to. A 404 SHALL settle the attachment as `attachment_parent_missing`, sending nothing. Any other answer SHALL leave it unknown with its verification still offered.
+
+#### Scenario: Stock item deleted
+
+- **GIVEN** a stock attachment left unknown with its PK, whose stock item someone deletes
+- **WHEN** the operator verifies it
+- **THEN** the item read answers 404, the attachment settles as `attachment_parent_missing`, the run is no longer blocked, and nothing is uploaded again.
+
+#### Scenario: Record unreadable
+
+- **GIVEN** a stock attachment left unknown whose item read answers 503
+- **WHEN** the operator verifies it
+- **THEN** it stays unknown, and `verify_effect` is still offered.

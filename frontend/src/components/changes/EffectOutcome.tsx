@@ -7,7 +7,8 @@ type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
 /**
  * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
- * intake barcode belonged to another item, or a link was settled without the barcode.
+ * intake barcode belonged to another item, a link was settled without the barcode, or a file's
+ * record was deleted before its upload was confirmed.
  */
 const CONFLICTS: Record<Conflict, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
@@ -24,6 +25,7 @@ const CONFLICTS: Record<Conflict, string> = {
   attribution_key_unlinked:
     'this line’s intake barcode was already on the stock item it created, though this run never linked it',
   link_not_attributed: 'the stock item was kept without this line’s intake barcode',
+  attachment_parent_missing: 'the record was deleted in InvenTree, so the file wasn’t attached',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
@@ -73,6 +75,10 @@ const ACTIONS: Record<NonNullable<SupportedEffectResultDto['recovery_action']>, 
 function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
   if (conflict === 'link_not_attributed') {
     return `Not linked: ${inspectionTarget(effect)} was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.`
+  }
+  // An upload may have reached InvenTree before the record went, so "nothing was changed" is not said.
+  if (conflict === 'attachment_parent_missing') {
+    return `Not attached: ${CONFLICTS[conflict]}. It isn’t sent again.`
   }
   return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
 }

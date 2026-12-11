@@ -164,8 +164,18 @@ export async function initializeInventreeFake(pool: Pool) {
        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
        item text NOT NULL,
        hash text NOT NULL
-     );`,
+     );
+     CREATE TABLE IF NOT EXISTS fake_deleted_part (pk text PRIMARY KEY);`,
   )
+}
+
+/**
+ * A detail read of a record that doesn't exist. Unrecorded: DRF's `get_object` raises Django's
+ * `Http404` ("No <model> matches the given query."), and InvenTree's `exception_handler`
+ * (InvenTree/exceptions.py) hands it to DRF's, which answers 404 with that `detail`.
+ */
+function notFound(response: ServerResponse, model: 'StockItem' | 'Part' | 'Attachment') {
+  reply(response, 404, { detail: `No ${model} matches the given query.` })
 }
 
 /**
@@ -210,21 +220,40 @@ export async function takeFromItem(pool: Pool, item: string) {
 }
 
 /**
- * Someone deletes an item, with its attachments, so reads of it answer 404 and its barcode is
- * gone, as InvenTree's delete does.
+ * Someone deletes an item, so reads of it answer 404 and its barcode is gone. InvenTree 1.5.0
+ * deletes a record's attachments first (`InvenTreeAttachmentMixin.delete`, InvenTree/models.py).
  */
 export async function deleteItem(pool: Pool, item: string) {
   await transaction(pool, async (client) => {
     if ((await client.query("SELECT to_regclass('fake_attachment') AS t")).rows[0].t) {
       await client.query('DELETE FROM fake_attachment WHERE stock = $1', [item])
     }
-    // Stock attachments share Part attachments' table, keyed by the item (stock PKs start at 7101,
-    // Part PKs at 8101).
-    if ((await client.query("SELECT to_regclass('fake_part_attachment') AS t")).rows[0].t) {
-      await client.query('DELETE FROM fake_part_attachment WHERE part = $1', [item])
-    }
+    await deleteAttachments(client, 'stockitem', item)
     await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
   })
+}
+
+/** Someone deletes a Part, with its attachments as `deleteItem` says; reads of it answer 404. */
+export async function deletePart(pool: Pool, part: string) {
+  await transaction(pool, async (client) => {
+    await deleteAttachments(client, 'part', part)
+    await client.query('INSERT INTO fake_deleted_part (pk) VALUES ($1) ON CONFLICT DO NOTHING', [
+      part,
+    ])
+  })
+}
+
+async function deleteAttachments(
+  client: { query: Pool['query'] },
+  modelType: 'part' | 'stockitem',
+  modelId: string,
+) {
+  if ((await client.query("SELECT to_regclass('fake_part_attachment') AS t")).rows[0].t) {
+    await client.query('DELETE FROM fake_part_attachment WHERE model_type = $1 AND part = $2', [
+      modelType,
+      modelId,
+    ])
+  }
 }
 
 /** Another writer links its own barcode to an item, as a person scanning a label would. */
@@ -405,6 +434,11 @@ export async function inventreeFakeRequest(
     await stockCreate(pool, response, url, bytes, fault, requestId)
     return true
   }
+  const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
+  if (request.method === 'GET' && part && (await partDeleted(pool, part[1]!))) {
+    notFound(response, 'Part')
+    return true
+  }
   const stock = /^\/api\/stock\/([1-9][0-9]*)\/$/.exec(path)
   if (request.method === 'GET' && stock) {
     await stockReadRequest(pool, response, url, stock[1]!)
@@ -454,6 +488,10 @@ export async function inventreeFakeRequest(
     return true
   }
   return false
+}
+
+async function partDeleted(pool: Pool, pk: string) {
+  return (await pool.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
 }
 
 /** The GETs this behaviour answers itself; others keep the effects and Match fakes' answers. */
@@ -537,7 +575,7 @@ async function stockReadRequest(pool: Pool, response: ServerResponse, url: URL, 
   }
   const row = await stockRow(pool, pk)
   if (!row) {
-    unmodelled(response, 'stock_read_missing')
+    notFound(response, 'StockItem')
     return
   }
   reply(response, 200, stockRead(row, url.search === '?tags=true'))
@@ -815,7 +853,7 @@ async function attachmentUpload(
 async function attachmentRead(pool: Pool, response: ServerResponse, pk: string) {
   const row = (await pool.query('SELECT * FROM fake_part_attachment WHERE pk = $1', [pk])).rows[0]
   if (!row) {
-    unmodelled(response, 'attachment_missing')
+    notFound(response, 'Attachment')
     return
   }
   reply(response, 200, attachmentMetadata(row as AttachmentRow))

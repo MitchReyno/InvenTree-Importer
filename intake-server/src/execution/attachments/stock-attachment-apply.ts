@@ -14,7 +14,13 @@ import {
 } from '#/execution/effects/effects-state.ts'
 import { stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
-import { recordPartAttachmentAssessment, verifyPartAttachment } from './part-attachment-apply.ts'
+import {
+  parentCheckDue,
+  recordPartAttachmentAssessment,
+  settleMissingParent,
+  verifyPartAttachment,
+  type AttachmentParent,
+} from './part-attachment-apply.ts'
 import { partAttachmentMultipart } from './part-attachment-wire.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
@@ -77,13 +83,20 @@ export async function applyStockAttachmentEffect(
         verification,
       )
     }
+    if (parentCheckDue(context.plan, state, verification)) {
+      const parent: AttachmentParent = {
+        specification: { kind: 'get_stock', step: 'attachment_parent', pk: stockPk },
+        read: () => transport.readSupported(context.plan, 'create_stock', stockPk),
+      }
+      await settleMissingParent(deps, context, step, recovery, parent)
+    }
   }
 
   if (recovery?.kind === 'verify_effect') {
     await verify()
     return 'continue'
   }
-  if (current.certainty === 'confirmed') {
+  if (current.certainty === 'confirmed' || current.conflict) {
     return 'continue'
   }
   if (current.certainty === 'unknown' || states.some((state) => state.certainty === 'unknown')) {

@@ -197,6 +197,32 @@ test('the run’s own key on an item it never linked has its own sentence', () =
   ).toBeVisible()
 })
 
+test('an upload whose record was deleted says the file wasn’t attached', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'stock_attachment',
+        label: 'Attach selected photo to the stock item',
+        inputs: { artifact: id(6), version: id(7) },
+        certainty: 'none',
+        remote_pks: ['13001'],
+        verification: 'missing_or_changed',
+        recovery_action: null,
+        conflict: 'attachment_parent_missing',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not attached: the record was deleted in InvenTree, so the file wasn’t attached. It isn’t sent again.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
 test('a lost stock photo upload names the stock item to inspect', () => {
   render(
     <EffectOutcome
