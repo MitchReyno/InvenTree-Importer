@@ -38,6 +38,7 @@ import {
   guestOptions,
   guestRoot,
   HOST_BUDGET,
+  guestGreeting,
   HOST_CAPTURE,
   pairedGuestSocket,
   RUNNER_CUTOFF_RESERVE_MS,
@@ -610,14 +611,10 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   const deadline = clock.now + turnMs
   // As the session runner sets it: the capture cutoff a reserve before the turn's deadline.
   const sink = capture ? new RawOutputSink(deadline - RUNNER_CUTOFF_RESERVE_MS) : undefined
-  // The coordinator's peer greets as the real guest does, with `deadline_ms` and `raw_output`.
-  // The test reads the command it is sent, checks the fields on that hop, and relays the command
-  // to a real guest and the guest's frames back.
-  const peer = await fixture.guest(false, 'claude', {
-    claudeSubscription: false,
-    deadline_ms: true,
-    raw_output: true,
-  })
+  // The coordinator's peer greets as the real plain guest on the API-key route does. The test
+  // reads the command it is sent, checks the fields on that hop, and relays the command to a
+  // real guest and the guest's frames back.
+  const peer = await fixture.guest(true, 'claude', guestGreeting())
   const guest = await pairedGuestSocket(t, root)
   const serving = serveGuestTurn(guest.socket, {
     ...guestOptions(root),
@@ -696,14 +693,25 @@ test('a failure with time to spare waits only what the reserve leaves', async (t
   assert.deepEqual(delays, [80])
 })
 
+test("the fixture greeting is the real guest's", async (t) => {
+  for (const provider of [undefined, 'claude', 'codex'] as const) {
+    const root = await guestRoot(t)
+    const turn = await pairedGuestSocket(t, root)
+    const serving = serveGuestTurn(turn.socket, { ...guestOptions(root), provider }).catch(
+      () => undefined,
+    )
+    assert.deepEqual(await turn.coordinator.frame(), guestGreeting(provider), String(provider))
+    turn.socket.destroy()
+    await serving
+  }
+})
+
 test("the coordinator sends an opted-in guest its turn's time left, and the record is kept", async (t) => {
   const clock = detailClock(t)
   const fixture = await bridgeFixture(t)
-  // A fake opted-in guest on the API-key route shows the field on the wire.
-  const peer = await fixture.guest(false, 'claude', {
-    claudeSubscription: false,
-    deadline_ms: true,
-  })
+  // A fake guest greeting as the real plain guest on the API-key route does shows the field on
+  // the wire.
+  const peer = await fixture.guest(true, 'claude', guestGreeting())
   const turnMs = 60_000
   // The child write and the send gate each hold while the clock moves, as a slow durable write
   // and a dispatch wait do: the time left is sampled when the command is sent, not before.
@@ -771,11 +779,18 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
     text: coordinatorTurn.text,
     tools: coordinatorTurn.tools,
   }
+  // The guest turns a provider's error into an ordinary failure, so provider runs on the two
+  // replays are counted outside the provider, not refused inside it.
+  let replayRuns = 0
+  const countedRun: typeof nativeTurn = async () => {
+    replayRuns += 1
+    throw new NativeSessionError('agent_turn_failed')
+  }
   // The entry's record is recoverable: replayed with the field, the cause comes back.
   const negotiated = await pairedGuestSocket(t, root)
   const negotiating = serveGuestTurn(negotiated.socket, {
     ...guestOptions(root),
-    runNative: async () => assert.fail('executed twice'),
+    runNative: countedRun,
   })
   await negotiated.coordinator.frame()
   negotiated.coordinator.send({ ...replayed, ...HOST_BUDGET })
@@ -789,7 +804,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   const replay = await pairedGuestSocket(t, root)
   const replaying = serveGuestTurn(replay.socket, {
     ...guestOptions(root),
-    runNative: async () => assert.fail('executed twice'),
+    runNative: countedRun,
     journalFiles: held.files,
   })
   await replay.coordinator.frame()
@@ -797,6 +812,7 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
   assert.deepEqual(await replay.coordinator.frame(), { failure: 'agent_turn_failed' })
   await replaying
   assert.equal(held.opened(), false)
+  assert.equal(replayRuns, 0, 'neither replay runs the provider')
 })
 
 test("a probe after a late lost report is told the turn's time left, and reads no record", async (t) => {
@@ -815,7 +831,7 @@ test("a probe after a late lost report is told the turn's time left, and reads n
   // The turn's peer takes the command, then its report is lost late in the turn.
   // An upgraded guest, as the one that journals detail is: told the turn's time left beside the
   // command, which it journals without it.
-  const peer = await fixture.guest(true, 'claude', { claudeSubscription: false, deadline_ms: true })
+  const peer = await fixture.guest(true, 'claude', guestGreeting())
   const running = fixture.bridge.driver(coordinatorTurn, context).then(
     () => undefined,
     (error: unknown) => error,
@@ -833,10 +849,7 @@ test("a probe after a late lost report is told the turn's time left, and reads n
   clock.now = context.deadline! - 100
   // The replacement peer greets as an upgraded probe peer; the test reads the probe it is sent
   // and hands that same packet to a real guest, relaying the guest's answer back.
-  const prober = await fixture.guest(true, 'claude', {
-    claudeSubscription: false,
-    deadline_ms: true,
-  })
+  const prober = await fixture.guest(true, 'claude', guestGreeting())
   peer.socket.destroy()
   const probe = await prober.frames.read()
   // The turn's 100 ms left, not the probe's own 45 s, beside the recorded command.

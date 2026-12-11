@@ -8,6 +8,7 @@ import { connect, type TLSSocket } from 'node:tls'
 import { processingFixture } from '../support/processing.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
+import { guestGreeting } from '../support/vm-hops.ts'
 import { lotSession } from '../support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -172,7 +173,8 @@ for (const [reported, retained] of [
 
 /**
  * The plain route (`shared-vm-agent/1`) and the tool route (`shared-vm-agent/3`), each with the
- * greeting its guest sends (guest-turn.ts; the isolated supervisor adds the tool fields).
+ * fields its guest adds to the plain guest's greeting (`guestGreeting`; the isolated supervisor
+ * adds the tool fields, guest-turn.ts).
  */
 const ROUTES = {
   plain: { profile: 'shared-vm-agent/1', greeting: {} },
@@ -241,13 +243,7 @@ async function settledFrom(
     t.after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
-    await frames.send({
-      ready: protocol,
-      claudeSubscription: true,
-      terminalProbe: true,
-      ...greeting,
-      ...(upgraded ? { deadline_ms: true } : {}),
-    })
+    await frames.send({ ...guestGreeting('claude', { legacy: !upgraded }), ...greeting })
     return { socket, frames }
   }
   await end({ peer, upgraded })

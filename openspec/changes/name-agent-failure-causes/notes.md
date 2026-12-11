@@ -2417,3 +2417,72 @@ Both `pnpm test:intake` runs ran while other worktrees loaded the machine, at lo
 - **The second run:** `model-catalog-cli`'s "a CLI that exits after its last frame…", `agent-child-lifecycle`'s "a CLI that never answers…", and `raw-output`'s Bearer-reach test.
 
 Run alone, `child-differential` and `child-script` passed 6 of 6, and the second run's three files passed 144 of 144. None of these files differs from `main`. They are reported to the coordinator, beside #513 (a known `child-differential` ordering under heavy load).
+
+## 2026-12-11 — PR-D review round 19 (at 19cdf6c3)
+
+Three blocking findings: two in tests and one in the design. There was no runtime defect.
+
+### Findings and fixes
+
+1. **The uncaptured legacy replay test could pass after a second provider run.** The guest turns a provider's error into an ordinary failure (`native-outcome.ts`), so a provider that throws or calls `assert.fail` proves nothing.
+   - Both replays in "the coordinator sends an opted-in guest its turn's time left…" now run a provider that counts its calls in a variable outside it. The test asserts zero calls: one replay sends `deadline_ms` and one sends nothing.
+   - **Search:** `runNative: async () =>`, `assert.fail('executed twice')` and `attempt to replay` in this PR's tests. For each match:
+
+     | Test | Match | Action |
+     | --- | --- | --- |
+     | the two replays above (`shared-vm-detail-budget`) | throwing `runNative` | converted |
+     | "a replayed admission timeout carries its cause in the final frame" (`shared-vm-turn-end`) | throwing `runNative` | converted: it already threw the recorded error, so a second run gave the same frame; it now counts and asserts one run across the two deliveries |
+     | the replayed-fields test in `shared-vm-turn-end` | `runNative` | already counted its runs |
+     | the captured replay in `shared-vm-raw-output` | `runNative` | already counted, since round 18 |
+     | the `journalTurn` and `journalTurnEnd` callbacks with `assert.fail` (`shared-vm-detail-budget`, `shared-vm-journal`) | `assert.fail` | kept: `journalTurnEnd` lets the callback's error propagate (`journal.ts`, `await execute()`), so a run fails the test |
+     | the plain-Node script in `shared-vm-journal` | `attempt to replay` | kept: the error propagates and fails the script |
+
+   - **Mutations:**
+     - a guest that runs the provider again on any replay fails both counts (two runs on the coordinator test, two in all on the admission-timeout test);
+     - one that does so only on the uncaptured replay with no deadline fails the coordinator test with one run.
+2. **The dispatch-budget test used a greeting no guest sends.** `vm-hops.ts` now has `guestGreeting(provider?, { legacy })`, the real plain guest's greeting (`guest-turn.ts`, `serveGuestTurn`):
+   - `terminalProbe: true`, `raw_output`, `deadline_ms`, and the service and route fields;
+   - a legacy guest's has no `deadline_ms`.
+
+   A new test, "the fixture greeting is the real guest's", compares it with the greeting a real guest sends with no provider, and as Claude and as Codex. The two dispatch barriers stay.
+
+   **Every fixture greeting in this PR:**
+
+   | Fixture | Before | Now |
+   | --- | --- | --- |
+   | `shared-vm-detail-budget`, `nearDeadline`'s relay peer | `terminalProbe: false`, `deadline_ms`, `raw_output` | `guestGreeting()` |
+   | `shared-vm-detail-budget`, the dispatch-budget peer | `terminalProbe: false`, `deadline_ms`, no `raw_output` | `guestGreeting()` |
+   | `shared-vm-detail-budget`, the late lost report's turn peer | `terminalProbe: true`, `deadline_ms`, no `raw_output` | `guestGreeting()` |
+   | `shared-vm-detail-budget`, its replacement prober | `terminalProbe: true`, `deadline_ms`, no `raw_output` | `guestGreeting()` |
+   | `shared-vm-turn-end`, `coordinatorReadsProbe`'s peer and prober | subscription, `terminalProbe: true`, `deadline_ms` only when upgraded | `guestGreeting(provider, { legacy })` |
+   | `process/shared-vm-terminal`, the inline peer | Claude subscription, `terminalProbe: true`, the route's tool fields, `deadline_ms` when upgraded | `guestGreeting('claude', { legacy })` plus the tool route's fields (`builtinTools`, `turnPolicy`, `evidenceRelease`, `evidenceFiles`, `reapProof`), as the isolated supervisor adds them |
+   | real guests (`serveGuestTurn` via `pairedGuestSocket` or `connectGuest`) | the guest's own | unchanged |
+
+   Greetings this PR doesn't change are left as they are: the peers in `main`'s raw-output tests, and `process/shared-vm-terminal`'s first two peers, which are `main`'s.
+3. **The design promised a trailer whether or not publication finished.** It now says publication can't hold the final frame beyond its budget, and that any available trailer follows under the existing capture bounds. An uncaptured turn, or one whose capture yields no usable bytes, sends only the final frame. The runbook's "final report and raw-output trailer" now reads "final report and any raw-output trailer it has".
+
+### Impact check
+
+- **Production code** is unchanged.
+- **The upgraded greetings now offer `raw_output`**, so the coordinator would ask these peers for a trailer only on a turn whose context has a capture sink. Only `nearDeadline` with `capture` has one, and its peer relays the real guest's trailer.
+- **The process tier's peers now offer `raw_output` too.** Their runner captures only when its raw-output writer runs, and the PG and process files below pass with the new greeting.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 35, 31, 29 and 17 of each, all passing every time |
+| `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 on a rerun; the first run, at a load average near 20, failed `raw-output-capture`'s long-turn test once |
+| `pnpm test:intake` | 327 and 114; five failures in the third suite (see below) |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check origin/main...HEAD` | all passing |
+| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+
+`pnpm test:intake` started when the load average had fallen to 9.8, but other worktrees raised it to 47 during the run. Five tests failed:
+
+- `raw-output`'s JSON-framing, early-output-cut and partial-ending tests;
+- `agents`' Codex structured-evidence test;
+- `synthetic-lead`'s random-sequence test, at its 60 s limit.
+
+This PR changes none of those files (`git diff origin/main...HEAD`). Run alone, `agent-child-lifecycle`, `raw-output` and `synthetic-lead` passed 274 of 274, and `agents` passed 17 of 17.

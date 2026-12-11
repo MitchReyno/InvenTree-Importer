@@ -35,6 +35,7 @@ import {
   bridgeFixture,
   coordinatorContext,
   coordinatorTurn,
+  guestGreeting,
   HOST_BUDGET,
 } from './support/vm-hops.ts'
 import { detailClock, pollClock, watchingEntry } from './support/detail-clock.ts'
@@ -978,10 +979,11 @@ async function coordinatorReadsProbe(
   resume?: string,
   version: 'upgraded' | 'legacy' = 'upgraded',
 ) {
-  // An upgraded peer offers `deadline_ms`, as every guest that can return journal detail does
-  // (guest-turn.ts, the greeting); a legacy peer, from before this change, doesn't.
+  // Each peer greets as the real guest does (`guestGreeting`): an upgraded one offers
+  // `deadline_ms`, as every guest that can return journal detail does; a legacy one, from before
+  // this change, doesn't.
   const upgraded = version === 'upgraded'
-  const greeting = upgraded ? { deadline_ms: true } : {}
+  const greeting = guestGreeting(provider, { legacy: !upgraded })
   const peer = await fixture.guest(true, provider, greeting)
   const turn = resume ? { ...coordinatorTurn, resume } : coordinatorTurn
   const running = fixture.bridge.driver(turn, coordinatorContext(provider)).then(
@@ -1196,11 +1198,14 @@ test('a replayed admission timeout carries its cause in the final frame', async 
     instructions: 'Rules',
     tools: [],
   }
+  // Counted outside the provider: the replay's frame matches whether or not it ran again.
+  let runs = 0
   const serve = async () => {
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(root),
       runNative: async () => {
+        runs += 1
         throw nse('agent_admission_timeout')
       },
     })
@@ -1211,8 +1216,10 @@ test('a replayed admission timeout carries its cause in the final frame', async 
     return final
   }
   await serve()
+  const replayed = await serve()
+  assert.equal(runs, 1, 'the replay runs no provider')
   // The frame startup-timeouts.test.ts decodes as an older coordinator does.
-  assert.deepEqual(await serve(), {
+  assert.deepEqual(replayed, {
     failure: 'agent_turn_failed',
     cause: 'agent_admission_timeout',
   })

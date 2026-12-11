@@ -290,6 +290,30 @@ export function guestOptions(root: string) {
  */
 export const HOST_BUDGET = { deadline_ms: 30_000 }
 
+/**
+ * The greeting a real plain guest sends (guest-turn.ts, `serveGuestTurn`), configured for
+ * `provider`'s subscription or, without one, the API-key route. A `legacy` guest, from before
+ * journal detail, sends it without `deadline_ms`. Fields the guest leaves undefined are absent,
+ * as JSON drops them. `the fixture greeting is the real guest's` pins it to the guest.
+ */
+export function guestGreeting(provider?: Provider, { legacy = false } = {}) {
+  return {
+    reapProof: false,
+    ready: protocol,
+    terminalProbe: true,
+    builtinTools: false,
+    evidenceFiles: false,
+    turnPolicy: false,
+    claudeSubscription: provider === 'claude',
+    codexSubscription: provider === 'codex',
+    providerStatus: true,
+    modelCatalog: true,
+    credentialCommands: true,
+    raw_output: true,
+    ...(legacy ? {} : { deadline_ms: true }),
+  }
+}
+
 /** The runner sets a turn's capture cutoff this long before its deadline (session-runner.ts, `RAW_OUTPUT_CUTOFF_RESERVE_MS`). */
 export const RUNNER_CUTOFF_RESERVE_MS = 2_000
 
