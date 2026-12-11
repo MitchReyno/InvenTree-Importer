@@ -8,9 +8,10 @@ import {
   boundClaimRoot,
   lockTarget,
   retainedDeployment,
+  retainedDeploymentExists,
   writerClaimHeld,
 } from './cutover-policy.ts'
-import { ExternalGate, privateWitnesses } from './ownership.ts'
+import { ExternalGate, reconcileWitnesses } from './ownership.ts'
 import { executorDeployments } from './schema.ts'
 import { executorTransaction } from './transaction.ts'
 
@@ -34,7 +35,13 @@ export async function bindEarlierClaimLocation(
           .where(eq(executorDeployments.id, input.runner.deploymentId)),
       )
     )[0]
-    if (!deployment || !(await retainedDeployment(client, deployment.id))) {
+    // A deployment from after migration 0065 binds by its first write; it may be bound here first
+    // only while its target has no retained deployment, whose own gate the bind must name.
+    const bindable =
+      deployment &&
+      ((await retainedDeployment(client, deployment.id)) ||
+        !(await retainedDeploymentExists(client, deployment.targetId)))
+    if (!deployment || !bindable) {
       throw new Error('earlier_runner_configuration_mismatch')
     }
     await lockTarget(client, deployment.targetId)
@@ -93,8 +100,6 @@ export async function requireGateWitnesses(
   gateRoot: string,
   options: { inFlight: boolean },
 ) {
-  // The journal must be one a writer accepts before its contents are compared.
-  await privateWitnesses(gateRoot)
   // proven_not_sent never reached the send; a null outcome is a create with no result yet.
   const sentFilter = options.inFlight
     ? "x.outcome IS DISTINCT FROM 'proven_not_sent'"
@@ -131,4 +136,6 @@ export async function requireGateWitnesses(
       throw new Error('earlier_gate_witness_missing')
     }
   }
+  // And the journal as a whole is one the writer accepts.
+  await reconcileWitnesses(client, gateRoot)
 }

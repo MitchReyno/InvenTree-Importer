@@ -156,7 +156,7 @@ async function earlierRunIds(client: PoolClient, targetId: string, build: string
  */
 export async function switchEffectsDeployment(
   pool: Pool,
-  input: { cutoverId: string; activeDispatches: ActiveDispatches },
+  input: { cutoverId: string; activeDispatches: ActiveDispatches; claimRoot?: string },
 ) {
   return executorTransaction(pool, async (client) => {
     const cutover = (
@@ -171,6 +171,13 @@ export async function switchEffectsDeployment(
       throw new Error('cutover_missing')
     }
     await lockTarget(client, cutover.targetId)
+    // A caller that will publish to a gate names it, so a switch never lands for another one.
+    if (
+      input.claimRoot !== undefined &&
+      (await boundClaimRoot(client, cutover.targetId)) !== input.claimRoot
+    ) {
+      throw new Error('claim_location_changed')
+    }
     const recorded = await targetCutover(client, cutover.targetId)
     if (recorded?.switchedAt) {
       return { cutoverId: cutover.id, retiredRunIds: await retiredBy(client, cutover.id) }

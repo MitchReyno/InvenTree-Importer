@@ -6,6 +6,7 @@ import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
+import { effectsRunnerConfigNames } from '#/operations/effects-activation.ts'
 import { developmentRuntimeUrl } from './postgres-url.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 
@@ -213,8 +214,9 @@ export async function readDevState(root: string): Promise<DevState> {
   }
   // The effects activation moves the writer to its `/3` configuration and keeps the earlier one.
   const migrated = fields.effectsCapability === STAGE_EFFECTS_CAPABILITY
-  const runnerPath = migrated ? 'retained/runner-effects-3.json' : 'retained/runner.json'
-  const verifyPath = migrated ? join(root, 'retained/runner-verify.json') : undefined
+  const names = effectsRunnerConfigNames(String(config.deploymentId))
+  const runnerPath = migrated ? `retained/${names.stage}` : 'retained/runner.json'
+  const verifyPath = migrated ? join(root, 'retained', names.verify) : undefined
   if (
     raw.runnerConfigPath !== join(root, runnerPath) ||
     raw.verifyRunnerConfigPath !== verifyPath ||

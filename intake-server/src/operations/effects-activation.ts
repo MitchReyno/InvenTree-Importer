@@ -1,22 +1,23 @@
 import { randomUUID } from 'node:crypto'
-import { link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
-import { basename, dirname, join, sep } from 'node:path'
+import { constants } from 'node:fs'
+import { access, link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
+import { dirname, join, sep } from 'node:path'
 import { Client, type Pool, type PoolClient } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { requireGateWitnesses } from '#/execution/cutover-bind.ts'
-import {
-  boundClaimRoot,
-  fenceEffectsCutover,
-  retainedDeploymentExists,
-  targetCutover,
-} from '#/execution/cutover-policy.ts'
+import { boundClaimRoot, fenceEffectsCutover, targetCutover } from '#/execution/cutover-policy.ts'
 import {
   EFFECTS_CAPABILITY,
   RECORD_EFFECTS_CAPABILITY,
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import { type Activation, ExternalGate, publishExclusive } from '#/execution/ownership.ts'
+import {
+  type Activation,
+  ExternalGate,
+  publishExclusive,
+  requireGateRoot,
+} from '#/execution/ownership.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
@@ -31,10 +32,11 @@ export const EFFECTS_ACTIVATION_ENABLED = false
 export interface EffectsActivationInput {
   /** The earlier runner's own retained configuration. */
   runnerConfigPath: string
-  /** Where the `/3` writer's configuration is written. */
-  stageRunnerConfigPath: string
-  /** Where the earlier runner's verify-only configuration is written. */
-  verifyRunnerConfigPath: string
+  /**
+   * The provisioned directory the two configurations are written to; by default the one holding
+   * the earlier runner's configuration.
+   */
+  configDir?: string
   actorId: string
   /** The `/3` deployment's origin; by default the canonical spelling of the earlier listener. */
   origin?: string
@@ -47,10 +49,16 @@ export interface EffectsActivation {
   deploymentId: string
   cutoverId: string
   retiredRunIds: string[]
+  /** The `/3` writer's configuration. */
+  stageRunnerConfigPath: string
+  /** The earlier runner's verify-only configuration. */
+  verifyRunnerConfigPath: string
 }
 
 export interface EffectsActivationOptions {
   enabled: boolean
+  /** For tests: runs after the fence, just before the switch. */
+  beforeSwitch?: () => Promise<void>
   /** For tests: runs after the switch, just before the activation is published. */
   beforePublish?: () => Promise<void>
   /** For tests: runs once the predecessor activation is moved aside, before the `/3` one is linked. */
@@ -86,13 +94,19 @@ const EARLIER_EFFECTS_CAPABILITIES: readonly string[] = [
   RECORD_EFFECTS_CAPABILITY,
 ]
 
+/** The names of a `/3` deployment's two runner configurations, so two targets never share one. */
+export function effectsRunnerConfigNames(stageId: string) {
+  return { stage: `runner-effects-3-${stageId}.json`, verify: `runner-verify-${stageId}.json` }
+}
+
 /**
- * The trusted activation of a target's `/3` effects deployment, over the cutover's own seams: it
- * provisions the `/3` deployment, fences earlier approvals, records the switch, replaces the
- * activation in the earlier runner's gate and writes the `/3` writer's and the earlier runner's
- * verify-only configurations. Every check runs before the first change. A switch still blocked by
- * earlier work leaves only the fence; running it again continues from there, and once activated a
- * rerun changes nothing.
+ * The trusted activation of a target's `/3` effects deployment, over the cutover's own seams. It
+ * checks everything the switch and the writers will need, then writes the `/3` writer's and the
+ * earlier runner's verify-only configurations, then fences earlier approvals, records the switch
+ * and replaces the activation in the earlier runner's gate. Everything that can fail on its own
+ * happens before the fence, so the irreversible switch is followed only by the publication it
+ * checked. A switch still blocked by earlier work leaves the fence and the configurations;
+ * running it again continues from there, and once activated a rerun changes nothing.
  */
 export async function activateEffectsDeployment(
   pool: Pool,
@@ -104,13 +118,12 @@ export async function activateEffectsDeployment(
   }
   const earlier = await readRunnerConfig(input.runnerConfigPath)
   requireEarlierRunner(earlier)
-  const outputs = await resolveOutputs(input, earlier.gateRoot)
   // One invocation per target from the first database read through publication; the lock is the
   // session's, so a crashed command releases it.
   const lock = await targetActivationLock(pool, earlier.profile.targetId)
   try {
     await requireRunnerDatabase(earlier, lock.identityKey)
-    return await activateHolding(pool, input, options, earlier, outputs)
+    return await activateHolding(pool, input, options, earlier)
   } finally {
     await lock.release()
   }
@@ -121,20 +134,32 @@ async function activateHolding(
   input: EffectsActivationInput,
   options: EffectsActivationOptions,
   earlier: ManualRunnerConfig,
-  outputs: { stage: string; verify: string },
 ): Promise<EffectsActivation> {
   const deployment = await earlierDeployment(pool, earlier)
   const stage = await stageDeployment(pool, input, deployment)
   await requireSameInventory(pool, input, deployment, stage)
   const activation = stageActivation(deployment, stage)
   const gate = await requireSameGateVolume(pool, earlier.gateRoot, deployment, stage, activation)
-  const configs = runnerConfigs(earlier, stage)
-  const pendingConfigs = await configsToWrite(outputs, configs)
+  const configDir = await requireConfigDirectory(pool, input, gate)
+  const names = effectsRunnerConfigNames(stage.id)
+  const outputs = { stage: join(configDir, names.stage), verify: join(configDir, names.verify) }
+  // First of the changes: a directory the writes would fail in fails here, before any fence.
+  const written = await writeConfigs(outputs, runnerConfigs(earlier, stage))
 
   if (!stage.fenced) {
-    await fence(pool, deployment, stage, input.actorId)
+    await fence(pool, deployment, stage, input.actorId).catch(async (error: unknown) => {
+      // Named for a deployment that now never exists; a rerun provisions another.
+      for (const path of written) {
+        await unlink(path).catch(() => undefined)
+      }
+      throw error
+    })
   }
-  const switched = await switchManualEffectsDeployment(pool, { cutoverId: stage.cutoverId })
+  await options.beforeSwitch?.()
+  const switched = await switchManualEffectsDeployment(pool, {
+    cutoverId: stage.cutoverId,
+    claimRoot: gate,
+  })
   await options.beforePublish?.()
   await requireGateUnmoved(pool, earlier.gateRoot, gate, deployment.target_id)
   const replaced = await publishActivation(
@@ -145,15 +170,14 @@ async function activateHolding(
       files: { ...REAL_PUBLICATION_FILES, ...options.publicationFiles },
     },
   )
-  for (const [path, bytes] of pendingConfigs) {
-    await publishExclusive(path, bytes)
-  }
-  const unchanged = stage.switched && !replaced && pendingConfigs.length === 0
+  const unchanged = stage.switched && !replaced && written.length === 0
   return {
     outcome: unchanged ? 'already_active' : 'activated',
     deploymentId: stage.id,
     cutoverId: stage.cutoverId,
     retiredRunIds: switched.retiredRunIds,
+    stageRunnerConfigPath: outputs.stage,
+    verifyRunnerConfigPath: outputs.verify,
   }
 }
 
@@ -245,40 +269,46 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
 }
 
 /**
- * Where the two configurations go, resolved through their existing parent directories, before
- * anything changes. Each is a distinct file outside the gate, since the writer reads every file in
- * `witnesses/` as a witness, and neither is the configuration the command reads.
+ * The provisioned directory both configurations go to: an existing directory outside every gate,
+ * since a writer reads every file in its `witnesses/` as a witness. Gates are the claim locations
+ * registered for any target, this runner's gate, and any directory holding an activation or a
+ * witness journal, here or above.
  */
-async function resolveOutputs(input: EffectsActivationInput, gateRoot: string) {
-  const refused = new Error('effects_runner_configuration_path_refused')
-
-  const resolveFile = async (path: string) => {
-    const parent = await realpath(dirname(path)).catch(() => null)
-    if (!parent) {
-      throw refused
-    }
-    return join(parent, basename(path))
-  }
-
-  const stage = await resolveFile(input.stageRunnerConfigPath)
-  const verify = await resolveFile(input.verifyRunnerConfigPath)
-  const runner = await realpath(input.runnerConfigPath)
-  const gate = await realpath(gateRoot).catch(() => null)
-
-  // A case-insensitive or normalising volume can make two spellings one file.
-  const spelling = (path: string) => path.normalize('NFC').toLowerCase()
-
-  const gateSpelling = gate === null ? null : spelling(gate)
-
-  const insideGate = (path: string) =>
-    gateSpelling !== null &&
-    (spelling(path) === gateSpelling || spelling(path).startsWith(gateSpelling + sep))
-
-  const distinct = new Set([stage, verify, runner].map(spelling)).size === 3
-  if (!distinct || insideGate(stage) || insideGate(verify)) {
+async function requireConfigDirectory(pool: Pool, input: EffectsActivationInput, gate: string) {
+  const refused = new Error('effects_runner_configuration_directory_refused')
+  const dir = await realpath(input.configDir ?? dirname(input.runnerConfigPath)).catch(() => null)
+  if (!dir || !(await lstat(dir)).isDirectory()) {
     throw refused
   }
-  return { stage, verify }
+
+  // A case-insensitive or normalising volume can make two spellings one directory.
+  const spelling = (path: string) => path.normalize('NFC').toLowerCase()
+
+  const claims = await pool.query<{ claim_root: string }>(
+    'SELECT claim_root FROM executor_target_claim',
+  )
+  const gates = [gate, ...claims.rows.map((row) => row.claim_root)].map(spelling)
+
+  const inside = (root: string) => spelling(dir) === root || spelling(dir).startsWith(root + sep)
+
+  if (gates.some(inside)) {
+    throw refused
+  }
+
+  const present = (path: string) =>
+    lstat(path).then(
+      () => true,
+      () => false,
+    )
+
+  for (let at = dir; ; at = dirname(at)) {
+    if ((await present(join(at, 'activation.json'))) || (await present(join(at, 'witnesses')))) {
+      throw refused
+    }
+    if (dirname(at) === at) {
+      return dir
+    }
+  }
 }
 
 /** The runner's own deployment row, which its configuration must describe exactly. */
@@ -421,14 +451,18 @@ async function requireSameGateVolume(
   activation: Activation,
 ) {
   const mismatch = new Error('effects_gate_volume_mismatch')
-  const gate = await realpath(gateRoot).catch(() => null)
+  // The configured spelling is the one the `/3` writer will open, so it must pass the writer's rule.
+  await requireGateRoot(gateRoot).catch(() => {
+    throw mismatch
+  })
+  const gate = await realpath(gateRoot)
+  // The location comes from the trusted bind or the earlier writer, never from this command: a
+  // binding the command made could name a copy while the earlier writer still drains elsewhere.
   const bound = await boundClaimRoot(pool, deployment.target_id)
-  // A deployment from before the claim location names its gate only through the upgrade step's
-  // bind, and the switch refuses until then; refusing here leaves no fence behind.
-  if (!bound && (await retainedDeploymentExists(pool, deployment.target_id))) {
+  if (!bound) {
     throw new Error('claim_location_unbound')
   }
-  if (!gate || (bound && bound !== gate)) {
+  if (bound !== gate) {
     throw mismatch
   }
   const changed = new Error('effects_gate_activation_changed')
@@ -445,6 +479,10 @@ async function requireSameGateVolume(
   }
   await requireGateWitnesses(pool, deployment.id, gate, { inFlight: false }).catch(() => {
     throw mismatch
+  })
+  // Publication renames and links inside the gate.
+  await access(gate, constants.W_OK).catch(() => {
+    throw new Error('effects_gate_not_writable')
   })
   return gate
 }
@@ -478,14 +516,15 @@ function runnerConfigs(earlier: ManualRunnerConfig, stage: StageDeployment) {
 }
 
 /**
- * The configurations still to write. One already written must hold the same configuration, so a
- * rerun finds it unchanged and an operator's other file is never replaced.
+ * Writes each configuration not yet there, whole or not at all, and returns the paths written. One
+ * already there must hold the same configuration as the runner reads it, so a rerun finds it
+ * unchanged and an operator's other file is never replaced.
  */
-async function configsToWrite(
+async function writeConfigs(
   outputs: { stage: string; verify: string },
   configs: ReturnType<typeof runnerConfigs>,
 ) {
-  const pending: [string, string][] = []
+  const written: string[] = []
   for (const [path, config] of [
     [outputs.stage, configs.stage],
     [outputs.verify, configs.verify],
@@ -500,17 +539,27 @@ async function configsToWrite(
         throw error
       },
     )
-    if (!present) {
-      pending.push([path, JSON.stringify(config)])
+    if (present) {
+      // Read as the runner reads it (a regular private file), so an entry it would refuse is refused now.
+      const existing = await readRunnerConfig(path)
+      if (canonical(existing) !== canonical(config)) {
+        throw new Error('effects_runner_configuration_conflict')
+      }
       continue
     }
-    // Read as the runner reads it (a regular private file), so an entry it would refuse is refused now.
-    const existing = await readRunnerConfig(path)
-    if (canonical(existing) !== canonical(config)) {
-      throw new Error('effects_runner_configuration_conflict')
-    }
+    await publishExclusive(path, JSON.stringify(config)).catch(async (error: { code?: string }) => {
+      // Leave nothing half done: the other configuration, if written, goes too.
+      for (const done of written) {
+        await unlink(done).catch(() => undefined)
+      }
+      if (error.code === 'EROFS' || error.code === 'EACCES' || error.code === 'EPERM') {
+        throw new Error('effects_runner_configuration_unwritable')
+      }
+      throw error
+    })
+    written.push(path)
   }
-  return pending
+  return written
 }
 
 /** The `/3` deployment row and the fence, together, under the target lock the fence takes. */

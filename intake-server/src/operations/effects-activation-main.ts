@@ -11,8 +11,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       'runner-config': { type: 'string' },
-      'stage-runner-config': { type: 'string' },
-      'verify-runner-config': { type: 'string' },
+      'config-dir': { type: 'string' },
       actor: { type: 'string' },
       origin: { type: 'string' },
       'confirm-inventory': { type: 'string' },
@@ -21,16 +20,8 @@ async function main() {
   })
   const databaseUrl = process.env.INTAKE_OP_DATABASE_URL
   const runnerConfigPath = values['runner-config']
-  const stageRunnerConfigPath = values['stage-runner-config']
-  const verifyRunnerConfigPath = values['verify-runner-config']
   const actorId = values.actor
-  if (
-    !databaseUrl ||
-    !runnerConfigPath ||
-    !stageRunnerConfigPath ||
-    !verifyRunnerConfigPath ||
-    !actorId
-  ) {
+  if (!databaseUrl || !runnerConfigPath || !actorId) {
     throw new Error('explicit_effects_activation_arguments_required')
   }
   id(actorId)
@@ -42,8 +33,7 @@ async function main() {
       db.pool,
       {
         runnerConfigPath,
-        stageRunnerConfigPath,
-        verifyRunnerConfigPath,
+        ...(values['config-dir'] ? { configDir: values['config-dir'] } : {}),
         actorId,
         ...(values.origin ? { origin: values.origin } : {}),
         ...(values['confirm-inventory'] ? { confirmInventory: values['confirm-inventory'] } : {}),

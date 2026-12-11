@@ -121,6 +121,64 @@ export async function privateWitnesses(root: string): Promise<string[]> {
   return intentIds
 }
 
+/** The gate root as a writer names it: a private directory, never reached through a final symlink. */
+export async function requireGateRoot(root: string): Promise<void> {
+  await privatePath(resolve(root), true)
+}
+
+/**
+ * The writer's reconciliation of the witness journal with the database: every witness is a
+ * private file naming a create intent this database keeps, with that intent's deployment,
+ * request and plan digests.
+ */
+export async function reconcileWitnesses(pool: Pick<Pool, 'query'>, root: string): Promise<void> {
+  for (const intentId of await privateWitnesses(root)) {
+    const bytes = await readFile(join(root, 'witnesses', `${intentId}.json`), 'utf8')
+    const stockWitness = `
+      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=$1 AND i.kind='create_stock'`
+    const mediaWitness = `${stockWitness}
+      UNION ALL
+      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_attachment_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=$1 AND i.kind='create_attachment'`
+    const effectsWitness = `${mediaWitness}
+      UNION ALL
+      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_supported_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=$1 AND i.kind='create'`
+    const families = await pool.query(
+      "SELECT to_regclass('public.executor_attachment_intent') AS media,to_regclass('public.executor_supported_intent') AS supported",
+    )
+    const query = families.rows[0].supported
+      ? effectsWitness
+      : families.rows[0].media
+        ? mediaWitness
+        : stockWitness
+    const retained = await pool.query(query, [intentId])
+    if (retained.rows.length !== 1) {
+      throw new Error('restore_history_missing')
+    }
+    const row = retained.rows[0]
+    if (
+      !row ||
+      bytes !==
+        canonical({
+          intentId,
+          deploymentId: row.deployment_id,
+          requestDigest: row.request_digest.toString('hex'),
+          planDigest: row.plan_digest.toString('hex'),
+        })
+    ) {
+      throw new Error('restore_history_missing')
+    }
+  }
+}
+
 export interface Activation {
   enabled: boolean
   deploymentId: string
@@ -175,51 +233,7 @@ export class ExternalGate {
       throw new Error('external_epoch_mismatch')
     }
     await requireCutoverWriter(pool, plan)
-    for (const intentId of await privateWitnesses(this.root)) {
-      const bytes = await readFile(join(this.root, 'witnesses', `${intentId}.json`), 'utf8')
-      const stockWitness = `
-        SELECT i.request_digest,a.deployment_id,a.plan_digest
-        FROM executor_intent i JOIN executor_run r ON r.id=i.run_id
-        JOIN executor_approval a ON a.id=r.approval_id
-        WHERE i.id=$1 AND i.kind='create_stock'`
-      const mediaWitness = `${stockWitness}
-        UNION ALL
-        SELECT i.request_digest,a.deployment_id,a.plan_digest
-        FROM executor_attachment_intent i JOIN executor_run r ON r.id=i.run_id
-        JOIN executor_approval a ON a.id=r.approval_id
-        WHERE i.id=$1 AND i.kind='create_attachment'`
-      const effectsWitness = `${mediaWitness}
-        UNION ALL
-        SELECT i.request_digest,a.deployment_id,a.plan_digest
-        FROM executor_supported_intent i JOIN executor_run r ON r.id=i.run_id
-        JOIN executor_approval a ON a.id=r.approval_id
-        WHERE i.id=$1 AND i.kind='create'`
-      const families = await pool.query(
-        "SELECT to_regclass('public.executor_attachment_intent') AS media,to_regclass('public.executor_supported_intent') AS supported",
-      )
-      const query = families.rows[0].supported
-        ? effectsWitness
-        : families.rows[0].media
-          ? mediaWitness
-          : stockWitness
-      const retained = await pool.query(query, [intentId])
-      if (retained.rows.length !== 1) {
-        throw new Error('restore_history_missing')
-      }
-      const row = retained.rows[0]
-      if (
-        !row ||
-        bytes !==
-          canonical({
-            intentId,
-            deploymentId: row.deployment_id,
-            requestDigest: row.request_digest.toString('hex'),
-            planDigest: row.plan_digest.toString('hex'),
-          })
-      ) {
-        throw new Error('restore_history_missing')
-      }
-    }
+    await reconcileWitnesses(pool, this.root)
     // Registered only once the whole gate is valid, so a rejected gate never becomes the location.
     await requireWriterClaimLocation(pool, plan, this.root)
   }

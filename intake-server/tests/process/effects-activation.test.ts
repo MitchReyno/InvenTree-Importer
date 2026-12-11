@@ -1,6 +1,5 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
 import { activateEffectsDeployment } from '#/operations/effects-activation.ts'
 import { manualProcess, until } from '../support/manual-process.ts'
 import { approved, prepared, recover, run, start } from '../support/effects-cutover.ts'
@@ -23,21 +22,13 @@ test(
       )
       await fixture.stopRunner()
 
-      const paths = {
-        stage: join(fixture.root, 'runner-effects-3.json'),
-        verify: join(fixture.root, 'runner-verify.json'),
-      }
       const result = await activateEffectsDeployment(
         fixture.db.pool,
-        {
-          runnerConfigPath: fixture.runnerConfigPath,
-          stageRunnerConfigPath: paths.stage,
-          verifyRunnerConfigPath: paths.verify,
-          actorId: fixture.identity.actor,
-        },
+        { runnerConfigPath: fixture.runnerConfigPath, actorId: fixture.identity.actor },
         { enabled: true },
       )
       assert.equal(result.outcome, 'activated')
+      const paths = { stage: result.stageRunnerConfigPath, verify: result.verifyRunnerConfigPath }
 
       await fixture.startRunner(paths.verify)
       const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length

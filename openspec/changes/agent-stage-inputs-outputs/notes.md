@@ -596,6 +596,91 @@ Four blocking findings under the round-4 bar; the deferred output-parent race st
 
 Checks on the fix: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1808 of 1809; the one failure was `raw-output-capture.test.ts` "a partial line is counted when the turn is cancelled", outside this change, which passed 3 of 3 runs alone (a timing flake under load). The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, executor, and process effects-activation) passed 79 of 79.
 
+### Review round 5 (`8344d0a1`, 2026-12-11): redesign
+
+Six blocking findings. Counts by round were 3, 3, 6, 4, 6, so the loop was not converging.
+
+**The class.** Almost every finding shares one cause: the command made the irreversible switch and only afterwards found that a later write, or a check the `/3` writer makes, would fail. Each round fixed one such case. Instead, the order now makes the class impossible: everything that can fail on its own happens before the fence. Only the publication the command checked follows the switch.
+
+**The redesign** (the coordinator's direction; the decisions inside it are Claude's):
+
+1. **Configurations go to a provisioned directory.**
+   - `--stage-runner-config` and `--verify-runner-config` are gone. Both configurations go into one provisioned directory: by default the one holding the earlier runner's configuration, or `--config-dir`.
+   - They are named `runner-effects-3-<id>.json` and `runner-verify-<id>.json` after the `/3` deployment, so two targets never share a file.
+   - They are written first, before the fence, with `publishExclusive`. A file already there must equal the expected configuration.
+   - The directory must exist and lie outside every gate. Gates here are this runner's gate, every claim location registered for any target, and any directory holding an `activation.json` or `witnesses` entry, itself or above. That last rule covers another target's gate this database hasn't registered.
+   - If the fence then fails, the files are removed, since their deployment never exists. If writing the second file fails, the first is removed.
+   - The result names both paths. `migrateDevEffects` records them, and `readDevState` derives the expected names from the `/3` deployment id (`effectsRunnerConfigNames`, one place).
+2. **The gate passes the writer's own checks.**
+   - The configured gate spelling must pass the writer's root rule: a private directory, not a final symlink (`requireGateRoot` in `ownership.ts`, over the writer's `privatePath`).
+   - The gate must be writable for publication's rename and link (`effects_gate_not_writable`). Only the gate needs write access: the rename and link stay inside it. Requiring its parent writable as well would refuse a gate mounted at a volume root under a read-only parent, so the parent is not checked.
+   - The dev migration first checks that its state directory is writable (`development_state_unwritable`).
+3. **Preflight shares the writer's witness reconciliation.** The writer's witness-to-intent reconciliation is now `reconcileWitnesses` in `ownership.ts`, which `ExternalGate.check` calls. `requireGateWitnesses` keeps its own rule for which intents must have a witness, then runs the full reconciliation, so the bind and activation preflight refuse any journal the writer would.
+4. **Only a trusted bind names the gate.**
+   - The packaged command refuses an unbound target (`claim_location_unbound`) and never binds. A binding it made could name a copy while the earlier writer drains elsewhere.
+   - The trusted bind (`bindEarlierClaimLocation`) now also accepts a deployment whose target has no retained deployment, with the same checks and the operator's exit confirmation. Before, only a writer's first apply bound such a target.
+   - `migrateDevEffects` binds a fresh state's gate that way: setup created it and the runner is stopped.
+   - `switchEffectsDeployment` takes the gate the caller will publish to (`claimRoot`) and refuses `claim_location_changed` under the target lock, before recording the switch or any retirement.
+5. **The order.** Lock, then the database probe, then the checks, then the configurations, then the fence, then the switch, then publication.
+
+**Per finding:**
+
+| Finding | Closed by |
+| --- | --- |
+| 1. A foreign or partial witness passed preflight | 3 |
+| 2. A symlink gate spelling passed | 2 |
+| 3. A binding arriving before the switch was caught only after commit | 4 |
+| 4. An output in another target's gate | 1 |
+| 5. A read-only destination found after the switch | 1, plus 2 for the gate and dev-state halves |
+| 6. Two targets' outputs colliding | 1 |
+
+The output-parent repoint race stays deferred, as before: a Low known issue at merge.
+
+**Limit (packaged).** A packaged target whose earlier deployment is from after migration 0065 and has never applied has no binding. `upgradeRetainedApply` binds only retained deployments, so such a target has no packaged bind command, and the activation refuses it until its writer's first apply binds the gate. The function supports the bind; exposing it to operators belongs with task 11's packaged sequence.
+
+**Tests.**
+
+- RED-first wasn't practical: the output arguments were removed, so the new tests can't run against the old interface.
+- Negative controls instead, each run against its regression and restored from a backup afterwards:
+  - The in-transaction claim check, the full reconciliation in `requireGateWitnesses`, the gate-root rule and the unbound refusal each made their regression fail.
+  - Removing the registered-gate comparison alone did not fail its test. The ancestor `activation.json` and `witnesses` scan also catches those directories, so the two rules cover each other.
+- Obsolete and replaced:
+  - "output destinations inside the gate or aliasing each other" became "a configuration directory inside a gate, or one that looks like a gate", which covers the gate, `witnesses/`, an unregistered gate, a missing directory and a symlinked alias.
+  - "a dangling symlink at an output destination" became the rerun test of an already written configuration that the runner refuses (loose mode, then a dangling symlink).
+  - "output names differing only in case" is gone, since the names are derived.
+- Changed:
+  - The blocked-switch test binds first and expects the configurations to be written before the fence.
+  - The disable and interrupted-publication tests no longer expect the configurations to be absent.
+  - The fresh-gate witness test binds before removing `witnesses/`.
+  - The happy path checks the derived paths.
+  - The process test uses the paths the result returns.
+- New:
+  - read-only configuration directory refused before the fence;
+  - symlinked gate spelling refused;
+  - foreign witness refused;
+  - unbound packaged target refused, then activated after the trusted bind;
+  - claim location changed between the checks and the switch, refused inside the switch with no switch or retirement recorded.
+
+**Impact check.**
+
+- **Callers of the changed seams.** Searched with `grep -rn "requireGateWitnesses(\|privateWitnesses(\|reconcileWitnesses(\|switchManualEffectsDeployment(\|switchEffectsDeployment(\|bindManualClaimLocation(\|bindEarlierClaimLocation(\|requireGateRoot(" src`:
+  - `retained-apply.ts:38` and `dev/retained-grants.ts:36` call the bind only for retained deployments, so widening it changes nothing for them.
+  - `dev/effects-migration.ts` is the new bind caller.
+  - `cutover-bind.ts:61` is the bind's witness check, now with full reconciliation. That is stricter, but only to what its writer already requires.
+  - `ownership.ts:236` is `ExternalGate.check`. Its logic is unchanged: the loop moved into `reconcileWitnesses`.
+  - `review/cutover.ts:71` passes `claimRoot` through.
+  - `effects-activation.ts` is the only caller passing it.
+- **Readers.** `readDevState` reads the derived names. The CLI's removed flags appear nowhere else; `package.json` keeps the script.
+- **Ordering.** The configurations moved before the fence. The fence's failure and the second write's failure remove what this invocation wrote. A rerun after a blocked switch reuses the recorded deployment, so it finds the same files.
+- **Set and cleared.** The command never sets a claim location. Configuration files are cleared only by the invocation that wrote them, before its fence exists.
+- **Events between calls.**
+  - Between the writes and the fence: another invocation (refused by the lock), or the operator removing a file (a rerun writes it again).
+  - Between the fence and the switch: a binding change, which the immutable table prevents and the switch would refuse anyway.
+  - Between the switch and publication: an operator's disable (stands), or a gate repoint (refused before publishing).
+  - A gate made read-only after the checks is a concurrent external change, under the round 4 bar.
+
+Checks on the redesign: typecheck, lint:readability, lint:unused, format:check, lint:markdown, test:known-issues and `git diff --check` pass. The fast intake suite passed 1809 of 1809. The covering PG and process files (effects-activation, dev-effects-migration, pg and process effects-cutover, dev-retained-grants, pg/executor and process effects-activation) passed 83 of 83.
+
 ### RED (16.2)
 
 All ten PG tests and the process test failed on their assertions against stubs that threw `not_implemented` (the shipped command printed `code":"failed"` instead of `effects_activation_disabled`; the `/2` dev state expected `invalid_dev_profile`).
