@@ -9,49 +9,58 @@ import { readFile, writeFile } from 'node:fs/promises'
 const FIXTURES = new URL('../../../frontend/src/test/fixtures/sessions/', import.meta.url)
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
-const TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g
-const DIGEST = /\b[0-9a-f]{64}\b/g
 
-/**
- * A captured read with its random parts made stable, keeping how they relate: each ID and digest
- * becomes the next stable one in order of appearance, and each time keeps its order.
- */
-export function stableFixture(value: unknown): unknown {
-  const text = JSON.stringify(value)
-  const ids = new Map<string, string>()
-  const digests = new Map<string, string>()
-  const times = [...new Set(text.match(TIME) ?? [])].sort()
-  const base = Date.parse('2026-12-01T09:00:00.000Z')
-  return JSON.parse(
-    text
-      .replace(DIGEST, (digest) => {
-        if (!digests.has(digest)) {
-          digests.set(digest, (digests.size + 1).toString(16).padStart(64, '0'))
-        }
-        return digests.get(digest)!
-      })
-      .replace(UUID, (id) => {
-        if (!ids.has(id)) {
-          ids.set(id, `00000000-0000-4000-8000-${(ids.size + 1).toString(16).padStart(12, '0')}`)
-        }
-        return ids.get(id)!
-      })
-      .replace(TIME, (time) => new Date(base + times.indexOf(time) * 1000).toISOString()),
-  )
+/** Fields whose values are times or digests a run makes afresh; only these are normalized. */
+const TIME_FIELD = /(?:_at|^at|_since|_time)$/
+const DIGEST_FIELD = /sha256|digest/
+
+/** Arrays whose order the server sets from what a test can't pin (random IDs); compared as sets. */
+const UNORDERED = new Set(['jobs', 'sessions', 'work', 'proposals', 'questions', 'batch_steps'])
+
+type Captured = {
+  ids: Record<string, string>
+  batch?: { lots: { id: string; label: string }[] }
+  processing: {
+    jobs: { id: string; stage: string; subject_id: string | null; attempt_id: string }[]
+  }
 }
 
 /**
- * What a drift check compares: the read with every ID, digest and time replaced by a token and
- * every array sorted, since the order of IDs a run generates isn't stable.
+ * Stable names for the IDs a capture's surfaces refer to, from the capture itself: the batch, each
+ * lot by its label, each job by its stage and lot, and each attempt by its stage and lots. So a
+ * reference to the wrong lot, or to an ID nothing names, can't compare equal.
  */
-function shapeOf(value: unknown): unknown {
+function namedIds(captured: Captured) {
+  const names = new Map<string, string>([[captured.ids.batch, 'batch']])
+  const labels = new Map((captured.batch?.lots ?? []).map((lot) => [lot.id, lot.label]))
+  for (const [id, label] of labels) {
+    names.set(id, `lot:${label}`)
+  }
+  const lotsOf = new Map<string, string[]>()
+  for (const job of captured.processing.jobs) {
+    const lot = job.subject_id === null ? 'batch' : (labels.get(job.subject_id) ?? job.subject_id)
+    names.set(job.id, `job:${job.stage}:${lot}`)
+    lotsOf.set(job.attempt_id, [...(lotsOf.get(job.attempt_id) ?? []), `${job.stage}:${lot}`])
+  }
+  for (const [attempt, lots] of lotsOf) {
+    names.set(attempt, `attempt:${[...lots].sort().join('+')}`)
+  }
+  return names
+}
+
+/** The capture with its named IDs replaced, and times and digests replaced at their fields. */
+function named(value: unknown, names: ReadonlyMap<string, string>, key = ''): unknown {
   if (Array.isArray(value)) {
-    return value
-      .map(shapeOf)
-      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    return value.map((item) => named(item, names, key))
   }
   if (typeof value === 'string') {
-    return value.replace(DIGEST, 'DIGEST').replace(UUID, 'ID').replace(TIME, 'TIME')
+    if (TIME_FIELD.test(key)) {
+      return 'TIME'
+    }
+    if (DIGEST_FIELD.test(key)) {
+      return 'DIGEST'
+    }
+    return value.replace(UUID, (id) => names.get(id) ?? id)
   }
   if (value === null || typeof value !== 'object') {
     return value
@@ -59,22 +68,158 @@ function shapeOf(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value)
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => [key, shapeOf(item)]),
+      .map(([field, item]) => [field, named(item, names, field)]),
   )
 }
 
+const byJson = (left: unknown, right: unknown) =>
+  JSON.stringify(left).replace(UUID, 'ID').localeCompare(JSON.stringify(right).replace(UUID, 'ID'))
+
+const isGroupLot = (item: unknown) =>
+  item !== null &&
+  typeof item === 'object' &&
+  'membership' in item &&
+  'lot_id' in item &&
+  'job_id' in item
+
+/**
+ * Every view of a group in one capture lists its lots in the same order: the Processing read's
+ * session, the list's row and the history's attempt all come from the group's members.
+ */
+export function groupLotOrders(captured: unknown) {
+  const orders: string[][] = []
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) {
+      if (value.length > 0 && value.every(isGroupLot)) {
+        orders.push(value.map((lot) => (lot as { job_id: string }).job_id))
+      }
+      value.forEach(visit)
+    } else if (value !== null && typeof value === 'object') {
+      Object.values(value).forEach(visit)
+    }
+  }
+  visit(captured)
+  return orders
+}
+
+/**
+ * What a drift check compares: the named capture, with arrays the server orders by a random ID
+ * sorted, every other array in the server's order, and each remaining ID a token in order of first
+ * appearance, the same token everywhere it appears.
+ */
+export function fixtureShape(captured: unknown) {
+  const sorted = (value: unknown, key = ''): unknown => {
+    if (Array.isArray(value)) {
+      const items = value.map((item) => sorted(item, key))
+      if (key === 'lots' && items.length > 1 && isGroupLot(items[0])) {
+        // A group's lots: its anchor first, as the server lists them (and the test pins it), then
+        // the rest in the order they joined. Lots a claim took together joined at one time and
+        // tie on random job IDs, so after the anchor they compare as a set.
+        return [items[0], ...items.slice(1).sort(byJson)]
+      }
+      return UNORDERED.has(key) || key === 'lots' ? items.sort(byJson) : items
+    }
+    if (value === null || typeof value !== 'object') {
+      return value
+    }
+    return Object.fromEntries(
+      Object.entries(value).map(([field, item]) => [field, sorted(item, field)]),
+    )
+  }
+  const tokens = new Map<string, string>()
+  return JSON.parse(
+    JSON.stringify(sorted(named(captured, namedIds(captured as Captured)))).replace(UUID, (id) => {
+      if (!tokens.has(id)) {
+        tokens.set(id, `id:${tokens.size + 1}`)
+      }
+      return tokens.get(id)!
+    }),
+  )
+}
+
+/**
+ * A capture as it is stored: each ID and digest becomes the next stable one in order of appearance,
+ * the same everywhere, and each time keeps its order.
+ */
+export function stableFixture(value: unknown): unknown {
+  const ids = new Map<string, string>()
+  const digests = new Map<string, string>()
+  const times: string[] = []
+  const collect = (item: unknown, key = '') => {
+    if (Array.isArray(item)) {
+      item.forEach((entry) => collect(entry, key))
+    } else if (typeof item === 'string' && TIME_FIELD.test(key)) {
+      times.push(item)
+    } else if (item !== null && typeof item === 'object') {
+      Object.entries(item).forEach(([field, entry]) => collect(entry, field))
+    }
+  }
+  collect(value)
+  const order = [...new Set(times)].sort()
+  const base = Date.parse('2026-12-01T09:00:00.000Z')
+  const rewrite = (item: unknown, key = ''): unknown => {
+    if (Array.isArray(item)) {
+      return item.map((entry) => rewrite(entry, key))
+    }
+    if (typeof item === 'string') {
+      if (TIME_FIELD.test(key) && order.includes(item)) {
+        return new Date(base + order.indexOf(item) * 1000).toISOString()
+      }
+      if (DIGEST_FIELD.test(key) && /^[0-9a-f]{64}$/.test(item)) {
+        if (!digests.has(item)) {
+          digests.set(item, (digests.size + 1).toString(16).padStart(64, '0'))
+        }
+        return digests.get(item)!
+      }
+      return item.replace(UUID, (id) => {
+        if (!ids.has(id)) {
+          ids.set(id, `00000000-0000-4000-8000-${(ids.size + 1).toString(16).padStart(12, '0')}`)
+        }
+        return ids.get(id)!
+      })
+    }
+    if (item === null || typeof item !== 'object') {
+      return item
+    }
+    return Object.fromEntries(
+      Object.entries(item).map(([field, entry]) => [field, rewrite(entry, field)]),
+    )
+  }
+  return rewrite(value)
+}
+
+/** Fails unless every view of a group in the capture lists its lots in the same order. */
+export function sameGroupOrder(captured: unknown, name: string) {
+  const byGroup = new Map<string, string[]>()
+  for (const order of groupLotOrders(captured)) {
+    // One group's lots are its lot jobs, whose IDs no other group shares.
+    const key = [...order].sort().join(',')
+    const seen = byGroup.get(key)
+    assert.deepEqual(
+      order,
+      seen ?? order,
+      `${name}.json: a view lists the group's lots in another order`,
+    )
+    byGroup.set(key, order)
+  }
+}
+
+/** The stored fixture's file. */
+export const sessionFixtureFile = (name: string) => new URL(`${name}.json`, FIXTURES)
+
 /** Writes the captured fixture, or checks the stored one still matches what the server produces. */
 export async function checkSessionFixture(name: string, captured: unknown) {
-  const file = new URL(`${name}.json`, FIXTURES)
   const stable = stableFixture(captured)
+  sameGroupOrder(stable, name)
   if (process.env.UPDATE_SESSION_FIXTURES === '1') {
-    await writeFile(file, `${JSON.stringify(stable, null, 2)}\n`)
+    await writeFile(sessionFixtureFile(name), `${JSON.stringify(stable, null, 2)}\n`)
     return
   }
-  const stored: unknown = JSON.parse(await readFile(file, 'utf8'))
+  const stored: unknown = JSON.parse(await readFile(sessionFixtureFile(name), 'utf8'))
+  sameGroupOrder(stored, name)
   assert.deepEqual(
-    shapeOf(stored),
-    shapeOf(stable),
+    fixtureShape(stored),
+    fixtureShape(stable),
     `${name}.json has drifted from what the server produces; regenerate it with UPDATE_SESSION_FIXTURES=1`,
   )
 }

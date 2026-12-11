@@ -25,12 +25,12 @@
       },
       {
         "id": "00000000-0000-4000-8000-000000000007",
-        "label": "1n4148 diode reel",
+        "label": "led 0603 red",
         "part_subject_id": null
       },
       {
         "id": "00000000-0000-4000-8000-000000000008",
-        "label": "led 0603 red",
+        "label": "1n4148 diode reel",
         "part_subject_id": null
       }
     ],
@@ -65,7 +65,7 @@
         "questions": []
       },
       {
-        "id": "00000000-0000-4000-8000-00000000000b",
+        "id": "00000000-0000-4000-8000-000000000003",
         "subject_id": "00000000-0000-4000-8000-000000000006",
         "stage": "research",
         "revision": "10",
@@ -90,7 +90,7 @@
         "questions": []
       },
       {
-        "id": "00000000-0000-4000-8000-00000000000c",
+        "id": "00000000-0000-4000-8000-00000000000b",
         "subject_id": "00000000-0000-4000-8000-000000000007",
         "stage": "images",
         "revision": "2",
@@ -113,7 +113,7 @@
         "questions": []
       },
       {
-        "id": "00000000-0000-4000-8000-000000000003",
+        "id": "00000000-0000-4000-8000-00000000000c",
         "subject_id": "00000000-0000-4000-8000-000000000007",
         "stage": "research",
         "revision": "10",
@@ -244,7 +244,7 @@
                   },
                   {
                     "kind": "observation_set",
-                    "lot_id": "00000000-0000-4000-8000-000000000007",
+                    "lot_id": "00000000-0000-4000-8000-000000000008",
                     "version": "1"
                   },
                   {
@@ -262,7 +262,7 @@
                   "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
                 }
               ],
-              "subject_id": "00000000-0000-4000-8000-000000000007",
+              "subject_id": "00000000-0000-4000-8000-000000000008",
               "summary": "Identity from the label: 1n4148 diode reel."
             },
             "currentness": {
@@ -276,70 +276,13 @@
               "candidates": [
                 {
                   "confidence": "low",
-                  "description": "16 mhz crystal",
-                  "reason": "Read from the label."
-                }
-              ],
-              "markings": [
-                {
-                  "observation_id": "00000000-0000-4000-8000-000000000017",
-                  "text": [
-                    "16 MHz crystal"
-                  ]
-                }
-              ],
-              "relies_on": {
-                "fields": [
-                  "markings",
-                  "identity"
-                ],
-                "sources": [
-                  {
-                    "kind": "note",
-                    "note_id": "00000000-0000-4000-8000-000000000014",
-                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
-                  },
-                  {
-                    "kind": "observation_set",
-                    "lot_id": "00000000-0000-4000-8000-000000000006",
-                    "version": "1"
-                  },
-                  {
-                    "evidence_observation_id": "00000000-0000-4000-8000-000000000017",
-                    "kind": "evidence_observation",
-                    "revision": "5"
-                  }
-                ]
-              },
-              "schema_version": "examine-identity/1",
-              "sources": [
-                {
-                  "kind": "note",
-                  "note_id": "00000000-0000-4000-8000-000000000014",
-                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
-                }
-              ],
-              "subject_id": "00000000-0000-4000-8000-000000000006",
-              "summary": "Identity from the label: 16 mhz crystal."
-            },
-            "currentness": {
-              "state": "current"
-            }
-          },
-          {
-            "id": "00000000-0000-4000-8000-000000000018",
-            "message_id": "00000000-0000-4000-8000-000000000019",
-            "value": {
-              "candidates": [
-                {
-                  "confidence": "low",
                   "description": "led 0603 red",
                   "reason": "Read from the label."
                 }
               ],
               "markings": [
                 {
-                  "observation_id": "00000000-0000-4000-8000-00000000001a",
+                  "observation_id": "00000000-0000-4000-8000-000000000017",
                   "text": [
                     "LED 0603 red"
                   ]
@@ -362,11 +305,11 @@
                   },
                   {
                     "kind": "observation_set",
-                    "lot_id": "00000000-0000-4000-8000-000000000008",
+                    "lot_id": "00000000-0000-4000-8000-000000000007",
                     "version": "1"
                   },
                   {
-                    "evidence_observation_id": "00000000-0000-4000-8000-00000000001a",
+                    "evidence_observation_id": "00000000-0000-4000-8000-000000000017",
                     "kind": "evidence_observation",
                     "revision": "6"
                   }
@@ -380,8 +323,65 @@
                   "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
                 }
               ],
-              "subject_id": "00000000-0000-4000-8000-000000000008",
+              "subject_id": "00000000-0000-4000-8000-000000000007",
               "summary": "Identity from the label: led 0603 red."
+            },
+            "currentness": {
+              "state": "current"
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000018",
+            "message_id": "00000000-0000-4000-8000-000000000019",
+            "value": {
+              "candidates": [
+                {
+                  "confidence": "low",
+                  "description": "16 mhz crystal",
+                  "reason": "Read from the label."
+                }
+              ],
+              "markings": [
+                {
+                  "observation_id": "00000000-0000-4000-8000-00000000001a",
+                  "text": [
+                    "16 MHz crystal"
+                  ]
+                }
+              ],
+              "relies_on": {
+                "fields": [
+                  "markings",
+                  "identity"
+                ],
+                "sources": [
+                  {
+                    "kind": "note",
+                    "note_id": "00000000-0000-4000-8000-000000000014",
+                    "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
+                  },
+                  {
+                    "kind": "observation_set",
+                    "lot_id": "00000000-0000-4000-8000-000000000006",
+                    "version": "1"
+                  },
+                  {
+                    "evidence_observation_id": "00000000-0000-4000-8000-00000000001a",
+                    "kind": "evidence_observation",
+                    "revision": "5"
+                  }
+                ]
+              },
+              "schema_version": "examine-identity/1",
+              "sources": [
+                {
+                  "kind": "note",
+                  "note_id": "00000000-0000-4000-8000-000000000014",
+                  "text_sha256": "0000000000000000000000000000000000000000000000000000000000000008"
+                }
+              ],
+              "subject_id": "00000000-0000-4000-8000-000000000006",
+              "summary": "Identity from the label: 16 mhz crystal."
             },
             "currentness": {
               "state": "current"
@@ -407,14 +407,14 @@
           "summary": "The provider CLI stopped before the turn finished.",
           "recovery": "This session's last 3 turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh. Start a fresh session.",
           "details_available": true,
-          "failed_at": "2026-12-01T09:00:08.000Z",
+          "failed_at": "2026-12-01T09:00:09.000Z",
           "cause": {
             "code": "agent_process_failed",
             "provider": null
           }
         },
         "batch_id": "00000000-0000-4000-8000-000000000001",
-        "job_id": "00000000-0000-4000-8000-00000000000b",
+        "job_id": "00000000-0000-4000-8000-000000000003",
         "subject_id": "00000000-0000-4000-8000-000000000006",
         "stage": "research",
         "state": "interrupted",
@@ -422,10 +422,10 @@
         "attempt_number": 1,
         "selection": null,
         "settings_revision": null,
-        "queued_at": "2026-12-01T09:00:06.000Z",
+        "queued_at": "2026-12-01T09:00:07.000Z",
         "started_at": null,
-        "finished_at": "2026-12-01T09:00:10.000Z",
-        "state_since": "2026-12-01T09:00:09.000Z",
+        "finished_at": "2026-12-01T09:00:11.000Z",
+        "state_since": "2026-12-01T09:00:10.000Z",
         "native_session_id": null,
         "actual_model": null,
         "progress": "settled",
@@ -448,21 +448,8 @@
         "earlier_attempt_count": 0,
         "lots": [
           {
-            "job_id": "00000000-0000-4000-8000-00000000000b",
-            "lot_id": "00000000-0000-4000-8000-000000000006",
-            "state": "interrupted",
-            "membership": "active",
-            "held": false,
-            "continuation": {
-              "action": "fresh",
-              "needs": [],
-              "stopped": "crashed",
-              "lot_group": true
-            }
-          },
-          {
             "job_id": "00000000-0000-4000-8000-000000000003",
-            "lot_id": "00000000-0000-4000-8000-000000000007",
+            "lot_id": "00000000-0000-4000-8000-000000000006",
             "state": "interrupted",
             "membership": "active",
             "held": false,
@@ -476,6 +463,19 @@
           {
             "job_id": "00000000-0000-4000-8000-00000000000e",
             "lot_id": "00000000-0000-4000-8000-000000000008",
+            "state": "interrupted",
+            "membership": "active",
+            "held": false,
+            "continuation": {
+              "action": "fresh",
+              "needs": [],
+              "stopped": "crashed",
+              "lot_group": true
+            }
+          },
+          {
+            "job_id": "00000000-0000-4000-8000-00000000000c",
+            "lot_id": "00000000-0000-4000-8000-000000000007",
             "state": "interrupted",
             "membership": "active",
             "held": false,
@@ -499,7 +499,7 @@
         "attempt_number": 1,
         "selection": null,
         "settings_revision": null,
-        "queued_at": "2026-12-01T09:00:05.000Z",
+        "queued_at": "2026-12-01T09:00:06.000Z",
         "started_at": null,
         "finished_at": null,
         "state_since": "2026-12-01T09:00:05.000Z",
@@ -534,7 +534,7 @@
             }
           },
           {
-            "job_id": "00000000-0000-4000-8000-00000000000c",
+            "job_id": "00000000-0000-4000-8000-00000000000b",
             "lot_id": "00000000-0000-4000-8000-000000000007",
             "state": "queued",
             "membership": "active",
@@ -628,7 +628,7 @@
       "job_id": "00000000-0000-4000-8000-000000000003",
       "batch_id": "00000000-0000-4000-8000-000000000001",
       "stage": "research",
-      "subject_id": "00000000-0000-4000-8000-000000000007",
+      "subject_id": "00000000-0000-4000-8000-000000000006",
       "current_attempt_id": "00000000-0000-4000-8000-000000000002",
       "attempts": [
         {
@@ -636,9 +636,9 @@
           "number": 1,
           "state": "interrupted",
           "session_state": "interrupted",
-          "queued_at": "2026-12-01T09:00:06.000Z",
+          "queued_at": "2026-12-01T09:00:07.000Z",
           "ended": {
-            "at": "2026-12-01T09:00:09.000Z",
+            "at": "2026-12-01T09:00:10.000Z",
             "source": "transition"
           },
           "started_because": "first",
@@ -653,7 +653,7 @@
             "summary": "The provider CLI stopped before the turn finished.",
             "recovery": "This session's last 3 turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh. Start a fresh session.",
             "details_available": true,
-            "failed_at": "2026-12-01T09:00:08.000Z",
+            "failed_at": "2026-12-01T09:00:09.000Z",
             "cause": {
               "code": "agent_process_failed",
               "provider": null
@@ -667,21 +667,8 @@
           },
           "lots": [
             {
-              "job_id": "00000000-0000-4000-8000-00000000000b",
-              "lot_id": "00000000-0000-4000-8000-000000000006",
-              "state": "interrupted",
-              "membership": "active",
-              "held": false,
-              "continuation": {
-                "action": "fresh",
-                "needs": [],
-                "stopped": "crashed",
-                "lot_group": true
-              }
-            },
-            {
               "job_id": "00000000-0000-4000-8000-000000000003",
-              "lot_id": "00000000-0000-4000-8000-000000000007",
+              "lot_id": "00000000-0000-4000-8000-000000000006",
               "state": "interrupted",
               "membership": "active",
               "held": false,
@@ -704,6 +691,19 @@
                 "stopped": "crashed",
                 "lot_group": true
               }
+            },
+            {
+              "job_id": "00000000-0000-4000-8000-00000000000c",
+              "lot_id": "00000000-0000-4000-8000-000000000007",
+              "state": "interrupted",
+              "membership": "active",
+              "held": false,
+              "continuation": {
+                "action": "fresh",
+                "needs": [],
+                "stopped": "crashed",
+                "lot_group": true
+              }
             }
           ]
         }
@@ -716,7 +716,7 @@
     "entries": [
       {
         "id": "inbox:00000000-0000-4000-8000-00000000000e:1",
-        "at": "2026-12-01T09:00:07.000Z",
+        "at": "2026-12-01T09:00:08.000Z",
         "read": false,
         "who": "operator",
         "summary": "Check the marking again",
@@ -730,7 +730,7 @@
     "briefs": [
       {
         "attempt_id": "00000000-0000-4000-8000-000000000002",
-        "at": "2026-12-01T09:00:06.000Z",
+        "at": "2026-12-01T09:00:07.000Z",
         "stage": "research",
         "sections": [
           {
@@ -773,11 +773,11 @@
     "actor_id": "00000000-0000-4000-8000-00000000001d",
     "target_id": "00000000-0000-4000-8000-00000000001e",
     "target_context_id": "00000000-0000-4000-8000-00000000001f",
-    "observed_at": "2026-12-01T09:00:11.000Z",
+    "observed_at": "2026-12-01T09:00:12.000Z",
     "work": [
       {
         "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000000c",
+        "id": "00000000-0000-4000-8000-00000000000b",
         "batch_id": "00000000-0000-4000-8000-000000000001",
         "attempt_id": "00000000-0000-4000-8000-00000000000a",
         "stage": "images",
@@ -808,24 +808,6 @@
           {
             "stage": "research",
             "state": "interrupted"
-          }
-        ],
-        "steps_complete": false
-      },
-      {
-        "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000000f",
-        "batch_id": "00000000-0000-4000-8000-000000000001",
-        "attempt_id": "00000000-0000-4000-8000-000000000010",
-        "stage": "examine",
-        "state": "ready",
-        "input_current": null,
-        "occupies_lane": false,
-        "blocked_code": null,
-        "steps": [
-          {
-            "stage": "examine",
-            "state": "ready"
           }
         ],
         "steps_complete": false
@@ -868,6 +850,24 @@
       },
       {
         "kind": "processing",
+        "id": "00000000-0000-4000-8000-00000000000f",
+        "batch_id": "00000000-0000-4000-8000-000000000001",
+        "attempt_id": "00000000-0000-4000-8000-000000000010",
+        "stage": "examine",
+        "state": "ready",
+        "input_current": null,
+        "occupies_lane": false,
+        "blocked_code": null,
+        "steps": [
+          {
+            "stage": "examine",
+            "state": "ready"
+          }
+        ],
+        "steps_complete": false
+      },
+      {
+        "kind": "processing",
         "id": "00000000-0000-4000-8000-00000000000e",
         "batch_id": "00000000-0000-4000-8000-000000000001",
         "attempt_id": "00000000-0000-4000-8000-000000000002",
@@ -887,7 +887,7 @@
       },
       {
         "kind": "processing",
-        "id": "00000000-0000-4000-8000-00000000000b",
+        "id": "00000000-0000-4000-8000-00000000000c",
         "batch_id": "00000000-0000-4000-8000-000000000001",
         "attempt_id": "00000000-0000-4000-8000-000000000002",
         "stage": "research",

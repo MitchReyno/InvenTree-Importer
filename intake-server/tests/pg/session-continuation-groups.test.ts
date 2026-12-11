@@ -156,15 +156,60 @@ function groupEnding(
   }
 }
 
+/** Each lot's label, by its ID. */
+async function lotLabels(fixture: Fixture, batchId: string) {
+  const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+  return new Map(snapshot.lots.map((lot) => [lot.id, lot.label]))
+}
+
+/** A fixed time `rank` seconds after a base, for pinning an ordering key. */
+const pinnedTime = (rank: number) => new Date(Date.UTC(2026, 0, 1) + rank * 1000).toISOString()
+
+/**
+ * Pins the order the claim takes the queued lots in, by label: Match queues them in one
+ * transaction, so their `unclaimed_since` ties and the claim would order them by random job ID.
+ */
+async function pinClaimOrder(fixture: Fixture, batchId: string) {
+  const labels = await lotLabels(fixture, batchId)
+  const jobs = await fixture.db.pool.query<{ id: string; subject_id: string; stage: string }>(
+    "SELECT id, subject_id, stage FROM processing_job WHERE batch_id=$1 AND state='unclaimed'",
+    [batchId],
+  )
+  const ranked = [...jobs.rows].sort((left, right) =>
+    `${left.stage}:${labels.get(left.subject_id)}`.localeCompare(
+      `${right.stage}:${labels.get(right.subject_id)}`,
+    ),
+  )
+  for (const [rank, job] of ranked.entries()) {
+    await fixture.db.pool.query('UPDATE processing_job SET unclaimed_since=$2 WHERE id=$1', [
+      job.id,
+      pinnedTime(rank),
+    ])
+  }
+}
+
 /** A three-lot research group, its turn settled through the runner, then the case's facts. */
-async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCase) {
+async function arrangeGroup(
+  t: Parameters<typeof formedBatch>[0],
+  facts: GroupCase,
+  { pinned = false }: { pinned?: boolean } = {},
+) {
   const batch: GroupBatch = await formedBatch(t, {
     stageInputs: true,
     note: '16 MHz crystal; LED 0603 red ×500; 1N4148 diode reel',
     lotsPerSession: { research: 3, images: 3 },
+    // A fixture's group is anchored on the same lot every run, so its captures compare.
+    ...(pinned ? { beforeClaim: pinClaimOrder } : {}),
   })
   const { fixture, batchId } = batch
   const members = await researchMembers(fixture, batchId)
+  if (pinned) {
+    // By label, so the case's positions (held, sender, viewer) name the same lots every run.
+    const labels = await lotLabels(fixture, batchId)
+    members.sort((left, right) =>
+      (labels.get(left.lot_id) ?? '').localeCompare(labels.get(right.lot_id) ?? ''),
+    )
+  }
   const attemptId = members[0].attempt_id!
   assert.ok(
     members.every((member) => member.attempt_id === attemptId),
@@ -1060,12 +1105,11 @@ async function captureReads(
 // and checked against what is stored (`UPDATE_SESSION_FIXTURES=1` writes them instead).
 for (const name of ['interrupted', 'resume_unavailable'] as const) {
   test(`the frontend's ${name} group fixture is what the server reads`, async (t) => {
-    const { batch, members, attemptId } = await arrangeGroup(t, {
-      ...LIVE,
-      outcome: name,
-      held: [],
-      viewer: 0,
-    })
+    const { batch, members, attemptId } = await arrangeGroup(
+      t,
+      { ...LIVE, outcome: name, held: [], viewer: 0 },
+      { pinned: true },
+    )
     await checkSessionFixture(
       `group-${name}`,
       await captureReads(batch.fixture, batch.batchId, attemptId, members[0].job_id),
@@ -1075,12 +1119,11 @@ for (const name of ['interrupted', 'resume_unavailable'] as const) {
 
 test("the frontend's crash-limited group fixtures are what the server reads", async (t) => {
   for (const held of [false, true]) {
-    const { batch, runner, members, attemptId } = await arrangeGroup(t, {
-      ...LIVE,
-      outcome: 'interrupted',
-      held: held ? [2] : [],
-      viewer: 0,
-    })
+    const { batch, runner, members, attemptId } = await arrangeGroup(
+      t,
+      { ...LIVE, outcome: 'interrupted', held: held ? [2] : [], viewer: 0 },
+      { pinned: true },
+    )
     await crashGroupToLimit(batch, runner, attemptId, members[1].job_id)
     const view = held ? members[2] : members[0]
     await checkSessionFixture(

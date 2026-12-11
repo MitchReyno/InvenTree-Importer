@@ -63,6 +63,13 @@ function reads(captured: Captured) {
   return { processing, list, history, batch, subjects, live, research, row, attempt }
 }
 
+/** The group's lots, sorted: the lots of the research jobs its attempt holds in the Processing read. */
+function groupLotIds(read: ReturnType<typeof reads>) {
+  const ids = read.research.map((job) => job.subject_id!).sort()
+  expect(new Set(ids).size).toBe(ids.length)
+  return ids
+}
+
 describe.each(Object.keys(GROUPS) as (keyof typeof GROUPS)[])(
   'a group whose session is %s, as the server reads it',
   (name) => {
@@ -120,7 +127,8 @@ describe.each(Object.keys(GROUPS) as (keyof typeof GROUPS)[])(
       const fromList = listedSessions([read.row], read.subjects, read.live)[0].lots!
       const fromHistory = groupLots(read.attempt, (id) => read.subjects.get(id!) ?? '')!
       for (const lots of [fromSnapshot, fromList, fromHistory]) {
-        expect(lots).toHaveLength(read.research.length)
+        // Exactly the group's lots, each once, before any pill.
+        expect(lots.map((lot) => lot.lotId).sort()).toEqual(groupLotIds(read))
         for (const lot of lots) {
           const pill = render(<LotStatusPill status={lot.status} paused={false} />)
           expect(pill.container).toHaveTextContent(expected.word)
@@ -171,6 +179,9 @@ it('a lot Match holds in a crash-limited group reads Waiting on Match in every v
     groupLots(read.attempt, (id) => read.subjects.get(id!) ?? '')!,
   ]
   for (const lots of views) {
+    // Exactly the group's lots, the held one included, each once.
+    expect(lots.map((lot) => lot.lotId).sort()).toEqual(groupLotIds(read))
+    expect(lots.map((lot) => lot.lotId)).toContain(heldLot)
     for (const lot of lots) {
       const pill = render(<LotStatusPill status={lot.status} paused={false} />)
       expect(pill.container).toHaveTextContent(

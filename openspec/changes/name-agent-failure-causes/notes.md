@@ -1798,3 +1798,31 @@ Restored from a copy and checked with `cmp` (0).
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 20 (at afdf1d97)
+
+Two Medium findings, both in tests and introduced by this branch; no runtime change.
+
+### Findings and decisions
+
+1. **The drift check hid order and reference changes.** `tests/support/session-fixtures.ts` now compares as follows:
+   - **IDs by what they name.** The batch, each lot (by its label), each job (by its stage and lot) and each attempt (by its stage and lots) get a stable name taken from the capture itself; every other ID becomes a token in order of first appearance, the same token wherever it appears. A lot ID changed to an unrelated UUID no longer compares equal.
+   - **Times and digests only at named fields** (`*_at`, `at`, `*_since`, `*_time`; `*sha256*`, `*digest*`), in the stored file and in the comparison.
+   - **Order kept where the server sets it.** A group's lots keep their anchor first; the anchor is pinned in the fixture builder (`pinClaimOrder` sets the queued lots' `unclaimed_since` by label before the claim, through a new `beforeClaim` hook on `formedBatch` and `settleClear`, so the claim anchors the group on the same lot every run). Lots the claim took together join at one time and the server orders them by random job ID, so after the anchor they compare as a set; `joined_at` can't be pinned (the database refuses a membership change). A capture's views must also list each group's lots in one order (`sameGroupOrder`, checked on the stored file and the fresh capture). Arrays the server orders by random IDs (jobs, sessions, work, proposals, questions, batch steps, a batch's lots) compare as sets; every other array keeps its order.
+   - **Pinned positions.** A pinned group's members are ordered by label, so the held lot, the sender and the viewed lot are the same lots every run.
+   Negative tests (`tests/session-fixtures.test.ts`): a stored fixture whose history lists the group's lots reversed fails, and one whose held lot's `lot_id` is changed to an unrelated UUID fails. All six fixtures were regenerated with `UPDATE_SESSION_FIXTURES=1`: the four group files changed (each a fresh run, so arrays the server orders by random IDs come in another order and IDs are renumbered, now with the pinned anchor); reviewing the diff found no change in the reads beyond that. The two lead files came out byte-identical. Two runs in a row then passed the check.
+2. **Exact lot sets.** `CapturedSessionSurfaces.test.tsx` now asserts that the Processing read's session, the list's row and the history each give exactly the group's lots, each once (and, in the held case, the held lot among them), before checking any pill. Mutation F8 (the history mapper drops the held lot) fails it.
+
+### Mutations (round 20)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| F8 | `groupLots` drops a held lot | `CapturedSessionSurfaces` (held lot, history) |
+
+The two negative drift tests stand in for mutations of the stored fixture.
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

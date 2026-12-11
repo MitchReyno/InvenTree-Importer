@@ -52,7 +52,11 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
  * remote search with no candidates, so Examine's weak-key lots clear at once instead of being
  * identified first, as PR-C's tests expect of a batch that needs no identification.
  */
-export async function settleClear(fixture: Fixture) {
+export async function settleClear(
+  fixture: Fixture,
+  /** Runs just before the claim groups the lots Match queued, as a test pins their order. */
+  beforeClaim?: () => Promise<void>,
+) {
   for (;;) {
     await requestDriftedSearches(fixture.api.pool, fixture.config)
     const settled = await settlePendingSearches(
@@ -71,6 +75,7 @@ export async function settleClear(fixture: Fixture) {
       }),
     )
     if (!settled.length) {
+      await beforeClaim?.()
       await claimLotGroups(fixture.writer.pool, fixture.config)
       return
     }
@@ -132,6 +137,7 @@ export async function formedBatch(
     profileId = 'synthetic-session/1',
     beforeExamine,
     beforeMatch,
+    beforeClaim,
     lotsPerSession = { research: 1, images: 1 },
     fixture: given,
     store: givenStore,
@@ -151,6 +157,8 @@ export async function formedBatch(
     beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
     /** Runs after the lead seals its identities and before Match queues successors. */
     beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
+    /** Runs after Match queues successors and before the claim groups them (`settleClear`). */
+    beforeClaim?: (fixture: Fixture, batchId: string) => Promise<void>
     /** Each stage's lots per session; one by default. */
     lotsPerSession?: { research: number; images: number }
     /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
@@ -229,7 +237,7 @@ export async function formedBatch(
     if (identify) {
       await settleMatch(fixture)
     } else {
-      await settleClear(fixture)
+      await settleClear(fixture, beforeClaim && (() => beforeClaim(fixture, batchId)))
     }
   }
   const read = async () => (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
