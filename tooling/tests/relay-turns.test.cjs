@@ -11,7 +11,9 @@ const { setTimeout: delay } = require('node:timers/promises')
 
 const RELAY = resolve(__dirname, '../deployment/bridge/relay.mjs')
 const MARKER = 'bench-turn-claimed'
-const OFFER = 'bench-lane/1 claude tools\n'
+const OFFER = 'bench-lane/2 claude subscription tools\n'
+/** A credential version's ID, as the guest's versions store makes it. */
+const VERSION = '0123456789abcdef0123456789abcdef'
 const REPOSITORY = resolve(__dirname, '../..')
 // The intake server's compiler parses these sources, so comments cannot change what is read.
 const ts = createRequire(join(REPOSITORY, 'intake-server/package.json'))('typescript')
@@ -105,7 +107,7 @@ async function coordinator(t, { autoStart = false, offer = OFFER } = {}) {
     socket.on('data', (bytes) => {
       received.set(socket, received.get(socket) + bytes)
       if (autoStart && received.get(socket) === offer) {
-        socket.write('go\n')
+        socket.write(`go ${autoStart === true ? 'default' : autoStart}\n`)
       }
     })
     sockets.push(socket)
@@ -120,9 +122,9 @@ async function coordinator(t, { autoStart = false, offer = OFFER } = {}) {
   })
   const open = () => sockets.filter((socket) => !socket.destroyed)
   /** Waits for the socket's offer, then asks for its guest and sends it `text`. */
-  const start = async (socket, text) => {
+  const start = async (socket, text, selector = 'default') => {
     await until(() => received.get(socket) === offer, 'lane offer')
-    socket.write('go\n' + (text ?? ''))
+    socket.write(`go ${selector}\n` + (text ?? ''))
   }
   return {
     port: server.address().port,
@@ -170,7 +172,7 @@ async function relay(t, port, env = {}) {
 
 async function until(condition, label, boundMs = 10_000) {
   const deadline = Date.now() + boundMs
-  while (!condition()) {
+  while (!(await condition())) {
     if (Date.now() > deadline) {
       assert.fail(label)
     }
@@ -272,7 +274,10 @@ function launches(stderr) {
 }
 
 test('a plain-route launch is dispatched to the turn keeper under the run it records', async (t) => {
-  const server = await coordinator(t, { autoStart: true, offer: 'bench-lane/1 claude plain\n' })
+  const server = await coordinator(t, {
+    autoStart: true,
+    offer: 'bench-lane/2 claude subscription plain\n',
+  })
   const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const argsLog = join(root, 'args.jsonl')
@@ -298,7 +303,93 @@ test('a plain-route launch is dispatched to the turn keeper under the run it rec
       .filter((call) => call[0] === 'bench-turn' && call[1] === 'launch')
   }
   assert.deepEqual(calls[0].slice(2, 5), [launch.run_id, 'claude', 'plain'])
-  assert.equal(calls[0].at(-1), 'runner:test')
+  // The image, then the start line's selector, which the keeper resolves.
+  assert.deepEqual(calls[0].slice(-2), ['runner:test', 'default'])
+})
+
+/** The `bench-turn launch` calls the fake Lima logged, each as its exact arguments. */
+async function launchCalls(argsLog) {
+  const text = await readFile(argsLog, 'utf8').catch(() => '')
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((call) => call[0] === 'bench-turn' && call[1] === 'launch')
+}
+
+async function argsRelay(t, server, env = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const argsLog = join(root, 'args.jsonl')
+  const relayed = await relay(t, server.port, { FAKE_LIMACTL_ARGS: argsLog, ...env })
+  return { relayed, calls: () => launchCalls(argsLog) }
+}
+
+test('a lane offers its provider, sign-in method and kind under bench-lane/2', async (t) => {
+  for (const [env, offer] of [
+    [{}, 'bench-lane/2 claude subscription tools\n'],
+    [{ INTAKE_VM_BUILTIN_TOOLS: '' }, 'bench-lane/2 claude subscription plain\n'],
+    [
+      { INTAKE_VM_CLAUDE_SUBSCRIPTION: '', INTAKE_VM_CODEX_SUBSCRIPTION: '1' },
+      'bench-lane/2 codex subscription tools\n',
+    ],
+    [
+      { INTAKE_VM_CLAUDE_SUBSCRIPTION: '', INTAKE_VM_BUILTIN_TOOLS: '' },
+      'bench-lane/2 none none plain\n',
+    ],
+  ]) {
+    const server = await coordinator(t, { offer })
+    await relay(t, server.port, { INTAKE_VM_STATUS_FORWARDING: '0', ...env })
+    await until(() => server.open().length === 1, 'first connection')
+    await until(() => server.received(server.open()[0]) === offer, offer)
+  }
+})
+
+test("each start line's selector reaches the turn keeper's launch", async (t) => {
+  const server = await coordinator(t)
+  const { calls } = await argsRelay(t, server, { INTAKE_VM_RELAY_TURNS: '3' })
+  const selectors = ['default', VERSION, 'probe']
+  for (const [index, selector] of selectors.entries()) {
+    await until(() => server.open().length === index + 1, `connection ${index + 1}`)
+    await server.start(server.open().at(-1), 'claim\n', selector)
+    await until(async () => (await calls()).length > index, `launch ${index + 1}`)
+  }
+  assert.deepEqual(
+    (await calls()).map((call) => call.at(-1)),
+    selectors,
+  )
+})
+
+test('a start line split across reads is read whole', async (t) => {
+  const server = await coordinator(t)
+  const { calls } = await argsRelay(t, server, { INTAKE_VM_RELAY_TURNS: '1' })
+  await until(() => server.open().length === 1, 'first connection')
+  const socket = server.open()[0]
+  await until(() => server.received(socket) === OFFER, 'lane offer')
+  socket.write('go 0123456789abcdef')
+  await delay(300)
+  socket.write('0123456789abcdef\nclaim\n')
+  await until(async () => (await calls()).length === 1, 'launch')
+  assert.equal((await calls())[0].at(-1), VERSION)
+})
+
+test('a start line with an unknown selector, or none, starts no guest', async (t) => {
+  for (const line of [
+    'go\n',
+    'go claude\n',
+    `go ${VERSION}0\n`,
+    'go  default\n',
+    `go ${'0'.repeat(80)}\n`,
+  ]) {
+    const server = await coordinator(t)
+    const { relayed, calls } = await argsRelay(t, server, { INTAKE_VM_RELAY_TURNS: '1' })
+    await until(() => server.open().length === 1, 'first connection')
+    await until(() => server.received(server.open()[0]) === OFFER, 'lane offer')
+    server.open()[0].write(line)
+    await until(() => server.sockets.length === 2 && server.open().length === 1, `${line} replaced`)
+    assert.deepEqual(await calls(), [], line)
+    assert.ok(!relayed.stderr().includes('guest says hello'), relayed.stderr())
+  }
 })
 
 test('the marker text ending an overlong line is forwarded, not taken as a claim', async (t) => {
