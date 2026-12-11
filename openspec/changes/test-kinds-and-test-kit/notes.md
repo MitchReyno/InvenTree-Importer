@@ -967,3 +967,11 @@ No other finding. All 374 base files map to the same tiers.
 The reviewer found no new integration/functional case beyond #656.
 
 Found by CI, not by review: `Lint / Formatting` failed on the cancelled run for `53c38e15`. Path rewrites in 21 moved files made some lines longer than Prettier's width. They are reformatted (`70ecf81a`), with lines rewrapped only. The local checks before each round ran `pnpm lint` but not `pnpm format:check`; the check list now includes it.
+
+### PR-B round 11 (2026-12-11, GPT-6.2 Sol, reviewed `e42655b2`)
+
+1. **`media-decoder/tests/unit/local/grid.test.ts` failed `pnpm format:check` at the reviewed commit** (blocking). Its rewrap was made locally but not staged with `70ecf81a`, which added only `intake-server`. It is committed now. `pnpm format:check` passes on a clean tree, and `git status` shows nothing uncommitted.
+
+No other finding. The reviewer checked 402 changed blobs against Prettier, mapped all 374 base files to the same tiers, and found nothing else in the merge resolution or the classification changes. Round 11 is the first with no blocking finding beyond the missed rewrap.
+
+The commits after `e42655b2` change only that file's line wrapping and this entry. `git diff e42655b2` shows nothing else, and the reviewed patches are unchanged.
