@@ -44250,6 +44250,49 @@
                   }
                 ]
               },
+              "writes": {
+                "anyOf": [
+                  {
+                    "const": "owned_test",
+                    "type": "string"
+                  },
+                  {
+                    "const": "local_inventree",
+                    "type": "string"
+                  },
+                  {
+                    "const": "designated_server",
+                    "type": "string"
+                  },
+                  {
+                    "const": "none",
+                    "type": "string"
+                  }
+                ]
+              },
+              "write_label": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "writer_username": {
+                "anyOf": [
+                  {
+                    "pattern": "^[A-Za-z0-9_.@+-]{1,150}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "credential_source": {
                 "anyOf": [
                   {
@@ -155110,7 +155153,8 @@
           "web",
           "media",
           "updates",
-          "apply"
+          "apply",
+          "apply_target"
         ],
         "properties": {
           "status": {
@@ -155158,8 +155202,28 @@
             "type": "string"
           },
           "apply": {
-            "const": "separately-supervised-owned-fake-only",
+            "const": "separately-supervised",
             "type": "string"
+          },
+          "apply_target": {
+            "anyOf": [
+              {
+                "const": "owned_test",
+                "type": "string"
+              },
+              {
+                "const": "local_inventree",
+                "type": "string"
+              },
+              {
+                "const": "designated_server",
+                "type": "string"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              }
+            ]
           }
         }
       },

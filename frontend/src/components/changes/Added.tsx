@@ -28,6 +28,7 @@ import {
   roundSummary,
   RoundOutcome,
 } from './RoundOutcome'
+import type { ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
   batch: CaptureSnapshotDto
@@ -41,13 +42,23 @@ interface Props {
   ) => void
   /** The InvenTree web address from the connection status, for links to added records. */
   targetUrl: string | null
+  /** Where approvals write; undefined until the connection read has said. */
+  writesTo?: ApprovalTarget
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
 /** Changes › Added: what each approval added, what is still being checked, and what was refused. */
-export function Added({ batch, workspace, focusedRunId, busy, command, targetUrl }: Props) {
+export function Added({
+  batch,
+  workspace,
+  focusedRunId,
+  busy,
+  command,
+  targetUrl,
+  writesTo,
+}: Props) {
   const [filter, setFilter] = useState<'all' | 'attention'>('all')
   const runs = workspace.runs
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
@@ -76,7 +87,7 @@ export function Added({ batch, workspace, focusedRunId, busy, command, targetUrl
   return (
     <Layout>
       <Strip role="region" aria-label="Outcome">
-        <TargetChip>Test InvenTree</TargetChip>
+        {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
         <Pill tone={beingChecked ? 'warn' : 'neutral'}>{beingChecked} being checked</Pill>
         <Pill tone={refusals ? 'bad' : 'neutral'}>{refusals} refused by InvenTree</Pill>
@@ -115,6 +126,8 @@ export function Added({ batch, workspace, focusedRunId, busy, command, targetUrl
               busy={busy}
               command={command}
               targetUrl={targetUrl}
+              writesTo={writesTo}
+              prepared={workspace.preparations.find((value) => value.id === run.preparation_id)}
             />
           ))}
         </Main>

@@ -8,6 +8,7 @@ import type {
   ManualWorkspaceDto,
 } from '@invimport/contracts'
 import { render } from '#/test/render'
+import type { ApprovalTarget } from '#/header/approval-target'
 import { eventTimeText } from '#/components/ui'
 import { Added } from './Added'
 
@@ -171,7 +172,18 @@ function workspace(
   } as unknown as ManualWorkspaceDto
 }
 
-function setup(runs: ManualRunDto[], preparations: ManualPreviewDto[] = []) {
+const OWNED: ApprovalTarget = { writes: 'owned_test', label: null, writer: null }
+const WORKSHOP: ApprovalTarget = {
+  writes: 'designated_server',
+  label: 'Workshop InvenTree',
+  writer: 'intake-writer',
+}
+
+function setup(
+  runs: ManualRunDto[],
+  preparations: ManualPreviewDto[] = [],
+  writesTo: ApprovalTarget = OWNED,
+) {
   const command = vi.fn()
   const view = render(
     <Added
@@ -180,12 +192,50 @@ function setup(runs: ManualRunDto[], preparations: ManualPreviewDto[] = []) {
       busy={false}
       command={command}
       targetUrl="https://inventory.example.test/"
+      writesTo={writesTo}
     />,
   )
   return { ...view, command }
 }
 
 describe('Added', () => {
+  it('names the test target only when approvals write to the owned test inventory', () => {
+    setup([confirmed], [], WORKSHOP)
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).not.toHaveTextContent('Test InvenTree')
+  })
+
+  it('a lost create on a designated server names the Part and location to inspect', () => {
+    const lost = run(6, {
+      state: 'recovery_required',
+      effect_certainty: 'unknown',
+      operations: [operation(lotC, 'unknown', null)],
+    })
+    const prepared = {
+      id: lost.preparation_id,
+      effects: [
+        {
+          lot_id: lotC,
+          lot_label: 'Packet C',
+          part_label: 'RES-0144 10k resistor',
+          part_id: '144',
+          quantity: '10',
+          location_id: '7',
+          location_label: 'Drawer 3',
+          contribution_key: id(90),
+          barcode: 'bi1:x:y',
+        },
+      ],
+    } as unknown as ManualPreviewDto
+    setup([lost], [prepared], WORKSHOP)
+    const round = screen.getByRole('region', { name: 'Round 6' })
+    expect(round).toHaveTextContent(
+      'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
+    )
+    expect(round).not.toHaveTextContent('import reference')
+    expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
+  })
+
   it('behind the whole window, backs the outcome strip and the empty state', () => {
     document.documentElement.dataset.masthead = 'window'
     try {

@@ -13655,6 +13655,9 @@ export interface components {
                 label: string | null;
                 version?: string | null;
                 kind?: "owned_test" | "configured";
+                writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
+                write_label?: string | null;
+                writer_username?: string | null;
                 credential_source?: "environment" | "saved";
                 credential_saved_at?: string | null;
             };
@@ -33656,7 +33659,8 @@ export interface components {
             /** @constant */
             updates: "websocket-with-polling-fallback";
             /** @constant */
-            apply: "separately-supervised-owned-fake-only";
+            apply: "separately-supervised";
+            apply_target: "owned_test" | "local_inventree" | "designated_server" | "none";
         };
         NativeAgentResult: {
             proposal: {

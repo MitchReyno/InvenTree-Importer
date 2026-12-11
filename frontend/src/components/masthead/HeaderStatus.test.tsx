@@ -1656,6 +1656,7 @@ test('the connection panel leads with host, last check and Open InvenTree, and n
       ...connection().target,
       state: 'reachable',
       kind: 'owned_test',
+      writes: 'owned_test',
       observed_at: at,
       failure_code: null,
     },
@@ -2069,23 +2070,39 @@ describe('at phone width', () => {
   })
 })
 
-test('the server menu says where approvals write for a live target too', async () => {
+test('the server menu names a designated target, and says a read-only one writes nowhere', async () => {
   const user = userEvent.setup()
   const api = client()
+  const reachable = {
+    ...connection().target,
+    state: 'reachable' as const,
+    kind: 'configured' as const,
+    failure_code: null,
+  }
   vi.mocked(api.connection).mockResolvedValue({
     ...connection(),
     target: {
-      ...connection().target,
-      state: 'reachable',
-      kind: 'configured',
-      failure_code: null,
+      ...reachable,
+      writes: 'designated_server',
+      write_label: 'Workshop InvenTree',
+      writer_username: 'intake-writer',
     },
+  })
+  const view = render(<HeaderStatus client={api} batchId={batchId} />)
+  await user.click(await screen.findByRole('button', { name: 'Connection status' }))
+  const panel = screen.getByRole('dialog', { name: 'Connection details' })
+  expect(panel).toHaveTextContent('Approvals add records to Workshop InvenTree.')
+  expect(panel).not.toHaveTextContent(/test InvenTree|live inventory/)
+  view.unmount()
+
+  vi.mocked(api.connection).mockResolvedValue({
+    ...connection(),
+    target: { ...reachable, writes: 'none', write_label: null, writer_username: null },
   })
   render(<HeaderStatus client={api} batchId={batchId} />)
   await user.click(await screen.findByRole('button', { name: 'Connection status' }))
-
   expect(screen.getByRole('dialog', { name: 'Connection details' })).toHaveTextContent(
-    'Approvals write to this InvenTree, your live inventory.',
+    'Approvals can’t write anywhere: this InvenTree is read-only.',
   )
 })
 

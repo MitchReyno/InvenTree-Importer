@@ -10,7 +10,8 @@ import {
   DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import type { ManualRunDto, PartOutputDto } from '@invimport/contracts'
+import type { ManualPreviewDto, ManualRunDto, PartOutputDto } from '@invimport/contracts'
+import { approvalDestination, designated, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
@@ -27,6 +28,25 @@ interface Props {
     selection?: RunRecoverySelection,
   ) => void
   targetUrl: string | null
+  writesTo?: ApprovalTarget
+  /** The round's preparation, when the workspace still lists it: what each line was to add. */
+  prepared?: ManualPreviewDto
+}
+
+/**
+ * A stock create on a designated target whose reply was lost: nothing can find the item (the
+ * intake barcode is linked only after the create), so the operator is told what to look for.
+ */
+function lostCreate(
+  operation: ManualRunDto['operations'][number],
+  writesTo: ApprovalTarget | undefined,
+  prepared: ManualPreviewDto | undefined,
+) {
+  const effect = prepared?.effects.find((value) => value.lot_id === operation.lot_id)
+  const where = effect
+    ? `a stock item of ${effect.part_label} in ${effect.location_label}`
+    : 'a stock item of its Part in its location'
+  return `It isn’t known whether ${operation.lot_label} was added to ${approvalDestination(writesTo)}. Look there for ${where}. It is never created again.`
 }
 
 const STATES: Record<ManualRunDto['state'], string> = {
@@ -149,7 +169,7 @@ function partStatus(
 }
 
 /** One approval round: what it added, what is being checked, and its own recovery actions. */
-export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
+export function RoundOutcome({ run, busy, command, targetUrl, writesTo, prepared }: Props) {
   const cancellable = ['queued', 'running', 'stopping'].includes(run.state)
   const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
 
@@ -188,6 +208,11 @@ export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
           <Banner tone="warn">
             InvenTree refused a value in this round, so nothing was created for it. The round stays
             open and holds this batch’s source, so a corrected value cannot be sent yet.
+          </Banner>
+        ) : designated(writesTo) ? (
+          <Banner tone="warn">
+            Stock may have been created, or the original physical owner may still be active. Nothing
+            is created again; each line below says how its result is checked.
           </Banner>
         ) : (
           <Banner tone="warn">
@@ -255,6 +280,10 @@ export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
               </>
             ) : refusedStock(run, operation.operation_key) ? (
               'InvenTree refused this stock item, so it was not created.'
+            ) : operation.certainty === 'unknown' &&
+              !operation.remote_pk &&
+              designated(writesTo) ? (
+              lostCreate(operation, writesTo, prepared)
             ) : operation.certainty === 'unknown' ? (
               `${operation.lot_label} is being checked by its import reference. It is never created again.`
             ) : (

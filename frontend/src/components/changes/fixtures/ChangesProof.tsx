@@ -491,6 +491,7 @@ const header = {
       navigation_url: 'https://inventree.example.test/',
       label: 'Test InvenTree',
       kind: 'owned_test' as const,
+      writes: 'owned_test' as const,
     },
   }),
   work: async () => ({

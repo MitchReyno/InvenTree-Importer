@@ -50,6 +50,9 @@ function connection(): ConnectionStatusDto {
     ...identity,
     target: {
       kind: 'owned_test',
+      writes: 'owned_test',
+      write_label: null,
+      writer_username: null,
       state: 'reachable',
       freshness: 'fresh',
       observed_at: new Date().toISOString(),
@@ -199,6 +202,54 @@ test('InvenTree shows the observed server, its last check and Open InvenTree wit
   )
   expect(screen.getByText(/never to a real one/)).toBeVisible()
   expect(screen.queryByText(/token=/i)).toBeNull()
+})
+
+test('Where approvals write: a designated target names its writer user, with no token or edit control', async () => {
+  const base = connection()
+  header.connection.mockImplementation(async () => ({
+    ...base,
+    target: {
+      ...base.target,
+      kind: 'configured',
+      writes: 'designated_server',
+      write_label: 'Workshop InvenTree',
+      writer_username: 'intake-writer',
+    },
+  }))
+  try {
+    renderSettings('inventree')
+    // The read token keeps its own row; the writer's has no token or control.
+    const server = screen.getByRole('group', { name: 'Server' })
+    expect(
+      await within(server).findByText('Approvals write to this server as intake-writer.'),
+    ).toBeVisible()
+    expect(within(server).getByText('Approvals add records to Workshop InvenTree.')).toBeVisible()
+    expect(within(server).queryByText(/never to a real one/)).toBeNull()
+    expect(within(server).queryByRole('textbox')).toBeNull()
+    expect(within(server).queryByRole('button', { name: /token|edit|change/i })).toBeNull()
+  } finally {
+    header.connection.mockImplementation(async () => connection())
+  }
+})
+
+test('a read-only target says approvals can’t write anywhere', async () => {
+  const base = connection()
+  header.connection.mockImplementation(async () => ({
+    ...base,
+    target: { ...base.target, kind: 'configured', writes: 'none' },
+  }))
+  try {
+    renderSettings('inventree')
+    const server = screen.getByRole('region', { name: 'Server' })
+    expect(
+      await within(server).findByText(
+        'Approvals can’t write anywhere: this InvenTree is read-only.',
+      ),
+    ).toBeVisible()
+    expect(within(server).queryByText(/live inventory/)).toBeNull()
+  } finally {
+    header.connection.mockImplementation(async () => connection())
+  }
 })
 
 test('the API token row shows Refused after Check now, and the import reference is read-only', async () => {
