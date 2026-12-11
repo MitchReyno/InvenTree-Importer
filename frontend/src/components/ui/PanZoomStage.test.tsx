@@ -388,6 +388,15 @@ describe('the wheel (design D2)', async () => {
     expect(wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 }).defaultPrevented).toBe(false)
     expect(latestLibrary().reached).toEqual([])
   })
+
+  test('a ctrl+scroll the stage owns stays off the page when its picture fails mid-gesture', () => {
+    const { rerenderWith } = setup()
+    expect(wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 }).defaultPrevented).toBe(true)
+    rerenderWith({ content: null, disabled: true })
+    expect(wheel(picture(), { deltaY: -50, ctrlKey: true }).defaultPrevented).toBe(true)
+    // A new gesture over the failed picture is the page's.
+    expect(wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 }).defaultPrevented).toBe(false)
+  })
 })
 
 describe('Safari’s pinch (design D2)', async () => {
@@ -1314,6 +1323,21 @@ describe('seeded random sequences', () => {
           pinching = false
           panning = false
           safariOpen = false
+          rerenderWith({ contentKey: `content-${key}` })
+          act(() => {
+            latestLibrary().start = asStub(startPlacement(STAGE, LANDSCAPE, false))
+            latestLibrary().move(latestLibrary().start)
+          })
+          settledFrom = onSettle.mock.calls.length
+        },
+        () => {
+          const gap = [0, 16, 250][nextInt(3)]
+          log.push(`picture lost, ctrl-wheel after ${gap}, and back`)
+          pinching = false
+          panning = false
+          safariOpen = false
+          rerenderWith({ contentKey: `content-${key}`, content: null, disabled: true })
+          wheel(picture(), { deltaY: -40, ctrlKey: true, gap })
           rerenderWith({ contentKey: `content-${key}` })
           act(() => {
             latestLibrary().start = asStub(startPlacement(STAGE, LANDSCAPE, false))

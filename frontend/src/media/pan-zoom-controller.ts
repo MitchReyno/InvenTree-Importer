@@ -466,6 +466,15 @@ export function createPanZoomController(
 
   function handleWheel(event: WheelEvent) {
     const isNew = startsGesture(event)
+    if (!isNew && wheelKind === 'spent' && ownsGesture(token)) {
+      // Begun on content that has gone, even when nothing replaced it: kept from the page, applied
+      // to nothing.
+      if (event.cancelable) {
+        event.preventDefault()
+      }
+      event.stopPropagation()
+      return
+    }
     const { disabled, content } = options()
     if (disabled || !content || !library()) {
       // The page's: the library never sees it.
@@ -493,11 +502,6 @@ export function createPanZoomController(
     }
     if (event.cancelable) {
       event.preventDefault()
-    }
-    if (wheelKind === 'spent') {
-      // Begun on the content before this one: kept from the page, applied to nothing.
-      event.stopPropagation()
-      return
     }
     if (wheelKind === 'pan') {
       // The library pans it; preventing here also keeps the page still during a library drag.
