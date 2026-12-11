@@ -36,6 +36,7 @@ CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `componen
 - `src/test/render.tsx` renders a component inside the app's providers with a fixture server scope (`fixtureScope`, `fixtureHistory`).
 - `src/test/deferred.ts` gives a promise the test resolves when it chooses, for in-flight and out-of-order cases.
 - `src/test/viewport.ts` stubs a phone viewport and `IntersectionObserver`.
+- `src/test/pan-zoom-library.tsx` stands in for `react-zoom-pan-pinch` (`vi.mock`), each behaviour citing the library's source; a test drives its frames and gestures. Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `components/ui/PanZoomStage.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
 
 ## Rules
