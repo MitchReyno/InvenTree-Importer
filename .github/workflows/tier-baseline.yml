@@ -1,0 +1,48 @@
+name: Tier baseline
+
+# The PostgreSQL and process tiers' reports at one commit, for a change that must show the tiers
+# run the same tests before and after. A pull request that changes this file or the tier workflow
+# measures its own base, which is how the workflow is proved before it is on main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to measure
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/tier-baseline.yml
+      - .github/workflows/intake-database.yml
+      - .github/scripts/tier_baseline.py
+
+permissions:
+  contents: read
+
+jobs:
+  tiers:
+    name: Baseline
+    uses: ./.github/workflows/intake-database.yml
+    with:
+      intake: true
+      ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}
+
+  verify:
+    name: Baseline reports
+    needs: tiers
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: intake-shard-*
+          path: .temp/baseline-reports
+      - name: All seven reports, each from the measured commit
+        env:
+          EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}
+          REPORT_DIR: ${{ github.workspace }}/.temp/baseline-reports
+        run: python3 .github/scripts/tier_baseline.py

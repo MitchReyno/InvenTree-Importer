@@ -16,12 +16,14 @@ import {
   Button,
 } from '#/components/ui'
 import { TextField, SharedTagsInput, Fieldset, Form, Input, Label, TextArea } from '#/forms'
-import type {
-  CaptureBatchSettingsChangeDto,
-  CaptureDefaultLocationSettingDto,
-  CaptureReferenceDraftDto,
-  MediaReceiptDto,
-  OperatorReviewDto,
+import {
+  STOCK_DETAILS_APPLIED,
+  stockDefaults,
+  type CaptureDefaultLocationSettingDto,
+  type CaptureReferenceDraftDto,
+  type MediaReceiptDto,
+  type OperatorReviewDto,
+  type StockDefaultField,
 } from '@invimport/contracts'
 import type {
   CaptureObserve,
@@ -33,6 +35,13 @@ import {
   referenceLabel,
   settingsChange,
   settingsValues,
+  followedStockDefaults,
+  stockDefaultConflicts,
+  stockDefaultFields,
+  stockDefaultsProblem,
+  unsavableSettings,
+  withStockBase,
+  type SettingsPayload,
   type SettingsValues,
 } from '#/capture/settings-model'
 import type { QueueState } from '#/capture/save-queue'
@@ -40,6 +49,7 @@ import { useSaveQueue } from '#/capture/useSaveQueue'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
+import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
 import { batchHref } from '#/navigation/batch-route'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
@@ -122,9 +132,30 @@ export function BatchSettingsPanel({
   // Batch rebuilds its ports on every render, so Effects read the latest through this ref. It is
   // updated before the Effects below run, so a lane registered now starts from this commit's text.
   const instructionText = instructionRecord?.text ?? ''
-  const latest = useRef({ ports, adoptRead, attachLogo, instructionText })
+
+  const stockBase = () => getValues('stockBase')
+
+  const latest = useRef({
+    ports,
+    adoptRead,
+    attachLogo,
+    instructionText,
+    batch,
+    stockBase,
+    savedSettings,
+    refusedSettings,
+  })
   useEffect(() => {
-    latest.current = { ports, adoptRead, attachLogo, instructionText }
+    latest.current = {
+      ports,
+      adoptRead,
+      attachLogo,
+      instructionText,
+      batch,
+      stockBase,
+      savedSettings,
+      refusedSettings,
+    }
   })
   const hasPorts = ports !== undefined
   const instructionLane = Boolean(ports?.instruct) && operatorReview !== undefined
@@ -135,14 +166,21 @@ export function BatchSettingsPanel({
     if (!hasPorts) {
       return
     }
-    queue.register<CaptureBatchSettingsChangeDto | null, Snapshot>(
+    queue.register<SettingsPayload | null, Snapshot>(
       'settings',
       {
-        send: (change, revision, key) => latest.current.ports!.save(change!, revision, key),
+        // The base is the one the fields hold as this is sent, after any save acknowledged since.
+        send: (change, revision, key) =>
+          latest.current.ports!.save(
+            withStockBase(change!, latest.current.stockBase()),
+            revision,
+            key,
+          ),
         revisionOf: (snapshot) => snapshot.revision,
-        onAcknowledged: (snapshot) => latest.current.ports!.accept(snapshot),
+        onAcknowledged: (snapshot) => latest.current.savedSettings(snapshot),
+        onRejected: () => void latest.current.refusedSettings(),
       },
-      settingsChange(initial.current),
+      settingsChange(initial.current, latest.current.batch),
     )
     if (instructionLane) {
       queue.register<string, OperatorReviewDto>(
@@ -234,7 +272,7 @@ export function BatchSettingsPanel({
       const next = settingsValues(batch)
       // Unavailable instructions are not confirmed empty: keep their baseline until a projection arrives.
       queue.reset(batch.revision, {
-        settings: settingsChange(next),
+        settings: settingsChange(next, batch),
         ...(operatorReview && { instructions: latestInstructions(operatorReview)?.text ?? '' }),
       })
       reset(next)
@@ -295,13 +333,18 @@ export function BatchSettingsPanel({
   }
 
   function schedule() {
+    queueSettings(latest.current.batch)
+  }
+
+  /** Queues the settings as checked against `current`, which a read just taken can be. */
+  function queueSettings(current: Snapshot) {
     const immediate = !textEdit.current
     textEdit.current = false
     reportEdited()
     if (composing.current) {
       return
     }
-    const change = settingsChange(getValues())
+    const change = settingsChange(getValues(), current)
     if (change) {
       queue.update('settings', change, { immediate })
     } else {
@@ -362,10 +405,67 @@ export function BatchSettingsPanel({
     schedule()
   }
 
+  /** The fields' stock defaults now stand on what this save left, which is their own values. */
+  function savedSettings(snapshot: Snapshot) {
+    setValue('stockBase', stockDefaults(snapshot.stock))
+    ports!.accept(snapshot)
+  }
+
+  /** A default saved since the fields took it is read, so each one shows what it holds now. */
+  async function refusedSettings() {
+    if (queue.state().failure?.code !== 'stock_field_changed') {
+      return
+    }
+    try {
+      const snapshot = await ports!.read()
+      ports!.accept(snapshot)
+      // Defaults the operator left alone follow; only those they changed wait for a choice.
+      if (followDefaults(snapshot)) {
+        queueSettings(snapshot)
+        queue.resend('settings')
+      }
+    } catch {
+      // The refusal stays shown; reading again on reconnection shows the defaults.
+    }
+  }
+
+  /** Moves each default the operator left alone to the value saved since; true if any moved. */
+  function followDefaults(snapshot: Snapshot) {
+    const next = followedStockDefaults(getValues(), snapshot)
+    if (!next) {
+      return false
+    }
+    setValue('stock', next.stock)
+    setValue('stockBase', next.stockBase)
+    return true
+  }
+
+  /** Sends the operator's own value over a default saved since, now edited from it. */
+  function keepStockDefault(field: StockDefaultField) {
+    const saved = stockDefaults(batch.stock)
+    setValue('stockBase', { ...getValues('stockBase'), [field]: saved[field] })
+    schedule()
+    queue.resend('settings')
+  }
+
+  /** Shows the default saved since in place of the operator's value. */
+  function takeStockDefault(field: StockDefaultField) {
+    const saved = stockDefaults(batch.stock)
+    for (const [key, value] of Object.entries(stockDefaultFields(field, saved[field]))) {
+      setValue(`stock.${key as keyof SettingsValues['stock']}`, value)
+    }
+    setValue('stockBase', { ...getValues('stockBase'), [field]: saved[field] })
+    schedule()
+    queue.resend('settings')
+  }
+
   async function keepEdits() {
     try {
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
+      followDefaults(snapshot)
+      // A default the operator changed that was saved since holds the draft until they choose.
+      queueSettings(snapshot)
       queue.rebase(snapshot.revision)
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
@@ -424,6 +524,7 @@ export function BatchSettingsPanel({
   }, [collapsible])
   const summary = settingsSummary(batch, values)
   const titleInvalid = !values.title.trim()
+  const unsavable = unsavableSettings(values, batch)
   const settingsStatus = laneState(state, 'settings')
 
   return (
@@ -540,6 +641,7 @@ export function BatchSettingsPanel({
               Enter a batch title. The previous title stays saved until then.
             </Small>
           )}
+          {unsavable && <Small role="alert">{unsavable}</Small>}
           <Controller
             name="batchNote"
             control={control}
@@ -615,6 +717,18 @@ export function BatchSettingsPanel({
                 }}
               />
             )}
+          />
+          <StockDefaults
+            register={register}
+            problem={stockDefaultsProblem(values, batch)}
+            conflicts={stockDefaultConflicts(values, batch)}
+            unapplied={!STOCK_DETAILS_APPLIED}
+            // A retry must resend the exact request, so the base can't move while one is unconfirmed.
+            resolving={state.blocked === 'unconfirmed' || state.lanes.settings === 'saving'}
+            onText={scheduleText}
+            onChoice={schedule}
+            onKeep={keepStockDefault}
+            onTake={takeStockDefault}
           />
           {state.lanes.instructions && (
             <Instructions>

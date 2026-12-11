@@ -60,6 +60,18 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 - **WHEN** a chat message or new evidence arrives for it
 - **THEN** no `/3` turn is queued and the item stays pending until the upgrade action carries it into a `/7` attempt.
 
+#### Scenario: Answer to a carried question before its next session
+
+- **GIVEN** an open question of an earlier-version Research session that the upgrade superseded, whose lot's next `/7` Research session hasn't been claimed
+- **WHEN** the operator answers it
+- **THEN** the answer is recorded once against the original question and reaches that `/7` session as an answered question with the session's other carried items, and no question is reissued; a later answer to the original is refused as already answered.
+
+#### Scenario: Answer to a carried question after its next session
+
+- **GIVEN** an open question of an earlier-version Research session that the upgrade superseded, still unanswered when its lot's next `/7` Research session was created and reissued there
+- **WHEN** the operator answers the original question
+- **THEN** the answer is refused with a pointer to the reissued question, which is the one to answer.
+
 #### Scenario: Chat for a held lot
 
 - **GIVEN** a parked `/7` Research session whose only lot waits on its match question

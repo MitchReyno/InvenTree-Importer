@@ -4,6 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import readability from '../tooling/eslint/readability.mjs'
 import typedRules from '../tooling/eslint/typed-rules.mjs'
+import { frontendUnitTestFiles, unitTestImportRule } from '../tooling/test-placement/eslint.mjs'
 
 export default tseslint.config(
   { ignores: ['dist'] },
@@ -24,6 +25,10 @@ export default tseslint.config(
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
     rules: typedRules,
+  },
+  {
+    files: frontendUnitTestFiles,
+    rules: unitTestImportRule,
   },
   {
     files: ['**/*.{ts,tsx}'],

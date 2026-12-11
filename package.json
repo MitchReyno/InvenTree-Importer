@@ -19,7 +19,7 @@
     "db:intake": "pnpm --filter @invimport/intake-server db:dev",
     "apply:designate": "pnpm --filter @invimport/intake-server apply:designate",
     "inventree:dev": "node tooling/inventree-dev/cli.cjs",
-    "lint": "pnpm run lint:readability && pnpm run lint:tooling && pnpm run lint:unused && pnpm run lint:frontend && pnpm run lint:backend && pnpm run lint:markdown",
+    "lint": "pnpm run lint:readability && pnpm run lint:tooling && pnpm run lint:tests && pnpm run lint:unused && pnpm run lint:frontend && pnpm run lint:backend && pnpm run lint:markdown",
     "lint:frontend": "pnpm --filter @invimport/frontend lint",
     "lint:backend": "uv run --directory backend ruff check --config pyproject.toml . ../.agents/skills ../.claude/skills ../tooling/inventree-dev/scripts",
     "lint:markdown": "remark . --ignore-path .gitignore --ignore-pattern '.claude/worktrees/**' --ignore-pattern '.amp/**' --frail --no-stdout",
@@ -31,11 +31,13 @@
     "hooks:install": "uv run --project backend pre-commit install",
     "hooks:check": "uv run --project backend pre-commit run --all-files",
     "test:formatting": "node --test tooling/tests/formatting.test.mjs",
+    "test:tooling": "node tooling/tests/run.cjs",
     "test": "pnpm run test:frontend && pnpm run test:intake && pnpm run test:backend",
     "test:intake": "pnpm --filter @invimport/contracts test && pnpm --filter @invimport/media-decoder test && pnpm --filter @invimport/intake-server test",
     "test:intake:pg": "pnpm --filter @invimport/intake-server test:pg",
     "test:intake:process": "pnpm --filter @invimport/intake-server test:process",
     "test:frontend": "pnpm --filter @invimport/frontend test",
+    "test:policy": "pnpm --filter @invimport/intake-server test:policy && pnpm --filter @invimport/contracts test:policy && pnpm --filter @invimport/media-decoder test:policy && pnpm --filter @invimport/frontend test:policy",
     "check:request-targets": "pnpm --filter @invimport/frontend check:request-targets",
     "screenshots:frontend": "pnpm --filter @invimport/frontend screenshots",
     "test:backend": "uv run --directory backend pytest -m \"not tui\"",
@@ -46,6 +48,7 @@
     "workflow-sync": "uv run --directory backend pytest tests/test_project_workflow_sync.py",
     "lint:readability": "eslint --config eslint.config.mjs frontend/src intake-server/src media-decoder/src contracts/src --max-warnings 0",
     "lint:tooling": "eslint --config eslint.config.mjs tooling intake-server/scripts --max-warnings 0",
+    "lint:tests": "node tooling/test-placement/check.cjs && eslint --config eslint.config.mjs --no-error-on-unmatched-pattern --max-warnings 0 '{intake-server,contracts,media-decoder}/tests/{unit,policy}/**/*.ts' && pnpm --filter @invimport/frontend lint:tests",
     "lint:unused": "node tooling/unused-code/check.mjs",
     "test:readability": "node --test tooling/tests/readability.test.mjs",
     "test:unused": "node --test tooling/tests/unused-code.test.mjs",
@@ -54,6 +57,7 @@
     "dev:ui": "pnpm --filter @invimport/frontend dev",
     "test:openspec": "node --test tooling/tests/openspec-overlap.test.mjs",
     "test:deployment": "python3 -I -m unittest discover -s tooling/deployment/tests -p 'test_*.py'",
+    "test:deployment:smoke": "node tooling/deployment/smoke-check.cjs",
     "openspec:overlap": "node tooling/openspec/overlap.mjs",
     "test:dev": "node --test tooling/tests/dev.test.cjs tooling/tests/dev-docker.test.cjs tooling/tests/dev-log-format.test.cjs tooling/tests/dev-environment.test.cjs tooling/tests/dev-stack.test.cjs tooling/tests/dev-supervisor.test.cjs tooling/tests/dev-profile.test.cjs tooling/tests/dev-settings.test.cjs tooling/tests/dev-vm.test.cjs tooling/tests/dev-vm-setup.test.cjs tooling/tests/dev-vm-pairing.test.cjs tooling/tests/relay-turns.test.cjs tooling/tests/check-launches.test.cjs tooling/tests/smoke-guard.test.cjs tooling/tests/dev-runner-digest.test.cjs tooling/tests/dev-tailnet.test.cjs tooling/tests/codex-login.test.cjs tooling/tests/inventree-dev.test.cjs tooling/tests/inventree-dev-seed.test.cjs tooling/tests/inventree-dev-contract.test.cjs tooling/tests/vite-secrets.test.cjs tooling/tests/dev-ui-no-database.test.cjs tooling/tests/turn-keeper.test.cjs tooling/tests/turn-keeper-specs.test.cjs tooling/tests/turn-keeper-install.test.cjs tooling/tests/turn-keeper-sequence.test.cjs tooling/tests/dev-vm-keeper.test.cjs tooling/tests/bridge-mounts.test.cjs"
   },
@@ -68,6 +72,8 @@
     "remark-frontmatter": "5.0.0",
     "remark-gfm": "4.0.1",
     "remark-preset-lint-recommended": "7.0.1",
-    "typescript-eslint": "8.72.1"
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vitest": "5.0.5"
   }
 }

@@ -40,8 +40,11 @@ export function sessionRawOutputRecorder(
   selection: AgentSelectionDto,
   env: NodeJS.ProcessEnv,
   capability: { variable: string; value: string },
+  /** The turn's capture cutoff, on the `performance.now()` clock. */
+  cutoff?: number,
 ) {
   return new RawOutputRecorder({
+    cutoff,
     provider: selection.provider,
     route: rawOutputRoute(host, selection),
     secrets: [{ value: capability.value, label: capability.variable }, ...environmentSecrets(env)],

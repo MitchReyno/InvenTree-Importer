@@ -87,6 +87,7 @@ export function registerCapture(
             : 'Capture request could not be accepted.',
         recovery: code === 'revision_conflict' ? 'refresh' : 'none',
         correlation_id: req.id,
+        ...(error instanceof CaptureError && error.fields ? { fields: error.fields } : {}),
       })
     })
     scope.get<{ Querystring: CaptureListQueryDto }>(

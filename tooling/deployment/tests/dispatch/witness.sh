@@ -1,5 +1,6 @@
 # Docker's own start events in the VM: the launch check's independent witness (check-launches.cjs).
 # Sourced by smoke.sh and live-tools.sh, which define `guest` to run a root command in the VM.
+# shellcheck shell=bash
 #
 # The collector runs in the VM and writes its PID to a file there, and is stopped there: ending
 # only the local limactl leaves it running in the VM, holding one of the VM's SSH sessions.
