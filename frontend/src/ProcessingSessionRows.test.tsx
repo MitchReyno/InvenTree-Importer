@@ -57,16 +57,22 @@ const batch: CaptureSnapshotDto = {
       location: { mode: 'inherit' },
     },
   ],
-  cursor: { stream_id: 'ab000000-0000-4000-8000-000000000002', sequence: '8' },
+  // The batch's eight revisions and the job's nine (`failedJob`) each published an event on this
+  // stream (`processing_changed` shares it).
+  cursor: { stream_id: 'ab000000-0000-4000-8000-000000000002', sequence: '17' },
 }
 
-/** A Research session on its third attempt that failed. */
+/**
+ * A Research session on its third attempt that failed. The job was created at revision 1; each
+ * attempt's running and failed states (`processing/state.ts`) and each replacement
+ * (`session-replacement.ts`) raised it once.
+ */
 function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): ProcessingJobDto {
   return {
     id: H.job,
     subject_id: H.lot,
     stage: 'research',
-    revision: '4',
+    revision: '9',
     state: 'failed',
     attempt_id: H.attempt,
     input_sha256: 'a'.repeat(64),
@@ -340,7 +346,7 @@ test('Start fresh from the Agents page runs only on the session page, under its 
     expect(api.processing.replaceSession).toHaveBeenCalledWith(
       H.batch,
       H.job,
-      { expected_capture_revision: '8', expected_revision: '4', attempt_id: H.attempt },
+      { expected_capture_revision: '8', expected_revision: '9', attempt_id: H.attempt },
       expect.any(String),
     ),
   )
@@ -684,8 +690,8 @@ function expectAdopted(cache: QueryClient, replaced: ProcessingSnapshotDto) {
     serverQueryKey(scope, 'processing', H.batch),
   )
   expect(adopted).toEqual(replaced)
-  expect(BigInt(adopted!.jobs[0].revision)).toBeGreaterThan(BigInt(failedJob().revision))
-  expect(BigInt(adopted!.cursor.sequence)).toBeGreaterThan(BigInt(batch.cursor.sequence))
+  expect(adopted!.jobs[0].revision).toBe('11')
+  expect(adopted!.cursor.sequence).toBe('19')
 }
 
 test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {

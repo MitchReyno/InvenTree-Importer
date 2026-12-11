@@ -172,8 +172,9 @@ export interface FakeIntake {
   /**
    * Answers `METHOD /api/v1/template/{param}`; a later route for the same template replaces it.
    * With no database, a routed setup route (health, bootstrap, readiness) is awaited to defer the
-   * phase's own reply, which is sent unless it returns `raw(...)`; any other routed request gets
-   * the server's 404 without calling the handler.
+   * phase's own reply. A bootstrap handler's reply is sent, such as a `setup_required` one, but must
+   * name no history; health and readiness send the phase's reply unless the handler returns
+   * `raw(...)`. Any other routed request gets the server's 404 without calling the handler.
    */
   on(route: string, handler: Handler): FakeIntake
   /** Switches phase, as a restart does; a request already received keeps the phase it arrived in. */
@@ -207,10 +208,10 @@ export function fakeIntake(
   const raws: string[] = []
   const problems: string[] = []
 
-  const answer = async (request: FakeRequest): Promise<Reply> => {
-    const route = routes.find(
-      (each) => each.method === request.method && each.pattern.test(request.path),
-    )
+  const routeOf = (method: string, path: string) =>
+    routes.find((each) => each.method === method && each.pattern.test(path))
+
+  const answer = async (request: FakeRequest, route: Route | undefined): Promise<Reply> => {
     const label = `${request.method} ${request.template ?? request.path}`
 
     const handle = async (handler: Handler): Promise<Answer> => {
@@ -237,12 +238,17 @@ export function fakeIntake(
       if (!setup && !route) {
         problems.push(`unrouted with no database: ${request.method} ${request.path}`)
       }
-      // A routed setup route only defers the phase's own reply; `raw(...)` is the one way past it.
+      // A routed setup route defers the phase's reply. Only bootstrap's own body may differ, as
+      // configuration does (`config.ts`), and it is checked against the phase's history when sent;
+      // `raw(...)` is the one way past health and readiness.
       if (setup && route) {
         const given = await handle(route.handler)
         transport(given)
         if (isReply(given) && given.raw) {
           return given
+        }
+        if (request.path === '/api/v1/bootstrap') {
+          return isReply(given) ? given : { kind: 'reply', status: 200, body: given, raw: false }
         }
       }
       return noDatabaseReply(request.method, request.path)
@@ -279,6 +285,7 @@ export function fakeIntake(
     const url = new URL(input instanceof Request ? input.url : String(input))
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const template = templateOf(method, url.pathname)
+    const route = routeOf(method, url.pathname)
     const request: FakeRequest = {
       method,
       path: url.pathname,
@@ -300,7 +307,7 @@ export function fakeIntake(
       }
     }
 
-    const reply = await answer(request)
+    const reply = await answer(request, route)
     const label = `${method} ${template ?? url.pathname} ${reply.status}`
 
     const refuse = (problem: string): never => {
@@ -322,6 +329,13 @@ export function fakeIntake(
       const refused = contractProblem(operation.responseSchema, reply.body)
       if (refused) {
         refuse(`${operation.responseSchema} ${refused}`)
+      }
+      // One server sends one history in its bootstrap body and header (`api/server.ts`).
+      const named = (reply.body as { history_id?: string }).history_id
+      if (template === '/api/v1/bootstrap' && named !== (request.history ?? undefined)) {
+        refuse(
+          `Bootstrap history_id ${named ?? 'absent'}, not the server's ${request.history ?? 'none'}`,
+        )
       }
     }
 

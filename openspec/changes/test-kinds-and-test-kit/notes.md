@@ -1622,3 +1622,45 @@ Six blocking findings and one non-blocking. All are fixed in this PR. Two rounds
 - **A `fetch` called and then `setPhase` before any microtask.** The request keeps the old history; a test covers it.
 - **The answer step in `BatchReload`.** It also raises the job's revision under `processing_changed`. That is Processing state, which this Capture fixture does not hold; the test's Processing read is a separate constant.
 - **The paused rows.** The proof pauses its one batch, and every view it serves under pause is now listed. Archived and paused together remain listed only for `queued`; the proof never archives.
+
+### PR-E round 3 (2026-12-11, GPT-6.2 Sol, reviewed `14a610e83`)
+
+Five blocking findings and one non-blocking. Four were fixed and #2 was filed; the non-blocking one was fixed too.
+
+- **Rule (a), the fake's parity with the server (#3, #4, Low #6).** Fixed here.
+  - **#3:** a bootstrap must name the history its server sends in the header, in every phase (`api/server.ts`). One with another history is refused, online or not.
+  - **#4:** with no database, a bootstrap handler may send its own body, such as `setup_required` with no token, because configuration is separate from the database (`config.ts`, `main.ts`). Health and readiness still send the phase's reply unless the handler returns `raw(...)`.
+  - **Low #6:** a request keeps the route it reached when `fetch` was called, so re-registering the route in flight cannot change it.
+  - **Mutations:** removing the bootstrap check failed its test, and choosing the route after the gap failed its test; both were restored from a copy.
+- **Rule (b), reachable fixtures (#1, #5).** Fixed here.
+  - **#5:** `checkedCapture` refuses lots or Parts at revision 1, because the server creates a batch empty and each add raises the revision. The builder test's two-lot fixture is now revision 2 with cursor 2.
+  - **#1:** the #522 fixture's failed third attempt is now job revision 9. Each attempt's running and failed states (`processing/state.ts`) and each replacement (`session-replacement.ts:281`) raise it once. The shared stream's head is therefore 17, and the poll asserts the exact job revision 11 and cursor 19 after Start fresh.
+- **#2 is filed as #742 (Low).** `BatchReload`'s answer receipt keeps the old attempt, and one attempt holds two questions. These facts come from before this PR, and the tests' reload and cancel behaviour doesn't read them. `TODO(#742)` marks the fixture.
+
+**The loop on class (b) is not converging.** Each round reaches further into fixtures written by hand before this PR. This PR owns:
+- the steps it wrote;
+- the baselines of the #522 and #523 fixtures;
+- the builders' own refusals.
+
+Other hand-written fixture facts are known issues. Task 7 moves `App.feature`, `ProcessingWorkspace` and `RecordsStage` onto the fake. Files outside that list are moved when a change touches them, with the builders' refusals as the check.
+
+### PR-E impact check before round 4
+
+- **The fake now pins its route at `fetch`, checks bootstrap history, and sends a no-database bootstrap handler's body.**
+  - Its only consumer is `fake-intake.test.ts`; a search for `test/fake-intake` imports finds no other file.
+- **`checkedCapture` refuses subjects at revision 1.** A search for `captureSnapshot(` and `nextCapture(` callers finds:
+  - `fake-intake.test.ts` (no lots);
+  - `BatchReload` (revision 8);
+  - `useBatchRecords` (`batchBase` revision 7);
+  - the builder tests, now revision 2.
+- **The `ProcessingSessionRows` cursor changed from 8 to 17.** Its readers are `snapshotWith` and `expectAdopted`; the file passes 22/22.
+
+### PR-E adversarial pass before round 4
+
+- **A `raw` or error bootstrap.** The history check runs only on a checked success reply, so `fail(503)` and `raw(...)` pass untouched.
+- **A no-database bootstrap handler.**
+  - Returning `fail(...)`: it is sent and checked as an `ErrorDto`.
+  - Returning an online body: refused, because it names a history the server has none of.
+- **A route re-registered in flight.** The request keeps its route; a test covers it.
+- **Builder refusal at creation.** `nextCapture` from a revision-1 batch that adds a lot without raising the batch is refused; a test covers it. Every repository caller starts past revision 1 or adds no subjects.
+- **The `ProcessingSessionRows` cursor rise to 17.** No assertion reads the old 8; the poll now asserts exact values.

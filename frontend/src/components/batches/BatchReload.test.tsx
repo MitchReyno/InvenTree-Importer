@@ -103,6 +103,7 @@ const processing: ProcessingSnapshotDto = {
 
 let cache: QueryClient
 
+// TODO(#742): the receipt keeps the old attempt and the read never advances after an answer.
 function processingClient() {
   return {
     read: vi.fn(async () => processing),

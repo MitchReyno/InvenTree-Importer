@@ -1,6 +1,11 @@
 import { HISTORY_HEADER } from '@invimport/contracts'
 import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
-import { bootstrapReply, captureSnapshot, TEST_IDS } from '@invimport/contracts/testing'
+import {
+  bootstrapReply,
+  captureSnapshot,
+  healthReply,
+  TEST_IDS,
+} from '@invimport/contracts/testing'
 import { expect, test } from 'vitest'
 import { fail, fakeIntake, networkFailure, raw } from './fake-intake'
 
@@ -224,23 +229,51 @@ test('without a database, an unexpected request gets the 404 and fails the check
   expect(() => intake.check()).toThrow(/unrouted with no database: GET \/api\/v1\/batches\//)
 })
 
-test('without a database, a routed setup route defers the phase reply but cannot replace it', async () => {
+test('without a database, a deferred bootstrap may report setup required, but readiness stays refused', async () => {
   const intake = fakeIntake({ phase: 'no_database' })
   let deferred = false
   intake.on('GET /api/v1/bootstrap', async (request) => {
     expect(request.history).toBeNull()
     await Promise.resolve()
     deferred = true
-    // An online reply: the fake still sends the no-database bootstrap.
-    return bootstrapReply()
+    return bootstrapReply({ status: 'setup_required', csrf_token: null }, { database: false })
   })
   intake.on('GET /api/v1/readiness', () => ({ status: 'ready' }))
 
   const reply = await intake.fetch(`${origin}/api/v1/bootstrap`)
   expect(deferred).toBe(true)
   expect(reply.headers.get(HISTORY_HEADER)).toBe('none')
-  expect(await reply.json()).not.toHaveProperty('history_id')
+  expect(await reply.json()).toMatchObject({ status: 'setup_required', csrf_token: null })
+  expect(await (await intake.fetch(`${origin}/api/v1/bootstrap`)).json()).not.toHaveProperty(
+    'history_id',
+  )
   expect((await intake.fetch(`${origin}/api/v1/readiness`)).status).toBe(503)
+})
+
+test('a bootstrap naming another history than its server fails the check, online or not', async () => {
+  const intake = fakeIntake({ history: '10000000-0000-4000-8000-0000000000b0', check: 'manual' })
+  intake.on('GET /api/v1/bootstrap', () => bootstrapReply())
+  await intakeClient(origin, intake.fetch)
+    .bootstrap()
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(
+    /Bootstrap history_id .* not the server's 10000000-0000-4000-8000-0000000000b0/,
+  )
+
+  const offline = fakeIntake({ phase: 'no_database', check: 'manual' })
+  offline.on('GET /api/v1/bootstrap', () => bootstrapReply())
+  await intakeClient(origin, offline.fetch)
+    .bootstrap()
+    .catch(() => undefined)
+  expect(() => offline.check()).toThrow(/not the server's none/)
+})
+
+test('a request keeps the route it reached when the route is replaced in flight', async () => {
+  const intake = fakeIntake()
+  intake.on('GET /api/v1/health', () => healthReply())
+  const pending = intake.fetch(`${origin}/api/v1/health`)
+  intake.on('GET /api/v1/health', () => networkFailure())
+  await expect(pending).resolves.toMatchObject({ status: 200 })
 })
 
 test('the phase can change mid-test, as a restore or a database loss does', async () => {

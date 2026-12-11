@@ -23,8 +23,11 @@ import {
 const lotA = TEST_IDS.lot
 const lotB = '20000000-0000-4000-8000-00000000000b'
 
+/** One agent write added both lots: one revision, one event. */
 function twoLots() {
   return captureSnapshot({
+    revision: '2',
+    cursor: { stream_id: TEST_IDS.stream, sequence: '2' },
     lots: [
       captureLot({ id: lotA, label: 'Packet A' }),
       captureLot({ id: lotB, label: 'Packet B' }),
@@ -57,6 +60,18 @@ test('an override the contract refuses throws, naming the contract and the field
   assert.throws(() => processingJob({ revision: '-1' }), /ProcessingJob.*revision/)
 })
 
+test('a snapshot refuses lots at the creation revision, as the server never publishes one', () => {
+  assert.throws(
+    () => captureSnapshot({ lots: [captureLot()] }),
+    /revision holds subjects at creation/,
+  )
+  assert.throws(
+    () =>
+      nextCapture(captureSnapshot(), { events: 1 }, (read) => ({ ...read, lots: [captureLot()] })),
+    /revision holds subjects at creation/,
+  )
+})
+
 test('lots get distinct contribution keys, and a snapshot refuses a repeated one', () => {
   const [a, b] = twoLots().lots
   assert.notEqual(a.contribution_key, b.contribution_key)
@@ -66,10 +81,13 @@ test('lots get distinct contribution keys, and a snapshot refuses a repeated one
     captureLot({ id: testId('b', 1) }).contribution_key,
   )
   const shared = captureLot({ id: lotB, contribution_key: a.contribution_key })
-  assert.throws(() => captureSnapshot({ lots: [a, shared] }), /contribution_key .* repeats/)
+  assert.throws(
+    () => captureSnapshot({ revision: '2', lots: [a, shared] }),
+    /contribution_key .* repeats/,
+  )
   assert.throws(
     () =>
-      nextCapture(captureSnapshot({ lots: [a] }), { events: 1 }, (read) => ({
+      nextCapture(captureSnapshot({ revision: '2', lots: [a] }), { events: 1 }, (read) => ({
         ...read,
         lots: [a, shared],
       })),

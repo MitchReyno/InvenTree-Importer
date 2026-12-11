@@ -34,10 +34,14 @@ export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDt
 }
 
 /**
- * `checked`, and refusing two lots with one contribution key, which the database refuses for one
+ * `checked`, refusing subjects at the creation revision, and refusing two lots with one contribution key, which the database refuses for one
  * source (`capture_lots`' unique key in `intake-server/migrations/0002_capture.sql`).
  */
 function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
+  // A batch is created empty at revision 1; adding a lot or Part raises it (`capture/repository.ts`).
+  if (value.revision === '1' && (value.lots.length > 0 || value.parts.length > 0)) {
+    throw new Error('CaptureSnapshot refuses the built value: /revision holds subjects at creation')
+  }
   const keys = value.lots.map((lot) => lot.contribution_key)
   const repeated = keys.find((key, index) => keys.indexOf(key) !== index)
   if (repeated) {
