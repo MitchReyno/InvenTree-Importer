@@ -990,7 +990,12 @@ async function coordinatorReadsProbe(
   )
   // An upgraded peer is told the turn's time left beside the command, never inside it.
   const { deadline_ms: sent, ...command } = await peer.frames.read()
-  assert.equal(typeof sent, upgraded ? 'number' : 'undefined')
+  // The context's turn has 10 s (vm-hops.ts, coordinatorContext).
+  if (upgraded) {
+    assert.ok(typeof sent === 'number' && sent > 0 && sent <= 10_000, String(sent))
+  } else {
+    assert.equal(sent, undefined)
+  }
   const prober = await fixture.guest(true, provider, greeting)
   peer.socket.destroy()
   // The probe names the recorded command, without the deadline, and carries its own time left
@@ -998,7 +1003,8 @@ async function coordinatorReadsProbe(
   const { deadline_ms: left, ...probe } = await prober.frames.read()
   assert.deepEqual(probe, { inspectTerminal: command })
   assert.equal('deadline_ms' in (probe.inspectTerminal as Record<string, unknown>), false)
-  assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
+  // The turn's 10 s end first, so the probe carries what is left of them, not its own 45 s.
+  assert.ok(typeof left === 'number' && left > 0 && left <= 10_000, String(left))
   assert.equal((probe.inspectTerminal as Record<string, unknown>).resume, resume)
   await prober.frames.send(answer)
   const settled = await running

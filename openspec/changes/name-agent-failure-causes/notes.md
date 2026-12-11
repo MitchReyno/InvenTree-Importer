@@ -2091,3 +2091,59 @@ These ran on the working tree that became the round's fix commit:
 | `pnpm test:intake` | 295, 114 and 1380, all passing |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
 | The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900`, `process/shared-vm-terminal` included | 65 of 65 |
+
+## 2026-12-11 — PR-D review round 14 (at 6e363f63)
+
+Three blocking findings, all introduced by this change. There were no runtime blockers.
+
+### Findings and fixes
+
+1. **The late-probe test passed if the coordinator omitted the deadline on probes.**
+   - The replacement peer is now a fake upgraded probe peer. The test reads the probe it is actually sent and asserts `{ inspectTerminal: command, deadline_ms: 100 }`: the turn's 100 ms left, not the probe's own 45 s. It then hands that packet to a real guest, keeps the no-read assertion, and relays the outcome-only answer back.
+   - **Mutation:** a coordinator that omits the field only on probes fails it.
+2. **The near-cutoff integration test gave both limits the same value.**
+   - The capture cutoff is now set as the session runner sets it, 2 s before the turn deadline (`session-runner.ts:266, 1371`). The failure lands 2500 ms before the deadline: 500 ms before the cutoff, inside the report reserve, and well outside it before the turn deadline. With the rename held, the test requires no publication wait and a delivered trailer.
+   - The `nearDeadline` helper now relays the turn through a fake upgraded peer (greeting with `deadline_ms` and `raw_output`). That peer asserts the command's `deadline_ms` and `raw_output.cutoff_ms` on that hop, then hands the command to a real guest and relays its frames back.
+   - **Mutations:**
+     - a guest that ignores the cutoff fails the trailer test and the spent-cutoff test;
+     - a coordinator that sends no turn deadline fails the three near-deadline tests and the opted-in test.
+3. **The runbook treated a sent report as a received one.** The runbook's after-report case and the design's crash points now separate the two:
+   - **Received.** The normal teardown after the coordinator received the report loses only the record.
+   - **Sent, not received.** If the connection dropped after the guest wrote the report but before the coordinator read it, the relay tears the guest down the same way (`relay.mjs` requests the stop on any close; `frames.ts` confirms only the local write). The coordinator probes, and with the record lost it recovers only the outcome.
+
+### Tests that assert a deadline or cutoff effect
+
+Each must use values that tell the limits apart, and assert the field on the hop it names:
+
+| Test | Values | Field on the hop |
+| --- | --- | --- |
+| a detail deadline is the cap after its start, never past any limit | each limit alone (80, 40, spent) against a 200 cap | pure arithmetic, no hop |
+| the `settledBy` tests | deadlines passed directly | no hop |
+| a record whose {step} stalls waits its budget | deadline 30 s and cutoff 10 s, both far past cap plus reserve, so only the 200 ms cap applies (one 200 ms wait) | the test sends the command to the guest itself, fields included |
+| a guest whose {no deadline, spent deadline, spent cutoff} arms no wait | each case leaves only one limit binding (cutoff 10 s or deadline 30 s for the other) | the test sends the command to the guest |
+| a failure inside the report reserve before the turn deadline | 999 ms left, no capture | `deadline_ms` asserted on the command the coordinator sends |
+| a failure inside the report reserve before the capture cutoff | 500 ms to the cutoff, 2500 ms to the deadline | `deadline_ms` and `raw_output.cutoff_ms` asserted on the command |
+| a failure with time to spare waits only what the reserve leaves | 1080 ms left, so 80 ms against the 200 ms cap | `deadline_ms` asserted on the command |
+| the coordinator sends an opted-in guest its turn's time left | 60 s left, the cap applies | `deadline_ms` asserted on the command |
+| a probe after a late lost report | turn 100 ms left against the probe's 45 s | `deadline_ms: 100` asserted on the probe |
+| a late replacement peer answers from the outcome without reading the record | 100 ms, under the 250 ms answer reserve | the test sends the probe to the guest |
+| the read-budget tests (held reads, the 120 ms allowance, a read past its deadline, the two pauses) | 120 ms `readBy` against the 200 ms cap, or the cap alone | journal-level, no hop |
+| `shared-vm-turn-end`, `coordinatorReadsProbe` (as of this round) | the context's turn has 10 s, the probe 45 s | the command's `deadline_ms` is at most 10 s; the probe's `deadline_ms` is at most 10 s (the turn's), not 45 s |
+| `process/shared-vm-terminal`, `lostReport` (as of this round) | the runner's turn has 15 min, the probe 45 s | the command's `deadline_ms` is over 45 s and at most 15 min; the probe's is at most 45 s (its own) |
+
+### Impact check
+
+- **The relay in `nearDeadline`.** It passes the real guest's frames through unchanged: the final frame, then the trailer when the turn captures. The coordinator and guest code under test are unchanged.
+- **Wire.** Unchanged, so no VM run is needed, and none was started.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| The focused fast files (nine) | 121 of 121 |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 30, 31, 21 and 17 of each, all passing every time |
+| `pnpm test:intake` | 295, 114 and 1380, all passing |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict` and `pnpm test:known-issues` | all passing |
+| The six PG and process files and `process/shared-vm-raw-output`, each under `timeout 900` | 65 of 65 |

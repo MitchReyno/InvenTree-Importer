@@ -270,7 +270,12 @@ function lostReport(answer: Record<string, unknown>) {
     const first = await peer()
     // An upgraded peer is told the turn's time left beside the command, never inside it.
     const { deadline_ms: sent, ...command } = await first.frames.read()
-    assert.equal(typeof sent, upgraded ? 'number' : 'undefined')
+    // The runner's turn deadline, 15 min (session-runner.ts, SESSION_TURN_DEADLINE_MS).
+    if (upgraded) {
+      assert.ok(typeof sent === 'number' && sent > 45_000 && sent <= 900_000, String(sent))
+    } else {
+      assert.equal(sent, undefined)
+    }
     await first.frames.send({
       provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
     })
@@ -281,6 +286,7 @@ function lostReport(answer: Record<string, unknown>) {
     const { deadline_ms: left, ...probe } = await next.frames.read()
     assert.deepEqual(probe, { inspectTerminal: command })
     assert.equal('deadline_ms' in (probe.inspectTerminal as Record<string, unknown>), false)
+    // The probe's own 45 s end before the turn's 15 min, so the probe carries what is left of them.
     assert.ok(typeof left === 'number' && left > 0 && left <= 45_000, String(left))
     await next.frames.send(answer)
   }

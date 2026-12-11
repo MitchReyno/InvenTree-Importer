@@ -385,6 +385,9 @@ test('a record whose setup throws leaves the report intact and rejects nothing u
  * with the record's rename held. Only the clock decides what the guest may spend, so a guest
  * that waits at all arms a detail timer.
  */
+/** The session runner's capture cutoff, this long before the turn's deadline (session-runner.ts:266, 1371). */
+const RUNNER_CUTOFF_RESERVE_MS = 2_000
+
 async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   // The trailer's own timers wait for the clock too, so only real frames decide the trailer.
   const clock = detailClock(t, { trailerTimers: true })
@@ -395,14 +398,25 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
   void clock.armed().then(() => clock.advance(DETAIL_WRITE_BUDGET_MS))
   const turnMs = 60_000
   const deadline = clock.now + turnMs
-  const sink = capture ? new RawOutputSink(deadline) : undefined
-  const serving = serveGuestTurn(await fixture.connectGuest(), {
+  // As the session runner sets it: the capture cutoff a reserve before the turn's deadline.
+  const sink = capture ? new RawOutputSink(deadline - RUNNER_CUTOFF_RESERVE_MS) : undefined
+  // The coordinator's peer greets as the real guest does, with `deadline_ms` and `raw_output`.
+  // The test reads the command it is sent, checks the fields on that hop, and relays the command
+  // to a real guest and the guest's frames back.
+  const peer = await fixture.guest(false, 'claude', {
+    claudeSubscription: false,
+    deadline_ms: true,
+    raw_output: true,
+  })
+  const guest = await pairedGuestSocket(t, root)
+  const serving = serveGuestTurn(guest.socket, {
     ...guestOptions(root),
     runNative: failsWithRecord(async () => {
       clock.now = deadline - lead
     }),
     journalFiles: files,
-  }).catch(() => undefined)
+  })
+  await guest.coordinator.frame()
   const context: SessionDriverContext = {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     manifest: guestManifest('shared-vm-agent/1', 'claude'),
@@ -412,10 +426,23 @@ async function nearDeadline(t: TestContext, lead: number, capture: boolean) {
     recordChild: async () => {},
     ...(sink ? { rawOutput: sink } : {}),
   }
-  const settled = await fixture.bridge.driver(coordinatorTurn, context).then(
+  const running = fixture.bridge.driver(coordinatorTurn, context).then(
     () => undefined,
     (error: unknown) => error,
   )
+  const sent = await peer.frames.read()
+  assert.equal(sent.deadline_ms, turnMs, 'the turn time left, on the command hop')
+  assert.deepEqual(
+    sent.raw_output,
+    capture ? { cutoff_ms: turnMs - RUNNER_CUTOFF_RESERVE_MS } : undefined,
+    'the capture cutoff, on the command hop',
+  )
+  guest.coordinator.send(sent)
+  await peer.frames.send(await guest.coordinator.frame())
+  if (capture) {
+    await peer.frames.send(await guest.coordinator.frame())
+  }
+  const settled = await running
   await serving
   await finish()
   return {
@@ -435,11 +462,13 @@ test('a failure inside the report reserve before the turn deadline waits for no 
 })
 
 test('a failure inside the report reserve before the capture cutoff still delivers its trailer', async (t) => {
-  const { settled, record, delays, trailerTimers } = await nearDeadline(
-    t,
-    DETAIL_REPORT_RESERVE_MS - 1,
-    true,
-  )
+  // Inside the report reserve before the capture cutoff (500 ms left), well outside it before the
+  // turn deadline (2500 ms left): only the cutoff keeps the guest from waiting for its record.
+  const lead = RUNNER_CUTOFF_RESERVE_MS + DETAIL_REPORT_RESERVE_MS / 2
+  const beforeCutoff = lead - RUNNER_CUTOFF_RESERVE_MS
+  assert.ok(beforeCutoff > 0 && beforeCutoff < DETAIL_REPORT_RESERVE_MS)
+  assert.ok(lead > DETAIL_REPORT_RESERVE_MS + DETAIL_WRITE_BUDGET_MS)
+  const { settled, record, delays, trailerTimers } = await nearDeadline(t, lead, true)
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
   assert.deepEqual(record, produced.record)
   assert.deepEqual(delays, [])
@@ -570,19 +599,34 @@ test("a probe after a late lost report is told the turn's time left, and reads n
     commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
   )
   clock.now = context.deadline! - 100
-  // A replacement peer whose record read would stall: only the turn's 100 ms left keeps it out.
+  // The replacement peer greets as an upgraded probe peer; the test reads the probe it is sent
+  // and hands that same packet to a real guest, relaying the guest's answer back.
+  const prober = await fixture.guest(true, 'claude', {
+    claudeSubscription: false,
+    deadline_ms: true,
+  })
+  peer.socket.destroy()
+  const probe = await prober.frames.read()
+  // The turn's 100 ms left, not the probe's own 45 s, beside the recorded command.
+  assert.deepEqual(probe, { inspectTerminal: command, deadline_ms: 100 })
+  // A real guest whose record read would stall: only those 100 ms keep it from reading.
   const held = heldRead('open')
   t.after(held.release)
-  const probing = serveGuestTurn(await fixture.connectGuest(), {
+  const guest = await pairedGuestSocket(t, root)
+  const probing = serveGuestTurn(guest.socket, {
     ...guestOptions(root),
     journalFiles: held.files,
-  }).catch(() => undefined)
-  peer.socket.destroy()
-  const settled = await running
+  })
+  await guest.coordinator.frame()
+  guest.coordinator.send(probe)
+  const answer = await guest.coordinator.frame()
   await probing
+  assert.deepEqual(answer, { terminalOutcome: 'agent_turn_failed' })
+  assert.equal(held.opened(), false)
+  await prober.frames.send(answer)
+  const settled = await running
   assert.ok(settled instanceof NativeSessionError && settled.code === 'agent_turn_failed')
   assert.equal(settled.cause, undefined)
-  assert.equal(held.opened(), false)
 })
 
 type ReadStep = 'open' | 'read' | 'close'
