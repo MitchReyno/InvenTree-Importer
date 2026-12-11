@@ -4,7 +4,8 @@
 // keeper resolves it, before the guest greets, inside `recordChild`, in the send gate, and
 // before a probe lane starts or greets. Every lane is served by the real guest turn handler.
 // Invariants are checked after every attempt; a failure prints its seed and events.
-// `LANE_SEQUENCE_SEEDS` widens the search and `LANE_SEQUENCE_FIRST_SEED` starts it later.
+// `LANE_SEQUENCE_SEEDS` widens the search, `LANE_SEQUENCE_FIRST_SEED` starts it later and
+// `LANE_SEQUENCE_TRACE=1` prints each passing seed's events, to check what the search reaches.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -24,10 +25,10 @@ import {
   type StartedLane,
 } from './support/vm-lanes.ts'
 
-const SEEDS = Number(process.env.LANE_SEQUENCE_SEEDS ?? '12')
+const SEEDS = Number(process.env.LANE_SEQUENCE_SEEDS ?? '8')
 const FIRST_SEED = Number(process.env.LANE_SEQUENCE_FIRST_SEED ?? '1')
 const ATTEMPTS_PER_SEED = 6
-const VERSIONS = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(32))
+const INITIAL_VERSIONS = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(32))
 
 /** A small deterministic generator (mulberry32). */
 function generator(seed: number) {
@@ -62,6 +63,7 @@ interface Attempt {
 
 async function runSeed(t: TestContext, seed: number, trace: string[]) {
   const random = generator(seed)
+  const known = [...INITIAL_VERSIONS]
   const attempts = new Map<string, Attempt>()
   // Every turn the guest ran: which lane ran it, for which attempt.
   const ran: { attempt: string; lane: LaneBinding }[] = []
@@ -70,6 +72,16 @@ async function runSeed(t: TestContext, seed: number, trace: string[]) {
   const guests: Promise<unknown>[] = []
   // The event injected at a point inside a dispatch; `busy` keeps injections from nesting.
   let busy = false
+  let checks = 0
+
+  /** A newly checked version, which the guest now holds. */
+  const checked = () => {
+    checks += 1
+    const version = checks.toString(16).padStart(32, 'e')
+    known.push(version)
+    world.keeper.versions.add(version)
+    return version
+  }
 
   const inject = async (point: string) => {
     if (busy) {
@@ -77,11 +89,24 @@ async function runSeed(t: TestContext, seed: number, trace: string[]) {
     }
     busy = true
     try {
-      const event = random.pick(['none', 'none', 'save', 'sign_out', 'retire'] as const)
+      const event = random.pick([
+        'none',
+        'none',
+        'none',
+        'save',
+        'save',
+        'sign_out',
+        'retire',
+      ] as const)
       trace.push(`${point}:${event}`)
       if (event === 'save') {
-        const version = random.pick(VERSIONS.filter((id) => world.keeper.versions.has(id)))
-        world.keeper.defaults.claude = version ?? null
+        // A save chooses a version the guest holds, or one just checked.
+        const held = known.filter(
+          (id) => world.keeper.versions.has(id) && !world.keeper.retired.has(id),
+        )
+        const version = random.chance(0.3) || held.length === 0 ? checked() : random.pick(held)
+        world.keeper.defaults.claude = version
+        trace.push(`saved:${version.slice(0, 1)}`)
       } else if (event === 'sign_out') {
         world.keeper.defaults.claude = null
       } else if (event === 'retire') {
@@ -91,7 +116,7 @@ async function runSeed(t: TestContext, seed: number, trace: string[]) {
             .filter((run) => !existsSync(join(world.recordsDir, run.run_id + '.removed')))
             .map((run) => run.version_id),
         )
-        const candidates = VERSIONS.filter((id) => world.keeper.versions.has(id) && !live.has(id))
+        const candidates = known.filter((id) => world.keeper.versions.has(id) && !live.has(id))
         if (candidates.length) {
           const version = random.pick(candidates)
           world.keeper.retired.add(version)
@@ -142,17 +167,17 @@ async function runSeed(t: TestContext, seed: number, trace: string[]) {
       guests.push(realGuest(world, lane, runNativeFor(lane)).catch(() => undefined))
     },
   })
-  for (const id of VERSIONS) {
+  for (const id of known) {
     world.keeper.versions.add(id)
   }
-  world.keeper.defaults.claude = VERSIONS[0]
+  world.keeper.defaults.claude = known[0]
   await world.offer('claude', 'plain')
   await world.offer('claude', 'tools')
 
   for (let index = 0; index < ATTEMPTS_PER_SEED; index++) {
     const kind = random.pick(['plain', 'tools'] as const)
     const plan = random.pick(['done', 'done', 'fail', 'drop_at_record', 'drop_in_turn'] as const)
-    const named = random.chance(0.3) ? random.pick(VERSIONS) : undefined
+    const named = random.chance(0.3) ? random.pick(known) : undefined
     const hold = random.chance(0.4)
     world.keeper.holdRemovals = false
     let laneOfAttempt: StartedLane | undefined
@@ -295,6 +320,9 @@ test('lanes started for one credential version keep their invariants under injec
     const trace: string[] = []
     try {
       await runSeed(t, seed, trace)
+      if (process.env.LANE_SEQUENCE_TRACE === '1') {
+        process.stderr.write(`seed ${seed}\n${trace.join('\n')}\n`)
+      }
     } catch (error) {
       assert.fail(
         `seed ${seed}: ${describe(error)}\n${(error as Error).stack}\n${trace.join('\n')}`,

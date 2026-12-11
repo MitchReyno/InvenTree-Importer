@@ -479,11 +479,10 @@ test('with status forwarding off, a relay carries turns and starts nothing in th
   await until(() => server.open().length === 1, 'first connection')
   await server.start(server.open()[0], 'claim\n')
   await until(() => server.open().length === 2, 'second connection')
+  await until(async () => /^bench-turn launch /m.test(await commands.read()), 'the turn ran')
   // Longer than the first status retry, which a forwarding relay makes at once and after 1 s.
   await delay(2500)
-  const logged = await commands.read()
-  assert.match(logged, /^bench-turn launch /m, 'the turn ran')
-  assert.doesNotMatch(logged, /docker exec/, logged)
+  assert.doesNotMatch(await commands.read(), /docker exec/)
 })
 
 test('an invalid status forwarding setting stops the relay before it connects', async (t) => {

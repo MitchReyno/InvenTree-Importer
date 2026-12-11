@@ -14,7 +14,23 @@ import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
-import { LANE_START, LaneOffers, MAX_OFFER_BYTES, offerRoute, peerKey } from './lane-offers.ts'
+import {
+  LaneOffers,
+  laneStart,
+  LaneWaiter,
+  MAX_OFFER_BYTES,
+  offerRoute,
+  outdatedOfferRoute,
+  peerKey,
+} from './lane-offers.ts'
+import {
+  isVersionId,
+  laneBinding,
+  commandCredential,
+  turnCredential,
+  type LaneBinding,
+  type LaneSelector,
+} from './lane-binding.ts'
 import { StartupGate } from './startup-gate.ts'
 import {
   launchFields,
@@ -254,6 +270,11 @@ export async function startSessionBridge(
     command: new Set(),
   }
   const offers = new LaneOffers(MAX_LANE_OFFERS, STARTED_TEARDOWN_MS)
+  // Each admitted turn connection's lane: the waiter it was started for and what its guest mounted.
+  const lanes = new WeakMap<TLSSocket, { waiter: LaneWaiter; binding: LaneBinding }>()
+  // Routes whose relays offered with an older lane protocol, each reported once until a current
+  // offer of the route arrives.
+  const outdatedLanes = new Set<string>()
   // Guests asked for on a lane offer, by peer, until the offer's connection closes.
   const launches = new Map<string, GuestLaunch>()
   // The launch behind each admitted turn connection; one without came from an older relay.
@@ -292,9 +313,10 @@ export async function startSessionBridge(
         })
         socket.on('error', () => socket.destroy())
         socket.setTimeout(60_000, () => socket.destroy())
-        // Started from a lane offer: it counts as starting until it is admitted or closes.
+        // Started from a lane offer for one waiter: it counts as starting until it is admitted
+        // or closes.
         const peer = peerKey(socket)
-        const launched = offers.isStarting(peer)
+        const startedFor = offers.startedFor(peer)
         try {
           const frames = new Frames(socket)
           const greeting = await frames.read()
@@ -354,22 +376,28 @@ export async function startSessionBridge(
           if (greeting.ready !== protocol) {
             throw new Error('runner_protocol_mismatch')
           }
+          // Only a guest started from an offer, greeting with that offer's lane, is a turn peer.
+          const binding = boundLane(socket, greeting, startedFor)
           socket.setTimeout(0) // The greeting deadline ends once the peer is admitted.
           // Only an admitted guest's report counts, so a refused greeting changes no capacity.
           noteMemory(greeting.memoryBytes)
           admittedTurns.add(socket)
           const key = socketRouteKey(socket)
           routeAdmissions.set(key, (routeAdmissions.get(key) ?? 0) + 1)
+          lanes.set(socket, { waiter: startedFor!, binding })
           idle.set(socket, frames)
-          if (launched) {
-            const launch = launches.get(peer)
-            if (launch) {
-              turnLaunch.set(socket, launch)
-              timingEvent('vm_guest_greeted', launchFields(launch))
-            }
-            offers.admitted(peer)
-            closeIfUnclaimed(socket)
+          const launch = launches.get(peer)
+          if (launch) {
+            turnLaunch.set(socket, launch)
+            timingEvent('vm_guest_greeted', launchFields(launch))
           }
+          offers.admitted(peer)
+          // Nobody else may use it, so a guest whose waiter has gone is closed at once.
+          if (startedFor!.left) {
+            socket.destroy()
+            return
+          }
+          closeIfUnclaimed(socket)
         } catch {
           socket.destroy()
         }
@@ -378,6 +406,44 @@ export async function startSessionBridge(
       (_error, socket) => socket.destroy(),
     ),
   )
+
+  /**
+   * The lane a turn greeting names, checked against the offer it arrived on: the connection must
+   * have been started from an offer, and the guest must name that start line's selector and the
+   * offer's route, with a mount its selector can give. A greeting without a lane is an older
+   * guest image's, reported once and refused.
+   */
+  function boundLane(
+    socket: TLSSocket,
+    greeting: Record<string, unknown>,
+    startedFor: LaneWaiter | undefined,
+  ) {
+    if (!startedFor) {
+      throw new Error('runner_lane_unbound')
+    }
+    if (greeting.lane === undefined) {
+      noteOutdatedLane(startedFor.route, 'greeting')
+      throw new Error('runner_lane_outdated')
+    }
+    const binding = laneBinding(greeting.lane)
+    const [route] = startedFor.route.split(':')
+    if (binding.selector !== startedFor.selector || binding.route !== route) {
+      throw new Error('runner_lane_mismatch')
+    }
+    if (socketRouteKey(socket) !== startedFor.route) {
+      throw new Error('runner_lane_mismatch')
+    }
+    return binding
+  }
+
+  /** Reports once per route that its relay or guest is from before lanes were bound. */
+  function noteOutdatedLane(route: string, seen: 'offer' | 'greeting') {
+    if (outdatedLanes.has(route)) {
+      return
+    }
+    outdatedLanes.add(route)
+    process.stderr.write(JSON.stringify({ event: 'vm_lane_outdated', route, seen }) + '\n')
+  }
 
   /** Keeps the latest turn greeting's memory report and logs a change in the VM's capacity. */
   function noteMemory(value: unknown) {
@@ -459,6 +525,11 @@ export async function startSessionBridge(
     outdated.command.delete(provider)
   }
 
+  /** Whether anything on the VM is connected: an admitted connection or a relay's lane offer. */
+  function vmReachable() {
+    return connected.size > 0 || offers.size > 0
+  }
+
   // Whether a credential command is running for each provider; a second is refused as busy.
   const commandBorrowed = { claude: false, codex: false }
 
@@ -470,7 +541,7 @@ export async function startSessionBridge(
     if (outdated.command.has(provider)) {
       return { provider, outcome: 'guest_outdated' }
     }
-    if (connected.size === 0) {
+    if (!vmReachable()) {
       return { provider, outcome: 'vm_unreachable' }
     }
     return { provider, outcome: 'service_unavailable' }
@@ -656,7 +727,7 @@ export async function startSessionBridge(
     if (outdated.status.has(provider)) {
       return 'guest_outdated'
     }
-    if (connected.size === 0) {
+    if (!vmReachable()) {
       return 'vm_unreachable'
     }
     return 'service_unavailable'
@@ -807,12 +878,19 @@ export async function startSessionBridge(
         return
       }
       done()
-      const route = offerRoute(buffered.subarray(0, end).toString('latin1'))
+      const line = buffered.subarray(0, end).toString('latin1')
+      const route = offerRoute(line)
+      const outdated = outdatedOfferRoute(line)
+      if (outdated) {
+        // An older relay: no lane of it is admitted, so its turns wait as for a VM not ready.
+        noteOutdatedLane(outdated, 'offer')
+      }
       // Nothing may follow the offer until the coordinator asks for its guest.
       if (!route || buffered.length > end + 1 || offers.size >= offers.limit) {
         socket.destroy()
         return
       }
+      outdatedLanes.delete(route)
       socket.on('data', refuseEarlyBytes)
       offers.add(route, socket)
     }
@@ -822,8 +900,11 @@ export async function startSessionBridge(
     socket.on('data', read)
   }
 
-  /** Asks the relay behind an offer to start its guest, whose TLS connection follows. */
-  function startGuest(socket: Socket, askedBy: GuestAsker) {
+  /**
+   * Asks the relay behind an offer to start its guest for one waiter, naming what the turn keeper
+   * mounts for it; the guest's TLS connection follows.
+   */
+  function startGuest(socket: Socket, waiter: LaneWaiter, askedBy: GuestAsker) {
     const launch = newGuestLaunch(peerKey(socket), askedBy)
     launches.set(launch.peer, launch)
     // A later offer may reuse the peer address once this one closes; leave its launch alone.
@@ -834,22 +915,32 @@ export async function startSessionBridge(
     })
     socket.removeAllListeners('data')
     socket.pause()
-    socket.write(LANE_START)
+    socket.write(laneStart(waiter.selector))
     timingEvent('vm_guest_go', launchFields(launch))
     server.emit('connection', socket)
   }
 
   /**
-   * Starts a guest for `route` when its waiters have no idle or starting connection; each
-   * waiter's poll calls this, and the offers start no more than the waiters need.
+   * Starts a guest for `waiter` when it has no idle or starting connection; each waiter's poll
+   * calls this, and the offers start no more than one for it at a time.
    */
-  function demand(route: GuestRoute, askedBy: GuestAsker) {
+  function demand(waiter: LaneWaiter, askedBy: GuestAsker) {
     if (lifetime.signal.aborted) {
       return
     }
-    const offer = offers.next(routeKey(route))
+    const offer = offers.next(waiter)
     if (offer) {
-      startGuest(offer, askedBy)
+      startGuest(offer, waiter, askedBy)
+    }
+  }
+
+  /** The waiter has gone: a guest started for it and not yet used is closed, as no one else may. */
+  function leaveLane(waiter: LaneWaiter) {
+    offers.leave(waiter)
+    for (const socket of idle.keys()) {
+      if (lanes.get(socket)?.waiter === waiter) {
+        socket.destroy()
+      }
     }
   }
 
@@ -868,11 +959,20 @@ export async function startSessionBridge(
     return subscriptions.get(socket) === route.subscription && rich.has(socket) === route.toolWorker
   }
 
-  /** An idle turn connection of the manifest's route; `probe` and `reap` ask for those proofs. */
-  function idlePeer(manifest: Record<string, unknown>, probe = false, reap = false) {
+  /**
+   * The idle turn connection started for `waiter`, of the manifest's route; `probe` and `reap`
+   * ask for those proofs.
+   */
+  function idlePeer(
+    waiter: LaneWaiter,
+    manifest: Record<string, unknown>,
+    probe = false,
+    reap = false,
+  ) {
     const route = guestRoute(manifest)
     return [...idle].find(
       ([socket]) =>
+        lanes.get(socket)?.waiter === waiter &&
         (!probe || probePeers.has(socket)) &&
         (!reap || reapPeers.has(socket)) &&
         servesRoute(socket, route),
@@ -902,22 +1002,25 @@ export async function startSessionBridge(
   }
 
   /**
-   * An idle connection of the manifest's route for a probe, starting a guest on one of its relay's
-   * offers when there is none. `leave` ends the probe's claim on a starting guest.
+   * An idle connection of the manifest's route for a probe, started with `go probe` on one of its
+   * relay's offers when there is none: it mounts no credential, so it serves a command of any
+   * version, after a sign-out or a deleted version too. `reap` asks for a tool supervisor's
+   * removal receipt, which only a command that names no run still needs. `leave` ends the probe's
+   * claim on a guest started for it.
    */
   function probeConnections(manifest: Record<string, unknown>, reap: boolean) {
     const route = guestRoute(manifest)
-    const leave = offers.wait(routeKey(route))
+    const waiter = offers.wait(routeKey(route), 'probe')
 
     const available = () => {
-      const peer = idlePeer(manifest, true, reap)
+      const peer = idlePeer(waiter, manifest, true, reap)
       if (!peer) {
-        demand(route, { kind: 'probe' })
+        demand(waiter, { kind: 'probe' })
       }
       return peer
     }
 
-    return { available, leave }
+    return { available, leave: () => leaveLane(waiter) }
   }
 
   /**
@@ -935,7 +1038,9 @@ export async function startSessionBridge(
     if (!isRecord(command) || !isRecord(command.manifest)) {
       return false
     }
-    const probe = probeConnections(command.manifest, true)
+    // A command that names its run is confirmed by the keeper's removal record, which any probe
+    // guest of the route reads; an older one only by a tool supervisor's receipt.
+    const probe = probeConnections(command.manifest, !namesRun(command))
     try {
       const proof = await probeTerminal(
         probe.available,
@@ -957,12 +1062,13 @@ export async function startSessionBridge(
   async function turnConnection(
     route: GuestRoute,
     manifest: Record<string, unknown>,
+    selector: LaneSelector,
     deadline: number,
     signal: AbortSignal,
     sampleId: string,
   ) {
     const key = routeKey(route)
-    const leave = offers.wait(key)
+    const waiter = offers.wait(key, selector)
     const waiting = AbortSignal.any([signal, lifetime.signal])
     try {
       const admittedBefore = admissionsOf(route)
@@ -972,7 +1078,7 @@ export async function startSessionBridge(
       // A busy connection or an offer of the route at any point shows its relay is running.
       let relaySeen = routeConnected(route)
       for (;;) {
-        const connection = idlePeer(manifest)
+        const connection = idlePeer(waiter, manifest)
         if (connection) {
           idle.delete(connection[0])
           return connection
@@ -989,7 +1095,7 @@ export async function startSessionBridge(
             !busyConnection(route)
           throw noConnection(route, relaySeen && !unusable)
         }
-        demand(route, { kind: 'turn', sampleId })
+        demand(waiter, { kind: 'turn', sampleId })
         await delay(100, undefined, { signal: waiting }).catch((error: unknown) => {
           // Closed with nothing sent: the turn goes back to the queue, as a cancellation doesn't.
           if (!signal.aborted) {
@@ -1000,7 +1106,7 @@ export async function startSessionBridge(
         relaySeen ||= routeConnected(route)
       }
     } finally {
-      leave()
+      leaveLane(waiter)
     }
   }
 
@@ -1059,10 +1165,18 @@ export async function startSessionBridge(
     const [socket, frames] = await turnConnection(
       route,
       context.manifest,
+      turnSelector(context),
       deadline,
       context.signal,
       sampleId,
     )
+    const lane = lanes.get(socket)!.binding
+    if (lane.credential_missing) {
+      // The keeper couldn't mount the version this turn's lane was started for: nothing is sent,
+      // and the attempt waits for login and reads the version in use again when it retries.
+      socket.destroy()
+      throw new NativeSessionError('agent_login_required')
+    }
     const client = new Client({ name: 'shared-vm', version: '1' })
     let providerAdmitted = false
 
@@ -1099,6 +1213,9 @@ export async function startSessionBridge(
       text: turn.text,
       tools: turn.tools,
       ...(toolWorker ? { protected_hosts: options!.protectedHosts, evidenceRelease: 1 } : {}),
+      // What the guest greeted with: it refuses the command unless this is its own mount, and a
+      // probe resends the recorded command unchanged, so the journal's digest never moves.
+      credential: turnCredential(lane),
     }
     let dispatched = false
     // Asked for only from a guest that offers it, for a turn whose runner keeps a record.
@@ -1142,8 +1259,8 @@ export async function startSessionBridge(
         )
       }
       context.signal.throwIfAborted()
-      // Committed before the guest can start anything, so a restart can ask about this command.
-      // TODO(#498): a crash before the send leaves a child the guest can give no receipt for.
+      // Committed before the guest can start anything, so a restart can ask about this command;
+      // the keeper's removal record of its run answers even if the guest never read it.
       await context.recordChild({ kind: 'vm', command: JSON.stringify(command) })
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()
@@ -1331,11 +1448,12 @@ export async function startSessionBridge(
       if (dispatched) {
         socket.destroy()
         const cancelled = context.signal.aborted
-        if (cancelled && reapPeers.has(socket)) {
-          // Cancellation has already closed the original connection. Wait only for a proof
-          // from the VM-side launcher, independently bounded from the cancelled operation.
+        if (cancelled) {
+          // Cancellation has already closed the original connection. Wait only for the keeper's
+          // removal record of the command's run, independently bounded from the cancelled
+          // operation.
           admitted()
-          const probe = probeConnections(context.manifest, true)
+          const probe = probeConnections(context.manifest, false)
           const proof = await probeTerminal(
             probe.available,
             idle,
@@ -1346,9 +1464,11 @@ export async function startSessionBridge(
           if (proof?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
-        } else if (!cancelled && probePeers.has(socket)) {
-          // The replacement relay only reads the exact turn journal. A missing or partial
-          // record leaves the original interruption path in control.
+        } else if (probePeers.has(socket)) {
+          // The probe guest reads the exact turn journal, after the run's removal record: a
+          // terminal journal settles as recorded; with none, a removal record settles the turn as
+          // interrupted with its worker gone. Neither leaves the original interruption path in
+          // control.
           admitted()
           const probe = probeConnections(context.manifest, false)
           const answer = await probeTerminal(
@@ -1357,6 +1477,9 @@ export async function startSessionBridge(
             command,
             AbortSignal.any([context.signal, closing.signal]),
           ).finally(probe.leave)
+          if (answer?.terminalOutcome === 'worker_removed') {
+            throw new NativeSessionError('agent_process_failed')
+          }
           const end = answer && readProbeAnswer(answer)
           if (end?.outcome === 'done') {
             return
@@ -1418,6 +1541,26 @@ function catalogAnswer(frame: Record<string, unknown>, versionId: string) {
     return undefined
   }
   return answer
+}
+
+/** Whether a recorded command names its keeper run, so its removal record can settle it. */
+function namesRun(command: Record<string, unknown>) {
+  return commandCredential(command.credential) !== undefined
+}
+
+/**
+ * The start line's selector for a turn: the version the worker read as in use, or the guest
+ * default until the worker names one.
+ */
+function turnSelector(context: SessionDriverContext): LaneSelector {
+  const version = context.credentialVersion
+  if (version === undefined) {
+    return 'default'
+  }
+  if (!isVersionId(version)) {
+    throw new Error('invalid_credential_version')
+  }
+  return version
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

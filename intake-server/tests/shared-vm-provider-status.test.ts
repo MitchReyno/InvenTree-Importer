@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
-import { connect as connectNet } from 'node:net'
+import { connect as connectNet, type Socket } from 'node:net'
 import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
@@ -149,23 +149,13 @@ async function waitFor(check: () => boolean | Promise<boolean>, what: string, wi
   assert.fail('timed out waiting for ' + what)
 }
 
-/** A turn peer, as the relay's guest container greets the coordinator between turns. */
-async function turnPeer(
-  t: TestContext,
-  root: string,
-  port: number,
-  greeting: Record<string, unknown>,
-) {
-  const socket = connectTls({
-    ...(await pairing(join(root, 'bench-guest'))),
-    port,
-    host: '127.0.0.1',
-    servername: 'bench-coordinator',
-  })
+/** A turn relay's lane offer, as it waits between turns (`relay.mjs`, `LANE_OFFER`). */
+async function laneOffer(t: TestContext, port: number, provider: 'claude' | 'codex') {
+  const socket = connectNet(port, '127.0.0.1')
   t.after(() => socket.destroy())
   socket.on('error', () => socket.destroy())
-  await once(socket, 'secureConnect')
-  await new Frames(socket).send({ ready: protocol, ...greeting })
+  await once(socket, 'connect')
+  socket.write(`bench-lane/2 ${provider} subscription plain\n`)
   return socket
 }
 
@@ -1366,7 +1356,7 @@ test('older, missing, busy and unreachable guests read as unknown, never signed 
   })
 
   // A Codex credential service from an older image greets with version 1 and is refused. A
-  // Claude turn guest's flags say nothing about support: with no status connection of its own,
+  // Claude turn relay says nothing about support: with no status connection of its own,
   // Claude's service is unavailable.
   const older = await legacyStatusPeer(t, root, port, 'codex')
   await once(older, 'close')
@@ -1375,7 +1365,7 @@ test('older, missing, busy and unreachable guests read as unknown, never signed 
     claude: { state: 'unknown', reason: 'vm_unreachable' },
     codex: { state: 'unknown', reason: 'guest_outdated' },
   })
-  await turnPeer(t, root, port, { claudeSubscription: true, providerStatus: true })
+  await laneOffer(t, port, 'claude')
   assert.deepEqual(await bridge.providerStatus(), {
     claude: { state: 'unknown', reason: 'service_unavailable' },
     codex: { state: 'unknown', reason: 'guest_outdated' },
@@ -1409,7 +1399,7 @@ test('older, missing, busy and unreachable guests read as unknown, never signed 
 test('a status read overlaps an active turn on the same provider', async (t) => {
   const root = await scratch(t, 'status-turn-')
   const { bridge, port } = await coordinator(t, root)
-  const turn = await turnPeer(t, root, port, { codexSubscription: true, providerStatus: true })
+  const turn = await laneOffer(t, port, 'codex')
   const store = signins(root)
   const version = await signIn(store)
   const account = new CodexAccount(store, (home) => {
@@ -1424,7 +1414,7 @@ test('a status read overlaps an active turn on the same provider', async (t) => 
   })
   const socketPath = await statusService(t, root, 'codex', codexStatusReader(account, store))
   await relayStatus(t, socketPath, port)
-  // The turn peer stays connected, as during a turn; the status read doesn't wait for it.
+  // The turn relay's lane stays open; the status read doesn't wait for it.
   assert.equal((await checkedThrough(bridge)).codex.state, 'signed_in')
   assert.equal(turn.destroyed, false)
 })
@@ -1437,13 +1427,13 @@ async function selfSigned(root: string) {
   return pairing(join(other, 'bench-coordinator'))
 }
 
-test('status connections leave every turn connection free', async (t) => {
+test('status connections leave every lane offer in place', async (t) => {
   const root = await scratch(t, 'status-capacity-')
   const { bridge, port } = await coordinator(t, root)
-  const turns: TLSSocket[] = []
-  // Twice the most slots: each relay's ready connection beside the slots' turns.
-  for (let i = 0; i < 2 * MAX_SESSION_SLOTS; i++) {
-    turns.push(await turnPeer(t, root, port, { codexSubscription: true, providerStatus: true }))
+  const turns: Socket[] = []
+  // The most lane offers the coordinator keeps: one per slot.
+  for (let i = 0; i < MAX_SESSION_SLOTS; i++) {
+    turns.push(await laneOffer(t, port, 'codex'))
   }
   for (const provider of ['claude', 'codex'] as const) {
     const socketPath = await statusService(t, root, provider, async () =>
@@ -1456,8 +1446,8 @@ test('status connections leave every turn connection free', async (t) => {
   const status = await bridge.providerStatus()
   assert.equal(status.claude.state, 'not_saved')
   assert.equal(status.codex.state, 'signed_out')
-  // One more turn connection is still refused.
-  const ninth = await turnPeer(t, root, port, { codexSubscription: true, providerStatus: true })
+  // One more offer is still refused.
+  const ninth = await laneOffer(t, port, 'codex')
   await once(ninth, 'close')
   assert.ok(turns.every((socket) => !socket.destroyed))
 })

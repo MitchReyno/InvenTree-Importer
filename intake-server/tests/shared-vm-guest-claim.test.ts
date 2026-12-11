@@ -7,6 +7,7 @@ import { once } from 'node:events'
 import { connect, createServer, type TLSSocket } from 'node:tls'
 import type { AddressInfo } from 'node:net'
 import { pairedCertificates } from './support/vm-pairing.ts'
+import { GUEST_LANE } from './support/vm-hops.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
@@ -41,6 +42,7 @@ test('the guest reports its claim once the first packet has arrived, not before'
     sessionsRoot: join(root, 'sessions'),
     reapPath: join(root, 'reap'),
     policyPath: join(root, 'policy.json'),
+    lane: { ...GUEST_LANE, route: 'claude', version_id: 'f'.repeat(32) },
     onClaimed: () => claims.push(Date.now()),
   }).catch(() => undefined)
   while (!accepted.length) {

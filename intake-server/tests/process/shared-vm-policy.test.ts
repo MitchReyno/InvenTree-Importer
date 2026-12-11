@@ -10,11 +10,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect as netConnect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
-import { connect, type TLSSocket } from 'node:tls'
+import type { TLSSocket } from 'node:tls'
 import { fileURLToPath } from 'node:url'
 import { processingFixture } from '../support/processing.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
+import { laneGuest, laneOffer } from '../support/vm-lanes.ts'
+import { GUEST_LANE } from '../support/vm-hops.ts'
+import type { SessionTurn } from '#/agents/session/session-adapters.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import sharp from 'sharp'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -30,7 +34,6 @@ import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 
 const protectedHosts = ['127.0.0.1', 'inventory.example.com']
 
@@ -82,16 +85,12 @@ async function pairedToolTurn(
     attempt,
     AbortSignal.timeout(30000),
   )
-  const socket = connect({
-    ...(await pairing(join(root, 'bench-guest'))),
-    port,
-    host: '127.0.0.1',
-    servername: 'bench-coordinator',
-  })
+  // The guest its lane started for this turn.
+  const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
   t.after(() => socket.destroy())
-  await once(socket, 'secureConnect')
   const { policyPath, runNative } = guest(root)
   await serveGuestTurn(socket, {
+    lane,
     provider: 'claude',
     isolated: true,
     reapProof: true,
@@ -466,17 +465,13 @@ test(
       attempt,
       AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
     )
-    const socket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
+    // The guest its lane started for this turn.
+    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
     t.after(() => socket.destroy())
-    await once(socket, 'secureConnect')
     let starts = 0
     await assert.rejects(
       serveGuestTurn(socket, {
+        lane,
         provider: 'claude',
         isolated: true,
         reapProof: true,
@@ -564,6 +559,7 @@ test(
         let starts = 0
         await assert.rejects(
           serveGuestTurn(guest as unknown as TLSSocket, {
+            lane: { ...GUEST_LANE, route: 'claude', version_id: 'f'.repeat(32) },
             provider: 'claude',
             isolated: true,
             reapProof: true,
@@ -601,14 +597,23 @@ test(
     })
     t.after(() => bridge.close())
     for (const turnPolicy of [undefined, true]) {
-      const socket = connect({
-        ...(await pairing(join(root, 'bench-guest'))),
-        port,
-        host: '127.0.0.1',
-        servername: 'bench-coordinator',
-      })
+      const offered = await laneOffer(t, { port, root }, 'claude', 'tools')
+      // A tool turn asks for the lane's guest, and is stopped once the guest is dropped.
+      const stop = new AbortController()
+      const running = bridge
+        .driver({ instructions: 'i', text: 't', tools: [] } as unknown as SessionTurn, {
+          identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
+          manifest: {
+            profile_id: 'shared-vm-agent/3',
+            agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+          } as unknown as SessionDriverContext['manifest'],
+          cwd: '/unused',
+          signal: stop.signal,
+          recordChild: async () => assert.fail('nothing is recorded'),
+        })
+        .catch(() => undefined)
+      const { socket, binding: lane } = await offered.started
       t.after(() => socket.destroy())
-      await once(socket, 'secureConnect')
       const received: Buffer[] = []
       socket.on('data', (bytes: Buffer) => received.push(bytes))
       const frames = new Frames(socket)
@@ -621,9 +626,12 @@ test(
         turnPolicy,
         evidenceFiles: true,
         claudeSubscription: true,
+        lane,
       })
       await once(socket, 'close')
       assert.deepEqual(received, [])
+      stop.abort()
+      await running
     }
   },
 )

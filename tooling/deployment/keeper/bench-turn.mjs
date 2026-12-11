@@ -1,6 +1,6 @@
 // The turn keeper's client, run as root through `limactl shell`:
-//   bench-turn launch <run_id> <route> <kind> <delivery> <guest_dir> <image>
-//     asks the keeper to start the run, attaches this process's standard streams to the container
+//   bench-turn launch <run_id> <route> <kind> <delivery> <guest_dir> <image> <selector>
+//     asks the keeper to start the run, with what its start line asked it to mount, attaches this process's standard streams to the container
 //     it created, then asks it to stop the run. The keeper connection stays open for the whole
 //     run, so if this process dies the keeper stops the run itself.
 //   bench-turn stop <run_id> | close | open <digest> | drain <wait_ms> | status
@@ -48,7 +48,7 @@ async function launch(args) {
   }
 }
 
-async function launchWith(keeper, [runId, route, kind, delivery, guestDir, image]) {
+async function launchWith(keeper, [runId, route, kind, delivery, guestDir, image, selector]) {
   // One `guest_launch` line per container, written as the keeper is about to create it, to
   // standard error only: standard output carries the turn's TLS stream.
   const record = ({ launch: launched }) => {
@@ -57,7 +57,7 @@ async function launchWith(keeper, [runId, route, kind, delivery, guestDir, image
     )
   }
   const started = await keeper.request(
-    { op: 'start', run_id: runId, route, kind, delivery, guest_dir: guestDir, image },
+    { op: 'start', run_id: runId, route, kind, delivery, guest_dir: guestDir, image, selector },
     record,
   )
   if (!started.ok) {

@@ -2,6 +2,8 @@
 // speaks the turn protocol over stdio like `guest-main.ts`, reports its claim as the real guest
 // does and the VM memory FAKE_GUEST_MEMORY_MIB, takes FAKE_GUEST_ADMIT_MS to admit its provider,
 // holds each turn for FAKE_GUEST_HOLD_MS and logs when it launches, starts, is admitted and ends.
+// It greets with the lane its launch arguments name, as the keeper resolves it with a default
+// version always held.
 import { appendFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { join } from 'node:path'
@@ -17,6 +19,18 @@ const log = process.env.FAKE_GUEST_LOG!
 const holdMs = Number(process.env.FAKE_GUEST_HOLD_MS ?? '0')
 const admitMs = Number(process.env.FAKE_GUEST_ADMIT_MS ?? '0')
 const memoryMib = process.env.FAKE_GUEST_MEMORY_MIB
+
+// `bench-turn launch <run> <route> <kind> <delivery> <directory> <image> <selector>`, as
+// `relay.mjs` (`guestArgs`) sends it.
+const [, , runId, route, , , , , selector] = process.argv.slice(2)
+const mountsNothing = selector === 'probe' || route === 'none'
+const lane = {
+  selector,
+  route,
+  version_id: mountsNothing ? null : selector === 'default' ? 'f'.repeat(32) : selector,
+  run_id: runId,
+  credential_missing: false,
+}
 
 async function record(line: string) {
   await appendFile(join(log, 'turns.log'), `${line} ${Date.now()}\n`)
@@ -42,6 +56,7 @@ await frames.send({
   codexSubscription: false,
   providerStatus: true,
   modelCatalog: true,
+  lane,
   ...(memoryMib ? { memoryBytes: Number(memoryMib) * 1024 * 1024 } : {}),
 })
 const packet = await frames.read()

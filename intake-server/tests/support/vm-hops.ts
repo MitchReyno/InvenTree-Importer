@@ -20,6 +20,8 @@ import { providerProxy } from '#/agents/shared-vm/provider-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
+import { DEFAULT_VERSION as FIXTURE_VERSION, FakeKeeper, laneRelay } from './vm-lanes.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 
@@ -273,6 +275,18 @@ export async function guestRoot(t: TestContext) {
   return root
 }
 
+/** The lane a guest of the general route was started for, with nothing to mount. */
+export const GUEST_LANE: LaneBinding = {
+  selector: 'default',
+  route: 'none',
+  version_id: null,
+  run_id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+  credential_missing: false,
+}
+
+/** What a command to a guest on `GUEST_LANE` names, as the coordinator copies it from the greeting. */
+export const GUEST_CREDENTIAL = { route: 'none', version_id: null, run_id: GUEST_LANE.run_id }
+
 export function guestOptions(root: string) {
   return {
     provider: undefined,
@@ -281,6 +295,7 @@ export function guestOptions(root: string) {
     sessionsRoot: join(root, 'sessions'),
     reapPath: join(root, 'reap'),
     policyPath: join(root, 'policy.json'),
+    lane: GUEST_LANE,
   }
 }
 
@@ -296,6 +311,11 @@ export async function bridgeFixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-bridge-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
+  await mkdir(join(root, 'runs'))
+  const keeper = new FakeKeeper(join(root, 'runs'))
+  keeper.versions.add(FIXTURE_VERSION)
+  keeper.defaults.claude = FIXTURE_VERSION
+  keeper.defaults.codex = FIXTURE_VERSION
   const port = await freePort()
   const bridge = await startSessionBridge(
     join(root, 'bench-coordinator'),
@@ -307,28 +327,34 @@ export async function bridgeFixture(t: TestContext) {
   )
   t.after(() => bridge.close())
 
-  /** A paired subscription guest that has greeted; `terminalProbe` makes it a prober. */
+  const relay = laneRelay(t, { port, root, keeper })
+
+  /**
+   * A paired subscription guest offered on a plain lane of `provider`; `terminalProbe` makes it a
+   * prober. Its `greeted` resolves once a turn or probe has started it and it has greeted, so
+   * await that only after starting what asks for it.
+   */
   const guest = async (
     terminalProbe: boolean,
     provider: Provider = 'claude',
     greeting: Record<string, unknown> = {},
   ) => {
-    const socket: TLSSocket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
+    const offered = await relay.offer(provider, 'plain')
+    const greeted = offered.started.then(async (started) => {
+      const socket: TLSSocket = started.socket
+      t.after(() => socket.destroy())
+      const frames = new Frames(socket)
+      await frames.send({
+        ready: protocol,
+        [`${provider}Subscription`]: true,
+        terminalProbe,
+        lane: started.binding,
+        ...greeting,
+      })
+      return { socket, frames, binding: started.binding }
     })
-    t.after(() => socket.destroy())
-    await once(socket, 'secureConnect')
-    const frames = new Frames(socket)
-    await frames.send({
-      ready: protocol,
-      [`${provider}Subscription`]: true,
-      terminalProbe,
-      ...greeting,
-    })
-    return { socket, frames }
+    greeted.catch(() => undefined)
+    return { greeted }
   }
 
   return { bridge, guest }

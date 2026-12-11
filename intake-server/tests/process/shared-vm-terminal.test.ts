@@ -1,18 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect } from 'node:tls'
 import { processingFixture } from '../support/processing.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
+import { offerGuest } from '../support/vm-lanes.ts'
 import { lotSession } from '../support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
+import { protocol } from '#/agents/shared-vm/frames.ts'
 import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
 
 test(
@@ -47,19 +45,14 @@ test(
       attempt,
       AbortSignal.timeout(30000),
     )
-    const peer = async (terminalProbe = true) => {
-      const socket = connect({
-        ...(await pairing(join(root, 'bench-guest'))),
-        port,
-        host: '127.0.0.1',
-        servername: 'bench-coordinator',
+    // A guest offered on its own lane, which greets once the turn or probe starts it.
+    const peer = (terminalProbe = true) =>
+      offerGuest(t, { port, root }, 'claude', 'plain', {
+        ready: protocol,
+        claudeSubscription: true,
+        terminalProbe,
       })
-      await once(socket, 'secureConnect')
-      const frames = new Frames(socket)
-      await frames.send({ ready: protocol, claudeSubscription: true, terminalProbe })
-      return { socket, frames }
-    }
-    const first = await peer()
+    const first = await (await peer()).greeted
     const command = await first.frames.read()
     let starts = 0
     const path = join(root, 'journal')
@@ -71,10 +64,11 @@ test(
       assert.equal((await first.frames.read()).ok, true)
       return 'done'
     })
+    // A guest that can't answer probes is never asked; the probe starts another.
     const legacy = await peer(false)
-    t.after(() => legacy.socket.destroy())
     first.socket.destroy()
-    const next = await peer()
+    const next = await (await peer()).greeted
+    t.after(() => legacy.lane.destroy())
     const probe = await next.frames.read()
     assert.deepEqual(probe, { inspectTerminal: command })
     await next.frames.send({ terminalOutcome: await recordedOutcome(path, command) })
@@ -131,16 +125,12 @@ for (const [reported, retained] of [
         attempt,
         AbortSignal.timeout(30000),
       )
-      const socket = connect({
-        ...(await pairing(join(root, 'bench-guest'))),
-        port,
-        host: '127.0.0.1',
-        servername: 'bench-coordinator',
+      const offered = await offerGuest(t, { port, root }, 'claude', 'plain', {
+        ready: protocol,
+        claudeSubscription: true,
       })
+      const { frames, socket } = await offered.greeted
       t.after(() => socket.destroy())
-      await once(socket, 'secureConnect')
-      const frames = new Frames(socket)
-      await frames.send({ ready: protocol, claudeSubscription: true })
       await frames.read()
       await frames.send({
         provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },

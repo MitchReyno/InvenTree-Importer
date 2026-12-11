@@ -6,7 +6,7 @@ import { vmTurnCapacity, reportedMemory } from '#/agents/shared-vm/turn-capacity
 import { memTotalBytes } from '#/agents/shared-vm/guest-memory.ts'
 import { EventEmitter } from 'node:events'
 import type { Socket } from 'node:net'
-import { LaneOffers, offerRoute } from '#/agents/shared-vm/lane-offers.ts'
+import { LaneOffers, offerRoute, outdatedOfferRoute } from '#/agents/shared-vm/lane-offers.ts'
 
 const MIB = 1024 * 1024
 
@@ -34,11 +34,23 @@ test('the guest reads MemTotal from /proc/meminfo', () => {
 })
 
 test('a lane offer names a known route only', () => {
-  assert.equal(offerRoute('bench-lane/1 claude tools'), 'claude:tools')
-  assert.equal(offerRoute('bench-lane/1 none plain'), 'none:plain')
-  for (const line of ['bench-lane/1 claude', 'bench-lane/2 codex tools', 'bench-lane/1 x tools']) {
+  assert.equal(offerRoute('bench-lane/2 claude subscription tools'), 'claude:tools')
+  assert.equal(offerRoute('bench-lane/2 codex subscription plain'), 'codex:plain')
+  assert.equal(offerRoute('bench-lane/2 none none plain'), 'none:plain')
+  for (const line of [
+    'bench-lane/1 claude tools',
+    'bench-lane/2 claude tools',
+    'bench-lane/2 claude api_key plain',
+    'bench-lane/2 none none tools',
+    'bench-lane/2 none subscription plain',
+    'bench-lane/2 x subscription tools',
+    'bench-lane/2 claude subscription tools ',
+  ]) {
     assert.equal(offerRoute(line), undefined, line)
   }
+  // An older relay's offer is recognised, so it can be reported, and refused.
+  assert.equal(outdatedOfferRoute('bench-lane/1 claude tools'), 'claude:tools')
+  assert.equal(outdatedOfferRoute('bench-lane/2 claude subscription tools'), undefined)
 })
 
 test('the startup gate admits one at a time, in order', async () => {
@@ -116,31 +128,56 @@ function fakeOffer(port: number) {
 test('a guest stopped for a leaving waiter holds back every start before its close arrives', () => {
   const offers = new LaneOffers(8, 30_000)
   offers.add('claude:tools', fakeOffer(1))
-  const leave = offers.wait('claude:tools')
-  assert.ok(offers.next('claude:tools'))
-  leave()
+  const leaving = offers.wait('claude:tools', 'default')
+  assert.ok(offers.next(leaving))
+  offers.leave(leaving)
   // Synchronously, before the stopped guest's close event: no start is pending, the stop isn't
   // a failed start for whoever waits next, and no route may start a guest yet.
   assert.equal(offers.hasStarting('claude:tools'), false)
   assert.equal(offers.failedStarts('claude:tools'), 0)
   offers.add('claude:tools', fakeOffer(2))
   offers.add('codex:tools', fakeOffer(3))
-  const claude = offers.wait('claude:tools')
-  const codex = offers.wait('codex:tools')
-  assert.equal(offers.next('claude:tools'), undefined)
-  assert.equal(offers.next('codex:tools'), undefined)
-  claude()
-  codex()
+  const claude = offers.wait('claude:tools', 'default')
+  const codex = offers.wait('codex:tools', 'default')
+  assert.equal(offers.next(claude), undefined)
+  assert.equal(offers.next(codex), undefined)
+  offers.leave(claude)
+  offers.leave(codex)
 })
 
 test('a guest its relay closes before greeting is a failed start', async () => {
   const offers = new LaneOffers(8, 30_000)
   const socket = fakeOffer(4)
   offers.add('claude:tools', socket)
-  const leave = offers.wait('claude:tools')
-  assert.ok(offers.next('claude:tools'))
+  const waiter = offers.wait('claude:tools', 'default')
+  assert.ok(offers.next(waiter))
   socket.emit('close')
   assert.equal(offers.failedStarts('claude:tools'), 1)
   assert.equal(offers.hasStarting('claude:tools'), false)
-  leave()
+  offers.leave(waiter)
+})
+
+test('each waiter gets one guest at a time, started with its own selector, and only for it', () => {
+  const offers = new LaneOffers(8, 30_000)
+  for (const port of [5, 6, 7]) {
+    offers.add('claude:plain', fakeOffer(port))
+  }
+  const turn = offers.wait('claude:plain', 'default')
+  const probe = offers.wait('claude:plain', 'probe')
+  const forTurn = offers.next(turn)!
+  // Polling again starts no second guest while the first is starting.
+  assert.equal(offers.next(turn), undefined)
+  const forProbe = offers.next(probe)!
+  assert.notEqual(forTurn, forProbe)
+  assert.equal(offers.startedFor('127.0.0.1:5'), turn)
+  assert.equal(offers.startedFor('127.0.0.1:6'), probe)
+  assert.equal(turn.selector, 'default')
+  assert.equal(probe.selector, 'probe')
+  // Once admitted, a guest no longer counts as starting, and the waiter may ask for another.
+  offers.admitted('127.0.0.1:5')
+  assert.equal(offers.startedFor('127.0.0.1:5'), undefined)
+  // A waiter that has left starts nothing more.
+  offers.leave(turn)
+  assert.equal(offers.next(turn), undefined)
+  offers.leave(probe)
 })

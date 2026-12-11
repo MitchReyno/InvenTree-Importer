@@ -4,16 +4,15 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { connect, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { ownedResources, type Own } from '../support/owned-resources.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
+import { offerGuest } from '../support/vm-lanes.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
+import { protocol } from '#/agents/shared-vm/frames.ts'
 import { lotSession } from '../support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -81,22 +80,15 @@ function startWorker(
   return { worker, exited, output: () => output }
 }
 
-/** A paired guest connection, retried until the worker's bridge listens. */
-async function guestPeer(t: TestContext, root: string, port: number) {
+/**
+ * A relay lane offered to the worker's bridge, retried until it listens. Its `greeted` resolves
+ * once a turn or probe has started its guest and the guest has greeted.
+ */
+async function offeredPeer(t: TestContext, root: string, port: number) {
   const deadline = Date.now() + 60_000
   for (;;) {
     try {
-      const socket: TLSSocket = connect({
-        ...(await pairing(join(root, 'bench-guest'))),
-        port,
-        host: '127.0.0.1',
-        servername: 'bench-coordinator',
-      })
-      t.after(() => socket.destroy())
-      await once(socket, 'secureConnect')
-      const frames = new Frames(socket)
-      await frames.send(TOOL_GUEST_GREETING)
-      return { socket, frames }
+      return await offerGuest(t, { port, root }, 'claude', 'tools', TOOL_GUEST_GREETING)
     } catch (error) {
       if (Date.now() > deadline) {
         throw error
@@ -104,6 +96,11 @@ async function guestPeer(t: TestContext, root: string, port: number) {
       await delay(200)
     }
   }
+}
+
+/** A paired guest that has greeted, once a turn or probe of the worker starts it. */
+async function guestPeer(t: TestContext, root: string, port: number) {
+  return (await offeredPeer(t, root, port)).greeted
 }
 
 /**
@@ -181,7 +178,7 @@ async function runningVmTurn(t: TestContext) {
   const capture = await fixture.seedCapture()
   const port = await freePort()
   const first = startWorker(own, fixture, root, port)
-  const guest = await guestPeer(t, root, port)
+  const offered = await offeredPeer(t, root, port)
   await until(
     async () => first.output(),
     (text) => text.includes('session supervisor ready'),
@@ -194,6 +191,7 @@ async function runningVmTurn(t: TestContext) {
     stages: ['research'],
   })
   assert.equal(started.status, 202, JSON.stringify(started.value))
+  const guest = await offered.greeted
   const command = await guest.frames.read()
   await guest.frames.send({
     provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
@@ -405,25 +403,26 @@ test(
   { timeout: 120_000 },
   async (t) => {
     const { root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
-    const watcher = await guestPeer(t, root, port)
-    let frame: Record<string, unknown> | undefined
-    void watcher.frames.read().then(
-      (value) => {
-        frame = value
+    const watcher = await offeredPeer(t, root, port)
+    let started = false
+    void watcher.greeted.then(
+      () => {
+        started = true
       },
       () => undefined,
     )
-    // Longer than the recheck interval, so a check that ignored the driving turn would ask.
+    // Longer than the recheck interval, so a check that ignored the driving turn would start a
+    // guest to ask.
     await delay(20_000)
-    assert.equal(frame, undefined)
+    assert.equal(started, false)
     const held = await heldSlot(fixture)
     assert.equal(held.length, 1)
     assert.equal(held[0].attempt_id, attemptId)
     assert.equal((await session(fixture)).session_state, 'running')
     assert.equal(await capabilityHeld(fixture, attemptId), true)
     assert.equal(first.worker.exitCode, null)
-    // The idle relay is not the shutdown probe's peer. Close it, then answer the probe the stop asks for.
-    watcher.socket.destroy()
+    // The idle lane is not the shutdown probe's. Close it, then answer the probe the stop asks for.
+    watcher.lane.destroy()
     first.worker.kill('SIGTERM')
     const prober = await guestPeer(t, root, port)
     assertSameCommand(await prober.frames.read(), command)
@@ -455,14 +454,16 @@ test(
       protectedHosts: [],
     })
     t.after(() => bridge.close())
-    const guest = await guestPeer(t, root, port)
+    const offered = await offeredPeer(t, root, port)
     let received = false
-    void guest.frames.read().then(
-      () => {
-        received = true
-      },
-      () => undefined,
-    )
+    void offered.greeted
+      .then((guest) => guest.frames.read())
+      .then(
+        () => {
+          received = true
+        },
+        () => undefined,
+      )
     const control = new AbortController()
     const turn = runSessionTurn(
       {

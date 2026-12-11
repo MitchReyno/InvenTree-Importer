@@ -10,7 +10,6 @@ import { join } from 'node:path'
 import { connect } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import { commandDigest } from '#/agents/shared-vm/journal.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
@@ -83,51 +82,57 @@ test("a turn's lane starts with go default, and its command names the route, the
   assert.equal(await running, undefined)
 })
 
-test('two waiting attempts of one route across a credential save each claim a peer of their own version', async (t) => {
+test('two attempts of one route across a credential save each run on a lane of their own version', async (t) => {
   const world = await laneWorld(t)
   world.keeper.versions.add(V1).add(V2).add(V3)
   world.keeper.defaults.claude = V1
-  await world.offer('claude', 'plain')
-  await world.offer('claude', 'plain')
-  await world.offer('claude', 'plain')
+  for (let lane = 0; lane < 3; lane++) {
+    await world.offer('claude', 'plain')
+  }
   const manifest = laneManifest('claude', 'plain')
   const first = laneContext(manifest)
   const firstRun = settledWith(world.bridge.driver(laneTurn, first.value))
   const firstLane = await world.started()
-  // A save between the two starts moves the guest default.
+  const firstGuest = await rawGuest(firstLane)
+  const firstCommand = await firstGuest.read()
+  // Its provider is admitted, so the next turn may start.
+  await firstGuest.send({ provider: { providerSessionId: 'p1', actualModel: 'haiku' } })
+  assert.deepEqual(await firstGuest.read(), { ok: true })
+  // A save moves the guest default before the second turn starts.
   world.keeper.defaults.claude = V2
   const second = laneContext(manifest)
   const secondRun = settledWith(world.bridge.driver(laneTurn, second.value))
   const secondLane = await world.started()
+  const secondGuest = await rawGuest(secondLane)
+  const secondCommand = await secondGuest.read()
+  await secondGuest.send({ done: true })
   // A turn that names its version starts its lane with it.
   const third = laneContext(manifest, { credentialVersion: V3 })
   const thirdRun = settledWith(world.bridge.driver(laneTurn, third.value))
   const thirdLane = await world.started()
+  const thirdGuest = await rawGuest(thirdLane)
+  const thirdCommand = await thirdGuest.read()
+  await thirdGuest.send({ done: true })
+  await firstGuest.send({ done: true })
   assert.deepEqual(
     [firstLane.selector, secondLane.selector, thirdLane.selector],
     ['default', 'default', V3],
   )
-  // The later lanes greet first: each still goes to the turn it was started for.
-  const guests = []
-  for (const lane of [thirdLane, secondLane, firstLane]) {
-    guests.push({ lane, frames: await rawGuest(lane) })
-  }
-  const byAttempt = new Map<string, Record<string, unknown>>()
-  for (const { lane, frames } of guests) {
-    const command = await frames.read()
-    byAttempt.set(command.attemptId as string, {
-      version: (command.credential as LaneBinding).version_id,
-      run: (command.credential as LaneBinding).run_id,
-      lane: lane.binding.run_id,
-    })
-    await frames.send({ done: true })
-  }
+  const seen = [
+    [first, firstLane, firstCommand],
+    [second, secondLane, secondCommand],
+    [third, thirdLane, thirdCommand],
+  ] as const
   assert.deepEqual(
-    [first, second, third].map((turn) => byAttempt.get(turn.value.identity.attemptId)),
+    seen.map(([turn, lane, command]) => [
+      command.attemptId === turn.value.identity.attemptId,
+      (command.credential as LaneBinding).version_id,
+      (command.credential as LaneBinding).run_id === lane.binding.run_id,
+    ]),
     [
-      { version: V1, run: firstLane.binding.run_id, lane: firstLane.binding.run_id },
-      { version: V2, run: secondLane.binding.run_id, lane: secondLane.binding.run_id },
-      { version: V3, run: thirdLane.binding.run_id, lane: thirdLane.binding.run_id },
+      [true, V1, true],
+      [true, V2, true],
+      [true, V3, true],
     ],
   )
   assert.deepEqual(await Promise.all([firstRun, secondRun, thirdRun]), [
@@ -135,6 +140,41 @@ test('two waiting attempts of one route across a credential save each claim a pe
     undefined,
     undefined,
   ])
+})
+
+test("a turn never takes a probe's guest, which mounts nothing, nor a probe a turn's", async (t) => {
+  const world = await laneWorld(t)
+  world.keeper.versions.add(V1)
+  world.keeper.defaults.claude = V1
+  for (let lane = 0; lane < 3; lane++) {
+    await world.offer('claude', 'plain')
+  }
+  const manifest = laneManifest('claude', 'plain')
+  const interrupted = laneContext(manifest)
+  const interruptedRun = settledWith(world.bridge.driver(laneTurn, interrupted.value))
+  const firstLane = await world.started()
+  await (await rawGuest(firstLane)).read()
+  // Its connection drops after dispatch: its probe and a new turn both wait on the route.
+  firstLane.socket.destroy()
+  const probeLane = await world.started()
+  const next = laneContext(manifest)
+  const nextRun = settledWith(world.bridge.driver(laneTurn, next.value))
+  const nextLane = await world.started()
+  assert.deepEqual([probeLane.selector, nextLane.selector], ['probe', 'default'])
+  // The turn's guest greets first, then the probe's; each goes to its own waiter.
+  const nextGuest = await rawGuest(nextLane)
+  const prober = await rawGuest(probeLane)
+  const nextCommand = await nextGuest.read()
+  const inspected = await prober.read()
+  assert.equal(nextCommand.attemptId, next.value.identity.attemptId)
+  assert.equal((nextCommand.credential as LaneBinding).run_id, nextLane.binding.run_id)
+  assert.equal(
+    (inspected.inspectTerminal as Record<string, unknown>).attemptId,
+    interrupted.value.identity.attemptId,
+  )
+  await prober.send({ terminalOutcome: 'done' })
+  await nextGuest.send({ done: true })
+  assert.deepEqual(await Promise.all([interruptedRun, nextRun]), [undefined, undefined])
 })
 
 test('only the attempt a lane was started for can claim it: its guest goes when that attempt leaves', async (t) => {
@@ -154,29 +194,34 @@ test('only the attempt a lane was started for can claim it: its guest goes when 
   leaving.abort(new Error('cancelled'))
   assert.ok(await firstRun)
   // The guest started for the first turn is closed, not handed to the second.
-  const greeted = rawGuest(started).then(
-    async (frames) => frames.read(),
-    (error: unknown) => error,
-  )
+  const greeted = rawGuest(started)
+    .then((frames) => frames.read())
+    .then(
+      (frame) => frame,
+      (error: unknown) => error,
+    )
   await closes(started.socket)
   assert.ok((await greeted) instanceof Error)
   assert.deepEqual(second.children, [])
-  assert.ok((await secondRun) instanceof SessionCapacityUnavailable)
+  // With no lane of its own, the second turn gets no connection and sends nothing.
+  assert.ok(await secondRun)
 })
 
 test("a greeting that doesn't name the start line it was started with, or names no lane, is refused", async (t) => {
   for (const greeting of [
     (binding: LaneBinding) => ({ lane: { ...binding, selector: 'probe', version_id: null } }),
     (binding: LaneBinding) => ({ lane: { ...binding, route: 'codex' } }),
+    // Started for V1, it can't have mounted V2.
     (binding: LaneBinding) => ({ lane: { ...binding, version_id: V2 } }),
+    (binding: LaneBinding) => ({ lane: { ...binding, selector: 'default' } }),
     (binding: LaneBinding) => ({ lane: { ...binding, extra: true } }),
     () => ({ lane: undefined }),
   ]) {
     const world = await laneWorld(t)
     world.keeper.versions.add(V1).add(V2)
-    world.keeper.defaults.claude = V1
+    world.keeper.defaults.claude = V2
     await world.offer('claude', 'plain')
-    const turn = laneContext(laneManifest('claude', 'plain'))
+    const turn = laneContext(laneManifest('claude', 'plain'), { credentialVersion: V1 })
     const running = settledWith(world.bridge.driver(laneTurn, turn.value))
     const started = await world.started()
     const frames = await rawGuest(started, greeting(started.binding))
@@ -222,7 +267,7 @@ test("the guest greets with its lane, and refuses a command whose credential isn
     credential,
   })
   const runs: string[] = []
-  const options = {
+  const options: GuestTurnOptions = {
     provider: 'claude',
     isolated: false,
     reapProof: false,
@@ -233,7 +278,7 @@ test("the guest greets with its lane, and refuses a command whose credential isn
     runNative: async () => {
       runs.push('ran')
     },
-  } as unknown as GuestTurnOptions
+  }
   const own = { route: 'claude', version_id: V1, run_id: lane.run_id }
   for (const credential of [
     { ...own, version_id: V2 },
@@ -283,7 +328,11 @@ test('a probe after a rotation starts with go probe and resends the recorded com
     assert.deepEqual([probe.binding.version_id, probe.binding.credential_missing], [null, false])
     const prober = await rawGuest(probe)
     const inspected = await prober.read()
-    assert.equal(JSON.stringify(inspected.inspectTerminal), turn.children[0].command, kind)
+    assert.equal(
+      JSON.stringify(inspected.inspectTerminal),
+      (turn.children[0] as { command: string }).command,
+      kind,
+    )
     await prober.send({ terminalOutcome: 'done' })
     assert.equal(await running, undefined, kind)
   }

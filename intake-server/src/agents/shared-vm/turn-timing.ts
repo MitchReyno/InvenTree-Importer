@@ -14,7 +14,10 @@ export interface GuestLaunch {
 export type TimingEvent =
   'vm_guest_go' | 'vm_guest_greeted' | 'vm_turn_acquiring' | 'vm_turn_admitted'
 
-/** Who started the guest a turn was admitted on: a connection with no `go` is an older relay's. */
+/**
+ * Who started the guest a turn was admitted on. Each guest now serves only the waiter it was
+ * started for, so an admitted turn's is always `this_attempt`; the others name older starts.
+ */
 export type StartedBy = 'this_attempt' | 'another_attempt' | 'probe' | 'older_relay'
 
 /** Writes one timing event as a JSON line, at a monotonic `at_ms`. */

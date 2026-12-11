@@ -11,7 +11,7 @@ import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN, Id } from '@invimport/c
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
@@ -122,23 +122,13 @@ async function claudeStore(_t: TestContext, root: string) {
   return { directory, store }
 }
 
-/** A turn peer, as the relay's guest container greets the coordinator between turns. */
-async function turnPeer(
-  t: TestContext,
-  root: string,
-  port: number,
-  greeting: Record<string, unknown>,
-) {
-  const socket = connectTls({
-    ...(await pairing(join(root, 'bench-guest'))),
-    port,
-    host: '127.0.0.1',
-    servername: 'bench-coordinator',
-  })
+/** A turn relay's lane offer, as it waits between turns (`relay.mjs`, `LANE_OFFER`). */
+async function laneOffer(t: TestContext, port: number, provider: 'claude' | 'codex') {
+  const socket = connectNet(port, '127.0.0.1')
   t.after(() => socket.destroy())
   socket.on('error', () => socket.destroy())
-  await once(socket, 'secureConnect')
-  await new Frames(socket).send({ ready: protocol, ...greeting })
+  await once(socket, 'connect')
+  socket.write(`bench-lane/2 ${provider} subscription plain\n`)
   return socket
 }
 
@@ -360,14 +350,10 @@ test('an older or missing guest refuses the change, which changes nothing', asyn
     provider: 'claude',
     outcome: 'vm_unreachable',
   })
-  // A turn guest's greeting flags decide nothing, either way.
-  await turnPeer(t, root, port, {
-    codexSubscription: true,
-    providerStatus: true,
-    credentialCommands: true,
-  })
+  // A turn relay's lane decides nothing, either way.
+  await laneOffer(t, port, 'codex')
   assert.equal((await bridge.credentialCommand(command, 2000)).outcome, 'guest_outdated')
-  await turnPeer(t, root, port, { claudeSubscription: true })
+  await laneOffer(t, port, 'claude')
   assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
     provider: 'claude',
     outcome: 'service_unavailable',

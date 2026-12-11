@@ -1,19 +1,17 @@
 import type { TestContext } from 'node:test'
-import { once } from 'node:events'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect } from 'node:tls'
 import { processingFixture } from './processing.ts'
 import { freePort } from './manual-process.ts'
 import { pairedCertificates } from './vm-pairing.ts'
+import { laneGuest } from './vm-lanes.ts'
 import { lotSession } from './sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 
@@ -102,17 +100,13 @@ export async function guestTurn(
     attempt,
     AbortSignal.timeout(30_000),
   )
-  const socket = connect({
-    ...(await pairing(join(root, 'bench-guest'))),
-    port,
-    host: '127.0.0.1',
-    servername: 'bench-coordinator',
-  })
+  // The general relay's guest, started for this turn.
+  const { socket, binding } = await laneGuest(t, { port, root }, 'none', 'plain')
   t.after(() => socket.destroy())
-  await once(socket, 'secureConnect')
   // A refused guest has its connection closed, so its side may fail too.
   const [served, outcome] = await Promise.allSettled([
     serveGuestTurn(socket, {
+      lane: binding,
       provider: undefined,
       isolated: false,
       reapProof: false,

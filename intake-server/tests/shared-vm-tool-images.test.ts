@@ -6,21 +6,15 @@ import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect } from 'node:tls'
 import { pairedCertificates } from './support/vm-pairing.ts'
 import { freePort } from './support/manual-process.ts'
+import { offerGuest } from './support/vm-lanes.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
 import { stageToolImage } from '#/agents/shared-vm/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import {
-  evidenceReplyLimit,
-  Frames,
-  guestEvidenceReplyLimit,
-  protocol,
-} from '#/agents/shared-vm/frames.ts'
+import { evidenceReplyLimit, guestEvidenceReplyLimit, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 
@@ -343,16 +337,14 @@ async function bridgeTurn(
     confirmEvidence: (_job, version) => confirmed.push(version),
   })
   t.after(() => bridge.close())
-  const socket = connect({
-    ...(await pairing(join(root, 'bench-guest'))),
-    port,
-    host: '127.0.0.1',
-    servername: 'bench-coordinator',
-  })
-  t.after(() => socket.destroy())
-  await once(socket, 'secureConnect')
-  const frames = new Frames(socket)
-  await frames.send(options.greeting ?? CLAUDE_TOOL_GUEST)
+  // Greets once the turn starts it.
+  const { greeted } = await offerGuest(
+    t,
+    { port, root },
+    'claude',
+    'tools',
+    options.greeting ?? CLAUDE_TOOL_GUEST,
+  )
 
   const manifest = {
     profile_id: 'shared-vm-agent/3',
@@ -377,6 +369,7 @@ async function bridgeTurn(
     recordChild: async () => {},
   }
   const running = bridge.driver(turn, context)
+  const { frames } = await greeted
   // The guest reads the turn's opening before it calls tools.
   await frames.read()
   return { frames, running, confirmed }

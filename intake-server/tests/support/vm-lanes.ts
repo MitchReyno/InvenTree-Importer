@@ -29,25 +29,19 @@ import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
-import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
+import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import type { TurnChild } from '#/agents/session/slots.ts'
+import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 
 export type LaneProvider = 'claude' | 'codex'
 export type LaneRoute = LaneProvider | 'none'
 export type LaneKind = 'tools' | 'plain'
 
-/** What the keeper resolved for one launch, as the guest greets with it. */
-export interface LaneBinding {
-  selector: string
-  route: LaneRoute
-  version_id: string | null
-  run_id: string
-  credential_missing: boolean
-}
+export type { LaneBinding }
 
 export interface StartedLane {
   /** The start line's selector, as the relay read it. */
@@ -173,7 +167,7 @@ export function laneContext(
   return { value, children }
 }
 
-export interface LaneWorldOptions {
+export interface LaneRelayOptions {
   /** Runs after a start line is read and before the keeper resolves it. */
   beforeResolve?: (route: LaneRoute, selector: string) => Promise<void>
   /** Runs after the keeper resolved the selector and before the guest connects. */
@@ -182,29 +176,22 @@ export interface LaneWorldOptions {
   serve?: (lane: StartedLane) => void
 }
 
+/** A lane offered to the bridge, and its start once the coordinator asks for it. */
+export interface OfferedLane {
+  lane: Socket
+  /** Resolves once the guest's TLS connection is up; rejects if the lane never starts. */
+  started: Promise<StartedLane>
+}
+
 /**
- * The bridge, a fake keeper and the lanes the test offers. Lanes start in the order the
- * coordinator writes their start lines; `started()` gives them in that order.
+ * Relay lanes on `port` and the keeper behind them. Lanes start in the order the coordinator
+ * writes their start lines; `started()` gives them in that order.
  */
-export async function laneWorld(t: TestContext, options: LaneWorldOptions = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'vm-lanes-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await pairedCertificates(root)
-  const sessionsRoot = join(root, 'sessions')
-  const recordsDir = join(root, 'runs')
-  await mkdir(sessionsRoot)
-  await mkdir(recordsDir)
-  const keeper = new FakeKeeper(recordsDir)
-  const port = await freePort()
-  const bridge = await startSessionBridge(
-    join(root, 'bench-coordinator'),
-    port,
-    { protectedHosts: [] },
-    undefined,
-    undefined,
-    TIMING,
-  )
-  t.after(() => bridge.close())
+export function laneRelay(
+  t: TestContext,
+  { port, root, keeper }: { port: number; root: string; keeper: FakeKeeper },
+  options: LaneRelayOptions = {},
+) {
   const startedLanes: StartedLane[] = []
   const waiting: ((lane: StartedLane) => void)[] = []
   const sockets = new Set<Socket>()
@@ -244,47 +231,6 @@ export async function laneWorld(t: TestContext, options: LaneWorldOptions = {}) 
     })
   }
 
-  /**
-   * One lane of `route`, offered with `offerLine` (the current one unless given). Resolves once
-   * the offer is written; the lane starts when the coordinator asks.
-   */
-  const offer = async (route: LaneRoute, kind: LaneKind, offerLine?: string) => {
-    const lane = netConnect(port, '127.0.0.1')
-    sockets.add(lane)
-    lane.on('error', () => lane.destroy())
-    await once(lane, 'connect')
-    const method = route === 'none' ? 'none' : 'subscription'
-    lane.write(offerLine ?? `bench-lane/2 ${route} ${method} ${kind}\n`)
-    let received = Buffer.alloc(0)
-    const read = (bytes: Buffer) => {
-      received = Buffer.concat([received, bytes])
-      const end = received.indexOf(0x0a)
-      if (end < 0) {
-        if (received.length > MAX_START_LINE) {
-          lane.destroy()
-        }
-        return
-      }
-      lane.off('data', read)
-      const match = START_LINE.exec(received.subarray(0, end).toString('latin1'))
-      if (!match || received.length > end + 1) {
-        lane.destroy()
-        return
-      }
-      lane.pause()
-      void startGuest(lane, route, kind, match[1])
-    }
-    lane.on('data', read)
-    lane.once('close', () => {
-      // A launch's removal follows its connection's end, unless the test holds it.
-      const runId = laneRuns.get(lane)
-      if (runId && !keeper.holdRemovals) {
-        void keeper.remove(runId)
-      }
-    })
-    return lane
-  }
-
   const startGuest = async (lane: Socket, route: LaneRoute, kind: LaneKind, selector: string) => {
     // The relay offers its next lane once one starts (`relay.mjs`, `fillLanes`).
     if (options.serve) {
@@ -297,9 +243,9 @@ export async function laneWorld(t: TestContext, options: LaneWorldOptions = {}) 
     if (lane.destroyed) {
       // Its connection ended while the keeper was starting it: the run is removed all the same.
       if (!keeper.holdRemovals) {
-        void keeper.remove(binding.run_id)
+        keeper.remove(binding.run_id).catch(() => undefined)
       }
-      return
+      throw new Error('lane_closed')
     }
     const socket = connect({
       ...(await pairing(join(root, 'bench-guest'))),
@@ -307,15 +253,103 @@ export async function laneWorld(t: TestContext, options: LaneWorldOptions = {}) 
       servername: 'bench-coordinator',
     })
     socket.on('error', () => socket.destroy())
-    try {
-      await once(socket, 'secureConnect')
-    } catch {
-      return
-    }
-    onStarted({ selector, binding, socket, kind, lane })
+    await once(socket, 'secureConnect')
+    const startedLane = { selector, binding, socket, kind, lane }
+    onStarted(startedLane)
+    return startedLane
   }
 
-  return { root, port, bridge, keeper, sessionsRoot, recordsDir, offer, started }
+  /**
+   * One lane of `route`, offered with `offerLine` (the current one unless given). Resolves once
+   * the offer is written; the lane starts when the coordinator asks.
+   */
+  const offer = async (
+    route: LaneRoute,
+    kind: LaneKind,
+    offerLine?: string,
+  ): Promise<OfferedLane> => {
+    const lane = netConnect(port, '127.0.0.1')
+    sockets.add(lane)
+    lane.on('error', () => lane.destroy())
+    await once(lane, 'connect')
+    const method = route === 'none' ? 'none' : 'subscription'
+    lane.write(offerLine ?? `bench-lane/2 ${route} ${method} ${kind}\n`)
+    const startLine = new Promise<string>((settle, fail) => {
+      let received = Buffer.alloc(0)
+      const read = (bytes: Buffer) => {
+        received = Buffer.concat([received, bytes])
+        const end = received.indexOf(0x0a)
+        if (end < 0) {
+          if (received.length > MAX_START_LINE) {
+            lane.destroy()
+          }
+          return
+        }
+        lane.off('data', read)
+        const match = START_LINE.exec(received.subarray(0, end).toString('latin1'))
+        if (!match || received.length > end + 1) {
+          lane.destroy()
+          return
+        }
+        lane.pause()
+        settle(match[1])
+      }
+      lane.on('data', read)
+      lane.once('close', () => fail(new Error('lane_closed')))
+    })
+    lane.once('close', () => {
+      // A launch's removal follows its connection's end, unless the test holds it.
+      const runId = laneRuns.get(lane)
+      if (runId && !keeper.holdRemovals) {
+        // Its directory may already be gone with the test.
+        keeper.remove(runId).catch(() => undefined)
+      }
+    })
+    const startedLane = startLine.then((selector) => startGuest(lane, route, kind, selector))
+    // A lane that never starts is no failure of its own; whoever awaits it sees why.
+    startedLane.catch(() => undefined)
+    return { lane, started: startedLane }
+  }
+
+  return { offer, started }
+}
+
+/** The bridge, a fake keeper and a relay's lanes, which the test offers. */
+export async function laneWorld(t: TestContext, options: LaneRelayOptions = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'vm-lanes-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  const sessionsRoot = join(root, 'sessions')
+  const recordsDir = join(root, 'runs')
+  await mkdir(sessionsRoot)
+  await mkdir(recordsDir)
+  const keeper = new FakeKeeper(recordsDir)
+  const port = await freePort()
+  const bridge = await startSessionBridge(
+    join(root, 'bench-coordinator'),
+    port,
+    { protectedHosts: [] },
+    undefined,
+    undefined,
+    TIMING,
+  )
+  t.after(() => bridge.close())
+  const relay = laneRelay(t, { port, root, keeper }, options)
+
+  /** One lane of `route`, offered; resolves once the offer is written. */
+  const offer = async (route: LaneRoute, kind: LaneKind, offerLine?: string) =>
+    (await relay.offer(route, kind, offerLine)).lane
+
+  return {
+    root,
+    port,
+    bridge,
+    keeper,
+    sessionsRoot,
+    recordsDir,
+    offer,
+    started: relay.started,
+  }
 }
 
 /** The flags the real guest greets with for its kind (`guest-turn.ts`, `serveGuestTurn`). */
@@ -361,7 +395,62 @@ export function realGuest(
     lane: started.binding,
     ...(started.selector === 'probe' ? { removalRecords: world.recordsDir } : {}),
     ...(runNative ? { runNative } : {}),
-  } as GuestTurnOptions)
+  })
+}
+
+/**
+ * A guest offered on a lane of `route` that greets with `greeting` and its lane once a turn or
+ * probe starts it. Resolves when the offer is written; `greeted` resolves once the guest has
+ * greeted, so await it only after starting what asks for it.
+ */
+export async function offerGuest(
+  t: TestContext,
+  where: { port: number; root: string },
+  route: LaneRoute,
+  kind: LaneKind,
+  greeting: Record<string, unknown>,
+) {
+  const offered = await laneOffer(t, where, route, kind)
+  const greeted = offered.started.then(async (started) => {
+    const frames = new Frames(started.socket)
+    await frames.send({ ...greeting, lane: started.binding })
+    return { frames, socket: started.socket, binding: started.binding }
+  })
+  greeted.catch(() => undefined)
+  return { greeted, lane: offered.lane }
+}
+
+/** One lane of `route` offered to the bridge, with a keeper whose default is `DEFAULT_VERSION`. */
+export async function laneOffer(
+  t: TestContext,
+  { port, root }: { port: number; root: string },
+  route: LaneRoute,
+  kind: LaneKind,
+) {
+  const recordsDir = join(root, 'runs')
+  await mkdir(recordsDir, { recursive: true })
+  const keeper = new FakeKeeper(recordsDir)
+  keeper.versions.add(DEFAULT_VERSION)
+  keeper.defaults.claude = DEFAULT_VERSION
+  keeper.defaults.codex = DEFAULT_VERSION
+  return laneRelay(t, { port, root, keeper }).offer(route, kind)
+}
+
+/** The version a lane-started guest's default mounts, unless a test sets its own. */
+export const DEFAULT_VERSION = 'f'.repeat(32)
+
+/**
+ * One guest connection to the bridge on `port`, offered on a lane of `route` and started when a
+ * turn or probe asks for it, with a keeper whose default is `DEFAULT_VERSION`. Offer it before or
+ * while the turn runs.
+ */
+export async function laneGuest(
+  t: TestContext,
+  where: { port: number; root: string },
+  route: LaneRoute,
+  kind: LaneKind,
+) {
+  return (await laneOffer(t, where, route, kind)).started
 }
 
 export function isVersion(value: string) {
