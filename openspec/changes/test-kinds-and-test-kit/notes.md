@@ -61,14 +61,21 @@ Known issues left in merged PR-A code, all Low:
 - #638: the speed report decodes a character reference written in a test name.
 - #639: a Vitest case that skips itself is left out of its file's time.
 
-Known issues PR-D leaves, all Low:
+Known issues PR-D leaves open. Filed by PR-D:
 
-- #721, #722 and #664's second case: defects on `main` that `deep` finds.
-- #726: unowned turns and teardowns outside #425's file list.
-- #727: a filtered groups-continuation run records how many cases started, not which.
-- #729: `check`'s replay after an `fc.pre` skip-budget failure is unusable.
-- #732: the `killedGroup` tests report a failed spawn twice.
-- #735: under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
+- #721 (Low) and #722 (Low): defects on `main` that `deep` finds.
+- #723 (Low): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
+- #726 (Low): unowned turns and teardowns outside #425's file list.
+- #727 (Low): a filtered groups-continuation run records how many cases started, not which.
+- #729 (Low): `check`'s replay after an `fc.pre` skip-budget failure is unusable.
+- #732 (Low): the `killedGroup` tests report a failed spawn twice.
+- #735 (Low): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
+
+Earlier issues where PR-D added a new case or symptom:
+
+- #664 (Medium): `deep` found its second case, seed 437.
+- #513 (Medium): `child-differential`'s `failedSpawn` probe under heavy load.
+- #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
 
 PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
 
