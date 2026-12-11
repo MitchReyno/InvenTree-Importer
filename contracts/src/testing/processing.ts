@@ -173,6 +173,11 @@ export function nextProcessing(
   step: ProcessingStep,
   change: (read: ProcessingSnapshotDto) => ProcessingSnapshotDto = (read) => read,
 ): ProcessingSnapshotDto {
+  // Every value the caller supplies is checked before anything is derived from it.
+  checked('ProcessingSnapshot', before)
+  if (step.capture) {
+    checked('CaptureSnapshot', step.capture)
+  }
   const jobs = step.jobs ?? {}
   Object.values(jobs).forEach(checkRaise)
   checkEvents(step.events, Object.keys(jobs).length > 0)

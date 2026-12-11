@@ -139,6 +139,9 @@ const NETWORK_FAILURE = Symbol('network failure')
  * recorded. Any other throw from a handler is recorded as a problem, so a builder's refusal inside a
  * handler fails the test even when the app catches the rejection.
  */
+/** The `TypeError` fetch rejects with when the network fails; the fake sends it on purpose. */
+class FakeNetworkFailure extends TypeError {}
+
 export function networkFailure(message = 'Failed to fetch'): { [NETWORK_FAILURE]: string } {
   return { [NETWORK_FAILURE]: message }
 }
@@ -364,7 +367,7 @@ export function fakeIntake(
 
     const transport = (given: Answer) => {
       if (NETWORK_FAILURE in given) {
-        throw new TypeError(given[NETWORK_FAILURE])
+        throw new FakeNetworkFailure(given[NETWORK_FAILURE])
       }
     }
 
@@ -546,7 +549,18 @@ export function fakeIntake(
     })
     // The server keeps handling a request the client gave up on, so it stays in flight until its
     // reply is checked.
-    const served = serve(input, init)
+    const served = (async () => {
+      const recorded = problems.length
+      try {
+        return await serve(input, init)
+      } catch (error) {
+        // Any failure inside the fake fails `check()`, even when the app swallows the rejection.
+        if (problems.length === recorded && !(error instanceof FakeNetworkFailure)) {
+          problems.push(`fake failed: ${String(error)}`)
+        }
+        throw error
+      }
+    })()
     served.then(
       () => inFlight.delete(key),
       () => inFlight.delete(key),

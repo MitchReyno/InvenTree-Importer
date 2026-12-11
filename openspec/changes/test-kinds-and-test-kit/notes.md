@@ -2160,3 +2160,41 @@ Removing each fix failed a test.
 
 - **Readers.** `steps.ts`'s `raised` is read by `capture.ts` and `processing.ts`. Both suites pass.
 - **Changed files.** `server.ts` and `processing.ts` have the same readers as in round 18.
+
+### PR-E round 20 (2026-12-12, GPT-6.2 Sol, reviewed `852f477be`)
+
+Two blocking findings and two Low findings, all fixed here.
+
+**Class decision.** Finding #2 repeated the class found in rounds 18 and 19: a builder derives from a value the caller supplied before that value is checked. Per the convergence rule, I changed the design instead of patching another case. The rule is stated in `contracts/TESTING.md`: every value a caller supplies is checked before anything is derived from it.
+
+- `nextCapture` checks `before`. `nextProcessing` checks `before` and `step.capture`.
+- `captureSnapshot` builds its creation note unchecked, so the snapshot's own check names the field.
+- `captureLot` leaves a malformed ID for the contract to name.
+
+The search I used was `overrides.`, `step.capture`, `options.`, `BigInt(` and `parseInt` in `contracts/src/testing`. Each match is now covered or reads only defaults. `live.ts` only defaults its options, and the result is checked.
+
+**The fake.** Findings #1 and #4 are one class: a failure inside the fake was not recorded. Every request now goes through one wrapper. Any failure the fake has not already recorded becomes a problem, except a deliberate `networkFailure`, which is now its own `TypeError` subclass.
+
+**#3 (Low, fidelity), folded in.** A Capture step keeps every earlier note and observation unchanged. These are the immutable rows behind the `*_immutable` triggers in `0002_capture.sql`, and `batchObservations` reads every one of them.
+
+Every fix has a mutation that fails a test. One test first let a mutation survive: a bad `capture_revision` was also caught by the later check of the result. It now uses a cursor that `BigInt` reads.
+
+### PR-E adversarial pass before round 21
+
+**Fake wrapper.**
+- An app abort still rejects with the abort reason. The race is outside the wrapper, and the served promise is still awaited inside it, so an abort records nothing.
+- `networkFailure` still has `name` `TypeError`.
+- A handler throw is already recorded, so the problem count changes and nothing is recorded twice.
+- An unrouted request is the same: its problem is already recorded.
+
+**Immutable rows.**
+- A note added in a step is new, so the rule does not apply to it.
+- Key order is ignored (`sortedJson`).
+- A reordered array of the same rows passes, because rows are matched by ID. The server orders both lists, but no listed rule covers order.
+
+**Input checks.** `before` is a prior builder output in every existing test, so the added check never refuses a fixture the suite builds.
+
+### PR-E impact check before round 21
+
+- **`capture.ts` and `processing.ts`.** Their readers are unchanged. `contentOf` now goes through `sortedJson` with the same behaviour.
+- **`fake-intake.ts`.** It is read by frontend tests through `fakeIntake`. The full frontend suite was run.

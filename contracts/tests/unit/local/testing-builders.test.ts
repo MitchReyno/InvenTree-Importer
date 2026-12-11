@@ -185,6 +185,60 @@ test('a step stops at the int64 maximum, as the server counters do', () => {
   )
 })
 
+test('a step keeps every earlier note and observation unchanged, as the database does', () => {
+  const lots = twoLots()
+  const observed = nextCapture(lots, { events: 1 }, (read) => ({
+    ...read,
+    observations: [
+      {
+        id: testId('b', 1),
+        model: 'part',
+        pk: '7',
+        target_context_id: TEST_IDS.targetContext,
+        label: 'Resistor',
+        observed_at: lots.updated_at,
+      },
+    ],
+  }))
+  for (const rewrite of [
+    (read: CaptureSnapshotDto) => ({
+      ...read,
+      observations: [{ ...read.observations[0], pk: '8' }],
+    }),
+    (read: CaptureSnapshotDto) => ({ ...read, observations: [] }),
+    (read: CaptureSnapshotDto) => ({ ...read, notes: [] }),
+  ]) {
+    assert.throws(
+      () => nextCapture(observed, { events: 1, batch: 1 }, rewrite),
+      /capture_step_row_rewritten/,
+    )
+  }
+  assert.doesNotThrow(() => nextCapture(observed, { events: 1, batch: 1 }, (read) => read))
+})
+
+test('a builder checks what the caller supplies before deriving from it', () => {
+  assert.throws(
+    () => captureSnapshot({ actor_id: 'not-a-uuid' }),
+    /CaptureSnapshot refuses the built value: \/actor_id/,
+  )
+  assert.throws(() => captureLot({ id: 7 as never }), /CaptureLot refuses the built value: \/id/)
+  const lots = twoLots()
+  const read = processingSnapshot(lots)
+  assert.throws(
+    () => nextProcessing(read, { events: 1, capture: { ...lots, revision: 'x' } }),
+    /CaptureSnapshot refuses the built value: \/revision/,
+  )
+  assert.throws(
+    () =>
+      nextCapture({ ...lots, cursor: { ...lots.cursor, sequence: 'x' } }, { events: 1, batch: 1 }),
+    /CaptureSnapshot refuses the built value: \/cursor\/sequence/,
+  )
+  assert.throws(
+    () => nextProcessing({ ...read, cursor: { ...read.cursor, sequence: 'x' } }, { events: 1 }),
+    /ProcessingSnapshot refuses the built value: \/cursor\/sequence/,
+  )
+})
+
 test('a snapshot names a field left undefined before reading it', () => {
   for (const field of ['notes', 'lots', 'parts'] as const) {
     assert.throws(

@@ -605,3 +605,14 @@ test('the phase can change mid-test, as a restore or a database loss does', asyn
   intake.setPhase('no_database')
   await expect(client.list()).rejects.toMatchObject({ status: 404 })
 })
+
+test('a failure inside the fake fails the check even when the app swallows it', async () => {
+  const mistyped = fakeIntake({ history: 'before-restore', check: 'manual' })
+  await expect(mistyped.fetch(`${origin}/api/v1/bootstrap`)).rejects.toThrow()
+  expect(() => mistyped.check()).toThrow(/fake failed: .*history_id/)
+
+  const undecodable = fakeIntake({ check: 'manual' })
+  undecodable.on('GET /api/v1/batches/{id}', () => captureSnapshot())
+  await expect(undecodable.fetch(`${origin}/api/v1/batches/%ZZ`)).rejects.toThrow()
+  expect(() => undecodable.check()).toThrow(/fake failed: URIError/)
+})

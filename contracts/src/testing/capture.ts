@@ -83,7 +83,8 @@ export function captureLot(overrides: Partial<CaptureLotDto> = {}): CaptureLotDt
     id,
     label: 'Packet A',
     revision: '1',
-    contribution_key: contributionKeyOf(id),
+    // A malformed ID is left for the contract check to name.
+    contribution_key: typeof id === 'string' ? contributionKeyOf(id) : '',
     part_subject_id: null,
     quantity: { mode: 'inherit' },
     location: { mode: 'inherit' },
@@ -129,9 +130,6 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
  */
 export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): CaptureSnapshotDto {
   // The creation note takes the batch's time, so a bad time is named as the batch's own.
-  if (overrides.updated_at !== undefined && !isoTime(overrides.updated_at)) {
-    throw new Error(`CaptureSnapshot refuses the built value: /updated_at ${overrides.updated_at}`)
-  }
   return checkedCapture({
     id: TEST_IDS.batch,
     source_id: TEST_IDS.source,
@@ -145,10 +143,15 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
     parts: [],
     // One transaction writes the batch and its creation note, both at its `now()`.
     notes: [
-      captureNote({
+      // Left to the snapshot's check, so a bad override is named as the batch's own field.
+      {
+        id: TEST_IDS.note,
+        subject_id: null,
+        text: '',
         actor_id: overrides.actor_id ?? TEST_IDS.actor,
         created_at: overrides.updated_at ?? CREATED_AT,
-      }),
+        producer: 'human',
+      },
     ],
     observations: [],
     lots: [],
@@ -160,20 +163,22 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
 /** Fields an edit's content leaves out: the counters, and inventory observations, which raise no revision. */
 const UNREVISIONED = new Set(['revision', 'cursor', 'observations'])
 
-/** The read without its counters and observations: what only a revisioned edit changes. */
-function contentOf(read: CaptureSnapshotDto): string {
-  // Keys are sorted, so a read rebuilt in another order is the same content; arrays keep order.
-  return JSON.stringify(read, (key: string, value: unknown) => {
-    if (UNREVISIONED.has(key)) {
+/** `value` as JSON with sorted keys, so a value rebuilt in another order is equal; arrays keep order. */
+function sortedJson(value: unknown, drop: ReadonlySet<string> = new Set()): string {
+  return JSON.stringify(value, (key: string, item: unknown) => {
+    if (drop.has(key)) {
       return undefined
     }
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-      return value
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      return item
     }
-    return Object.fromEntries(
-      Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    )
+    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   })
+}
+
+/** The read without its counters and observations: what only a revisioned edit changes. */
+function contentOf(read: CaptureSnapshotDto): string {
+  return sortedJson(read, UNREVISIONED)
 }
 
 /**
@@ -206,6 +211,8 @@ export function nextCapture(
   step: CaptureStep,
   change: (read: CaptureSnapshotDto) => CaptureSnapshotDto = (read) => read,
 ): CaptureSnapshotDto {
+  // Every value the caller supplies is checked before anything is derived from it.
+  checked('CaptureSnapshot', before)
   const lots = step.lots ?? {}
   const parts = step.parts ?? {}
   checkRaise(step.batch)
@@ -273,6 +280,18 @@ export function nextCapture(
   // Each inventory observation appends its own `capture_observation` (`observe`), and an edit
   // publishes its own event besides; an evidence observation is an edit (`evidence-observations.ts`,
   // then `locked.finish`).
+  // Notes and inventory observations are rows the database never updates or deletes
+  // (`capture_note_immutable` and `capture_observation_immutable` in `migrations/0002_capture.sql`).
+  for (const field of ['notes', 'observations'] as const) {
+    const rows: readonly { id: string }[] = after[field]
+    const now = new Map(rows.map((row) => [row.id, sortedJson(row)]))
+    const rewritten = (before[field] as readonly { id: string }[]).find(
+      (row) => now.get(row.id) !== sortedJson(row),
+    )
+    if (rewritten) {
+      throw new Error(`capture_step_row_rewritten: /${field} ${rewritten.id} is kept unchanged`)
+    }
+  }
   const seen = new Set(before.observations.map((each) => each.id))
   const added = after.observations.filter((each) => !seen.has(each.id)).length
   // TODO(#749): a bulk Match answer keeps observations without an event each.
