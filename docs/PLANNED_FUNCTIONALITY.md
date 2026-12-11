@@ -612,7 +612,7 @@ Fifteen intake-server files read `process.env` although they are neither `config
 
 #### BI-055 — Inject the clock
 
-Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in tests, but they cannot reach a child process or a worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception.
+Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception.
 
 - Change: `inject-the-clock`
 - Status: Proposed
