@@ -1,79 +1,90 @@
 import type { Pool } from 'pg'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantExecutor } from '#/execution/grants.ts'
+import { applyGrantPlan, type GrantStatement } from '#/db/grant-plan.ts'
+import { projectionGrantPlan } from '#/operations/grants.ts'
+import { executorGrantPlan } from '#/execution/grants.ts'
+
+const MANUAL_TABLES = [
+  'manual_review',
+  'manual_prepare_command',
+  'manual_read_intent',
+  'manual_read_result',
+  'manual_preparation',
+  'manual_preparation_review',
+  'manual_preparation_lot',
+  'manual_prepare_outcome',
+  'manual_approval',
+  'manual_run',
+  'manual_dispatch',
+]
+
+/** The grants `grantManual` applies for a purpose, the executor's and projection's included. */
+export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantStatement[] {
+  const api = purpose === 'api'
+
+  const both = (objects: string[], ifRelation: string): GrantStatement[] => [
+    { on: 'table', privileges: ['SELECT'], objects, ifRelation },
+    ...(api ? [{ on: 'table' as const, privileges: ['INSERT'], objects, ifRelation }] : []),
+  ]
+
+  const plan: GrantStatement[] = [
+    { on: 'table', privileges: ['SELECT'], objects: MANUAL_TABLES },
+    {
+      on: 'table',
+      privileges: ['SELECT'],
+      objects: ['manual_preparation_media', 'media_evidence'],
+      ifRelation: 'manual_preparation_media',
+    },
+    ...(api
+      ? [
+          {
+            on: 'table' as const,
+            privileges: ['INSERT'],
+            objects: ['manual_preparation_media'],
+            ifRelation: 'manual_preparation_media',
+          },
+        ]
+      : []),
+    ...both(
+      ['manual_transfer_read_intent', 'manual_transfer_read_result'],
+      'manual_transfer_read_intent',
+    ),
+    ...both(
+      ['manual_list_read_intent', 'manual_list_read_result', 'manual_match_validation'],
+      'manual_match_validation',
+    ),
+    ...(api
+      ? [
+          {
+            on: 'table' as const,
+            privileges: ['SELECT', 'INSERT'],
+            objects: ['manual_preparation_issue_page'],
+            ifRelation: 'manual_preparation_issue_page',
+          },
+        ]
+      : []),
+    ...both(['manual_match_finding_page'], 'manual_match_finding_page'),
+  ]
+  if (api) {
+    plan.push(
+      { on: 'table', privileges: ['SELECT'], objects: ['media_batch'], ifRelation: 'media_batch' },
+      ...executorGrantPlan('approval'),
+      { on: 'table', privileges: ['INSERT'], objects: MANUAL_TABLES },
+      { on: 'sequence', privileges: ['USAGE'], objects: ['manual_dispatch_sequence_seq'] },
+    )
+  } else if (purpose === 'apply') {
+    plan.push(...executorGrantPlan('apply'))
+  } else {
+    plan.push(...executorGrantPlan('delivery'), ...projectionGrantPlan(), {
+      on: 'table',
+      privileges: ['UPDATE'],
+      objects: ['manual_dispatch'],
+      columns: ['state', 'safe_code'],
+    })
+  }
+  return plan
+}
 
 /** Trusted provisioning only. API may approve, scheduler may dispatch, apply may only journal. */
 export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'runner' | 'apply') {
-  if (!/^intake_[a-z0-9_]{1,55}$/.test(role)) {
-    throw new Error('invalid_runtime_role')
-  }
-  await pool.query(
-    `GRANT SELECT ON manual_review,manual_prepare_command,manual_read_intent,manual_read_result,manual_preparation,manual_preparation_review,manual_preparation_lot,manual_prepare_outcome,manual_approval,manual_run,manual_dispatch TO ${role}`,
-  )
-  const mediaTables = await pool.query(
-    "SELECT to_regclass('public.manual_preparation_media') AS relation",
-  )
-  if (mediaTables.rows[0].relation) {
-    await pool.query(`GRANT SELECT ON manual_preparation_media,media_evidence TO ${role}`)
-    if (purpose === 'api') {
-      await pool.query(`GRANT INSERT ON manual_preparation_media TO ${role}`)
-    }
-  }
-  const transfers = await pool.query(
-    "SELECT to_regclass('public.manual_transfer_read_intent') AS relation",
-  )
-  if (transfers.rows[0].relation) {
-    await pool.query(
-      `GRANT SELECT ON manual_transfer_read_intent,manual_transfer_read_result TO ${role}`,
-    )
-    if (purpose === 'api') {
-      await pool.query(
-        `GRANT INSERT ON manual_transfer_read_intent,manual_transfer_read_result TO ${role}`,
-      )
-    }
-  }
-  const validations = await pool.query(
-    "SELECT to_regclass('public.manual_match_validation') AS relation",
-  )
-  if (validations.rows[0].relation) {
-    await pool.query(
-      `GRANT SELECT ON manual_list_read_intent,manual_list_read_result,manual_match_validation TO ${role}`,
-    )
-    if (purpose === 'api') {
-      await pool.query(
-        `GRANT INSERT ON manual_list_read_intent,manual_list_read_result,manual_match_validation TO ${role}`,
-      )
-    }
-  }
-  if (
-    purpose === 'api' &&
-    (await pool.query("SELECT to_regclass('public.manual_preparation_issue_page') AS relation"))
-      .rows[0].relation
-  ) {
-    await pool.query(`GRANT SELECT, INSERT ON manual_preparation_issue_page TO ${role}`)
-  }
-  const pages = await pool.query(
-    "SELECT to_regclass('public.manual_match_finding_page') AS relation",
-  )
-  if (pages.rows[0].relation) {
-    await pool.query(`GRANT SELECT ON manual_match_finding_page TO ${role}`)
-    if (purpose === 'api') {
-      await pool.query(`GRANT INSERT ON manual_match_finding_page TO ${role}`)
-    }
-  }
-  if (purpose === 'api') {
-    const media = await pool.query("SELECT to_regclass('public.media_batch') AS relation")
-    if (media.rows[0].relation) {
-      await pool.query(`GRANT SELECT ON media_batch TO ${role}`)
-    }
-    await grantExecutor(pool, role, 'approval')
-    await pool.query(`GRANT INSERT ON manual_review,manual_prepare_command,manual_read_intent,manual_read_result,manual_preparation,manual_preparation_review,manual_preparation_lot,manual_prepare_outcome,manual_approval,manual_run,manual_dispatch TO ${role};
-      GRANT USAGE ON SEQUENCE manual_dispatch_sequence_seq TO ${role}`)
-  } else if (purpose === 'apply') {
-    await grantExecutor(pool, role, 'apply')
-  } else {
-    await grantExecutor(pool, role, 'delivery')
-    await grantProjection(pool, role)
-    await pool.query(`GRANT UPDATE(state,safe_code) ON manual_dispatch TO ${role}`)
-  }
+  await applyGrantPlan(pool, role, manualGrantPlan(purpose))
 }

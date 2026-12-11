@@ -523,6 +523,7 @@ async function main() {
           // Lets the connection status name the owned test target.
           INTAKE_TARGET_PROFILE: target.kind,
           INTAKE_SECRETS_DIR: secretsDir,
+          ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
         },
         (text) => text.includes('"web_ready"'),
       ).ready()
