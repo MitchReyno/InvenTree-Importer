@@ -2193,3 +2193,5 @@ These ran on the merged working tree that became the merge commit:
 | The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 107 of 107 |
 
 The one `pnpm test:intake` failure was `raw-output-capture`'s "a partial line is counted when the turn is cancelled": its record came back empty under the full suite's load. It is `main`'s test, last changed in #362. This PR's tree is identical to `main` for that test and the code it exercises (`raw-output.ts`, `child.ts`). Run alone, it passed three times in a row. No issue covers it yet; it is reported to the coordinator as a possible known issue already on `main`.
+
+A second `pnpm test:intake` on the pushed merge commit (`4a49b72df`) passed in full: 327, 114 and 1469.
