@@ -321,7 +321,7 @@ Built on `feat/structured-intake-logging-core`. Departures from the plan:
 - **`SyntheticRefusal`** kept its optional tool error under a new name, `toolError`, and its `code` is its refusal name. Its two checks in `synthetic-turn.ts` read `toolError`.
 - **A separate logging redactor.** The capture `Redactor` returns the decoded form, but the logging policy must replace spans in the original text. So `src/redaction/log-redaction.ts` is its own class, reusing the moved engine's `quotingUndone` (now exported), `startOf` and `jwtSpans`. The capture policy is unchanged.
 - **The secret registry is process-wide.** The design says helpers such as `generatePassword()` register with "the process's redactor" and take no redactor argument. So `src/redaction/secrets.ts` holds one module-level redactor, documented as deliberate: a credential is a fact about the process, as its environment is. Tests pass their own `LogRedactor`.
-- **Record cap step 1** drops every cause's stack at once rather than deepest first. The steps that follow are as designed.
+- **Record cap steps 1 and 2** act on every cause at once rather than deepest first: step 1 drops all their stacks, step 2 reduces all of them to identities. `design.md` now says so.
 - **The URL-password pattern** first restarted at every letter of a long run, so one 16 KB value took minutes. The scheme is now anchored to the start of a word and at most 32 characters, and a 65 KB value redacts in under 20 ms.
 
 Checks:
@@ -555,3 +555,14 @@ Mitch chose to narrow the bar: a test that misses a mutation blocks only if the 
 Non-blocking, filed: [#706](https://github.com/MitchReyno/InvenTree-Importer/issues/706) (Low, a legacy line renders as an envelope) and [#707](https://github.com/MitchReyno/InvenTree-Importer/issues/707) (Medium, a static stream error after headers loses its cause), each with its `TODO(#n)`.
 
 Adversarial pass (by hand): omitting `status` changes only the refused-upgrade record. The catalogue fields are optional (`upgrade_refused` is already left out the same way), and the launcher renders fields generically, so it simply shows no status. The new PG test owns its database and stops the poll in `t.after`. The poll's first run happens on `start()`, and the second about 4 s later, inside the 10 s wait.
+
+## 2026-12-11 — PR-A review round 6 (GPT-6.2 Sol, at 9e64fdfb2, narrowed bar): 4 blocking
+
+All round 5 fixes confirmed.
+
+1. **Important: Review's target-read record lost the read's cause.** `captureRead` logged the transport error, then threw a fresh `CaptureError` without it, so `prepare_target_read_failed` could not say why. `CaptureError` now takes `{ cause }`, and the read's refusal keeps the error as its cause; the public answer still carries only the code. `manualFixture` passes its `log` to `captureRead` and `registerManual`, and the PG preparation test asserts Review's record has the refusal code with a cause. Control: the refusal without a cause fails it.
+2. **Minor: design's cap steps 1–2 said "deepest causes".** They act on every cause at once; design and notes now say so.
+3. **Minor: task 3.4 named wrapping sites the code doesn't use.** It now names the scoped route handlers and the deliberate raw-error exceptions.
+4. **Minor: TESTING.md said migration refusals carry only codes.** It now says the refusal carries the redacted error, and only the invalid-level refusal is code-only.
+
+Adversarial pass (by hand): the cause on the read refusal reaches only logs. Capture's error handler answers a `CaptureError` with its status and code, and `wrapForeign` passes it through. Research's `captureRead` has no log and is otherwise unchanged. `rg "fail\('inventory_read_unavailable'"` finds one other site, `capture/routes.ts:197`, which refuses when no reader is configured; nothing failed there, so there is no cause to keep.

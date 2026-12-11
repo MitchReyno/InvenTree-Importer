@@ -15,8 +15,9 @@ export class CaptureError extends IntakeError {
     public readonly statusCode: number,
     public readonly code: string,
     public readonly fields?: readonly string[],
+    options?: { cause?: unknown },
   ) {
-    super(code)
+    super(code, options)
   }
 }
 

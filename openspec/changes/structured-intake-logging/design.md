@@ -211,8 +211,8 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 
 `errorRecord` does not clip: `log.ts` applies the caps (4096 characters per string and 16384 per stack, each with a `…[N more]` marker) after redaction, under Rule 1. A whole serialized record is capped at `MAX_RECORD_BYTES` (65,536 bytes of UTF-8). If it would exceed that, these steps apply in order until it fits:
 
-1. The deepest causes' stacks are cut.
-2. The deepest causes are reduced to their `type`, `name` and `code`.
+1. Every cause's stack is cut (all errors below the leading one, at once).
+2. Every cause is reduced to its `type`, `name` and `code`.
 3. The leading error keeps `type`, `name`, `code`, its message clipped to 1,024 characters and its stack clipped to 4,096.
 4. Other fields are dropped and counted in `dropped_fields`.
 5. If it still doesn't fit, a fixed small record is written instead, the one case where causes are not kept: `time`, `level`, `role`, the event, the leading error's identity and `record_omitted: { bytes, errors }`, without the child's bindings. The spec's cap requirement does not name this exception; it is a design limit.

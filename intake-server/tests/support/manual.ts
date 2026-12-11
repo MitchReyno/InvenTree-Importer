@@ -286,8 +286,10 @@ export async function manualFixture(
     kind: 'protected-read-only',
     credential: readerToken,
   })
-  const read = captureRead((operation) =>
-    transport.read({ targetId: identity.target, contextId: identity.context }, operation),
+  const read = captureRead(
+    (operation) =>
+      transport.read({ targetId: identity.target, contextId: identity.context }, operation),
+    options.log,
   )
   const targetBinding = { targetId: identity.target, contextId: identity.context }
   const matchReads = matchReader({
@@ -330,6 +332,7 @@ export async function manualFixture(
       },
       options.match ? (config as never) : undefined,
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
+      options.log,
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)

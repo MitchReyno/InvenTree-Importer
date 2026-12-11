@@ -1,4 +1,6 @@
 import { test } from 'node:test'
+import type { ErrorRecord } from '#/events/error-record.ts'
+import { recordingLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -457,7 +459,8 @@ test('manual source-owner bridge resists temporary shadows and restricted enroll
 })
 
 test('unavailable preparation reads retain intents/results without a plan; changed facts during reads block publication', async () => {
-  const fixture = await manualFixture()
+  const log = recordingLog()
+  const fixture = await manualFixture({ log })
   try {
     const capture = await fixture.seedCapture()
     const scope = {
@@ -474,6 +477,13 @@ test('unavailable preparation reads retain intents/results without a plan; chang
       ),
       true,
     )
+    // Review's record keeps the failed read's own error as the refusal's cause.
+    const [reviewRecord] = log.records.filter(
+      (record) => record.event === 'prepare_target_read_failed',
+    )
+    const refusal = reviewRecord!.error as ErrorRecord
+    assert.equal(refusal.code, 'inventory_read_unavailable')
+    assert.ok(refusal.cause, JSON.stringify(refusal))
     assert.equal(
       (await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_preparation')).rows[0].n,
       0,

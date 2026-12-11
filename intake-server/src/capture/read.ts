@@ -10,7 +10,7 @@ import type { ReadOperation } from '#/inventory/transport.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
 import type { CaptureRead, CaptureReadOperation } from './routes.ts'
-import { fail } from './model.ts'
+import { CaptureError, fail } from './model.ts'
 import { readBoundedBody } from './bounded-body.ts'
 
 const READ_BODY_MAX_BYTES = 64 * 1024
@@ -46,7 +46,8 @@ export function captureRead(
     } catch (error) {
       // The refusal carries none of this, so the cause is logged here.
       log.write('inventory_read_failed', { refusal_code: 'inventory_read_unavailable', error })
-      return fail('inventory_read_unavailable', 503)
+      // Kept for callers that log the refusal; the public answer still carries only the code.
+      throw new CaptureError(503, 'inventory_read_unavailable', undefined, { cause: error })
     }
   }
 }
