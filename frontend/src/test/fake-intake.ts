@@ -516,6 +516,7 @@ export function fakeIntake(
     }
 
     try {
+      // TODO(#757): the body is checked before serialising, so a custom toJSON can change it.
       return new Response(
         typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body),
         {

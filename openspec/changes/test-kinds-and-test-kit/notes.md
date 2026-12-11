@@ -2068,3 +2068,25 @@ Removing either fix failed a test.
 ### PR-E impact check before round 16
 
 - **`capture.ts`.** Its readers are unchanged from round 14.
+
+### PR-E round 16 (2026-12-12, GPT-6.2 Sol, reviewed `868b35889`)
+
+Two blocking findings, fixed here, and two Low findings in the closed classes, filed.
+
+- **#1, observation times.** Observation `observed_at` values are now in the shared ISO time check, with a step regression. The hand-built frontend fixtures with non-ISO observation times do not use the builders yet; task 7 migrates them.
+- **#2, string length in part builders.** `checkedPart` used TypeBox's `Value.Check`, which counts UTF-16 units, so a 129-emoji label was refused under a 256-character limit. It now compiles with `contractAjv()`, the same AJV configuration the named contracts use, which counts code points. `contractAjv` is exported from `contracts/src/index.ts` for this. Errors now report the first refused path, as the named contracts do.
+- **#3 (Low, counters).** A lot or Part raise shares an observation's event without a batch raise. Filed as #756, with a TODO.
+- **#4 (Low, fake edge).** The reply is checked before `toJSON` serialisation. Filed as #757, with a TODO.
+
+Removing each of the two fixes failed a test.
+
+### PR-E adversarial pass before round 17
+
+- **`contractAjv` strict mode against part schemas.** Every `checkedPart` caller (lot, Part, note, session attempt, Processing job) compiles under it: the whole contracts suite and the frontend suite run them.
+- **Validator cache.** It is a `WeakMap` keyed by schema object, and the schemas are module constants.
+- **`observed_at`.** It is a non-null string in the inventory observation contract.
+
+### PR-E impact check before round 17
+
+- **`contracts/src/index.ts`.** It only adds an export. The server and client callers of `validate` and `validationIssues` are unchanged.
+- **`checked.ts`.** Its readers are every builder. Both suites pass.

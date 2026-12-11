@@ -1,6 +1,6 @@
 import type { TSchema } from '@sinclair/typebox'
-import { Value } from '@sinclair/typebox/value'
-import { schemas, validationIssues } from '../index.ts'
+import type { ValidateFunction } from 'ajv/dist/2020.js'
+import { contractAjv, schemas, validationIssues } from '../index.ts'
 
 export type ContractName = keyof typeof schemas
 
@@ -14,12 +14,21 @@ export function checked<T>(name: ContractName, value: T): T {
   return value
 }
 
-/** `checked` for a shape that is part of a contract but not a named one. */
+const partAjv = contractAjv()
+const partValidators = new WeakMap<TSchema, ValidateFunction>()
+
+/**
+ * `checked` for a shape that is part of a contract but not a named one, validated as the named
+ * contracts are (string lengths count code points, as the server's do).
+ */
 export function checkedPart<T>(label: string, schema: TSchema, value: T): T {
-  if (!Value.Check(schema, value)) {
-    const fields = [
-      ...new Set([...Value.Errors(schema, value)].map((error) => error.path || '/')),
-    ].join(', ')
+  let validate = partValidators.get(schema)
+  if (!validate) {
+    validate = partAjv.compile(schema)
+    partValidators.set(schema, validate)
+  }
+  if (!validate(value)) {
+    const fields = (validate.errors ?? []).map((error) => error.instancePath || '/').join(', ')
     throw new Error(`${label} refuses the built value: ${fields}`)
   }
   return value

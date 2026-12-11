@@ -152,6 +152,11 @@ test('a step over several commits keeps each note at its own time between the tw
   assert.throws(() => twice('not-a-date'), /created_at not-a-date/)
 })
 
+test('a part builder counts string length in code points, as the contracts do', () => {
+  assert.equal(captureLot({ label: '🧪'.repeat(129) }).label.length, 258)
+  assert.throws(() => captureLot({ label: '🧪'.repeat(257) }), /\/label/)
+})
+
 test('a note or snapshot built directly refuses a time the repository would not write', () => {
   assert.throws(() => captureNote({ created_at: 'not-a-date' }), /created_at not-a-date/)
   assert.throws(() => captureSnapshot({ updated_at: '2026-11-02' }), /created_at 2026-11-02/)
@@ -385,6 +390,15 @@ test('a Capture step compares content, not key order, and a new observation need
     ...read,
     observations: [...read.observations, observation] as CaptureSnapshotDto['observations'],
   })
+  // An observation's time is written as the repository writes it.
+  assert.throws(
+    () =>
+      nextCapture(lots, { events: 1 }, (read) => ({
+        ...read,
+        observations: [{ ...observation, observed_at: 'not-a-date' }],
+      })),
+    /not-a-date is not an ISO time/,
+  )
   assert.throws(
     () => nextCapture(lots, { events: 0 }, observe),
     /capture_step_observation_unpublished/,
