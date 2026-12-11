@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { link, lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
+import {
+  link,
+  lstat,
+  open,
+  readFile,
+  readdir,
+  mkdir,
+  rename,
+  rmdir,
+  unlink,
+} from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Client, type Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -64,6 +74,111 @@ export async function publishExclusive(path: string, bytes: string): Promise<voi
   }
 }
 
+/**
+ * Replaces a file so a reader sees the old bytes or the new ones, never a mix: the new bytes are
+ * synced in a temporary file first, then renamed over the path.
+ */
+export async function replaceDurably(path: string, bytes: string): Promise<void> {
+  const temporary = resolve(path, '..', `.${randomUUID()}.tmp`)
+  const file = await open(temporary, 'wx', 0o600)
+  try {
+    await file.writeFile(bytes)
+    await file.sync()
+  } finally {
+    await file.close()
+  }
+  try {
+    await rename(temporary, path)
+  } catch (error) {
+    await unlink(temporary)
+    throw error
+  }
+  const directory = await open(resolve(path, '..'), 'r')
+  try {
+    await directory.sync()
+  } finally {
+    await directory.close()
+  }
+}
+
+/**
+ * The gate's witness journal as a writer accepts it: a private gate directory holding a private
+ * `witnesses/` directory of private, regular `<intent id>.json` files. Returns the intent ids.
+ */
+export async function privateWitnesses(root: string): Promise<string[]> {
+  await privatePath(root, true)
+  await privatePath(join(root, 'witnesses'), true)
+  const intentIds: string[] = []
+  for (const name of await readdir(join(root, 'witnesses'))) {
+    if (!name.endsWith('.json')) {
+      throw new Error('external_witness_corrupt')
+    }
+    const intentId = name.slice(0, -5)
+    id(intentId)
+    await privatePath(join(root, 'witnesses', name), false)
+    intentIds.push(intentId)
+  }
+  return intentIds
+}
+
+/** The gate root as a writer names it: a private directory, never reached through a final symlink. */
+export async function requireGateRoot(root: string): Promise<void> {
+  await privatePath(resolve(root), true)
+}
+
+/**
+ * The writer's reconciliation of the witness journal with the database: every witness is a
+ * private file naming a create intent this database keeps, with that intent's deployment,
+ * request and plan digests.
+ */
+export async function reconcileWitnesses(pool: Pick<Pool, 'query'>, root: string): Promise<void> {
+  for (const intentId of await privateWitnesses(root)) {
+    const bytes = await readFile(join(root, 'witnesses', `${intentId}.json`), 'utf8')
+    const stockWitness = `
+      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=$1 AND i.kind='create_stock'`
+    const mediaWitness = `${stockWitness}
+      UNION ALL
+      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_attachment_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=$1 AND i.kind='create_attachment'`
+    const effectsWitness = `${mediaWitness}
+      UNION ALL
+      SELECT i.request_digest,a.deployment_id,a.plan_digest
+      FROM executor_supported_intent i JOIN executor_run r ON r.id=i.run_id
+      JOIN executor_approval a ON a.id=r.approval_id
+      WHERE i.id=$1 AND i.kind='create'`
+    const families = await pool.query(
+      "SELECT to_regclass('public.executor_attachment_intent') AS media,to_regclass('public.executor_supported_intent') AS supported",
+    )
+    const query = families.rows[0].supported
+      ? effectsWitness
+      : families.rows[0].media
+        ? mediaWitness
+        : stockWitness
+    const retained = await pool.query(query, [intentId])
+    if (retained.rows.length !== 1) {
+      throw new Error('restore_history_missing')
+    }
+    const row = retained.rows[0]
+    if (
+      !row ||
+      bytes !==
+        canonical({
+          intentId,
+          deploymentId: row.deployment_id,
+          requestDigest: row.request_digest.toString('hex'),
+          planDigest: row.plan_digest.toString('hex'),
+        })
+    ) {
+      throw new Error('restore_history_missing')
+    }
+  }
+}
+
 export interface Activation {
   enabled: boolean
   deploymentId: string
@@ -118,59 +233,7 @@ export class ExternalGate {
       throw new Error('external_epoch_mismatch')
     }
     await requireCutoverWriter(pool, plan)
-    await privatePath(join(this.root, 'witnesses'), true)
-    for (const name of await readdir(join(this.root, 'witnesses'))) {
-      if (!name.endsWith('.json')) {
-        throw new Error('external_witness_corrupt')
-      }
-      const intentId = name.slice(0, -5)
-      id(intentId)
-      const path = join(this.root, 'witnesses', name)
-      await privatePath(path, false)
-      const bytes = await readFile(path, 'utf8')
-      const stockWitness = `
-        SELECT i.request_digest,a.deployment_id,a.plan_digest
-        FROM executor_intent i JOIN executor_run r ON r.id=i.run_id
-        JOIN executor_approval a ON a.id=r.approval_id
-        WHERE i.id=$1 AND i.kind='create_stock'`
-      const mediaWitness = `${stockWitness}
-        UNION ALL
-        SELECT i.request_digest,a.deployment_id,a.plan_digest
-        FROM executor_attachment_intent i JOIN executor_run r ON r.id=i.run_id
-        JOIN executor_approval a ON a.id=r.approval_id
-        WHERE i.id=$1 AND i.kind='create_attachment'`
-      const effectsWitness = `${mediaWitness}
-        UNION ALL
-        SELECT i.request_digest,a.deployment_id,a.plan_digest
-        FROM executor_supported_intent i JOIN executor_run r ON r.id=i.run_id
-        JOIN executor_approval a ON a.id=r.approval_id
-        WHERE i.id=$1 AND i.kind='create'`
-      const families = await pool.query(
-        "SELECT to_regclass('public.executor_attachment_intent') AS media,to_regclass('public.executor_supported_intent') AS supported",
-      )
-      const query = families.rows[0].supported
-        ? effectsWitness
-        : families.rows[0].media
-          ? mediaWitness
-          : stockWitness
-      const retained = await pool.query(query, [intentId])
-      if (retained.rows.length !== 1) {
-        throw new Error('restore_history_missing')
-      }
-      const row = retained.rows[0]
-      if (
-        !row ||
-        bytes !==
-          canonical({
-            intentId,
-            deploymentId: row.deployment_id,
-            requestDigest: row.request_digest.toString('hex'),
-            planDigest: row.plan_digest.toString('hex'),
-          })
-      ) {
-        throw new Error('restore_history_missing')
-      }
-    }
+    await reconcileWitnesses(pool, this.root)
     // Registered only once the whole gate is valid, so a rejected gate never becomes the location.
     await requireWriterClaimLocation(pool, plan, this.root)
   }
