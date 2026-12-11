@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { link, open, readFile, realpath, rename, unlink } from 'node:fs/promises'
+import { link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import type { Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -53,6 +53,8 @@ export interface EffectsActivationOptions {
   enabled: boolean
   /** For tests: runs after the switch, just before the activation is published. */
   beforePublish?: () => Promise<void>
+  /** For tests: runs once the predecessor activation is moved aside, before the `/3` one is linked. */
+  afterPredecessorAside?: () => Promise<void>
 }
 
 interface DeploymentRow {
@@ -105,7 +107,7 @@ export async function activateEffectsDeployment(
   const stage = await stageDeployment(pool, input, deployment)
   await requireSameInventory(pool, input, deployment, stage)
   const activation = stageActivation(deployment, stage)
-  await requireSameGateVolume(pool, earlier.gateRoot, deployment, activation)
+  const gate = await requireSameGateVolume(pool, earlier.gateRoot, deployment, stage, activation)
   const configs = runnerConfigs(earlier, stage)
   const pendingConfigs = await configsToWrite(outputs, configs)
 
@@ -114,10 +116,11 @@ export async function activateEffectsDeployment(
   }
   const switched = await switchManualEffectsDeployment(pool, { cutoverId: stage.cutoverId })
   await options.beforePublish?.()
+  await requireGateUnmoved(pool, earlier.gateRoot, gate, deployment.target_id)
   const replaced = await publishActivation(
-    earlier.gateRoot,
-    earlierActivation(deployment),
-    activation,
+    gate,
+    { predecessor: earlierActivation(deployment), next: activation },
+    options.afterPredecessorAside,
   )
   for (const [path, bytes] of pendingConfigs) {
     await publishExclusive(path, bytes)
@@ -302,35 +305,58 @@ function stageActivation(deployment: DeploymentRow, stage: StageDeployment): Act
 /**
  * The claim location is bound by path, so the earlier runner, the upgrade step and this switch
  * must see one gate volume there. This process checks what it can see: the runner's gate is the
- * target's bound claim location, holds the earlier deployment's activation (or the `/3` one, on a
- * rerun) and the witness of every create the earlier writer sent. Another volume at that path,
- * or a copy elsewhere, fails one of them.
+ * target's bound claim location, holds the earlier deployment's activation (or the `/3` one, or
+ * an interrupted publication's predecessor aside, on a rerun) and the witness of every create the
+ * earlier writer sent. Another volume at that path, or a copy elsewhere, fails one of them.
+ * Returns the gate's real path, which every later step uses rather than the configured spelling.
  */
 async function requireSameGateVolume(
   pool: Pool,
   gateRoot: string,
   deployment: DeploymentRow,
+  stage: StageDeployment,
   activation: Activation,
 ) {
   const mismatch = new Error('effects_gate_volume_mismatch')
-  const seen = await realpath(gateRoot).catch(() => null)
+  const gate = await realpath(gateRoot).catch(() => null)
   const bound = await boundClaimRoot(pool, deployment.target_id)
   // A deployment from before the claim location names its gate only through the upgrade step's
   // bind, and the switch refuses until then; refusing here leaves no fence behind.
   if (!bound && (await retainedDeploymentExists(pool, deployment.target_id))) {
     throw new Error('claim_location_unbound')
   }
-  if (!seen || (bound && bound !== seen)) {
+  if (!gate || (bound && bound !== gate)) {
     throw mismatch
   }
-  const current = await new ExternalGate(gateRoot).activation().catch(() => null)
-  const expected = [canonical(earlierActivation(deployment)), canonical(activation)]
-  if (!current || !expected.includes(canonical(current))) {
-    throw mismatch
+  const changed = new Error('effects_gate_activation_changed')
+  const state = await publicationState(gate, stage.id)
+  if (state.current !== null) {
+    // A private, enabled activation, as a writer would accept it.
+    await new ExternalGate(gate).activation().catch(() => {
+      throw changed
+    })
   }
-  await requireGateWitnesses(pool, deployment.id, gateRoot, { inFlight: false }).catch(() => {
+  const kinds = { predecessor: earlierActivation(deployment), next: activation }
+  if (!publicationResumable(state, kinds, stage.switched)) {
+    throw changed
+  }
+  await requireGateWitnesses(pool, deployment.id, gate, { inFlight: false }).catch(() => {
     throw mismatch
   })
+  return gate
+}
+
+/**
+ * Just before publication, the configured gate must still resolve to the real path checked
+ * before the switch, and that path must still be the target's claim location, so the activation
+ * lands in the gate the switch checked.
+ */
+async function requireGateUnmoved(pool: Pool, gateRoot: string, gate: string, targetId: string) {
+  const seen = await realpath(gateRoot).catch(() => null)
+  const bound = await boundClaimRoot(pool, targetId)
+  if (seen !== gate || (bound !== null && bound !== gate)) {
+    throw new Error('effects_gate_volume_mismatch')
+  }
 }
 
 /** The `/3` writer keeps the earlier runner's roles, gate and media; the earlier one verifies only. */
@@ -361,11 +387,9 @@ async function configsToWrite(
     [outputs.stage, configs.stage],
     [outputs.verify, configs.verify],
   ] as const) {
-    const present = await open(path, 'r').then(
-      async (file) => {
-        await file.close()
-        return true
-      },
+    // lstat, not open: a dangling symlink occupies the path though it opens nothing.
+    const present = await lstat(path).then(
+      () => true,
       (error: { code?: string }) => {
         if (error.code === 'ENOENT') {
           return false
@@ -377,7 +401,7 @@ async function configsToWrite(
       pending.push([path, JSON.stringify(config)])
       continue
     }
-    // Read as the runner reads it, mode and owner included, so a file it would refuse is refused now.
+    // Read as the runner reads it (a regular private file), so an entry it would refuse is refused now.
     const existing = await readRunnerConfig(path)
     if (canonical(existing) !== canonical(config)) {
       throw new Error('effects_runner_configuration_conflict')
@@ -417,37 +441,101 @@ async function fence(
   })
 }
 
+interface PublicationKinds {
+  predecessor: Activation
+  next: Activation
+}
+
+/** The gate's activation and the aside a publication for this `/3` deployment leaves, as bytes. */
+async function publicationState(gate: string, stageId: string) {
+  const read = (path: string) =>
+    readFile(path, 'utf8').catch((error: { code?: string }) => {
+      if (error.code === 'ENOENT') {
+        return null
+      }
+      throw error
+    })
+
+  return {
+    current: await read(join(gate, 'activation.json')),
+    aside: await read(asidePath(gate, stageId)),
+  }
+}
+
+/** Named for the `/3` deployment, so a rerun finds an interrupted publication's predecessor. */
+function asidePath(gate: string, stageId: string) {
+  return join(gate, `.activation-${stageId}.previous`)
+}
+
+/**
+ * States publication starts from or finishes: the earlier activation in place, the `/3` one in
+ * place, or, once the switch is recorded, no activation with the exact predecessor aside.
+ * Anything else, such as a disabled activation, is an operator's change and stands.
+ */
+function publicationResumable(
+  state: Awaited<ReturnType<typeof publicationState>>,
+  kinds: PublicationKinds,
+  switched: boolean,
+) {
+  if (state.current !== null) {
+    return (
+      sameActivation(state.current, kinds.next) || sameActivation(state.current, kinds.predecessor)
+    )
+  }
+  return switched && state.aside !== null && sameActivation(state.aside, kinds.predecessor)
+}
+
 /**
  * Replaces the earlier activation with the `/3` one in the same gate directory, but only the exact
  * enabled earlier activation: an operator who disables or changes the gate meanwhile keeps their
- * file. There is no gate lock to take, so the predecessor is first moved aside by rename and
- * checked there, and the `/3` activation is linked into place, which fails if anything was written
- * at the path in between. The gate holds no activation for that moment, and writers refuse it.
- * Returns whether it changed anything; the `/3` activation already in place is a rerun.
+ * file. There is no gate lock to take, so the predecessor is moved aside by rename to a name tied
+ * to the `/3` deployment and checked there, and the `/3` activation is linked into place, which
+ * fails if anything was written at the path in between. The gate holds no activation for that
+ * moment, and writers refuse it; a rerun after an interruption there finds the predecessor aside
+ * and finishes. Returns whether it changed anything.
  */
-async function publishActivation(gateRoot: string, predecessor: Activation, next: Activation) {
-  const path = join(gateRoot, 'activation.json')
+async function publishActivation(
+  gate: string,
+  kinds: PublicationKinds,
+  afterAside?: () => Promise<void>,
+) {
+  const path = join(gate, 'activation.json')
+  const aside = asidePath(gate, kinds.next.deploymentId)
   const changed = new Error('effects_gate_activation_changed')
-  const nextBytes = canonical(next)
-  if (sameActivation(await readFile(path, 'utf8'), next)) {
+  const state = await publicationState(gate, kinds.next.deploymentId)
+  if (state.current !== null && sameActivation(state.current, kinds.next)) {
+    // Linked before an interruption that left the predecessor aside.
+    if (state.aside !== null) {
+      await unlink(aside)
+    }
     return false
   }
-  const aside = join(gateRoot, `.${randomUUID()}.previous`)
-  await rename(path, aside)
-  if (!sameActivation(await readFile(aside, 'utf8'), predecessor)) {
+  if (state.current !== null) {
+    if (state.aside !== null) {
+      // A predecessor put back over a stale aside: the aside is the older copy of the same file.
+      if (!sameActivation(state.aside, kinds.predecessor)) {
+        throw changed
+      }
+      await unlink(aside)
+    }
+    await rename(path, aside)
+  }
+  await afterAside?.()
+  if (!sameActivation(await readFile(aside, 'utf8'), kinds.predecessor)) {
     // Put it back unless someone has written the path since; theirs then stands.
     await link(aside, path).catch(() => undefined)
     await unlink(aside)
     throw changed
   }
   try {
-    await publishExclusive(path, nextBytes)
+    await publishExclusive(path, canonical(kinds.next))
   } catch (error) {
-    await link(aside, path).catch(() => undefined)
-    await unlink(aside)
     if ((error as { code?: string }).code === 'EEXIST') {
+      // Someone wrote the path while it was empty; keep the predecessor aside for the record.
       throw changed
     }
+    await link(aside, path).catch(() => undefined)
+    await unlink(aside)
     throw error
   }
   await unlink(aside)

@@ -1,7 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { copyFile, mkdir, readFile, readdir, rename, symlink, writeFile } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { canonical } from '@invimport/contracts/json'
@@ -39,10 +48,12 @@ const activate = (
   fixture: Fixture,
   overrides: Partial<EffectsActivationInput> = {},
   beforePublish?: () => Promise<void>,
+  afterPredecessorAside?: () => Promise<void>,
 ) =>
   activateEffectsDeployment(fixture.db.pool, activationInput(fixture, overrides), {
     enabled: true,
     ...(beforePublish ? { beforePublish } : {}),
+    ...(afterPredecessorAside ? { afterPredecessorAside } : {}),
   })
 
 /** Everything the command may change: deployments, the fence, the switch, the gate and the configurations. */
@@ -470,6 +481,126 @@ test(
       assert.equal(state.stageRunner, null)
       assert.equal(state.verifyRunner, null)
       assert.equal(state.switches.length, 1, 'the recorded switch is forward-only')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'publication interrupted after the predecessor is moved aside resumes on a rerun, and a disable written in that gap stands',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const path = join(fixture.gateRoot, 'activation.json')
+      const earlierBytes = await readFile(path, 'utf8')
+      const interrupt = async () => {
+        throw new Error('interrupted')
+      }
+      assert.equal(await refusalCode(activate(fixture, {}, undefined, interrupt)), 'interrupted')
+      assert.ok(
+        !(await readdir(fixture.gateRoot)).includes('activation.json'),
+        'stopped with the predecessor aside',
+      )
+      const result = await activate(fixture)
+      assert.equal(result.outcome, 'activated')
+      assert.equal(
+        JSON.parse(await readFile(path, 'utf8')).deploymentId,
+        result.deploymentId,
+        'the rerun published the /3 activation',
+      )
+      assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
+      assert.notEqual(await readFile(path, 'utf8'), earlierBytes)
+    } finally {
+      await fixture.dispose()
+    }
+
+    const disabled = await manualFixture({ records: true })
+    try {
+      await settledRun(disabled)
+      const path = join(disabled.gateRoot, 'activation.json')
+      const current = JSON.parse(await readFile(path, 'utf8'))
+      const disabledBytes = canonical({ ...current, enabled: false })
+      await refusalCode(
+        activate(disabled, {}, undefined, async () => {
+          throw new Error('interrupted')
+        }),
+      )
+      // The operator disables apply while the gate has no activation.
+      await writeFile(path, disabledBytes, { mode: 0o600 })
+      assert.equal(await refusalCode(activate(disabled)), 'effects_gate_activation_changed')
+      assert.equal(await readFile(path, 'utf8'), disabledBytes, 'the disable stands')
+      assert.equal((await activationState(disabled)).stageRunner, null)
+    } finally {
+      await disabled.dispose()
+    }
+  },
+)
+
+test(
+  'a dangling symlink at an output destination is refused before the fence',
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      await symlink(join(fixture.root, 'moved-away.json'), join(fixture.root, OUTPUTS.verify))
+      const before = await activationState(fixture)
+      assert.equal(
+        await refusalCode(activate(fixture)),
+        'private_manual_runner_configuration_required',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+      assert.equal(before.cutovers.length, 0)
+      assert.equal(before.switches.length, 0)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a gate alias repointed after the checks is refused, and neither gate is published to',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      // The runner names its gate through a symlinked parent that resolves to the bound gate.
+      const link = join(fixture.root, 'gates')
+      await symlink(fixture.root, link)
+      const aliasConfig = join(fixture.root, 'runner-alias.json')
+      await writeFile(
+        aliasConfig,
+        JSON.stringify({ ...fixture.runnerConfig, gateRoot: join(link, 'gate') }),
+        { mode: 0o600 },
+      )
+      const other = join(fixture.root, 'other')
+      await mkdir(join(other, 'gate', 'witnesses'), { recursive: true, mode: 0o700 })
+      await copyFile(
+        join(fixture.gateRoot, 'activation.json'),
+        join(other, 'gate', 'activation.json'),
+      )
+      for (const name of await readdir(join(fixture.gateRoot, 'witnesses'))) {
+        await copyFile(
+          join(fixture.gateRoot, 'witnesses', name),
+          join(other, 'gate', 'witnesses', name),
+        )
+      }
+      const bound = await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8')
+      const code = await refusalCode(
+        activate(fixture, { runnerConfigPath: aliasConfig }, async () => {
+          await unlink(link)
+          await symlink(other, link)
+        }),
+      )
+      assert.equal(code, 'effects_gate_volume_mismatch')
+      assert.equal(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'), bound)
+      assert.equal(await readFile(join(other, 'gate', 'activation.json'), 'utf8'), bound)
     } finally {
       await fixture.dispose()
     }
