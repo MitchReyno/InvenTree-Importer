@@ -129,6 +129,46 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only (satisfied).
 - OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/archive/2026-12-07-agent-model-catalog-and-step-instructions/)
 
+#### BI-048 — Match with Examine
+
+Examine advises on the match questions it owns, marking one option "Examine suggests" with its reasons and the codes it compared; the operator still answers. The app keeps running every search and checks every piece of advice. New `/7` sessions seal a second stage tool profile, which the later Match changes build on, while leads sealed earlier keep working without advice. It is the first of four changes split from one plan on 2026-12-11.
+
+- Change: `match-with-examine`
+- Status: Planned — plan in review; PM-2 and PM-6 await Mitch before delivery.
+- Size: L — an advice tool, a second stage tool profile, a routing helper and inbox item, the "Examine suggests" option and the base sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync.
+- OpenSpec: [match-with-examine](../openspec/changes/match-with-examine/)
+
+#### BI-049 — Match outcome levels
+
+Match settles the manufacturer Part and supplier Part of an existing target from complete reads, pass 3 checks them, and the Part's stock without a batch code shows on the candidate. Review shows a level to be created as not created by this import. Apply creating a missing manufacturer or supplier Part under the existing Part is a planning task in this change, "Plan the level effects after BI-043 merges". PM-9 decides its form: for a new version after `/5`, a plan here against the archived BI-042 and BI-043 code; for a fold into `/5`, the effects planned in BI-043's own plan against its merged PR-E code before its cutover, with only the dependency recorded here. Clear verdicts and operator-chosen Parts plan as today.
+
+- Change: `match-outcome-levels`
+- Status: Planned — plan in review; PM-3 and PM-8 await Mitch before delivery; PM-9 is decided when the level effects planning task starts.
+- Size: L — level and uncoded stock reads, outcome levels, pass 3 findings and the not-created display in one delivery PR; then a plan PR for the level effects, which adds their delivery PRs here for a new version, or records BI-043's delivery PRs for a fold into `/5`.
+- Prerequisites: the Match part (PR-A) waits only on [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-G2c. The level effects planning task depends on PM-9. For a new effects plan version after `/5`, it waits on [BI-043](#bi-043--import-parity-with-the-cli)'s (`import-parity-with-cli`) archive, which follows [BI-042](#bi-042--write-approved-imports-to-a-real-inventree)'s (`write-to-real-inventree`), and this change owns the effect deltas and their delivery PRs. For a fold into BI-043's `/5`, it runs after BI-043's PR-E and before its cutover, BI-043 owns the effect deltas, delivery and cutover gates, and this change records the dependency. This change's sync waits on BI-022's archive and on the level effects merging, in whichever change owns them. Independent of [BI-048](#bi-048--match-with-examine).
+- OpenSpec: [match-outcome-levels](../openspec/changes/match-outcome-levels/)
+
+#### BI-050 — Match provisional answers
+
+Examine may answer a match question it owns provisionally, only with add stock or add stock and fill what's missing on the one exact candidate, and only when the app's own checks agree. The decision's stage modes apply at once, and the operator can change it at any time. Approval waits until the operator confirms every provisional answer in Review › Ready.
+
+- Change: `match-provisional-answers`
+- Status: Planned — plan in review; PM-4 and PM-7 await Mitch before delivery.
+- Size: L — the provisional check and record, Confirm with an approval gate, a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-049](#bi-049--match-outcome-levels) (`match-outcome-levels`) PR-A merged. BI-048's and BI-022's archives before this change's sync; not BI-049's, which waits on its level effects, which this change doesn't use.
+- OpenSpec: [match-provisional-answers](../openspec/changes/match-provisional-answers/)
+
+#### BI-051 — Match Something else follow-ups
+
+Something else on a question Examine owns goes to the Examine lead instead of only holding the lot. The lead corrects the lot, asks the operator, or replies, which reopens the question for the operator. Something else on a question Research owns stays held as today.
+
+- Change: `match-something-else-follow-ups`
+- Status: Planned — plan in review; PM-1 and PM-5 await Mitch before delivery.
+- Size: M — follow-up state and its end paths, the reply and ask, popover wording and a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-050](#bi-050--match-provisional-answers) (`match-provisional-answers`) PR-A merged. BI-048's, BI-050's and BI-022's archives before this change's sync.
+- OpenSpec: [match-something-else-follow-ups](../openspec/changes/match-something-else-follow-ups/)
+
 #### BI-017 — Simple web access and setup for VM agents
 
 Agents in the shared VM get provider web search (Claude WebSearch, Codex web search), Claude WebFetch, and Glob and Grep. A per-session "Allow public web pages" setting, on by default, is enforced by each turn's egress proxy. Protected hostnames are worked out automatically, so no web settings go in the environment. The `bench-web` command and the separate document reader are removed. A rerunnable `pnpm vm:setup` replaces the README's manual VM steps, and `pnpm dev` rebuilds and reloads a stale runner image. This item takes over BI-015's web research switches.
