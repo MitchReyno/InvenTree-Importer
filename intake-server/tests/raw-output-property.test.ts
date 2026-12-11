@@ -444,12 +444,15 @@ test('raw text cut before any kept character decodes to the kept text before it'
   }
 })
 
+/** Where a shape is written: bare, as a rollout line, or as a rollout line's turn item. */
+type Envelope = 'bare' | 'rollout' | 'turnItem'
+
 /**
  * One reasoning shape the pinned Codex CLI (0.166.0) or Claude Code can print, holding `text`,
- * with its `type` first as both serializers write it. Sources are cited on `codexRollout` in the
- * fixtures.
+ * with its `type` first as both serializers write it, and the envelopes it is written in.
+ * Sources are cited on `codexRollout` and `codexEventDeltas` in the fixtures.
  */
-function reasoningShape(random: Random, text: string): Record<string, unknown> {
+function reasoningShape(random: Random, text: string) {
   const delta = (type: string, index: string) => ({
     type,
     thread_id: 'thr_1',
@@ -458,29 +461,42 @@ function reasoningShape(random: Random, text: string): Record<string, unknown> {
     delta: text,
     [index]: 0,
   })
-  const shapes = [
-    () => ({ type: 'thinking', thinking: text, signature: 's' }),
-    () => ({ type: 'agent_reasoning', text }),
-    () => ({ type: 'agent_reasoning_raw_content', text }),
-    () => delta('reasoning_content_delta', 'summary_index'),
-    () => delta('reasoning_raw_content_delta', 'content_index'),
-    () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [text], raw_content: [] }),
-    () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [], raw_content: [text] }),
-    () => ({ type: 'reasoning', id: 'rs_1', summary: [text], content: [] }),
+  const shapes: [() => Record<string, unknown>, Envelope[]][] = [
+    [() => ({ type: 'thinking', thinking: text, signature: 's' }), ['bare']],
+    [() => ({ type: 'agent_reasoning', text }), ['bare', 'rollout']],
+    [() => ({ type: 'agent_reasoning_raw_content', text }), ['bare', 'rollout']],
+    [() => delta('reasoning_content_delta', 'summary_index'), ['bare']],
+    [() => delta('reasoning_raw_content_delta', 'content_index'), ['bare']],
+    [
+      () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [text], raw_content: [] }),
+      ['bare', 'turnItem'],
+    ],
+    [
+      () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [], raw_content: [text] }),
+      ['bare', 'turnItem'],
+    ],
+    [() => ({ type: 'reasoning', id: 'rs_1', summary: [text], content: [] }), ['bare']],
     // The pinned serializer writes content only when it holds a `reasoning_text` part.
-    () => ({
-      type: 'reasoning',
-      summary: [{ type: 'summary_text', text }],
-      content: [{ type: 'reasoning_text', text }],
-      encrypted_content: null,
-    }),
-    () => ({ type: 'summary_text', text }),
-    () => ({
-      method: random.pick(['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta']),
-      params: { threadId: 'thr_1', turnId: 'turn_1', itemId: 'rs_1', delta: text },
-    }),
+    [
+      () => ({
+        type: 'reasoning',
+        summary: [{ type: 'summary_text', text }],
+        content: [{ type: 'reasoning_text', text }],
+        encrypted_content: null,
+      }),
+      ['bare', 'rollout'],
+    ],
+    [() => ({ type: 'summary_text', text }), ['bare']],
+    [
+      () => ({
+        method: random.pick(['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta']),
+        params: { threadId: 'thr_1', turnId: 'turn_1', itemId: 'rs_1', delta: text },
+      }),
+      ['bare'],
+    ],
   ]
-  return random.pick(shapes)()
+  const [shape, envelopes] = random.pick(shapes)
+  return { shape: shape(), envelope: random.pick(envelopes) }
 }
 
 /** A value with every object's keys in reverse order, as a tool that reorders them may print. */
@@ -507,20 +523,20 @@ function sortedKeys(value: unknown): unknown {
   return value
 }
 
-/** A shape bare, as a rollout line, or as a turn item event, with its property names spelled. */
+/** A shape in one of its envelopes, with its property names spelled. */
 function quotedReasoning(random: Random, text: string) {
-  const shape = reasoningShape(random, text)
+  const { shape, envelope } = reasoningShape(random, text)
   const spelledShape = Object.fromEntries(
     Object.entries(shape).map(([key, value]) => [spelled(random, key), value]),
   )
-  const wrappings = [
-    () => spelledShape,
-    () => ({
+  const envelopes: Record<Envelope, () => unknown> = {
+    bare: () => spelledShape,
+    rollout: () => ({
       timestamp: '2026-12-10T09:00:00.000Z',
       type: shape.type === 'reasoning' ? 'response_item' : 'event_msg',
       payload: spelledShape,
     }),
-    () => ({
+    turnItem: () => ({
       timestamp: '2026-12-10T09:00:00.000Z',
       type: 'event_msg',
       payload: {
@@ -530,8 +546,8 @@ function quotedReasoning(random: Random, text: string) {
         item: spelledShape,
       },
     }),
-  ]
-  const wrapped = random.pick(wrappings)()
+  }
+  const wrapped = envelopes[envelope]()
   // Keys sorted or reversed can put the reasoning before its `type` or `method`.
   const orders = [() => wrapped, () => sortedKeys(wrapped), () => reversedKeys(wrapped)]
   const ordered = random.pick(orders)()
@@ -573,10 +589,13 @@ test('reasoning quoted in any pinned shape, depth or route is never kept', async
     const punctuation = random.pick(['', 'quote "} ', '{"text": ', 'a \\"} b '])
     const text = `${punctuation}${REASONING} ${random.word(8)}`
     let quoted = quotedReasoning(random, text)
-    // A line cut inside its reasoning text, which no parse covers.
+    // A line cut inside its reasoning text or just after it, which no parse covers. A preview
+    // may then close it with the wrong bracket.
     const whole = random.int(4) !== 0
     if (!whole) {
-      quoted = quoted.slice(0, quoted.indexOf(REASONING) + REASONING.length + random.int(6))
+      const inside = quoted.indexOf(REASONING) + REASONING.length + random.int(6)
+      const after = quoted.indexOf('"', quoted.indexOf(REASONING)) + 1
+      quoted = quoted.slice(0, random.pick([inside, after])) + random.pick(['', ']', '}', ')'])
       cut += 1
     }
     // Quoted JSON may not parse inside the text, and then the residue check withholds it.

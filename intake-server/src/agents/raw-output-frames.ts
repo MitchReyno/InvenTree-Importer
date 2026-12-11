@@ -307,9 +307,34 @@ function hasCutReasoningJson(text: string) {
     return true
   }
   // Only readings that keep escaped quotes escaped can tell a string's brace from structure.
-  const open = [text, decoded].some((reading) => bracketSpans(reading, 0, []) !== -1)
+  const open = [text, decoded].some(leavesBracketUnclosed)
   const all = [text, decoded, ...read]
   return open && all.some((reading) => REASONING_FIELD_KEY.test(reading))
+}
+
+/** Whether a bracket opened outside a string never closes in order; a wrong closer counts too. */
+function leavesBracketUnclosed(text: string) {
+  const closers: string[] = []
+  let inString = false
+  let escaped = false
+  for (const char of text) {
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (char === '\\') {
+        escaped = true
+      } else if (char === '"') {
+        inString = false
+      }
+    } else if (char === '{' || char === '[') {
+      closers.push(char === '{' ? '}' : ']')
+    } else if ((char === '}' || char === ']') && closers.length && closers.pop() !== char) {
+      return true
+    } else if (char === '"' && closers.length) {
+      inString = true
+    }
+  }
+  return closers.length > 0
 }
 
 /**

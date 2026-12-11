@@ -25,8 +25,9 @@ import {
   HOME,
   claude,
   codex,
+  codexQuotable,
+  codexQuotedReasoning,
   codexRollout,
-  codexRolloutReasoning,
   stderr,
   transcriptLine,
 } from './fixtures/raw-output-frames.ts'
@@ -649,9 +650,7 @@ test('Codex command output is scanned as tool output', async () => {
 })
 
 test('a Codex rollout quoted in a reply or tool output loses every shape of its reasoning', async () => {
-  const rollout = Object.values(codexRollout)
-    .map((entry) => JSON.stringify(entry))
-    .join('\n')
+  const rollout = codexQuotable.map((entry) => JSON.stringify(entry)).join('\n')
   for (const route of ['Claude tool output', 'Codex reply', 'Codex command output'] as const) {
     const rec = recorder({ provider: route === 'Claude tool output' ? 'claude' : 'codex' })
     if (route === 'Claude tool output') {
@@ -662,7 +661,7 @@ test('a Codex rollout quoted in a reply or tool output loses every shape of its 
       line(rec, codex.command(rollout))
     }
     const record = await finish(rec)
-    for (const text of codexRolloutReasoning) {
+    for (const text of codexQuotedReasoning) {
       assert.ok(!record.stdout.text.includes(text), `${route}: ${text}`)
     }
     // Each line was parsed and only its reasoning replaced, not withheld whole.
@@ -672,10 +671,10 @@ test('a Codex rollout quoted in a reply or tool output loses every shape of its 
 })
 
 test('a Codex rollout reasoning line cut short in tool output is withheld', async () => {
-  for (const entry of Object.values(codexRollout)) {
+  for (const entry of codexQuotable) {
     const quoted = JSON.stringify(entry)
     // Cut inside its first reasoning text, so no parse covers the line.
-    const text = codexRolloutReasoning.find((reasoning) => quoted.includes(reasoning))!
+    const text = codexQuotedReasoning.find((reasoning) => quoted.includes(reasoning))!
     const cut = quoted.slice(0, quoted.indexOf(text) + 5)
     const rec = recorder()
     line(rec, claude.toolResult(`partial log: ${cut}`))
@@ -699,8 +698,8 @@ function keysSorted(value: unknown): unknown {
 
 test('reasoning cut short before its type, as sorted keys print it, is withheld', async () => {
   const thinking = { type: 'thinking', thinking: 'sorted thinking reasoning', signature: 's' }
-  const reasoning = [...codexRolloutReasoning, 'sorted thinking reasoning']
-  for (const entry of [...Object.values(codexRollout), thinking]) {
+  const reasoning = [...codexQuotedReasoning, 'sorted thinking reasoning']
+  for (const entry of [...codexQuotable, thinking]) {
     const sorted = JSON.stringify(keysSorted(entry))
     const text = reasoning.find((candidate) => sorted.includes(candidate))!
     const cut = sorted.slice(0, sorted.indexOf(text) + text.length)
@@ -712,7 +711,7 @@ test('reasoning cut short before its type, as sorted keys print it, is withheld'
   }
 })
 
-test('cut reasoning with an escaped quote and brace, or behind a parsed params, is withheld', async () => {
+test('cut reasoning with an escaped brace, a parsed params or a wrong closer is withheld', async () => {
   const escaped = JSON.stringify(
     keysSorted({ ...codexRollout.agentReasoning.payload, text: 'quote "} then more reasoning' }),
   )
@@ -723,12 +722,14 @@ test('cut reasoning with an escaped quote and brace, or behind a parsed params, 
   const cuts = [
     escaped.slice(0, escaped.indexOf('more reasoning') + 4),
     notification.slice(0, notification.indexOf('},') + 1),
+    // A preview's bracket closes the cut line with the wrong closer.
+    `Preview: [${JSON.stringify(keysSorted(codexRollout.agentReasoning)).split(',"type"')[0]}]`,
   ]
   for (const cut of cuts) {
     const rec = recorder({ provider: 'codex' })
     line(rec, codex.command(`log:\n${cut}`))
     const record = await finish(rec)
-    assert.ok(!/more|params first/.test(record.stdout.text), cut)
+    assert.ok(!/more|params first|rollout summary/.test(record.stdout.text), cut)
     assert.match(record.stdout.text, /reasoning not separable/, cut)
   }
 })
