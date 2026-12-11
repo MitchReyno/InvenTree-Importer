@@ -19,6 +19,8 @@ export interface FakeDevState {
   fakeUrl: string
   runnerConfig: ManualRunnerConfig
   runnerConfigPath: string
+  /** The earlier deployment's verify-only runner, once the effects activation has moved to `/3`. */
+  verifyRunnerConfigPath?: string
   blobRoot: string
   channelSecret: string
 }

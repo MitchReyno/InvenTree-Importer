@@ -94,10 +94,10 @@ export async function manualProcess(
     )
     await fixture.authenticate()
   }
-  async function startRunner() {
+  async function startRunner(configPath = fixture.runnerConfigPath) {
     runner = spawn(process.execPath, ['--import', 'tsx', 'src/review/runner-main.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
-      env: { ...baseEnv, INTAKE_RUNNER_CONFIG: fixture.runnerConfigPath },
+      env: { ...baseEnv, INTAKE_RUNNER_CONFIG: configPath },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let ready = false

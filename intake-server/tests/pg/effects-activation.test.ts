@@ -1,0 +1,394 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { copyFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { canonical } from '@invimport/contracts/json'
+import { CutoverBlockedError } from '#/execution/cutover.ts'
+import { ExternalGate } from '#/execution/ownership.ts'
+import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import {
+  activateEffectsDeployment,
+  EFFECTS_ACTIVATION_ENABLED,
+  type EffectsActivationInput,
+} from '#/operations/effects-activation.ts'
+import { bindManualClaimLocation, requireVerifyOnlySwitched } from '#/review/cutover.ts'
+import { readRunnerConfig } from '#/review/runner-config.ts'
+import { manualFixture } from '../support/manual.ts'
+import { approved, dispatch, prepared, recover, run, start } from '../support/effects-cutover.ts'
+
+type Fixture = Awaited<ReturnType<typeof manualFixture>>
+
+const OUTPUTS = { stage: 'runner-effects-3.json', verify: 'runner-verify.json' }
+
+function activationInput(
+  fixture: Fixture,
+  overrides: Partial<EffectsActivationInput> = {},
+): EffectsActivationInput {
+  return {
+    runnerConfigPath: fixture.runnerConfigPath,
+    stageRunnerConfigPath: join(fixture.root, OUTPUTS.stage),
+    verifyRunnerConfigPath: join(fixture.root, OUTPUTS.verify),
+    actorId: fixture.identity.actor,
+    ...overrides,
+  }
+}
+
+const activate = (fixture: Fixture, overrides: Partial<EffectsActivationInput> = {}) =>
+  activateEffectsDeployment(fixture.db.pool, activationInput(fixture, overrides), {
+    enabled: true,
+  })
+
+/** Everything the command may change: deployments, the fence, the switch, the gate and the configurations. */
+async function activationState(fixture: Fixture) {
+  const rows = async (sql: string) => (await fixture.db.pool.query(sql)).rows
+  const file = async (path: string) => readFile(path, 'utf8').catch(() => null)
+  return {
+    deployments: await rows('SELECT * FROM executor_deployment ORDER BY id'),
+    cutovers: await rows('SELECT * FROM executor_effects_cutover ORDER BY id'),
+    switches: await rows('SELECT * FROM executor_effects_switch ORDER BY cutover_id'),
+    retirements: await rows('SELECT * FROM executor_run_retirement ORDER BY run_id'),
+    claims: await rows('SELECT * FROM executor_target_claim ORDER BY target_id'),
+    gate: (await readdir(fixture.gateRoot)).sort(),
+    activation: await file(join(fixture.gateRoot, 'activation.json')),
+    runner: await file(fixture.runnerConfigPath),
+    stageRunner: await file(join(fixture.root, OUTPUTS.stage)),
+    verifyRunner: await file(join(fixture.root, OUTPUTS.verify)),
+  }
+}
+
+async function settledRun(fixture: Fixture, lot: 'a' | 'b' = 'a') {
+  const capture = await fixture.seedCapture()
+  const runId = await approved(fixture, await prepared(fixture, capture.batch, capture[lot].id))
+  await start(fixture, runId)
+  assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+  return { capture, runId }
+}
+
+async function refusalCode(promise: Promise<unknown>) {
+  try {
+    await promise
+  } catch (error) {
+    assert.ok(error instanceof Error, String(error))
+    return error.message
+  }
+  assert.fail('the activation was not refused')
+}
+
+test(
+  'as shipped, the operator command refuses before it changes anything',
+  {
+    timeout: 120000,
+  },
+  async () => {
+    assert.equal(EFFECTS_ACTIVATION_ENABLED, false, 'shipped disabled until the switch-on build')
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const before = await activationState(fixture)
+      const command = await promisify(execFile)(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          'src/operations/effects-activation-main.ts',
+          `--runner-config=${fixture.runnerConfigPath}`,
+          `--stage-runner-config=${join(fixture.root, OUTPUTS.stage)}`,
+          `--verify-runner-config=${join(fixture.root, OUTPUTS.verify)}`,
+          `--actor=${fixture.identity.actor}`,
+        ],
+        { env: { ...process.env, INTAKE_OP_DATABASE_URL: fixture.db.url } },
+      ).then(
+        () => assert.fail('the shipped command activated'),
+        (error: { stdout: string; stderr: string }) => `${error.stdout}${error.stderr}`,
+      )
+      assert.equal(
+        command.trim(),
+        '{"event":"effects_activation_refused","code":"effects_activation_disabled"}',
+      )
+      assert.ok(!command.includes(fixture.root), 'no configuration path in the output')
+      assert.equal(
+        await refusalCode(
+          activateEffectsDeployment(fixture.db.pool, activationInput(fixture), {
+            enabled: EFFECTS_ACTIVATION_ENABLED,
+          }),
+        ),
+        'effects_activation_disabled',
+      )
+      assert.deepEqual(
+        await activationState(fixture),
+        before,
+        'no fence, switch, gate or file change',
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'enabled, the command fences, switches and replaces the activation in the same gate, leaving the earlier runner verify-only; a rerun changes nothing',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const { capture, runId } = await settledRun(fixture)
+      const earlier = (
+        await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
+          fixture.runnerConfig.deploymentId,
+        ])
+      ).rows[0]
+      const runnerBytes = await readFile(fixture.runnerConfigPath, 'utf8')
+
+      const result = await activate(fixture)
+      assert.equal(result.outcome, 'activated')
+      assert.deepEqual(result.retiredRunIds, [])
+      const stage = (
+        await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
+          result.deploymentId,
+        ])
+      ).rows[0]
+      assert.equal(stage.build, STAGE_EFFECTS_BUILD)
+      assert.equal(stage.capability, STAGE_EFFECTS_CAPABILITY)
+      assert.equal(stage.target_id, earlier.target_id)
+      assert.equal(stage.context_id, earlier.context_id)
+      assert.equal(stage.origin, earlier.origin, 'the canonical spelling of the same listener')
+      assert.equal(stage.continuity, earlier.continuity)
+      const cutover = (
+        await fixture.db.pool.query(
+          `SELECT c.*,s.switched_at FROM executor_effects_cutover c
+           JOIN executor_effects_switch s ON s.cutover_id=c.id WHERE c.target_id=$1`,
+          [earlier.target_id],
+        )
+      ).rows[0]
+      assert.equal(cutover?.deployment_id, result.deploymentId, 'fenced and switched')
+      assert.equal(cutover.id, result.cutoverId)
+      assert.equal(cutover.actor_id, fixture.identity.actor)
+
+      // The activation is replaced in place: the same gate directory, witnesses and claim location.
+      assert.equal(
+        await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'),
+        canonical({
+          enabled: true,
+          deploymentId: stage.id,
+          epoch: stage.epoch,
+          targetId: stage.target_id,
+          contextId: stage.context_id,
+          origin: stage.origin,
+          continuity: stage.continuity,
+          build: STAGE_EFFECTS_BUILD,
+          capability: STAGE_EFFECTS_CAPABILITY,
+        }),
+      )
+      assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
+      assert.equal(
+        (await new ExternalGate(fixture.gateRoot).activation()).deploymentId,
+        stage.id,
+        'a private activation the writer accepts',
+      )
+
+      assert.equal(await readFile(fixture.runnerConfigPath, 'utf8'), runnerBytes)
+      const verifyConfig = await readRunnerConfig(join(fixture.root, OUTPUTS.verify))
+      assert.equal(
+        canonical(verifyConfig),
+        canonical({ ...fixture.runnerConfig, verifyOnly: true }),
+      )
+      await requireVerifyOnlySwitched(fixture.runner.pool, verifyConfig)
+      const stageConfig = await readRunnerConfig(join(fixture.root, OUTPUTS.stage))
+      assert.equal(
+        canonical(stageConfig),
+        canonical({
+          ...fixture.runnerConfig,
+          deploymentId: stage.id,
+          profile: {
+            ...fixture.runnerConfig.profile,
+            origin: stage.origin,
+            effectsCapability: STAGE_EFFECTS_CAPABILITY,
+          },
+        }),
+      )
+
+      const after = await activationState(fixture)
+      const rerun = await activate(fixture)
+      assert.deepEqual(rerun, { ...result, outcome: 'already_active' })
+      assert.deepEqual(await activationState(fixture), after, 'a rerun changes nothing')
+
+      // The earlier /2 run keeps its verification through the verify-only runner.
+      const settled = await run(fixture, runId)
+      const stock = settled.supported_effects!.find((effect) => effect.kind === 'create_stock')!
+      assert.equal(stock.recovery_action, 'verify_effect')
+      const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
+      await dispatch(fixture, runId, verifyConfig)
+      const verified = await run(fixture, runId)
+      assert.equal(
+        verified.supported_effects!.find((effect) => effect.kind === 'create_stock')!.verification,
+        'matches',
+      )
+      assert.equal(
+        (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
+        writes,
+        'verification sends only reads',
+      )
+
+      // Preparation on the /3 deployment now offers the third effects version.
+      const earlierDeploymentId = fixture.config.deploymentId
+      fixture.config.deploymentId = stage.id
+      try {
+        const preview = await prepared(fixture, capture.batch, capture.b.id)
+        assert.equal(preview.capability, STAGE_EFFECTS_CAPABILITY)
+      } finally {
+        fixture.config.deploymentId = earlierDeploymentId
+      }
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'enabled, the command refuses, changing nothing, when the /3 origin names another inventory',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const before = await activationState(fixture)
+      const port = Number(new URL(fixture.runnerConfig.profile.origin).port)
+      const elsewhere = `http://127.0.0.1:${port === 65535 ? port - 1 : port + 1}`
+      assert.equal(
+        await refusalCode(activate(fixture, { origin: elsewhere })),
+        'cutover_inventory_mismatch',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a deployment retained at [::1] activates only once the operator confirms its canonical spelling reaches the same inventory',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true, retainedIpv6: true })
+    try {
+      // The upgrade step has bound the retained deployment's own gate, as apply-upgrade does.
+      await bindManualClaimLocation(fixture.db.pool, {
+        runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
+      })
+      const earlierOrigin = fixture.runnerConfig.profile.origin
+      assert.match(earlierOrigin, /^http:\/\/\[::1\]:/)
+      const before = await activationState(fixture)
+      assert.equal(await refusalCode(activate(fixture)), 'effects_inventory_unconfirmed')
+      assert.equal(
+        await refusalCode(
+          activate(fixture, { confirmInventory: earlierOrigin.replace('[::1]', 'localhost') }),
+        ),
+        'effects_inventory_unconfirmed',
+        'the confirmation must retype the earlier origin',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+      const result = await activate(fixture, { confirmInventory: earlierOrigin })
+      assert.equal(result.outcome, 'activated')
+      const stage = (
+        await fixture.db.pool.query('SELECT origin FROM executor_deployment WHERE id=$1', [
+          result.deploymentId,
+        ])
+      ).rows[0]
+      assert.equal(stage.origin, earlierOrigin.replace('[::1]', '127.0.0.1'))
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'enabled, the command refuses, changing nothing, when it doesn’t see the target’s bound gate volume',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      // The /2 writer binds the claim location and leaves a witness for its create.
+      await settledRun(fixture)
+      const copyGate = async (to: string, witnesses: boolean) => {
+        await mkdir(join(to, 'witnesses'), { recursive: true, mode: 0o700 })
+        await copyFile(join(fixture.gateRoot, 'activation.json'), join(to, 'activation.json'))
+        if (witnesses) {
+          for (const name of await readdir(join(fixture.gateRoot, 'witnesses'))) {
+            await copyFile(join(fixture.gateRoot, 'witnesses', name), join(to, 'witnesses', name))
+          }
+        }
+      }
+      const before = await activationState(fixture)
+
+      // A configuration naming another directory, even a full copy of the gate.
+      const copied = join(fixture.root, 'copied-gate')
+      await copyGate(copied, true)
+      const elsewhere = join(fixture.root, 'runner-elsewhere.json')
+      await writeFile(elsewhere, JSON.stringify({ ...fixture.runnerConfig, gateRoot: copied }), {
+        mode: 0o600,
+      })
+      assert.equal(
+        await refusalCode(activate(fixture, { runnerConfigPath: elsewhere })),
+        'effects_gate_volume_mismatch',
+      )
+
+      // Another volume at the bound path: the activation is there, the writer's witnesses aren't.
+      const real = join(fixture.root, 'real-gate')
+      await rename(fixture.gateRoot, real)
+      try {
+        await copyGate(fixture.gateRoot, false)
+        assert.equal(await refusalCode(activate(fixture)), 'effects_gate_volume_mismatch')
+      } finally {
+        await rename(fixture.gateRoot, join(fixture.root, 'other-volume'))
+        await rename(real, fixture.gateRoot)
+      }
+      assert.deepEqual(await activationState(fixture), before)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a blocked switch leaves only the fence; a rerun once the earlier run settles activates the same deployment',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      const before = await activationState(fixture)
+      let blocked: unknown
+      await activate(fixture).catch((error: unknown) => {
+        blocked = error
+      })
+      assert.ok(blocked instanceof CutoverBlockedError, String(blocked))
+      assert.deepEqual(
+        blocked.blockers.map((blocker) => [blocker.runId, blocker.reason]),
+        [[runId, 'queued']],
+      )
+      const fenced = await activationState(fixture)
+      assert.equal(fenced.cutovers.length, 1, 'the fence stays, so no earlier approval races it')
+      assert.equal(fenced.deployments.length, before.deployments.length + 1)
+      assert.deepEqual(
+        { ...fenced, cutovers: before.cutovers, deployments: before.deployments },
+        before,
+        'no switch, gate or configuration change',
+      )
+
+      await start(fixture, runId)
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      const result = await activate(fixture)
+      assert.equal(result.outcome, 'activated')
+      assert.equal(result.cutoverId, fenced.cutovers[0].id)
+      assert.equal(result.deploymentId, fenced.cutovers[0].deployment_id)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
