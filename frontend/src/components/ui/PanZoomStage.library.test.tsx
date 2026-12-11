@@ -58,7 +58,13 @@ beforeEach(() => {
   }
   define(Element.prototype, 'getBoundingClientRect', {
     value(this: Element) {
-      return DOMRect.fromRect({ x: 0, y: 0, ...boxOf(this) })
+      const box = boxOf(this)
+      // The content's rectangle follows its transform, as a browser reports it.
+      if (this.classList.contains('react-transform-component')) {
+        const { x, y, scale } = applied()
+        return DOMRect.fromRect({ x, y, width: box.width * scale, height: box.height * scale })
+      }
+      return DOMRect.fromRect({ x: 0, y: 0, ...box })
     },
   })
 })
@@ -116,6 +122,16 @@ function setup() {
   return { handle, onSettle, published }
 }
 
+/** A double-click as a browser sends it: two presses and releases, then `dblclick`. */
+function doubleClick(point: { x: number; y: number }) {
+  const at = { button: 0, clientX: point.x, clientY: point.y }
+  for (let click = 0; click < 2; click += 1) {
+    fireEvent.mouseDown(picture(), { ...at, buttons: 1 })
+    fireEvent.mouseUp(window, at)
+  }
+  fireEvent.dblClick(picture(), at)
+}
+
 function picture() {
   return screen.getByRole('img')
 }
@@ -154,6 +170,20 @@ test('the real library starts at the start placement, steps around the centre an
   expect(onSettle.mock.calls).toEqual([[1.5], [1]])
 })
 
+test('a double-click zooms to 200% around the point under the pointer', async () => {
+  const { onSettle } = setup()
+  await wait(50)
+  const before = applied()
+  const point = { x: (100 - before.x) / before.scale, y: (120 - before.y) / before.scale }
+  doubleClick({ x: 100, y: 120 })
+  await wait(1000)
+  const after = applied()
+  expect(after.scale).toBe(2)
+  expect(after.x + point.x * after.scale).toBeCloseTo(100, 1)
+  expect(after.y + point.y * after.scale).toBeCloseTo(120, 1)
+  expect(onSettle).toHaveBeenLastCalledWith(2)
+})
+
 test('a double-click back to Fit just after a sideways scroll pan reaches Fit', async () => {
   const { handle, onSettle } = setup()
   await wait(50)
@@ -170,7 +200,7 @@ test('a double-click back to Fit just after a sideways scroll pan reaches Fit', 
   expect(applied()).toMatchObject({ scale: 2, y: 0 })
   wheel({ deltaX: 40, x: 250, y: 200 })
   await wait(16)
-  fireEvent.dblClick(picture(), { button: 0, clientX: 250, clientY: 200 })
+  doubleClick({ x: 250, y: 200 })
   await wait(1000)
   expect(applied()).toEqual({ x: 0, y: 12.5, scale: 1 })
   expect(onSettle).toHaveBeenLastCalledWith(1)
@@ -201,6 +231,30 @@ test('a ctrl+scroll just after a scroll pan keeps the point under the pointer', 
   expect(after.scale).toBeGreaterThan(2)
   expect(after.x + point.x * after.scale).toBeCloseTo(450, 1)
   expect(after.y + point.y * after.scale).toBeCloseTo(350, 1)
+})
+
+test('a mouse drag along the top edge pans, even when its first move heads into the edge', async () => {
+  const { handle } = setup()
+  await wait(50)
+  act(() => handle.current?.step(1))
+  await wait(400)
+  act(() => handle.current?.step(1))
+  await wait(400)
+  for (let i = 0; i < 4; i += 1) {
+    wheel({ deltaY: -120, x: 250, y: 200 })
+    await wait(16)
+  }
+  await wait(300)
+  const top = applied()
+  expect(top).toMatchObject({ scale: 2, y: 0 })
+  fireEvent.mouseDown(picture(), { button: 0, buttons: 1, clientX: 250, clientY: 200 })
+  // A slight downward start, which the top edge blocks, then sideways.
+  fireEvent.mouseMove(window, { buttons: 1, clientX: 250, clientY: 203 })
+  fireEvent.mouseMove(window, { buttons: 1, clientX: 190, clientY: 203 })
+  await wait(16)
+  expect(applied().x).toBeCloseTo(top.x - 60, 5)
+  fireEvent.mouseUp(window, { button: 0, clientX: 190, clientY: 203 })
+  await wait(600)
 })
 
 describe('seeded random sequences against the real library', () => {
@@ -271,7 +325,7 @@ describe('seeded random sequences against the real library', () => {
           }
           pointer = { x: nextInt(500), y: nextInt(400) }
           log.push(`double-click at ${pointer.x},${pointer.y}`)
-          fireEvent.dblClick(picture(), { button: 0, ...clientOf(pointer) })
+          doubleClick(pointer)
         },
         () => {
           const direction = nextInt(2) ? 1 : -1

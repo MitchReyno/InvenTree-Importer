@@ -573,7 +573,35 @@ export function createPanZoomController(
     dragEnded()
   }
 
+  /**
+   * The library hands a pan whose first move heads into a resting bound back to the page
+   * (`releaseAtBounds`, 2943–2957), for mouse and touch alike. Only a touch should go: a finger at
+   * an edge scrolls the page, while a mouse drag along an edge keeps the picture. These run before
+   * the library sees the press, which reads its setup on the first move.
+   */
+  function handleMousePress() {
+    releaseAtBounds(false)
+  }
+
+  function handleTouchPress() {
+    releaseAtBounds(true)
+  }
+
+  function releaseAtBounds(release: boolean) {
+    const setup = library()?.instance.setup
+    if (setup) {
+      setup.panning.releaseAtBounds = release
+    }
+  }
+
   function handleBlur() {
+    // A Safari pinch may lose its `gestureend` with the focus; it ends here, as that would end it.
+    if (safari) {
+      const { end } = safari
+      safari = null
+      flushPending()
+      end()
+    }
     // The library ends a pan on blur without `onPanningStop` (3110–3118), whichever listener runs
     // first: read it on the next frame.
     requestAnimationFrame(dragEnded)
@@ -731,6 +759,8 @@ export function createPanZoomController(
     element.addEventListener('gestureend', handleGestureEnd)
     element.addEventListener('touchend', handleTouchEnd, { passive: false })
     element.addEventListener('touchcancel', handleTouchCancel)
+    element.addEventListener('mousedown', handleMousePress, { capture: true })
+    element.addEventListener('touchstart', handleTouchPress, { capture: true })
     addEventListener('blur', handleBlur)
     refresh()
     return () => {
@@ -740,6 +770,8 @@ export function createPanZoomController(
       element.removeEventListener('gestureend', handleGestureEnd)
       element.removeEventListener('touchend', handleTouchEnd)
       element.removeEventListener('touchcancel', handleTouchCancel)
+      element.removeEventListener('mousedown', handleMousePress, { capture: true })
+      element.removeEventListener('touchstart', handleTouchPress, { capture: true })
       removeEventListener('blur', handleBlur)
       unwatch()
       release()

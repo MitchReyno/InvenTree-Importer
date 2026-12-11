@@ -17,7 +17,8 @@
  *   (`handleAlignToBounds`, 771–795; `handlePanToBounds`, 539–559): after a pan's release (821,
  *   847), a pinch stop (2454, before its callback) and when the `wheelAnimationTimer` fires,
  *   100 ms after the last accepted wheel pan (2358–2365);
- * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2819–2849;
+ * - a plain wheel that reaches the wrapper counts as a pan and is prevented (`onWheelPanning`,
+ *   2819–2849), though the stub doesn't move the content (see below);
  *   O4), firing `onPanningStart` with the wheel event and never its stop, which waits on the
  *   wheel zoom's `previousWheelEvent` (2177–2182, 2338–2377); a ctrl-wheel, or any wheel during
  *   a drag, isn't panned (`isWheelPanningAllowed`, 2072–2097), and a wheel with no delta is

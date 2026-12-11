@@ -180,7 +180,7 @@ function asStub(transform: Transform) {
 }
 
 interface Setup {
-  content?: Size
+  content?: Size | null
   alignTop?: boolean
   disabled?: boolean
   contentKey?: string
@@ -205,7 +205,7 @@ function setup({
         tabIndex={0}
         range={RANGE}
         levels={LEVELS}
-        content={props.content ?? content}
+        content={props.content === undefined ? content : props.content}
         contentKey={props.contentKey ?? contentKey}
         alignTop={props.alignTop ?? alignTop}
         disabled={props.disabled ?? disabled}
@@ -220,7 +220,7 @@ function setup({
   }
 
   const view = render(ui())
-  const start = startPlacement(STAGE, content, alignTop)
+  const start = startPlacement(STAGE, content ?? LANDSCAPE, alignTop)
   act(() => {
     latestLibrary().start = asStub(start)
     latestLibrary().move(asStub(start))
@@ -429,6 +429,22 @@ describe('Safari’s pinch (design D2)', async () => {
     await wait(GAP + 100)
     const twin = wheel(document.body, { deltaY: -40, ctrlKey: true, gap: GAP + 100 })
     expect(twin.defaultPrevented).toBe(true)
+  })
+
+  test('a window blur ends a Safari pinch whose gestureend may never come', async () => {
+    const { onSettle } = setup()
+    gesture('gesturestart', 1)
+    gesture('gesturechange', 1.2)
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    await nextFrame()
+    await finish()
+    await wait(GAP + 100)
+    await nextFrame()
+    expect(onSettle).toHaveBeenLastCalledWith(latestLibrary().state.scale)
+    const later = wheel(document.body, { deltaY: -40, ctrlKey: true, gap: GAP + 100 })
+    expect(later.defaultPrevented).toBe(false)
   })
 
   test('a twin that arrives before gesturestart zooms, and the pinch carries on from there', async () => {
@@ -862,6 +878,18 @@ describe('settling (design D3)', async () => {
     expect(onSettle).not.toHaveBeenCalled()
   })
 
+  test('a zoom in progress when the content loses its box doesn’t hold up the next one', async () => {
+    const { handle, onSettle, rerenderWith } = setup()
+    act(() => latestLibrary().doubleClick(asStub(startPlacement(STAGE, LANDSCAPE, false))))
+    rerenderWith({ content: null })
+    rerenderWith({ content: LANDSCAPE })
+    onSettle.mockClear()
+    act(() => handle.current?.step(1))
+    await finish()
+    await nextFrame()
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith(1.5)
+  })
+
   test('nothing settles after unmount', async () => {
     const { handle, onSettle, unmount } = setup()
     act(() => handle.current?.step(1))
@@ -1219,6 +1247,8 @@ describe('seeded random sequences', () => {
             window.dispatchEvent(new Event('blur'))
           })
           panning = false
+          // A blur ends a Safari pinch, whose gestureend may never come.
+          safariOpen = false
           // The hand is read again on the next frame, after the library's own blur handler.
           await nextFrame()
         },

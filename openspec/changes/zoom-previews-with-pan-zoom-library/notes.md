@@ -296,6 +296,18 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *The kept source.* `LoadedLevel.src` is set only by `handleLoad` and read only while `capped`. Cleared with the record on a new `contentKey` (a page or a retry). `handleError` now fails the page when the kept source fails.
   - *`expireHolder`* is the holder's timer callback; `release()` stays unconditional for unbind, which runs before `forgetActivities` clears `safari`.
 
+- **2026-12-11T19:10+11:00, PR-A review round 8 (5e287ba4, Codex GPT-6.2-Sol):** one blocking finding, three non-blocking and one out of scope. Codex checked the real-library tier's setup and found no way it passes where a browser would fail, apart from finding 3.
+  1. **A mouse drag along an edge could give up before the picture moved.** `releaseAtBounds` is one flag for mouse and touch, and a first move into a resting bound handed the mouse drag back to the page. The controller now turns it on for a touch and off for a mouse press, from capture-phase listeners that run before the library reads it (D1's table). A real-library regression drags along the top edge after a blocked first move.
+  2. *(Non-blocking, fixed)* Removing the library without a key change, when the content loses its box, left its activities open. The stage now resets the controller when the library mounts again, as on a key change.
+  3. *(Non-blocking, fixed)* The real-library test gave the content an untransformed rectangle and double-clicked with a bare `dblclick`. The content's rectangle now follows its transform, and a double-click is two presses and releases, then `dblclick`. A new regression checks an off-centre double-click keeps the point under the pointer.
+  4. *(Non-blocking, fixed)* The stub's header said its wheel pan pans; it now says it counts as a pan without moving the content.
+  5. *(Out of scope, fixed, being small)* A Safari pinch whose `gestureend` was lost to a window blur stayed open. A window blur now ends it as `gestureend` would. The stub's seeded generator models that.
+  - **Browser matrix.** The failed-upgrade check asserted round 7's old rule (`srcset` kept). It now checks D6's: the exact decoded source, with no `srcset`. Chrome 27/27; WebKit 23/24, where the one failure is #708.
+- **2026-12-11T19:10+11:00, pre-review impact check for round 9:**
+  - *`releaseAtBounds`*: written only by the two press listeners, which are removed on unbind; read by the library's first move. A pen sends mouse events and so keeps the drag, like a mouse. The library rebuilds `setup` on each props update, but every press sets the flag again before it is read.
+  - *Reset on remount*: the reset effect now also depends on `mounted`, so it runs when the content loses its box and when it gets one back. It already ran on every key change, and a reset with nothing under way is harmless.
+  - *Blur ending a Safari pinch* goes through the same steps as `handleGestureEnd`, flush and end, except that it doesn't hold the trailing twin window, since no twins follow a blur.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

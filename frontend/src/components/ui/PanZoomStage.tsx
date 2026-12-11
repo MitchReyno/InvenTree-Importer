@@ -109,14 +109,15 @@ export function PanZoomStage({
     controller.refresh()
   })
 
+  const mounted = content !== null
   useLayoutEffect(() => {
-    // The library remounts for new content; nothing in progress carries over to it.
+    // The library remounts for new content, or when the content comes back after it had no box;
+    // nothing in progress carries over to the new instance.
     controller.reset()
-  }, [controller, contentKey])
+  }, [controller, contentKey, mounted])
 
   useImperativeHandle(ref, () => ({ step: controller.step, fit: controller.fit }), [controller])
 
-  const mounted = content !== null
   useLayoutEffect(() => {
     const instance = library.current?.instance
     if (!mounted || !instance) {

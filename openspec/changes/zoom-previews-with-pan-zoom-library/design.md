@@ -79,7 +79,7 @@ Not observable headless, so checked by hand and listed in the PR:
 | `minScale`, `maxScale` | The preview's range | |
 | `zoomAnimation.size` | `0` | No overshoot past the range |
 | `wheel.disabled`, `trackPadPanning` | On, on | Plain wheels pan; ctrl-wheel is ours (O4, O5) |
-| `panning` | Primary button only; `releaseAtBounds` on | Touch at Fit scrolls the page (O13) |
+| `panning` | Primary button only; `releaseAtBounds` on for touch only: the controller sets `instance.setup.panning.releaseAtBounds` from capture-phase `touchstart` (on) and `mousedown` (off) listeners on the stage, before the library sees the press, since the prop is one flag for both | Touch at Fit scrolls the page (O13); a mouse drag along an edge whose first move heads into it still pans |
 | `doubleClick` | `mode: 'toggle'`, `step: 1` | Fit ↔ 200 %, eased (O7) |
 | `keyboard` | Off | Keys are ours (O12) |
 | `pinch` | On | Touch pinch (O14) |
