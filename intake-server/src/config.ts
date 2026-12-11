@@ -211,3 +211,41 @@ function stageInputSwitch(value: string | undefined, profileId: string) {
   }
   return value
 }
+
+/**
+ * A start's part in the `shared-vm-agent/3` cutover: `drain` sets the actor's drain fence,
+ * `switched` (the stage profile with the drain setting off) runs the drain's admission check, and
+ * any other start takes no part. `enabled` is the build's `VM_AGENT_DRAIN_ENABLED`: without it a
+ * drain setting refuses and nothing runs the check.
+ */
+export type CutoverPhase = 'drain' | 'switched' | undefined
+
+export function cutoverPhase(env: NodeJS.ProcessEnv, enabled: boolean): CutoverPhase {
+  const drain = drainSetting(env.INTAKE_VM_AGENT_DRAIN)
+  if (drain && !enabled) {
+    throw new Error('vm_agent_drain_disabled')
+  }
+  if (!enabled) {
+    return undefined
+  }
+  const profileId = env.INTAKE_PROCESSING_PROFILE
+  if (drain) {
+    // Only the profile being retired drains; any other would never run its retained attempts.
+    if (profileId !== 'shared-vm-agent/3') {
+      throw new Error('unsupported_vm_agent_drain')
+    }
+    return 'drain'
+  }
+  return profileId === 'shared-vm-agent/4' ? 'switched' : undefined
+}
+
+/** `INTAKE_VM_AGENT_DRAIN`: `true` drains, unset, empty or `false` doesn't; anything else refuses. */
+function drainSetting(value: string | undefined) {
+  if (value === undefined || value === '' || value === 'false') {
+    return false
+  }
+  if (value === 'true') {
+    return true
+  }
+  throw new Error('invalid_vm_agent_drain')
+}

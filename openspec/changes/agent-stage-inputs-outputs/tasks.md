@@ -352,7 +352,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **Risks and decisions:** the launcher's full "Drain then switch" acceptance (the second launch, with only the drain setting changed, serving `/4`) needs task 11's `/4` selection, so task 11 tests it; this task tests the `/3` drain phase. Once set, the fence has no abort: a drain started by mistake can only finish (design, "State for the cutover").
 
 - [x] 17.1 Read the guidelines and the design's "Cutover" and "State for the cutover". Map every boundary that creates or requeues a `/3` attempt.
-- [ ] 17.2 RED: write the fence, settlement-branch, completion-check, admission, parking, sequence and launcher tests.
+- [x] 17.2 RED: write the fence, settlement-branch, completion-check, admission, parking, sequence and launcher tests.
 - [ ] 17.3 GREEN: implement the setting at both children, the persisted fence and its checks at every boundary and settlement branch, the completion check, the admission check at both switched starts, parking with its independent pass and the launcher's drain phase.
 - [ ] 17.4 Run the checks, including the sequence test's seed search.
 

@@ -1,0 +1,403 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { connect, type TLSSocket } from 'node:tls'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { processingFixture } from '../../../support/processing.ts'
+import { ownedResources, type Own } from '../../../support/owned-resources.ts'
+import { freePort } from '../../../support/free-port.ts'
+import { pairedCertificates } from '../../../support/vm-pairing.ts'
+import { singleProvider } from '../../../support/agent-settings.ts'
+import { lotSession } from '../../../support/sessions.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
+import { setBatchPause } from '#/agents/pause.ts'
+import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
+import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { transaction } from '#/db/database.ts'
+
+type Fixture = Awaited<ReturnType<typeof processingFixture>>
+
+const PACKAGE = fileURLToPath(new URL('../../../../', import.meta.url))
+/** Loads the switch-on build's constant into a child, as `VM_AGENT_DRAIN_ENABLED` true. */
+const ENABLED_BUILD = fileURLToPath(
+  new URL('../../../support/workers/drain-enabled-build.ts', import.meta.url),
+)
+
+const VM3_PROFILE = {
+  id: 'shared-vm-agent/3' as const,
+  agent: { provider: 'claude' as const, authentication: 'subscription' as const, model: 'haiku' },
+  settingsRevision: '1',
+}
+
+/** What a tool-worker relay's paired supervisor says when it connects. */
+const TOOL_GUEST_GREETING = {
+  ready: protocol,
+  reapProof: true,
+  terminalProbe: true,
+  builtinTools: true,
+  evidenceFiles: true,
+  evidenceRelease: 1,
+  turnPolicy: true,
+  claudeSubscription: true,
+  codexSubscription: false,
+  providerStatus: false,
+}
+
+interface Child {
+  exited: Promise<[number | null, NodeJS.Signals | null]>
+  output: () => string
+  stop: () => Promise<void>
+}
+
+/** Starts a real entry point; with `enabled`, as the switch-on build. */
+function startChild(
+  own: Own,
+  entry: string,
+  env: Record<string, string | undefined>,
+  enabled: boolean,
+): Child {
+  const imports = ['--import', 'tsx', ...(enabled ? ['--import', ENABLED_BUILD] : [])]
+  const child = spawn(process.execPath, [...imports, entry], {
+    cwd: PACKAGE,
+    env: { PATH: process.env.PATH, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let output = ''
+  child.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+  child.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+  const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM')
+      const timer = setTimeout(() => child.kill('SIGKILL'), 45_000)
+      await exited
+      clearTimeout(timer)
+    }
+  }
+  own(stop)
+  return { exited, output: () => output, stop }
+}
+
+function scope(fixture: Fixture) {
+  return {
+    INTAKE_ACTOR_ID: fixture.config.actorId,
+    INTAKE_TARGET_ID: fixture.config.targetId,
+    INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
+    INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
+  }
+}
+
+async function startApi(
+  own: Own,
+  fixture: Fixture,
+  env: Record<string, string | undefined>,
+  enabled: boolean,
+) {
+  const origin = `http://127.0.0.1:${await freePort()}`
+  const child = startChild(
+    own,
+    'src/main.ts',
+    {
+      ...scope(fixture),
+      INTAKE_DATABASE_URL: fixture.api.url,
+      INTAKE_ORIGIN: origin,
+      INTAKE_CREDENTIAL_REF: 'owned_drain_fixture',
+      INTAKE_DEV_API_KEY: 'owned-fake-token',
+      ...env,
+    },
+    enabled,
+  )
+  return { ...child, origin }
+}
+
+function startWorker(
+  own: Own,
+  fixture: Fixture,
+  root: string,
+  port: number,
+  env: Record<string, string | undefined>,
+  enabled: boolean,
+) {
+  return startChild(
+    own,
+    'src/agents/session/session-worker-main.ts',
+    {
+      ...scope(fixture),
+      HOME: root,
+      USER: process.env.USER,
+      INTAKE_VM_PAIR: join(root, 'bench-coordinator'),
+      INTAKE_VM_PORT: String(port),
+      INTAKE_AGENT_PROTECTED_ORIGINS: 'http://127.0.0.1:1',
+      INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
+      INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
+      INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
+      INTAKE_CLAUDE_EXECUTABLE: '/host-provider-must-never-run',
+      INTAKE_CODEX_EXECUTABLE: '/host-provider-must-never-run',
+      ...env,
+    },
+    enabled,
+  )
+}
+
+async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) {
+  const deadline = Date.now() + 90_000
+  let value = await read()
+  while (!done(value) && Date.now() < deadline) {
+    await delay(250)
+    value = await read()
+  }
+  assert.ok(done(value), `${label}: ${JSON.stringify(value)}`)
+  return value
+}
+
+/** A paired guest connection, retried until the worker's bridge listens. */
+async function guestPeer(t: TestContext, root: string, port: number) {
+  const deadline = Date.now() + 60_000
+  for (;;) {
+    try {
+      const socket: TLSSocket = connect({
+        ...(await pairing(join(root, 'bench-guest'))),
+        port,
+        host: '127.0.0.1',
+        servername: 'bench-coordinator',
+      })
+      t.after(() => socket.destroy())
+      await once(socket, 'secureConnect')
+      const frames = new Frames(socket)
+      await frames.send(TOOL_GUEST_GREETING)
+      return frames
+    } catch (error) {
+      if (Date.now() > deadline) {
+        throw error
+      }
+      await delay(200)
+    }
+  }
+}
+
+/** A `/3` actor with a provider on, a pairing root for its worker and two batches. */
+async function vm3World(t: TestContext) {
+  const root = await mkdtemp('/tmp/vm-drain-')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  await mkdir(join(root, 'state'), { mode: 0o700 })
+  const own = ownedResources(t)
+  const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+  own(() => fixture.dispose())
+  await saveAgentSettings(
+    fixture.api.pool,
+    fixture.config,
+    singleProvider({
+      expected_revision: '0',
+      selection: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+      session_concurrency: 1,
+    }),
+  )
+  return { root, own, fixture, port: await freePort() }
+}
+
+async function fenceRows(fixture: Fixture) {
+  const rows = await fixture.db.pool.query<{ set_by: string; completed: boolean }>(
+    'SELECT set_by, completed_at IS NOT NULL AS completed FROM agent_vm_drain_fence',
+  )
+  return rows.rows
+}
+
+async function sessionOf(fixture: Fixture, attemptId: string) {
+  const rows = await fixture.db.pool.query<{ session_state: string; parked: string | null }>(
+    `SELECT s.session_state, p.reason AS parked FROM agent_session s
+     LEFT JOIN agent_session_parked p ON p.attempt_id=s.attempt_id WHERE s.attempt_id=$1`,
+    [attemptId],
+  )
+  return rows.rows[0]
+}
+
+function webReady(child: Child) {
+  return child.output().includes('"web_ready"')
+}
+
+test(
+  'the shipped build refuses a drain start in both children and writes no fence',
+  { timeout: 120_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const env = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'true' }
+    const api = await startApi(own, fixture, env, false)
+    const worker = startWorker(own, fixture, root, port, env, false)
+    const [[apiCode], [workerCode]] = await Promise.all([api.exited, worker.exited])
+    assert.equal(apiCode, 1, api.output())
+    assert.match(api.output(), /"code":"vm_agent_drain_disabled"/)
+    assert.equal(webReady(api), false)
+    assert.equal(workerCode, 1, worker.output())
+    assert.match(worker.output(), /"code":"vm_agent_drain_disabled"/)
+    assert.deepEqual(await fenceRows(fixture), [])
+    // The same children start as today with the setting off.
+    const control = await startApi(
+      own,
+      fixture,
+      { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' },
+      false,
+    )
+    await until(async () => webReady(control), Boolean, 'control web_ready')
+    await control.stop()
+    assert.deepEqual(await fenceRows(fixture), [])
+  },
+)
+
+test(
+  'a drain launch fences the actor and drains a retained /3 turn; restarted with the setting off it keeps the fence',
+  { timeout: 300_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    const pausedBatch = await fixture.seedCapture()
+    const retained = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    const stranded = await lotSession(fixture, pausedBatch, pausedBatch.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    await setBatchPause(fixture.api.pool, fixture.config, pausedBatch.batch.id, true)
+    const drain = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'true' }
+
+    // The API starts first, as `pnpm dev` starts it, and sets the fence before it listens.
+    const api = await startApi(own, fixture, drain, true)
+    await until(async () => webReady(api), Boolean, 'drain API web_ready')
+    assert.deepEqual(await fenceRows(fixture), [{ set_by: 'api', completed: false }])
+
+    const worker = startWorker(own, fixture, root, port, drain, true)
+    const guest = await guestPeer(t, root, port)
+    // The retained turn runs: the drain finishes it.
+    const command = await guest.read()
+    assert.equal(command.attemptId, retained.attempt)
+    await submitSessionInbox(fixture.api.pool, {
+      binding: fixture.config,
+      lineageId: retained.job,
+      actorId: fixture.identity.actor,
+      idempotencyKey: randomUUID(),
+      kind: 'chat',
+      payload: { text: 'Sent while the turn runs.' },
+    })
+    await guest.send({ provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' } })
+    await guest.read()
+    await guest.send({ done: true })
+    await until(
+      async () => (await sessionOf(fixture, retained.attempt)).session_state,
+      (state) => state === 'finished',
+      'retained turn settled',
+    )
+    await until(
+      async () => (await sessionOf(fixture, stranded.attempt)).parked,
+      (reason) => reason === 'paused',
+      'stranded attempt parked',
+    )
+    await until(
+      async () => worker.output(),
+      (text) => text.includes('"vm_agent_drain_complete"'),
+      'drain complete reported',
+    )
+    const pending = await transaction(fixture.runner.pool, (client) =>
+      pendingSessionInbox(client, retained.job),
+    )
+    assert.equal(pending, 1)
+    await worker.stop()
+    await api.stop()
+
+    // Restarted with the setting off before the switch: still `/3`, the fence stays, and the
+    // pending chat queues no `/3` turn.
+    const off = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'false' }
+    const restarted = startWorker(own, fixture, root, port, off, true)
+    await until(
+      async () => restarted.output(),
+      (text) => text.includes('session supervisor ready'),
+      'restarted worker ready',
+    )
+    // Several supervisor passes.
+    await delay(3_000)
+    assert.equal((await sessionOf(fixture, retained.attempt)).session_state, 'finished')
+    assert.deepEqual(await fenceRows(fixture), [{ set_by: 'api', completed: false }])
+    await restarted.stop()
+  },
+)
+
+test(
+  'the switched API refuses before web_ready while /3 work is retained, and starts once it is done',
+  { timeout: 180_000 },
+  async (t) => {
+    const { own, fixture } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    const retained = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    const switched = {
+      INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
+      INTAKE_TEST_STAGE_INPUTS: 'local',
+    }
+    // No fence was ever set: the retained work alone refuses the start.
+    const refused = await startApi(own, fixture, switched, true)
+    const [code] = await refused.exited
+    assert.equal(code, 1, refused.output())
+    assert.match(refused.output(), /"code":"vm_agent_drain_incomplete"/)
+    assert.equal(webReady(refused), false)
+    await assert.rejects(fetch(`${refused.origin}/api/v1/health`))
+
+    await fixture.db.pool.query(
+      "UPDATE agent_session SET session_state='finished', turn_count=1 WHERE attempt_id=$1",
+      [retained.attempt],
+    )
+    const admitted = await startApi(own, fixture, switched, true)
+    await until(async () => webReady(admitted), Boolean, 'switched API web_ready')
+    assert.deepEqual(await fenceRows(fixture), [])
+    await admitted.stop()
+  },
+)
+
+test(
+  'the switched worker refuses under its lock while the drain is incomplete, then stamps the fence',
+  { timeout: 240_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    const retained = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    await fixture.db.pool.query(
+      "INSERT INTO agent_vm_drain_fence(actor_id,set_by) VALUES($1,'worker')",
+      [fixture.config.actorId],
+    )
+    const switched = {
+      INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
+      INTAKE_TEST_STAGE_INPUTS: 'local',
+    }
+    const refused = startWorker(own, fixture, root, port, switched, true)
+    const [code] = await refused.exited
+    assert.equal(code, 1, refused.output())
+    assert.match(refused.output(), /"code":"vm_agent_drain_incomplete"/)
+    assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
+    // It claimed nothing: the retained attempt is still queued for a `/3` worker.
+    assert.equal((await sessionOf(fixture, retained.attempt)).session_state, 'queued')
+
+    await fixture.db.pool.query(
+      "UPDATE agent_session SET session_state='finished', turn_count=1 WHERE attempt_id=$1",
+      [retained.attempt],
+    )
+    const admitted = startWorker(own, fixture, root, port, switched, true)
+    await until(
+      async () => admitted.output(),
+      (text) => text.includes('session supervisor ready'),
+      'switched worker ready',
+    )
+    assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: true }])
+    await admitted.stop()
+  },
+)

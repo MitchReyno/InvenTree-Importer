@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
   agentChildEnvironment,
+  apiChildEnvironment,
   developmentNeedsDocker,
   prepareDevelopment,
   supervisedEnv,
@@ -355,4 +356,54 @@ test('docker is skipped only for a reap check that uses an external database and
     }),
     true,
   )
+})
+
+test('a drain launch gives both children the drain setting, and no other launch does', () => {
+  const state = { version: 3, processingUrl: 'p', schedulerUrl: 's' }
+  const launch = (settings) => {
+    const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
+    const targetEnv = { INTAKE_READ_ORIGIN: 'https://inventory.example.com' }
+    return {
+      api: apiChildEnvironment({
+        resolved,
+        publicOrigin: 'http://127.0.0.1:4330',
+        apiPort: 4331,
+        state: { ...state, apiUrl: 'postgres://127.0.0.1/api' },
+        targetEnv,
+        targetKind: 'fake',
+        secretsDir: '/state/secrets',
+      }),
+      worker: agentChildEnvironment({
+        resolved,
+        settings,
+        profile: resolved.profile,
+        root: '/state/root',
+        state,
+        publicOrigin: 'http://127.0.0.1:4330',
+        targetEnv,
+      }),
+    }
+  }
+  const vm = { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' }
+  const drain = launch({ ...vm, INTAKE_VM_AGENT_DRAIN: 'true' })
+  assert.equal(drain.api.INTAKE_VM_AGENT_DRAIN, 'true')
+  assert.equal(drain.worker.INTAKE_VM_AGENT_DRAIN, 'true')
+  assert.equal(drain.api.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  assert.equal(drain.worker.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  for (const settings of [vm, { ...vm, INTAKE_VM_AGENT_DRAIN: 'false' }, {}]) {
+    const children = launch(settings)
+    assert.equal('INTAKE_VM_AGENT_DRAIN' in children.api, false)
+    assert.equal('INTAKE_VM_AGENT_DRAIN' in children.worker, false)
+  }
+  // The rest of the API child's settings, as dev.cjs started it before.
+  assert.deepEqual(drain.api, {
+    INTAKE_ORIGIN: 'http://127.0.0.1:4330',
+    INTAKE_DEV_LISTEN_PORT: '4331',
+    INTAKE_DATABASE_URL: 'postgres://127.0.0.1/api',
+    INTAKE_READ_ORIGIN: 'https://inventory.example.com',
+    INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
+    INTAKE_TARGET_PROFILE: 'fake',
+    INTAKE_SECRETS_DIR: '/state/secrets',
+    INTAKE_VM_AGENT_DRAIN: 'true',
+  })
 })
