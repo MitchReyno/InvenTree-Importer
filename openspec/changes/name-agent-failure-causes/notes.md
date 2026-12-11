@@ -1896,7 +1896,7 @@ The rule is `intake-server/TESTING.md`'s: functional when the test file itself s
 | --- | --- | --- |
 | `tests/pg/session-crash-wakes.test.ts` | `tests/functional/pg/agents/session-crash-wakes.test.ts` | Sends its own requests (`fixture.http`, `app.inject`) |
 | `tests/pg/session-lock-pairs.test.ts` | `tests/integration/pg/agents/session-lock-pairs.test.ts` | Calls the writers on two connections; no request to an entry point |
-| `tests/read-level-schemas.test.ts` | `tests/unit/local/api/read-level-schemas.test.ts` | Derives schemas in memory and reads fixture files; it covers `src/api/read-level.ts`'s levels |
+| `tests/read-level-schemas.test.ts` | `tests/unit/local/api/read-level-schemas.test.ts` (moved again to `contracts/tests/contract/local/` in round 24) | Derives schemas in memory and reads fixture files |
 | `tests/session-fixtures.test.ts` | `tests/unit/local/support/session-fixtures.test.ts` | Calls the fixture normaliser with values; area `support`, as main's `integration/local/support/owned-resources.test.ts` |
 
 Support and fixture files stay where they were, since `tests/support/` and `tests/fixtures/` hold them in the new layout: `support/{session-fixtures,read-level-schemas,landing,latches}.ts` and `fixtures/{main-level-2-classifier,main-level-1-header}.ts` and the two schema JSON files. Only their importers' relative depth changed.
@@ -1913,3 +1913,29 @@ Paths in `notes.md`, `design.md`, `tasks.md`, `intake-server/src/agents/ARCHITEC
 ### Open items
 
 Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 24 (at 550ac149)
+
+Two Medium findings; no runtime change.
+
+### Findings and decisions
+
+1. **Migration number, again.** After the #652 merge, main added `0074_catalogue_drafts.sql`, so the two trees together broke `migration-names`' unique-number rule. Merged `origin/main` (e8b0f103) with no conflicts and renamed the crash-streak migration to `0075_crash_streak.sql`. The number is updated in `intake-server/src/agents/schema.ts`, `intake-server/src/agents/ARCHITECTURE.md`, `tooling/deployment/README.md` (the rollout grant steps), `design.md`, `tasks.md` and the comments in `session-crash-wakes.test.ts` and `stale-slots.test.ts`. Search: `grep -rn 0074` over `intake-server/src`, `intake-server/tests`, `tooling` and this change. Its only remaining matches are main's `0074_catalogue_drafts.sql`, escaped `t` strings in `raw-output.test.ts`, and round 21's notes, which record the number at that time. No migration list or digest names the file.
+2. **The schema comparisons were in the wrong kind.** `read-level-schemas.test.ts` compared contract schemas with recorded ones and called no server code, so it is a contract test.
+   - **Moved to contracts:**
+     - the test, to `contracts/tests/contract/local/read-level-schemas.test.ts`;
+     - its fixtures, to `contracts/tests/fixtures/` (`level-1-session-continuation.schema.json`, `level-2-reads.schema.json`);
+     - `beforeCrashVocabulary`, to `contracts/tests/support/read-level-schemas.ts`.
+   - **`beforeCrashIssues` now compiles the recorded level-2 schemas directly.** It stays in `intake-server/tests/support/read-level-schemas.ts` and no longer derives them from today's schemas. The PG tests therefore check real responses against what level-2 builds shipped, and the contract test checks that today's schemas reduce to those.
+   - **The server projection is still covered at every level:**
+     - `session-crash-wakes.test.ts` reads each of the three session reads at levels 0 (no continuation; the session failed and can't resume), 1 and 2 (`beforeCrashIssues`, `failed` in place of `crashed`, and level 2 equal to today's read apart from the crash vocabulary) and today's level 3 (`crashed`);
+     - its header test reads `/header-work` at levels 0–3;
+     - `session-continuation-groups.test.ts` checks a group's histories at levels 1 and 2;
+     - `header-routes.test.ts` checks `forHeaderReadLevel` on the captured header.
+
+Impact check. `beforeCrashVocabulary` had one other reader, intake's `beforeCrashIssues`, which now reads the recorded schemas instead. `beforeCrashIssues`' readers are `session-crash-wakes.test.ts` and `session-continuation-groups.test.ts`; both pass (below). The intake support reads a file in `contracts/`, as `session-fixtures.ts` reads the frontend's fixtures; it reads through `PACKAGE_ROOT` and doesn't count its own depth.
+
+### Open items
+
+- **Re-check the migration number against `origin/main` immediately before the PR merges.** Main keeps adding migrations, and two have collided with this branch already.
+- Otherwise unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.

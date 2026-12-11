@@ -178,7 +178,7 @@ Migration `0068` adds `agent_session_raw_output`, which stays empty until a late
 
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement. Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held. Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.
 
-Migration `0074` adds `agent_session.crash_streak`, which the coordinator's runner role updates in every turn's settlement and in each recovery of a lost worker's turn. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the coordinator role the new column as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every settlement would be refused, so the session worker refuses to start (`session_role_grants_stale`).
+Migration `0075` adds `agent_session.crash_streak`, which the coordinator's runner role updates in every turn's settlement and in each recovery of a lost worker's turn. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the coordinator role the new column as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every settlement would be refused, so the session worker refuses to start (`session_role_grants_stale`).
 
 ### Model lists from the guest
 
@@ -280,7 +280,7 @@ To roll out a build with a migration:
 
 1. Drain and stop every process of the old build (API, coordinator and any other worker). Stop the coordinator while its relays are still running, so its turns can settle, and stop the relays once it has exited.
 2. Apply the migration.
-3. Refresh the grants of every role the migration's notes above name, the way each was provisioned. The deployment's provisioner refreshes only the API role. For `0074`, which adds `agent_session.crash_streak`, grant the coordinator's role the new column. Connect as the database owner (`$owner_url`) and name the role the session worker logs in as, the user in its `INTAKE_AGENT_DATABASE_URL`:
+3. Refresh the grants of every role the migration's notes above name, the way each was provisioned. The deployment's provisioner refreshes only the API role. For `0075`, which adds `agent_session.crash_streak`, grant the coordinator's role the new column. Connect as the database owner (`$owner_url`) and name the role the session worker logs in as, the user in its `INTAKE_AGENT_DATABASE_URL`:
 
    ```sh
    psql "$owner_url" -v ON_ERROR_STOP=1 -v role="$coordinator_role" <<'SQL'
