@@ -523,7 +523,7 @@ The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drag
 
 #### BI-058 — Keep agent reasoning in raw output
 
-Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 1 MiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
+Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 512 KiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
 
 - Change: `keep-agent-reasoning-in-raw-output`
 - Status: Planned — PR-A (budgets) next.

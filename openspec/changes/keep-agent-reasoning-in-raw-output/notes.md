@@ -1,18 +1,37 @@
 # Implementation notes
 
-Planning only so far: the plan PR is in review. PR-A, PR-B and PR-Z remain.
+The plan merged in #738. PR-A (budgets) is in progress; PR-B and PR-Z remain.
 
 ## Changes to the plan
 
-None yet.
+- **Tail 512 KiB, not 1 MiB (Mitch, 2026-12-12).** Task 1.2 found a 1 MiB tail over the timing gate (below). Mitch chose a 512 KiB tail over lengthening the backstop and waits. The ring's line cap becomes 8,192, which still reaches the tail at 64-byte lines. A new record's stored stdout is at most 576 KiB. The contract limits (1,536 KiB and 384 KiB stored) and `CAPTURE_MAX_BYTES` (2 MiB) don't change: they come from older builds' escaped worst case, not from the new tail. The proposal, design, delta, tasks and BI-058 were updated.
+- **Two last-check speed-ups join PR-A.** `jwtSpans` returns no spans for text without `eyJ`. `Redactor.leaks` finds pieces with a rolling hash, confirmed by the set lookup. Neither changes what a check finds; a seeded test compares each with the code it replaces.
+- **The timing gate is relative to today's build.** Today's build already takes 263 ms median on the VM path, over the 250 ms the plan set. Mitch chose the option measured at today's level. The gate for tasks 1.6 and 2.6 is that no case comes back incomplete or lost, and that the VM path's median is no slower than today's build on the same harness.
 
 ## Unexpected challenges
 
-None yet.
+### Task 1.2: a full 1 MiB tail is over the timing gate (2026-12-11)
+
+Measured on main at `a71a6fdd1`, on Mitch's development Mac, with scratch files that are not committed. Each stdout input is 6 MiB of frames, plus 5 KiB of stderr. "Small" is one-line text deltas (Claude `stream_event` text deltas, Codex `item/agentMessage/delta`). "Mixed" is a third each of 4 KiB JSON tool replies (MCP text, or Codex `commandExecution` output), assistant text with a `tool_use`, and 1.3 KiB plain tool output. Finalize is the median and max of 6 runs, under `tsx --test`. The three-hop path is a real tool worker (`toolWorkerListening`, handshake on), the guest's `serveGuestTurn` with `isolated: true` and `isolatedToolTurnAt`, and the coordinator's `awaitTrailer` over paired TLS. It is timed from the worker's terminal frame write to the coordinator's accepted record, over 6 runs, Claude subscription route with a file-backed store read.
+
+| Build | Finalize, median (max) ms | Three-hop, median (max) ms |
+| --- | --- | --- |
+| Today: 32 KiB head, 224 KiB tail, 4,096 lines | 176–219 (186–238) | 263 (370) |
+| 64 KiB head, 1 MiB tail, 16,384 lines | 775–1,537 (1,066–1,848); 3 of 4 cases hit the 500 ms backstop and come back `incomplete` | record lost: the worker's `RawOutputSink.take` stops waiting at 500 ms, so it sends no trailer |
+| As above, with two speed-ups | 295–557 (320–826) | lost at today's 500 ms waits; 483 (570) with `finalizeMs`, `waitMs` and `RAW_OUTPUT_TRAILER_WAIT_MS` raised |
+| 64 KiB head, 512 KiB tail, 16,384 lines, with the speed-ups | 159–315 (164–381) | 250 (264) at today's waits |
+
+A CPU profile of the 1 MiB case put two thirds of finalization in the record's last check (`checked` → `leaksIn` → `Redactor.leaks`), mostly `jwtSpans` and the piece window loop, run on every view of every line. The two speed-ups don't change what any check finds. `jwtSpans` returns no spans at once for text without `eyJ`, which every span must contain. `leaks` finds pieces with a rolling hash, confirmed by the same set lookup, rather than a substring at every position. Together they cut one standalone run from 761 ms to about 220 ms.
+
+Today's build already reaches 263 ms on the three-hop path, over the 250 ms gate. Raised with Mitch, who chose the 512 KiB tail with the speed-ups (see Changes to the plan).
 
 ## Decisions made during implementation
 
 None yet.
+
+## PR-A verification
+
+- Task 1.1 baseline on `a71a6fdd1`: `tests/unit/local/agents/raw-output.test.ts` and `tests/integration/local/agents/shared-vm-raw-output.test.ts` 135/135 passed; `contracts/tests/contract/local/raw-output.test.ts` 8/8 passed.
 
 ## Plan review
 
