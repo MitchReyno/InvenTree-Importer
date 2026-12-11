@@ -327,3 +327,7 @@ Pre-review impact check: the three copies of the requirement are the only reader
 
 1. Blocking, fixed: the stored-bytes scenario still allowed a single frame whose stored form exceeds the whole tail, which the recorder cuts with a marker. This is the second round to find an unstated precondition in that scenario, so its GIVEN now states each one the code depends on: every line fits the tail on its own, and the lines that fit number fewer than 8,192. The other exact claims in the four requirements were checked the same way; the scenario's other limits (8 MiB raw ring, 8 MiB close walk, 16 MiB work) sit far above a 512 KiB tail.
 2. Non-blocking, fixed: the older guest's and coordinator's 256 KiB limits now say they count UTF-8 stdout text, the old validator's measure.
+
+### Round 3 (gpt-6.2-sol on `df605816e`)
+
+1. Blocking, fixed: a line that fits 512 KiB but not 512 KiB less the 256-byte marker reserve is cut. Three rounds in a row found an unstated precondition in this one scenario. The shared cause: it claims an exact result while the recorder's other limits went unstated. The GIVEN now says only the stored-byte budget limits the tail, and lists each condition that makes that true (each line with its separator fits the reserve-adjusted budget, fewer than 8,192 lines, work and walk limits not reached). The loop is stopped here under the rule for wording-only findings; the fix was not reviewed again, and CI checks the specs.

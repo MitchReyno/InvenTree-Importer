@@ -1009,7 +1009,7 @@ For each provider turn that starts a CLI and whose settlement finalizes its capt
 
 #### Scenario: Escaped text is counted as stored
 
-- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not, each line's stored form fitting the tail on its own, and whose lines that fit number fewer than the 8,192 held after the head
+- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not, where only the stored-byte budget limits the tail: each line's stored form, with its separator, fits 512 KiB less the 256 bytes kept for markers on its own, the lines that fit number fewer than the 8,192 held after the head, and the work and walk limits are not reached
 - **WHEN** its raw output record is stored
 - **THEN** the tail keeps exactly the newest lines whose stored form fits 512 KiB less the 256 bytes it keeps for its markers, by number, and the stored stdout is at most 576 KiB.
 
