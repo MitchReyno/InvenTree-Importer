@@ -1,7 +1,9 @@
 #!/bin/bash
 # Removes the named guest containers so a provisioning script can recreate them, but only when each
-# existing one mounts nothing outside this installation's directory. A container that belongs to
-# another installation stops the script before anything is removed.
+# existing one mounts nothing outside this installation's directory, except the turn keeper's
+# retire socket's directory for the credential management containers (`vm-provision.cjs` keeps the
+# same rule). A container that belongs to another installation stops the script before anything
+# is removed.
 set -euo pipefail
 vm=${1:?VM name}
 dir=${2:?paired directory inside VM}
@@ -19,6 +21,11 @@ for name in "$@"; do
     exit 4
   fi
   for source in $mounts; do
+    management=0
+    [[ $name == bench-claude-management || $name == bench-codex-management ]] && management=1
+    if [[ $management == 1 && $source == /run/bench-turn-keeper-retire ]]; then
+      continue
+    fi
     if [[ $source != "$dir/"* ]]; then
       echo "vm_guest_service_conflict: $name" >&2
       exit 4

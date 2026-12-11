@@ -82,3 +82,41 @@ test('no credential container mounts a common parent, or the other provider’s 
     }
   }
 })
+
+/** Runs `replace-containers.sh` against a fake `limactl` whose containers mount `mounts`. */
+function replaceContainers(mounts, name) {
+  const { mkdtempSync, writeFileSync, chmodSync, rmSync } = require('node:fs')
+  const { tmpdir } = require('node:os')
+  const { join } = require('node:path')
+  const { spawnSync } = require('node:child_process')
+  const bin = mkdtempSync(join(tmpdir(), 'replace-'))
+  try {
+    writeFileSync(
+      join(bin, 'limactl'),
+      `#!/bin/sh\ncase "$*" in *inspect*) printf '%s ' ${mounts.map((m) => `'${m}'`).join(' ')}; exit 0;; *) echo "removed" >&2; exit 0;; esac\n`,
+    )
+    chmodSync(join(bin, 'limactl'), 0o755)
+    return spawnSync(
+      'bash',
+      [resolve(BRIDGE, 'replace-containers.sh'), 'bench-agent-test', '/var/tmp/guest', name],
+      { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' },
+    )
+  } finally {
+    rmSync(bin, { recursive: true, force: true })
+  }
+}
+
+test('replacing a management container accepts the retire socket mount, and nothing else outside', () => {
+  const own = ['/var/tmp/guest/guest', '/var/tmp/guest/claude-versions']
+  const replaced = replaceContainers([...own, RETIRE], 'bench-claude-management')
+  assert.equal(replaced.status, 0, replaced.stderr)
+  assert.match(replaced.stderr, /removed/)
+  for (const [mounts, name] of [
+    [[...own, RETIRE], 'bench-claude-catalog'],
+    [[...own, '/run/elsewhere'], 'bench-claude-management'],
+  ]) {
+    const refused = replaceContainers(mounts, name)
+    assert.equal(refused.status, 4, `${name}: ${refused.stderr}`)
+    assert.match(refused.stderr, /vm_guest_service_conflict/)
+  }
+})
