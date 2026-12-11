@@ -152,7 +152,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-D.
 - Outcome: `capture/repository.ts` (1,994 lines, 33 functions) is replaced by capture services and repositories, and the capture SQL in `processing` (16 files), `agents` (15), `media` (6), `review` (2), `records` (1) and `live` (1) is reached through capture services.
-- Scope and approach: the standard owner move for `capture`. Likely aggregates are batches, subjects and Parts, lots, observations, selections, and revisions and publications. The lock functions (`lockCaptureForEdit`, `lockCaptureForInputs`, `lockCaptureForInputSettlement`, `lockCaptureForAgentWrite`, `lockCaptureForOperatorCommand`, `lockCaptureSubjectHeads`) become repository functions with the same names, exposed to other modules through capture services.
+- Scope and approach: the standard owner move for `capture`. Likely aggregates are batches, subjects and Parts, lots, observations, selections, and revisions and publications. The caller-facing lock functions (`lockCaptureForEdit`, `lockCaptureForInputs`, `lockCaptureForInputSettlement`, `lockCaptureForAgentWrite`, `lockCaptureForOperatorCommand`, `lockCaptureSubjectHeads`) keep their names and become **service** functions, because they do more than lock: `lockCaptureForEdit` checks revisions, validates the edit and returns a scope that calls `appendEvent`. Only their SQL and row-lock primitives move into repositories. Review compares each one's call, refusal and publication order with the old code.
 - Prerequisites: task 3; BI-041 PR-F merged.
 - Acceptance: the owner PR gates, which include the legacy conditions for `capture`; `capture/repository.ts` is gone.
 - TDD approach: as task 2.
@@ -162,7 +162,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - Revision checks (412 and 409) are service decisions; they must stay before the write they guard.
 
 - [ ] 4.1 Inventory capture's SQL across all modules and group its tables into aggregates.
-- [ ] 4.2 Move the statements into repositories, keeping the lock function names.
+- [ ] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
 - [ ] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
 - [ ] 4.4 Switch `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
 - [ ] 4.5 Update tests, the map's `migratedModules` and cited paths.
@@ -171,7 +171,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 5. `media`
 
 - PR delivery: PR-E.
-- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached through media repositories and services. `media/commands.ts` (lock and revision functions) becomes repository code, and `media/repository.ts` is replaced.
+- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached through media repositories and services. `media/commands.ts` is split: its caller-facing functions stay services, because `lockMediaBatch` checks capture authority and refuses archived batches and revision conflicts, while their SQL and lock primitives (the revision lock and advance, and the advisory lock) move into repositories. `media/repository.ts` is replaced.
 - Scope and approach: the standard owner move for `media`. Consumers: `processing` (8 files), `agents` (7), `review` (5), `capture` (2) and `operations` (1).
 - Prerequisites: task 4.
 - Acceptance: the owner PR gates, which include the legacy conditions for `media`.
@@ -180,7 +180,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Risks and decisions: the media revision and blob-digest locks sit in the middle of the global lock order. Their call order in each service is compared with the old code.
 
 - [ ] 5.1 Inventory media's SQL across all modules and group its tables (versions, blobs, previews and renders, image selections, commands).
-- [ ] 5.2 Move the statements into repositories, turning `media/commands.ts` into repository functions.
+- [ ] 5.2 Move the statements and lock primitives into repositories, keeping `media/commands.ts`'s caller-facing functions as services and comparing their call, refusal and order with the old code.
 - [ ] 5.3 Move the use cases into services, and delete `media/repository.ts` and `media/commands.ts`.
 - [ ] 5.4 Switch consumers to media services.
 - [ ] 5.5 Update tests, the map's `migratedModules` and cited paths.
@@ -257,7 +257,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-I.
 - Outcome:
-  - Every table is reached only through its owner's repositories or a listed joined read.
+  - Every table is reached only through its owner's repositories or a permanent exception the design keeps (joined reads and writes, fragment edges, and rule-based exemptions), and no legacy allowance remains.
   - The legacy list is empty and removed from the map format.
   - ESLint covers every module.
 - Scope and approach:

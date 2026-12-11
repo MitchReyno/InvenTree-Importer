@@ -156,3 +156,16 @@ Impact check before round 7:
 - Readers of the edge identity: the fragments section, `entries-shrink.cjs` and Task 1.2.3 and 1.7. Task 1.2.3 now inventories private and constant producers; 1.7's fixtures already cover moved consumers and left-behind copies.
 - The ESLint exception's readers: the ESLint list and the policy test's fixtures; both name the namespace case.
 - Test preservation: the design's rule, the owner gates and Task 9 now say the same thing.
+
+### Round 7 (2026-12-11, GPT-6.2 Sol, reviewed `f287c6fc`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. A legacy consumer (the agent wake scan, which moves in PR-H) may import its listed producer from Match's repository after PR-G, tied to its legacy fingerprint, with a fixture rejecting an unlisted caller.
+2. Capture's and media's caller-facing lock functions stay services, because they validate, refuse and publish; only their SQL and lock primitives move into repositories.
+3. BI-033's second data read, the media store identity, goes through `readMediaStoreIdentity()` before PR-E and the media service after.
+4. PR-I's outcome names the permanent exceptions separately from the legacy allowances.
+
+Impact check before round 8:
+- The fragment import rule's readers: the design's services and ESLint sections, and Task 1.7. ESLint already leaves foreign imports allowed by legacy statements to the policy test, so the legacy consumer case needs no ESLint change.
+- Siblings of the lock-function fix: a search for "lock" in the task scopes found the capture and media cases fixed here. The other owner tasks keep the standard move's rule that use cases go into services.
