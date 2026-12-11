@@ -387,6 +387,7 @@ function escapeField(text) {
     .replaceAll('"', '\\"')
 }
 
+// TODO(#719): other decoded control characters, such as ESC, reach the terminal unescaped.
 /** The message column is not quoted, so a carriage return there would erase the prefix. */
 function flattenMessage(text) {
   return text.replaceAll('\r', '\\r').replaceAll('\n', '\\n')

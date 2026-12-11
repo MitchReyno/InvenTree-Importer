@@ -11,6 +11,7 @@ import { readModelError } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
+import { routeIdContext } from '#/errors/foreign.ts'
 
 function resolveMappedRecords(
   projection: BatchRecordsDto,
@@ -50,7 +51,8 @@ export function registerRecords(
     scope.setErrorHandler(
       readModelError(
         'Batch records are unavailable.',
-        (cause) => new RecordsReadFailed('records_read_failed', { cause }),
+        (cause, request) =>
+          new RecordsReadFailed('records_read_failed', { cause, context: routeIdContext(request) }),
       ),
     )
     scope.get(

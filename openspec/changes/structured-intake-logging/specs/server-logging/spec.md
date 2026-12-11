@@ -106,7 +106,7 @@ Every dynamic string value a process logs SHALL pass one redactor before it is c
 
 - **GIVEN** Settings receives a candidate read token, and the probe fails with an error that quotes it
 - **WHEN** the failure is logged
-- **THEN** a record of the probe failure is written with the public refusal code, its message keeps its non-secret text, and the candidate is replaced by a marker, because it was registered when the request was read, before the probe
+- **THEN** a record of the probe failure is written with the public refusal code, its message keeps its non-secret text, and the candidate is replaced by a marker, because it was registered once the validated replacement was admitted, before the probe
 
 #### Scenario: Prose about authentication survives
 

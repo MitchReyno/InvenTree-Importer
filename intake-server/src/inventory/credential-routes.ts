@@ -129,6 +129,12 @@ async function requirePartList(response: Response) {
 }
 
 /** Write-only replacement of the InvenTree read token. No response or error carries a token. */
+
+/** An unexpected failure replacing the read token; the original error is its cause. */
+class CredentialChangeFailed extends IntakeError {
+  readonly code = 'credential_change_failed'
+}
+
 export function registerInventoryCredential(
   app: FastifyInstance,
   routes: InventoryCredentialRoutes,
@@ -182,7 +188,12 @@ export function registerInventoryCredential(
   }
 
   app.register(async (scope) => {
-    scope.setErrorHandler(readModelError('The read token could not be changed.'))
+    scope.setErrorHandler(
+      readModelError(
+        'The read token could not be changed.',
+        (cause) => new CredentialChangeFailed('credential_change_failed', { cause }),
+      ),
+    )
     scope.put<{ Body: InventoryCredentialReplaceDto }>(
       '/api/v1/inventory-credential',
       {

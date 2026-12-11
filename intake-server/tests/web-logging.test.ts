@@ -11,6 +11,8 @@ import type { ErrorRecord } from '#/events/error-record.ts'
 import { recordingLog } from '#/events/log.ts'
 import { targetHealthReport } from '#/header/binding.ts'
 import { registerLive } from '#/live/routes.ts'
+import { registerAttention } from '#/attention/routes.ts'
+import { registerOperatorReview } from '#/operator-review/routes.ts'
 import { loggedServer, until } from './support/web-logging.ts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -235,4 +237,53 @@ test('a failing target-health scope read warns once with its cause and recovers 
     ['target_health_scope_failed', 'target_health_scope_recovered'],
   )
   assert.equal(log.records.filter((record) => record.event === 'target_health').length, 4)
+})
+
+/** A request-ID's `request_failed` error, once its terminal record is in. */
+async function failedError(server: Awaited<ReturnType<typeof loggedServer>>, id: string) {
+  await until(() =>
+    server.log.records.some(
+      (record) => record.request_id === id && record.event === 'request_completed',
+    ),
+  )
+  const failed = server.log.records.filter(
+    (record) => record.request_id === id && record.event === 'request_failed',
+  )
+  assert.equal(failed.length, 1)
+  return failed[0]!.error as ErrorRecord
+}
+
+test("a foreign failure in a read model's routes leads with that module's error and the route's id", async (t) => {
+  const batch = '00000000-0000-4000-8000-000000000001'
+  const server = await loggedServer((app, _log, config) => {
+    registerAttention(app, config, async () => {
+      throw databaseError()
+    })
+  })
+  t.after(() => server.app.close())
+  const response = await server.send({ path: `/api/v1/batches/${batch}/attention` })
+  assert.equal(response.status, 500)
+  assert.equal(response.json().code, 'internal_error')
+  const error = await failedError(server, response.json().correlation_id as string)
+  assert.equal(error.code, 'attention_read_failed')
+  assert.deepEqual(error.context, { batch_id: batch })
+  assert.equal(error.cause!.code, '23505')
+})
+
+test("a database failure in Operator Review's routes leads with its own error and the batch id", async (t) => {
+  const batch = '00000000-0000-4000-8000-000000000002'
+  // Refuses every query and checkout, as a stopped database does.
+  const refused = () =>
+    Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
+  const pool = { query: refused, connect: refused } as unknown as Pool
+  const server = await loggedServer((app, _log, config) => {
+    registerOperatorReview(app, pool, config as never)
+  })
+  t.after(() => server.app.close())
+  const response = await server.send({ path: `/api/v1/batches/${batch}/operator-review` })
+  assert.equal(response.status, 500, response.text)
+  const error = await failedError(server, response.json().correlation_id as string)
+  assert.equal(error.code, 'operator_review_failed')
+  assert.deepEqual(error.context, { batch_id: batch })
+  assert.match(JSON.stringify(error.cause), /ECONNREFUSED/)
 })

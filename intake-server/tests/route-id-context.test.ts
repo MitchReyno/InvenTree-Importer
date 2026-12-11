@@ -10,15 +10,24 @@ const NAMES: Record<string, string> = {
   runs: 'run_id',
 }
 
-/** Every `:id` route pattern the wrapping route modules register. */
+/** Every `:id` route pattern a module writes, in single quotes or a template. */
 function idRoutes(file: string) {
   const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
-  return [...source.matchAll(/'(\/api\/v1\/[^']*:id[^']*)'/g)].map((match) => match[1]!)
+  return [...source.matchAll(/['`](\/api\/v1\/[^'`]*:id[^'`]*)['`]/g)].map((match) => match[1]!)
 }
 
+/** The route modules whose error handlers add `routeIdContext`. */
+const WRAPPING_MODULES = [
+  'capture/routes.ts',
+  'review/routes.ts',
+  'operator-review/routes.ts',
+  'attention/routes.ts',
+  'records/routes.ts',
+]
+
 test("every wrapped route's :id is named for the entity its path segment names", () => {
-  const routes = [...idRoutes('capture/routes.ts'), ...idRoutes('review/routes.ts')]
-  assert.ok(routes.length >= 10, routes.join(', '))
+  const routes = WRAPPING_MODULES.flatMap(idRoutes)
+  assert.ok(routes.length >= 15, routes.join(', '))
   for (const url of routes) {
     const segment = url.match(/^\/api\/v1\/([a-z-]+)\/:id/)![1]!
     assert.ok(NAMES[segment], `no name for ${url}`)
