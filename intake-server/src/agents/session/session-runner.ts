@@ -1024,46 +1024,60 @@ export async function runSessionTurn(
           .where(eq(captureBatches.id, found.batchId))
           .for('share'),
       )
-      // A session already running is never waited on: its tool calls hold its row.
-      if (
-        (found.state === 'running' || found.state === 'cancelling') &&
-        found.attemptState !== 'superseded' &&
-        found.attemptState !== 'cancelled'
-      ) {
-        throw new Error('session_not_queued')
-      }
-      // Then the order every session transition takes (`setSessionState`): a lot group's jobs,
-      // the job and attempt, and the session row, each read afresh. A duplicate claim that
-      // parked it, or a settlement or cancellation, has committed and is seen, or waits.
-      await lockGroupJobs(client, attemptId)
-      const { attempt: lockedAttempt } = await lockProcessingAttempt(client, found.jobId, attemptId)
-      const locked = await client.query<{
-        session_state: SessionStateDto
-        turn_count: string
-        startup_timeouts: number
-        native_session_id: string | null
-      }>(
-        `SELECT session_state, turn_count::text, startup_timeouts, native_session_id
-         FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE`,
-        [attemptId],
+      // A paused batch's sessions stay queued, their inbox kept, until Resume. Read under the
+      // batch's share lock, so a Pause or Resume committing now is ordered with this claim.
+      const paused = await executeDatabaseQuery(
+        queryDatabase(client)
+          .select({ batchId: agentBatchPauses.batchId })
+          .from(agentBatchPauses)
+          .where(eq(agentBatchPauses.batchId, found.batchId)),
       )
-      const row = {
-        ...found,
-        attemptState: lockedAttempt.state,
-        state: locked.rows[0].session_state,
-        turnCount: BigInt(locked.rows[0].turn_count),
-        startupTimeouts: locked.rows[0].startup_timeouts,
-        providerSessionId: locked.rows[0].native_session_id,
+      // Archived work does not run; it stays queued and is not woken while archived.
+      const held = batch[0].archived
+        ? ('archived' as const)
+        : paused.length
+          ? ('paused' as const)
+          : undefined
+      const live = found.attemptState !== 'superseded' && found.attemptState !== 'cancelled'
+      // A session already running is never waited on: its tool calls hold its row.
+      const running = live && (found.state === 'running' || found.state === 'cancelling')
+      // Under the drain, work that can't run now is parked instead of waiting for a later wake.
+      const drain = live && (await drainFenced(client, config.actorId, found.profileId))
+      let row = found
+      if (drain && !running) {
+        // Then the order every session transition takes (`setSessionState`): a lot group's jobs,
+        // the job and attempt, and the session row, each read afresh. A duplicate claim that
+        // parked it, or a settlement or cancellation, has committed and is seen, or waits.
+        await lockGroupJobs(client, attemptId)
+        const { attempt: lockedAttempt } = await lockProcessingAttempt(
+          client,
+          found.jobId,
+          attemptId,
+        )
+        const locked = await client.query<{
+          session_state: SessionStateDto
+          turn_count: string
+          startup_timeouts: number
+          native_session_id: string | null
+        }>(
+          `SELECT session_state, turn_count::text, startup_timeouts, native_session_id
+           FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE`,
+          [attemptId],
+        )
+        row = {
+          ...found,
+          attemptState: lockedAttempt.state,
+          state: locked.rows[0].session_state,
+          turnCount: BigInt(locked.rows[0].turn_count),
+          startupTimeouts: locked.rows[0].startup_timeouts,
+          providerSessionId: locked.rows[0].native_session_id,
+        }
       }
       // Parked for the upgrade: never claimed again, whatever changes.
-      if (await sessionParked(client, attemptId)) {
+      if (drain && (await sessionParked(client, attemptId))) {
         return 'parked' as const
       }
-      // Under the drain, work that can't run now is parked instead of waiting for a later wake.
-      const fenced =
-        row.attemptState !== 'superseded' &&
-        row.attemptState !== 'cancelled' &&
-        (await drainFenced(client, config.actorId, row.profileId))
+      const fenced = drain && row.attemptState !== 'superseded' && row.attemptState !== 'cancelled'
 
       const park = async (reason: ParkReason) => {
         await parkSession(client, attemptId, reason)
@@ -1072,30 +1086,22 @@ export async function runSessionTurn(
       }
 
       // Only a queued attempt is parked: a stale claim may find it already running or settled.
-      const parkable = fenced && row.state === 'queued'
-      if (batch[0].archived) {
-        // Archived work does not run; it stays queued and is not woken while archived.
-        return parkable ? park('archived') : ('archived' as const)
-      }
-      // A paused batch's sessions stay queued, their inbox kept, until Resume.
-      const paused = await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ batchId: agentBatchPauses.batchId })
-          .from(agentBatchPauses)
-          .where(eq(agentBatchPauses.batchId, row.batchId)),
-      )
-      if (paused.length) {
-        return parkable ? park('paused') : ('paused' as const)
+      const parkable = fenced && !running && row.state === 'queued'
+      if (held) {
+        return parkable ? park(held) : held
       }
       const manifest = decodeSessionInput(row.inputBytes, row.inputDigest)
       // No worker runs `shared-vm-agent/2` any more, so whichever worker finds one of its
       // attempts settles it: queued or requeued by a resume, it fails without starting, its
       // history kept, instead of waiting for a worker that will never come.
       if (manifest.profile_id === 'shared-vm-agent/2') {
-        // Counted as a turn, so the session's views find this turn's diagnostic.
-        const retired = await setSessionState(client, attemptId, row.jobId, 'failed', ['queued'], {
-          countTurn: true,
-        })
+        // Counted as a turn, so the session's views find this turn's diagnostic. A running
+        // session is left as it is, without waiting on its row.
+        const retired = running
+          ? false
+          : await setSessionState(client, attemptId, row.jobId, 'failed', ['queued'], {
+              countTurn: true,
+            })
         if (retired === 'failed') {
           await retainSessionFailure(
             client,

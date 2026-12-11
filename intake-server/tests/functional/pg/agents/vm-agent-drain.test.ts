@@ -1088,6 +1088,78 @@ test('a claim of a running session refuses without waiting on its locks', async 
   }
 })
 
+for (const hold of ['paused', 'archived'] as const) {
+  test(`without the fence a duplicate wake of a running turn whose batch is ${hold} returns queued without waiting, as today`, async (t) => {
+    const { fixture, turn } = await drainFixture(t)
+    const capture = await fixture.seedCapture()
+    const busy = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    let started!: () => void
+    const running = new Promise<void>((resolve) => (started = resolve))
+    let finish!: () => void
+    const finishing = new Promise<void>((resolve) => (finish = resolve))
+    const first = turn(busy.attempt, async (provider, context) => {
+      started()
+      await finishing
+      await quietTurn(provider, context)
+    })
+    await running
+    try {
+      // The operator holds the batch while the first wake's turn runs.
+      if (hold === 'paused') {
+        await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
+      } else {
+        const current = (await fixture.http(`/batches/${capture.batch.id}`)).value as {
+          revision: string
+        }
+        const archiving = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+          expected_revision: current.revision,
+          change: { kind: 'batch', archived: true },
+        })
+        assert.equal(archiving.status, 200)
+      }
+      // A tool call's transaction on the running session (`requireRunningSession` in
+      // `src/agents/tools/handlers.ts`) holds its job, attempt and session rows.
+      const holder = await fixture.db.pool.connect()
+      try {
+        await holder.query('BEGIN')
+        await holder.query('SELECT 1 FROM processing_job WHERE id=$1 FOR UPDATE', [busy.job])
+        await holder.query('SELECT 1 FROM processing_attempt WHERE id=$1 FOR UPDATE', [
+          busy.attempt,
+        ])
+        await holder.query('SELECT 1 FROM agent_session WHERE attempt_id=$1 FOR UPDATE', [
+          busy.attempt,
+        ])
+        const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+          .rows[0].pid
+        let outcome: string | undefined
+        void turn(busy.attempt, async () => {
+          throw new Error('the duplicate ran')
+        }).then(
+          (state) => (outcome = String(state)),
+          (error: Error) => (outcome = error.message),
+        )
+        while (outcome === undefined) {
+          assert.equal(await blockedBy(fixture, holderPid), false, 'the claim waited')
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        assert.equal(outcome, 'queued')
+      } finally {
+        await holder.query('ROLLBACK').catch(() => undefined)
+        holder.release()
+      }
+      assert.equal((await session(fixture, busy.attempt)).session_state, 'running')
+    } finally {
+      // Released even when an assertion fails, so the first turn ends before the fixture.
+      finish()
+    }
+    await first
+    assert.equal((await session(fixture, busy.attempt)).parked, null)
+  })
+}
+
 test('a claim and the cancellation sweep on one cancelled queued attempt take its locks in one order', async (t) => {
   const { fixture, turn } = await drainFixture(t)
   const capture = await fixture.seedCapture()
@@ -1235,7 +1307,7 @@ test('a cancelled attempt whose reap is unconfirmed keeps the drain incomplete u
   await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
 })
 
-test('the switched start refuses retained /3 work with no fence ever set, and admits once the drain completes', async (t) => {
+test('requireDrainComplete, the check both switched starts call, refuses retained /3 work with no fence ever set, and passes once the drain completes', async (t) => {
   const { fixture, turn, deps, own } = await drainFixture(t)
   const capture = await fixture.seedCapture()
   const queued = await lotSession(fixture, capture, capture.packetA, {

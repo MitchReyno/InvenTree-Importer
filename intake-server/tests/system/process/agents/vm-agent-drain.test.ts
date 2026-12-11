@@ -17,14 +17,20 @@ import { singleProvider } from '../../../support/agent-settings.ts'
 import { lotSession } from '../../../support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { startProcessing } from '#/processing/commands.ts'
 import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { transaction } from '#/db/database.ts'
-import { requireDrainComplete } from '#/agents/vm-drain.ts'
+import { requireDrainComplete, retainedVmWork } from '#/agents/vm-drain.ts'
+import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { cancelProcessing, startProcessing } from '#/processing/commands.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
+type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
 
 const PACKAGE = fileURLToPath(new URL('../../../../', import.meta.url))
 /** Loads the switch-on build's constant into a child, as `VM_AGENT_DRAIN_ENABLED` true. */
@@ -695,7 +701,7 @@ test(
 )
 
 test(
-  'the switched worker refuses under its lock while the drain is incomplete, then stamps the fence',
+  'both switched children refuse while a set fence’s drain is incomplete; once it completes the worker stamps the fence',
   { timeout: 240_000 },
   async (t) => {
     const { root, own, fixture, port } = await vm3World(t)
@@ -712,8 +718,13 @@ test(
       INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
       INTAKE_TEST_STAGE_INPUTS: 'local',
     }
+    const refusedApi = await startApi(own, fixture, switched, true)
+    const [apiCode] = await within(refusedApi.exited, 'switched API refused', refusedApi)
+    assert.equal(apiCode, 1, refusedApi.output())
+    assert.match(refusedApi.output(), /"code":"vm_agent_drain_incomplete"/)
+    assert.equal(webReady(refusedApi), false)
     const refused = startWorker(own, fixture, root, port, switched, true)
-    const [code] = await refused.exited
+    const [code] = await within(refused.exited, 'switched worker refused', refused)
     assert.equal(code, 1, refused.output())
     assert.match(refused.output(), /"code":"vm_agent_drain_incomplete"/)
     assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: false }])
@@ -731,6 +742,195 @@ test(
       'switched worker ready',
     )
     assert.deepEqual(await fenceRows(fixture), [{ set_by: 'worker', completed: true }])
+    const admittedApi = await startApi(own, fixture, switched, true)
+    await until(async () => webReady(admittedApi), Boolean, 'switched API web_ready')
+    await admittedApi.stop()
     await admitted.stop()
+  },
+)
+
+/**
+ * A `/1` turn from a launch with VM tools off, run by the real runner and cancelled with its VM
+ * reap unconfirmed: no `/3` work is left, but the actor's slot stays held.
+ */
+async function cancelledUnreapedVm1Turn(fixture: Fixture, capture: Capture, root: string) {
+  const vm1 = { ...VM3_PROFILE, id: 'shared-vm-agent/1' as const }
+  const earlier = await lotSession(fixture, capture, capture.packetA, {
+    state: 'queued',
+    profile: vm1,
+  })
+  const tools = await startSessionToolServer({
+    pool: fixture.runner.pool,
+    writerPool: fixture.writer.pool,
+    config: fixture.config,
+    statusIntervalMs: 0,
+  })
+  const cancelledUnreaped: SessionDriver = async (turn, context) => {
+    await turn.onStarted({ providerSessionId: 'vm1-conversation', actualModel: 'haiku' })
+    await context.recordChild!({ kind: 'vm', command: JSON.stringify({ turn: 'cancelled' }) })
+    const job = await fixture.db.pool.query<{ revision: string }>(
+      'SELECT revision::text FROM processing_job WHERE id=$1',
+      [earlier.job],
+    )
+    await cancelProcessing(
+      fixture.api.pool,
+      fixture.config,
+      capture.batch.id,
+      earlier.job,
+      randomUUID(),
+      {
+        expected_revision: job.rows[0].revision,
+        attempt_id: context.identity.attemptId,
+      },
+    )
+    throw new ResearchReapPendingError()
+  }
+  try {
+    await assert.rejects(
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: { ...fixture.config, profileId: vm1.id },
+          host: {
+            codexExecutable: 'unused',
+            claudeExecutable: 'unused',
+            stateRoot: join(root, 'state'),
+            env: {},
+          },
+          toolUrl: tools.url,
+          drivers: { [vm1.id]: cancelledUnreaped },
+        },
+        earlier.attempt,
+        AbortSignal.timeout(60_000),
+      ),
+      ResearchReapPendingError,
+    )
+  } finally {
+    await tools.close()
+  }
+}
+
+const SWITCHED = {
+  INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
+  INTAKE_TEST_STAGE_INPUTS: 'local',
+}
+
+/**
+ * Both switched children, started on an unfenced actor with retained work: each refuses before
+ * readiness. A held slot stops the worker at its own capacity check, before admission.
+ */
+async function switchedStartsRefuse(
+  own: Own,
+  fixture: Fixture,
+  root: string,
+  port: number,
+  refusal = 'vm_agent_drain_incomplete',
+) {
+  const api = await startApi(own, fixture, SWITCHED, true)
+  const [apiCode] = await within(api.exited, 'switched API refused', api)
+  assert.equal(apiCode, 1, api.output())
+  assert.match(api.output(), /"code":"vm_agent_drain_incomplete"/)
+  assert.equal(webReady(api), false)
+  await assert.rejects(fetch(`${api.origin}/api/v1/health`))
+  const worker = startWorker(own, fixture, root, port, SWITCHED, true)
+  const [workerCode] = await within(worker.exited, 'switched worker refused', worker)
+  assert.equal(workerCode, 1, worker.output())
+  assert.ok(worker.output().includes(`"code":"${refusal}"`), worker.output())
+  assert.doesNotMatch(worker.output(), /session supervisor ready/)
+  // Neither set or stamped a fence.
+  assert.deepEqual(await fenceRows(fixture), [])
+}
+
+/** Both switched children, started once nothing is retained: each starts, and nothing is stamped. */
+async function switchedStartsAdmit(own: Own, fixture: Fixture, root: string, port: number) {
+  const api = await startApi(own, fixture, SWITCHED, true)
+  await until(async () => webReady(api), Boolean, 'switched API web_ready')
+  const worker = startWorker(own, fixture, root, port, SWITCHED, true)
+  await until(
+    async () => worker.output(),
+    (text) => text.includes('session supervisor ready'),
+    'switched worker ready',
+  )
+  assert.deepEqual(await fenceRows(fixture), [])
+  await worker.stop()
+  await api.stop()
+}
+
+test(
+  'with no fence ever set, both switched children refuse before readiness while a queued /3 attempt is retained, and start once a /3 worker has run it',
+  { timeout: 300_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    const retained = await lotSession(fixture, capture, capture.packetA, {
+      state: 'queued',
+      profile: VM3_PROFILE,
+    })
+    await requeuedAfterTurn(fixture, retained.attempt)
+
+    await switchedStartsRefuse(own, fixture, root, port)
+    assert.equal((await sessionOf(fixture, retained.attempt)).session_state, 'queued')
+
+    // An ordinary `/3` worker, with the drain setting off, runs the retained turn.
+    const vm3 = startWorker(
+      own,
+      fixture,
+      root,
+      port,
+      { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' },
+      true,
+    )
+    const guest = await guestPeer(t, root, port)
+    const command = await within(guest.read(), 'retained turn sent', vm3)
+    assert.equal(command.attemptId, retained.attempt)
+    await guest.send({ provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' } })
+    await within(guest.read(), 'provider acknowledged', vm3)
+    await guest.send({ done: true })
+    await until(
+      async () => (await sessionOf(fixture, retained.attempt)).session_state,
+      (state) => state === 'finished',
+      'retained turn settled',
+    )
+    await vm3.stop()
+
+    await switchedStartsAdmit(own, fixture, root, port)
+  },
+)
+
+test(
+  'with no fence ever set, both switched children refuse before readiness while only a held slot is retained, and start once its reap is confirmed',
+  { timeout: 240_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    const capture = await fixture.seedCapture()
+    await cancelledUnreapedVm1Turn(fixture, capture, root)
+    assert.deepEqual(await retainedVmWork(fixture.db.pool, fixture.config.actorId), {
+      running: 0,
+      queued: 0,
+      heldSlots: 1,
+      heldLanes: 0,
+    })
+
+    await switchedStartsRefuse(own, fixture, root, port, 'agent_reap_confirmation_required')
+
+    // The worker's reap check, with the guest confirming the VM turn gone, frees the slot.
+    const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
+    try {
+      await recoverHeldCapacity(lock.owner, fixture.config, { confirmVmReaped: async () => true })
+    } finally {
+      lock.owner.release(true)
+    }
+    await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
+
+    await switchedStartsAdmit(own, fixture, root, port)
+  },
+)
+
+test(
+  'on a genuinely fresh actor with no /3 work, both switched children start as today',
+  { timeout: 120_000 },
+  async (t) => {
+    const { root, own, fixture, port } = await vm3World(t)
+    await switchedStartsAdmit(own, fixture, root, port)
   },
 )

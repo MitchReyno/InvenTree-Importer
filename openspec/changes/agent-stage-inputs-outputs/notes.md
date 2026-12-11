@@ -1322,6 +1322,90 @@ With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree co
 
 None. Out of scope, in merged code: without the fence, the wake scan still reads its 50 oldest queued sessions, so a newer lead behind more than 50 older lot sessions that defer to it is never woken. It is the same rule as finding 1 and round 4's other-profiles finding, and is reported for the known-issue register with that one.
 
+### Review round 6 (Codex, on `e740850c`)
+
+Two blocking findings, both fixed here. Codex confirmed round 5's claim order, the unfenced scan, the restart barrier, the mid-turn evidence case and the scripted turns' ownership.
+
+1. **Blocking: without the fence, a duplicate wake of a running turn on a paused or archived batch failed.** Round 3 moved the "running or cancelling" fast exit ahead of the archive and pause reads, so such a wake threw `session_not_queued` (the workflow ends in ERROR) where `main` returned `paused` or `archived` (the turn ends `queued`, the workflow in SUCCESS). The claim (`runSessionTurn`'s `claim`, `agents/session/session-runner.ts`) now reads archive and pause under the batch's share lock first, as `main` does, and only then decides. The locked recheck (group jobs, job and attempt, session row) runs only under the fence and only for a session not read as running, so the claim still never waits on a running turn's row, and a fenced claim still re-reads the state before it parks. Without the fence the claim takes no row locks, as on `main`. The `shared-vm-agent/2` retirement leaves a running session alone (`'cancelled'`, as `main`'s `setSessionState` gives after its wait) instead of waiting on its row. Regression (PG, pause and archive): a real turn blocks mid-turn; the batch is paused with `setBatchPause`, or archived through the edits route; a transaction holds the job, attempt and session rows as a tool call does; a second claim of the same attempt returns `queued` without waiting on that transaction, and the first turn then settles with no parked mark. Restoring round 5's claim fails both cases (`session_not_queued`).
+2. **Blocking (rule B): the switched-start coverage stopped at `requireDrainComplete`.** The PG test that called it directly is renamed to say it tests that helper. New process cases start the real API and worker children on the switched profile (`/4` under the test switch) against an actor that never had a fence: with a queued `/3` attempt retained (requeued after a turn), both refuse before readiness (`vm_agent_drain_incomplete`, no `web_ready`, no health response, no "supervisor ready", no fence written); an ordinary `/3` worker then runs the turn through the guest, and both switched children start. With only a held slot (a real `/1` turn cancelled with its VM reap unconfirmed, through `runSessionTurn`, `cancelProcessing` and `ResearchReapPendingError`), the API refuses with `vm_agent_drain_incomplete`; the worker refuses earlier, at its own startup capacity check (`requireFreeCapacity` in `session-worker-main.ts`, `agent_reap_confirmation_required`), because a held slot whose reap it cannot confirm stops every worker start. Once the reap is confirmed both start. The fenced case now starts the API as well as the worker, refused while the drain is incomplete and admitted after the worker stamps the fence. A fresh-actor case starts both switched children with no `/3` work.
+
+#### Claim outcomes against `main` (`c799fb60`), fence off
+
+Every input state of the claim with no fence ever set, compared with `main`'s claim. "Same" means the same return or error.
+
+| Input | `main` | This change | Note |
+| --- | --- | --- | --- |
+| No session, or lineage mismatch | `session_not_queued` | Same | Unchanged code |
+| Command bound to another account | `session_command_binding_invalid` | Same | Unchanged code |
+| Archived batch, any session state | `archived` | Same | Round 5 threw for a running session |
+| Paused batch, any session state | `paused` | Same | Round 5 threw for a running session |
+| `/2` attempt, queued | `retired` | Same | |
+| `/2` attempt, running or cancelling | `cancelled`, after waiting on the session row | `cancelled`, without waiting | Same outcome |
+| `/2` attempt, superseded or cancelled | `cancelled` | Same | |
+| Profile this worker doesn't run | `waiting` | Same | `workerRuns` is `main`'s rule, round 4 |
+| Instruction digest or tool profile invalid | `agent_input_invalid` | Same | Round 5 threw `session_not_queued` for a running session |
+| Stage pack, superseded or cancelled attempt, state not `queued`, lot group, Inventory gate, withdrawn resume, slot, start | As `main` | Same | Unchanged code on the unlocked row |
+
+Without the fence, `drainFenced` takes the drain key's shared lock and reads no fence. `setDrainFence` takes the exclusive key only in `enterDrain`'s own transaction, which holds no other locks, so this adds no lock cycle. `inboxWithheld` and the settlement's fence are false. A parked mark is read only under the fence; marks are written only under it.
+
+#### Startup matrix (task 17), by real-entry test
+
+All rows are process tests in `tests/system/process/agents/vm-agent-drain.test.ts` that start the real children (`src/main.ts`, `session-worker-main.ts`).
+
+| Row | API | Worker |
+| --- | --- | --- |
+| No fence ever set, a queued claimable `/3` attempt: refuses before admitting work | "both switched children refuse … queued /3 attempt" and "the switched API refuses before web_ready …" | "both switched children refuse … queued /3 attempt" |
+| No fence ever set, a held slot only: refuses | "… only a held slot is retained …" (`vm_agent_drain_incomplete`) | Same test (`agent_reap_confirmation_required`, the worker's capacity check, before admission) |
+| Fence set, drain incomplete: refuses | "both switched children refuse while a set fence's drain is incomplete …" | Same test |
+| Drain complete: allows, the worker stamps the fence | Same test (API after the stamp); the two unfenced tests (no stamp) | Same test (stamp); the two unfenced tests |
+| Switched API refuses before `web_ready`, so it takes no Start | Every API refusal above checks no `web_ready` and no health response | — |
+| Genuinely fresh actor: both start as today | "on a genuinely fresh actor …" | Same test |
+| Setting off, no fence ever set: every boundary as today | The control start in "the shipped build refuses a drain start …"; the boundaries themselves are PG tests ("without the fence …", including the two duplicate-wake regressions) | The first `/3` worker in "a drain launch fences the actor …", started with the setting off before any fence |
+
+#### Impact check before round 7
+
+- **Readers of the claim's result:** `runSessionTurn` maps `archived`, `paused`, `waiting` and `parked` to `queued`; its callers (`executeSessionCommand`, the resume workflow, the scripted scheduler, the PG and sequence tests) see the same values as on `main` for every fence-off row above.
+- **Sibling search:** `grep -n "session_not_queued\|sessionParked\|drainFenced" src -r`. `session_not_queued` is thrown by the claim's lookup and its not-queued check (both as `main`) and by `requireRunningSession` (tool calls, unchanged). `sessionParked` is read by the claim (now only under the fence) and the completion check, the resume sweep and `claimSessionSlot`, which filter on the mark in SQL and are unchanged. `drainFenced` callers: `examine-trigger.ts`, `session-attempts.ts`, `stable-identity.ts`, `vm-drain.ts`, `slots.ts`, `queueSessionResume` and the settlement; none read the claim's locals.
+- **What moved:** the pause read moved from after the locked recheck to before the fence read, under the same batch share lock; the fence read moved before the row locks. Under the fence the claim locks the rows as in round 3, then rechecks the state before parking.
+- **Set and cleared:** no new stored state.
+
+#### Adversarial pass on the fixes
+
+- **Pause or Resume commits between the pause read and the decision:** both take the batch row lock (`setBatchPause`), which the claim's share lock blocks, so the claim sees one state throughout.
+- **A fenced, queued session that a racing claim starts while this one waits on the row locks:** the locked recheck sees `running` and the claim neither parks nor runs (round 4's stale-claim test, kept).
+- **A fenced session read as running that settles meanwhile:** the claim takes no locks and returns the held state or `session_not_queued`; the settlement requeues nothing under the fence, so there is no later wake to lose (round 3's never-waited test, kept).
+- **The fence set after the claim's fence read:** `drainFenced`'s shared key blocks `enterDrain` until the claim commits, so the claim is wholly before the fence.
+- **A parked attempt that is later superseded:** it is no longer live, so the claim skips the mark and returns `cancelled`, as for any superseded attempt.
+- **Process cases:** the held-slot case uses a slot the real runner held, not a hand-made row; slot rows are created lazily, so a seeded row would not match what the worker reads. A failure path in the PG regression releases the blocked first turn in a `finally`, so the file ends instead of hanging (the first mutation run hung on it).
+
+#### Mutations on the final tree
+
+Each was restored from a backup copy and checked with `git status`.
+
+| Rule or path | Mutation | Result |
+| --- | --- | --- |
+| Fence-off claim order matches `main` | Round 5's claim (fast exit before the archive and pause reads) | Both duplicate-wake regressions fail (`session_not_queued`) |
+| Worker admission doesn't depend on a fence | `requireDrainComplete` in the worker only when a fence row exists | The queued-attempt case fails: the switched worker never refuses (within 60 seconds). The fenced and held-slot cases still pass, as they should |
+| A running session is never waited on | The fenced row locks taken for a running session too | Round 3's never-waited test fails; the two fence-off regressions still pass, since they take no locks |
+| A fenced claim rechecks the locked state before parking | `parkable` without `row.state === 'queued'` | Round 4's stale-claim test fails (a parked mark is written) |
+
+Round 2's duplicate-claim park, round 3's claim-and-sweep lock order and the parking pass against Resume still drive what they claim: each runs the fenced path, whose lock order and recheck are unchanged, and passes on the final tree.
+
+#### Checks on the round-6 fix commit
+
+With the disposable test PostgreSQL (`bench-intake-test-pg`), all on the tree committed here:
+
+- `pnpm typecheck`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tests`, `pnpm format:check`, `pnpm lint:markdown`, `pnpm test:known-issues`, `git diff --check`: passed.
+- `pnpm test:intake` (fast suite), run alone: 2,122 passed.
+- PG, individually: `vm-agent-drain` (31), `session-slots` (6), `session-continuation-groups` (16), `examine-trigger` (7), `examine-lead` (1), `session-tools` (22), `stable-identity` (17), `session-questions` (18), `lot-groups` (43), `session-replacement` (4), `startup-timeouts` (8), `turn-capacity` (4), `send-gate-sequence` (6), `session-continuation` (16), `session-failures` (13), `identify` (24), `match` (45), `records-proposed` (7), `stage-outputs` (44), `step-instructions` (13): passed.
+- Sequence: seeds 1–8, then a search over seeds 9–40: passed.
+- Process: `tests/system/process/agents/vm-agent-drain.test.ts`: 10 passed.
+- Not run locally: the full PG and process tiers, left to CI.
+
+#### Deferred limits
+
+None. The two Medium out-of-scope findings of round 5 (the fence-off wake scan's oldest-first limit, and its counting of other profiles' work) are unchanged.
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.
