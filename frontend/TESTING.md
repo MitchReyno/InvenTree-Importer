@@ -37,7 +37,7 @@ CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `componen
 - `src/test/deferred.ts` gives a promise the test resolves when it chooses, for in-flight and out-of-order cases.
 - `src/test/viewport.ts` stubs a phone viewport and `IntersectionObserver`.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
-- The seeded sequence tests (the write gate, sign-in, the personal Claude credential, media upload and retained commands) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, and at least 5. Set `TEST_PROFILE=ci` to run CI's counts.
+- The seeded sequence tests (the write gate, sign-in, the personal Claude credential, media upload and retained commands) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
 
 ## Rules
 

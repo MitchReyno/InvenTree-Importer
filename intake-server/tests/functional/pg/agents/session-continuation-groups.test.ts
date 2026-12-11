@@ -314,6 +314,7 @@ test(`the continuation of each lot of a group session matches its gates (seed ${
   const random = generator(SEED + 1)
   const seen = new Map<string, number>()
   // Counted inside each case, so a run that skips some cases reports only those it started.
+  // TODO(#727): a filtered run records how many cases started, not which.
   let started = 0
   try {
     for (let index = 0; index < GROUP_CASES; index += 1) {

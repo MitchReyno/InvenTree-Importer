@@ -129,13 +129,27 @@ export async function check<Ts extends [unknown, ...unknown[]]>(
     return executed
   }
   // Shrinking starts again from the failing case, so it can stop on time with a case to replay.
-  const shrunk = await fc.check(property, {
+  // fast-check stops waiting at the limit but doesn't cancel the attempt it was running, so each
+  // attempt is tracked and joined before `check` returns.
+  const attempts = new Set<Promise<unknown>>()
+  const tracked = propertyOf(arbitraries, (...args: Ts) => {
+    const attempt = Promise.resolve().then(() => predicate(...args))
+    attempts.add(attempt)
+    void attempt.then(
+      () => attempts.delete(attempt),
+      () => attempts.delete(attempt),
+    )
+    return attempt
+  })
+  const shrunk = await fc.check(tracked, {
     seed: found.seed,
     path: found.counterexamplePath ?? undefined,
     interruptAfterTimeLimit: shrinkLimitMs,
     markInterruptAsFailure: false,
   })
-  const reported = shrunk.failed ? shrunk : found
+  await Promise.allSettled([...attempts])
+  // A limit reached before the failure reproduced leaves no shrunk path; report the original.
+  const reported = shrunk.failed && shrunk.counterexamplePath !== null ? shrunk : found
   throw new Error(
     failureReport(harness, variant, found.numRuns, reported as fc.RunDetails<unknown>),
   )

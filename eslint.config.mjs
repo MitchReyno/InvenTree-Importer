@@ -18,6 +18,7 @@ const packageSources = [
   'intake-server/src/**/*.ts',
   'media-decoder/src/**/*.ts',
   'contracts/src/**/*.ts',
+  'test-kit/src/**/*.ts',
 ]
 
 export default [

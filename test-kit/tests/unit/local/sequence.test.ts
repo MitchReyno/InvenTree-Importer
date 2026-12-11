@@ -165,3 +165,25 @@ test('a shrink that runs out of time still reports a case its replay reproduces'
     { message: /^sequence_failed: intake\/turn-error \(slow\) after 1 runs/ },
   )
 })
+
+test('a shrink limit reached before the failure reproduces reports the original case and joins its attempt', async () => {
+  let active = 0
+  const slow = async (value: number) => {
+    active += 1
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return value < 500
+    } finally {
+      active -= 1
+    }
+  }
+  const failed = await failure(
+    check('intake/turn-error', 'late', INTEGER, slow, { TEST_PROFILE: 'ci' }, { shrinkLimitMs: 1 }),
+  )
+  assert.equal(active, 0)
+  assert.equal((JSON.parse(replayOf(failed)) as { path: unknown }).path === null, false)
+  await assert.rejects(
+    check('intake/turn-error', 'late', INTEGER, slow, { [REPLAY_VARIABLE]: replayOf(failed) }),
+    { message: /^sequence_failed: intake\/turn-error \(late\) after 1 runs/ },
+  )
+})

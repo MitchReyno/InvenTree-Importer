@@ -1352,3 +1352,50 @@ Four blocking findings. Two are more cases of rules (a) and (c); the fixes now a
 - **`own(() => worker.close())` replacing `await using`.** On a passing test the worker now closes at teardown rather than at the end of the body. Nothing in the body after it depends on the worker being closed.
 - **`after()` in the lead file.** Under `SEQUENCE_SEED` each variant runs one seed and reports it.
 - Nothing new found.
+
+### PR-D round 4 (2026-12-11, GPT-6.2 Sol, reviewed `70afa65d`)
+
+Six blocking findings and one non-blocking. Five are more cases of the same three rules, or of doc drift. The fixes:
+
+- **Rule (b): a shrink limit reached before the failure reproduced.** `check` treated `shrunk.failed` as a shrunk case, and printed a `path: null` replay that the kit then rejects. It now reports the original failure unless the shrink has a path.
+- **Rule (a): fast-check's time limit stops waiting for the predicate without cancelling it.** Each shrink attempt is now tracked and joined before `check` rejects. One regression covers both fixes: its predicate is slower than the limit, and the test checks that no attempt is still active, that the replay has a path and that the replay reproduces. Each mutation fails it.
+- **Rule (a) in #425's files.**
+  - PG `provider-status`: two workers and listeners used `await using`. All of them are now on one `ownedResources` stack. The held reply is released before `worker.close()`.
+  - PG `model-catalog`:
+    - all 31 worker disposals go through one `closed()` helper, which closes the worker and then confirms, through `settlesWithin`, that its reads ended, or fails and keeps the fixture;
+    - the fake reader ends a held answer when its signal aborts;
+    - the two-route test's unowned worker is owned.
+- **Lint.** The required readability lint skipped `test-kit/src`. It is now in the eslint package sources, both readability commands and the pre-commit filter. That surfaced one blank-line fix in `owned.ts`.
+- **Docs.** The intake and frontend guides now say the quick floor of 5 is capped at the `ci` count.
+- **Non-blocking, Low:** a filtered groups run records how many cases ran, not which. Filed as #727, with a TODO at the line.
+
+**The loop is not converging.** Each round finds further sites of the same rules (teardown, replay, reporting, doc drift) instead of new kinds of problem. Under the standing instruction, the recommendation was taken without asking:
+- fix this round's findings in full;
+- run one more round, round 5;
+- after that, cap the loop. A rare-path finding that a repo file, script or workflow doesn't hit becomes a known issue rather than another round, as the tooling bar already says.
+
+### PR-D impact check before round 5
+
+- **`check`'s shrink.**
+  - Its readers are the raw-output fast-check properties and the kit tests.
+  - The tracked predicate wraps the original. Search and replay are unchanged, and the shrink returns only after every attempt has settled.
+- **`closed()`.**
+  - Searches: `catalog.close()` and `.close())` in `model-catalog`. There are 31 owned sites, all converted. A mid-test `await catalog.close()` follows `idle()`, so its later owned `closed()` finds nothing in flight.
+  - The fake reader's abort race applies only to held answers. A plain answer returns as before.
+- **PG `provider-status`.**
+  - The listeners now close on teardown instead of at the end of the body.
+  - The worker is registered after the listeners, so it closes before them, and the held-reply release runs first.
+- **Lint scope.** The typed rules now also cover `test-kit/src`, and `lint:readability` passes. The hook test in `tooling/tests/formatting.test.mjs` builds a scratch repository, which now includes the kit's `tsconfig.json` and a probe source. `test:formatting` passes 7/7, and `impact-analysis`, `test_ci_paths` and the `raw-output-property` file under `ci` pass.
+
+### PR-D adversarial pass before round 5
+
+- **Shrink.**
+  - A predicate that throws synchronously becomes a rejected attempt, which is tracked and handled.
+  - The deadline lands while an attempt runs: tested.
+  - A shrink that finishes inside the limit returns with no attempts pending.
+- **`closed()`.**
+  - A read held past `JOIN_MS` throws `catalog_read_not_joined`, which keeps the fixture.
+  - The worker's own `HOST_READ_MS` signal now also ends a held fake read. No test holds one that long.
+- **`provider-status`.** A failure before `held` is first replaced calls the initial no-op `release`.
+- **Control.** An assertion injected into `model-catalog` while a read was held failed only that test, in 0.2 s, and teardown joined the read with no `catalog_read_not_joined`. The other 32 tests passed, and the file was restored byte-identical.
+- **Runs.** Kit 36/36; PG `provider-status` and `model-catalog` 37/37; `lint:readability`; `test:readability` 7/7.

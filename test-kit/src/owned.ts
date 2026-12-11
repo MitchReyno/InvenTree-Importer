@@ -64,6 +64,7 @@ export function stoppable(child: ChildProcess, graceMs = STOP_GRACE_MS) {
       }
     })
   })
+
   const exitsWithin = () => settlesWithin(exited, graceMs)
 
   return async () => {

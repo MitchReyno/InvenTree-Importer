@@ -67,16 +67,13 @@ test(
   'the API asks the session worker through the database and gives up at its deadline',
   { timeout: 90000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const requests = await eavesdrop(fixture, STATUS_REQUEST_CHANNEL)
+    own(() => requests.close())
     const replies = await eavesdrop(fixture, STATUS_REPLY_CHANNEL)
-    await using _listeners = {
-      [Symbol.asyncDispose]: async () => {
-        await requests.close()
-        await replies.close()
-      },
-    }
+    own(() => replies.close())
 
     // No worker: the request ends at its deadline and returns its connection.
     let started = Date.now()
@@ -115,8 +112,8 @@ test(
       }
       return statuses
     })
-    // Before the fixture's own cleanup, which waits for the worker's connection.
-    await using _worker = { [Symbol.asyncDispose]: () => worker.close() }
+    // Released before the fixture, whose cleanup waits for the worker's connection.
+    own(() => worker.close())
     let answer: unknown
     for (let i = 0; i < 50 && !answer; i++) {
       answer = await requestProviderStatus(fixture.api.pool, fixture.config, 300)
@@ -185,11 +182,13 @@ test(
   'the provider status route reads the worker, with no revision, token or account, and Check again asks afresh',
   { timeout: 90000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const refreshes: boolean[] = []
     // Holds the worker's answers when a test step needs a read to stay in flight.
     let held: Promise<void> = Promise.resolve()
+    let release = () => {}
     let codex: BridgeProviderStatuses['codex'] = { state: 'unknown', reason: 'checking' }
     const worker = serveProviderStatusRequests(
       fixture.runner.pool,
@@ -201,8 +200,12 @@ test(
         return answer
       },
     )
-    // Before the fixture's own cleanup, which waits for the worker's connection.
-    await using _worker = { [Symbol.asyncDispose]: () => worker.close() }
+    // Released before the fixture, whose cleanup waits for the worker's connection.
+    own(() => worker.close())
+    // Released first, so a test that times out with a read held still lets the worker close.
+    own(async () => {
+      release()
+    })
     let body: ProviderStatusDto | undefined
     for (let i = 0; i < 50; i++) {
       const response = await fixture.http('/agents/provider-status')
@@ -259,7 +262,6 @@ test(
     assert.deepEqual(refreshes.slice(asked), [false, false, true])
 
     // A Check again in flight, read before a sign-in change, is never joined by the one after it.
-    let release!: () => void
     held = new Promise<void>((resolve) => (release = resolve))
     codex = { state: 'signed_in', checked_at: checkedAt, refreshing: false }
     const before = fixture.http('/agents/provider-status?refresh=true')
