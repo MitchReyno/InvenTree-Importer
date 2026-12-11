@@ -42,7 +42,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
 
 #### Scenario: A Bearer word is redacted with everything in its reach
 
@@ -64,7 +64,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: Codex reasoning
 
-- **GIVEN** a Codex turn whose app-server notifications include reasoning items and reasoning delta events
+- **GIVEN** a Codex turn on an API key whose app-server notifications include reasoning items and reasoning delta events
 - **WHEN** its raw output record is read
 - **THEN** the reasoning text is replaced by a placeholder and each item's type and ID are kept.
 

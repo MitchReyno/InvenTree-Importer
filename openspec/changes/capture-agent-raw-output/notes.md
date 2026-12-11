@@ -1079,3 +1079,5 @@ PR-F review round 9 (GPT-6.2 Sol, at `a08188c59`): one P3 and one Low, fixed.
 
 1. P3: the stdout sentence said a newest line over 224 KiB is kept cut, but a line over the step limit (a 1.7 MB image echo) is kept only as a size marker. This was the third finding on that sentence (rounds 4, 8, 9), each from describing how lines are chosen. The shared rule: the requirement should state the bounds and the markers, which hold on every path, and leave the mechanism to `design.md`. It now says "at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size". The scenarios keep the specific cases.
 2. Low: task 1's note on `RAW_OUTPUT_RETENTION` still gave the switch to PR-E.
+
+PR-F review round 10 (GPT-6.2 Sol, at `e0984277b`): one P3, fixed. The redaction scenarios didn't say they apply only on routes that keep text; a Codex subscription turn keeps totals only. The redaction requirement now says so once, and the Codex reasoning scenario names an API-key turn. Task 7.7's Codex check reads text only on an API-key route.
