@@ -21,6 +21,7 @@ import {
   activateEffectsDeployment,
   EFFECTS_ACTIVATION_ENABLED,
   type EffectsActivationInput,
+  type PublicationFiles,
 } from '#/operations/effects-activation.ts'
 import { bindManualClaimLocation, requireVerifyOnlySwitched } from '#/review/cutover.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
@@ -49,11 +50,13 @@ const activate = (
   overrides: Partial<EffectsActivationInput> = {},
   beforePublish?: () => Promise<void>,
   afterPredecessorAside?: () => Promise<void>,
+  publicationFiles?: Partial<PublicationFiles>,
 ) =>
   activateEffectsDeployment(fixture.db.pool, activationInput(fixture, overrides), {
     enabled: true,
     ...(beforePublish ? { beforePublish } : {}),
     ...(afterPredecessorAside ? { afterPredecessorAside } : {}),
+    ...(publicationFiles ? { publicationFiles } : {}),
   })
 
 /** Everything the command may change: deployments, the fence, the switch, the gate and the configurations. */
@@ -157,10 +160,26 @@ test(
         ])
       ).rows[0]
       const runnerBytes = await readFile(fixture.runnerConfigPath, 'utf8')
+      const gateEvidence = async () => {
+        const names = (await readdir(join(fixture.gateRoot, 'witnesses'))).sort()
+        const witnesses: Record<string, string> = {}
+        for (const name of names) {
+          witnesses[name] = await readFile(join(fixture.gateRoot, 'witnesses', name), 'utf8')
+        }
+        const claim = await fixture.db.pool.query(
+          'SELECT * FROM executor_target_claim WHERE target_id=$1',
+          [fixture.identity.target],
+        )
+        return { witnesses, claim: claim.rows }
+      }
+      const evidenceBefore = await gateEvidence()
+      assert.ok(Object.keys(evidenceBefore.witnesses).length > 0, 'the /2 create left a witness')
+      assert.equal(evidenceBefore.claim.length, 1, 'the /2 writer bound the claim location')
 
       const result = await activate(fixture)
       assert.equal(result.outcome, 'activated')
       assert.deepEqual(result.retiredRunIds, [])
+      assert.deepEqual(await gateEvidence(), evidenceBefore, 'witnesses and claim location kept')
       const stage = (
         await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
           result.deploymentId,
@@ -601,6 +620,118 @@ test(
       assert.equal(code, 'effects_gate_volume_mismatch')
       assert.equal(await readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'), bound)
       assert.equal(await readFile(join(other, 'gate', 'activation.json'), 'utf8'), bound)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a second invocation for the same target refuses while the first holds it',
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      let overlapping = ''
+      const result = await activate(fixture, {}, async () => {
+        overlapping = await refusalCode(activate(fixture))
+      })
+      assert.equal(overlapping, 'effects_activation_in_progress')
+      assert.equal(result.outcome, 'activated')
+      assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'when publication and the restore link both fail, the predecessor stays aside and a rerun finishes',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const path = join(fixture.gateRoot, 'activation.json')
+      const earlierBytes = await readFile(path, 'utf8')
+      const fault = async () => {
+        throw Object.assign(new Error('injected_io_fault'), { code: 'EIO' })
+      }
+      assert.equal(
+        await refusalCode(
+          activate(fixture, {}, undefined, undefined, { publish: fault, link: fault }),
+        ),
+        'injected_io_fault',
+      )
+      const names = await readdir(fixture.gateRoot)
+      assert.ok(!names.includes('activation.json'), 'nothing was linked')
+      const asides = names.filter((name) => name.endsWith('.previous'))
+      assert.equal(asides.length, 1, 'the predecessor is kept aside')
+      assert.equal(await readFile(join(fixture.gateRoot, asides[0]), 'utf8'), earlierBytes)
+      const result = await activate(fixture)
+      assert.equal(result.outcome, 'activated')
+      assert.deepEqual((await readdir(fixture.gateRoot)).sort(), ['activation.json', 'witnesses'])
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a runner configuration connecting to another database is refused before the fence',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const elsewhere = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      // The same deployment, target and gate, but the runner's roles reach another database.
+      const config = join(fixture.root, 'runner-other-database.json')
+      await writeFile(
+        config,
+        JSON.stringify({
+          ...fixture.runnerConfig,
+          runnerDatabaseUrl: elsewhere.runnerConfig.runnerDatabaseUrl,
+          applyDatabaseUrl: elsewhere.runnerConfig.applyDatabaseUrl,
+        }),
+        { mode: 0o600 },
+      )
+      const before = await activationState(fixture)
+      assert.equal(
+        await refusalCode(activate(fixture, { runnerConfigPath: config })),
+        'effects_runner_database_mismatch',
+      )
+      assert.deepEqual(await activationState(fixture), before)
+    } finally {
+      await elsewhere.dispose()
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'output names differing only in case are refused before the fence',
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await settledRun(fixture)
+      const before = await activationState(fixture)
+      assert.equal(
+        await refusalCode(
+          activate(fixture, {
+            stageRunnerConfigPath: join(fixture.root, 'Runner-Effects.json'),
+            verifyRunnerConfigPath: join(fixture.root, 'runner-effects.json'),
+          }),
+        ),
+        'effects_runner_configuration_path_refused',
+      )
+      assert.deepEqual(await activationState(fixture), before)
     } finally {
       await fixture.dispose()
     }

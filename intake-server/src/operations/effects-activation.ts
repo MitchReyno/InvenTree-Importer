@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
-import type { Pool } from 'pg'
+import { Client, type Pool, type PoolClient } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { requireGateWitnesses } from '#/execution/cutover-bind.ts'
 import {
@@ -55,6 +55,8 @@ export interface EffectsActivationOptions {
   beforePublish?: () => Promise<void>
   /** For tests: runs once the predecessor activation is moved aside, before the `/3` one is linked. */
   afterPredecessorAside?: () => Promise<void>
+  /** For tests: replaces the file operations publication uses, to inject faults. */
+  publicationFiles?: Partial<PublicationFiles>
 }
 
 interface DeploymentRow {
@@ -103,6 +105,24 @@ export async function activateEffectsDeployment(
   const earlier = await readRunnerConfig(input.runnerConfigPath)
   requireEarlierRunner(earlier)
   const outputs = await resolveOutputs(input, earlier.gateRoot)
+  // One invocation per target from the first database read through publication; the lock is the
+  // session's, so a crashed command releases it.
+  const lock = await targetActivationLock(pool, earlier.profile.targetId)
+  try {
+    await requireRunnerDatabase(earlier, lock.key)
+    return await activateHolding(pool, input, options, earlier, outputs)
+  } finally {
+    await lock.release()
+  }
+}
+
+async function activateHolding(
+  pool: Pool,
+  input: EffectsActivationInput,
+  options: EffectsActivationOptions,
+  earlier: ManualRunnerConfig,
+  outputs: { stage: string; verify: string },
+): Promise<EffectsActivation> {
   const deployment = await earlierDeployment(pool, earlier)
   const stage = await stageDeployment(pool, input, deployment)
   await requireSameInventory(pool, input, deployment, stage)
@@ -120,7 +140,10 @@ export async function activateEffectsDeployment(
   const replaced = await publishActivation(
     gate,
     { predecessor: earlierActivation(deployment), next: activation },
-    options.afterPredecessorAside,
+    {
+      afterAside: options.afterPredecessorAside,
+      files: { ...REAL_PUBLICATION_FILES, ...options.publicationFiles },
+    },
   )
   for (const [path, bytes] of pendingConfigs) {
     await publishExclusive(path, bytes)
@@ -147,6 +170,64 @@ function requireEarlierRunner(earlier: ManualRunnerConfig) {
   }
 }
 
+/** Held on a dedicated session; a second invocation for the target refuses rather than waits. */
+async function targetActivationLock(pool: Pool, targetId: string) {
+  const key = `bench-effects-activation:${targetId}`
+  const client: PoolClient = await pool.connect()
+  const held = await client
+    .query<{ held: boolean }>('SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS held', [key])
+    .catch((error: unknown) => {
+      client.release(true)
+      throw error
+    })
+  if (!held.rows[0].held) {
+    client.release()
+    throw new Error('effects_activation_in_progress')
+  }
+
+  async function release() {
+    try {
+      await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [key])
+      client.release()
+    } catch {
+      // Ending the session releases its advisory locks.
+      client.release(true)
+    }
+  }
+
+  return { key, release }
+}
+
+/**
+ * The runner's roles must reach the database this command switches, or its configurations would
+ * point at one where the `/3` deployment doesn't exist. Advisory locks are per database, so the
+ * lock this command holds is unavailable to their sessions only when they share its database; no
+ * grant or stored identity is needed, and a restore of the same data elsewhere is told apart.
+ */
+async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
+  for (const url of [earlier.runnerDatabaseUrl, earlier.applyDatabaseUrl]) {
+    const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
+    try {
+      await client.connect()
+      const probe = await client.query<{ free: boolean }>(
+        'SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS free',
+        [key],
+      )
+      if (probe.rows[0].free) {
+        throw new Error('effects_runner_database_mismatch')
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'effects_runner_database_mismatch') {
+        throw error
+      }
+      throw new Error('effects_runner_database_unreachable')
+    } finally {
+      // Ending the probe's session releases a lock it may have taken elsewhere.
+      await client.end().catch(() => undefined)
+    }
+  }
+}
+
 /**
  * Where the two configurations go, resolved through their existing parent directories, before
  * anything changes. Each is a distinct file outside the gate, since the writer reads every file in
@@ -168,10 +249,16 @@ async function resolveOutputs(input: EffectsActivationInput, gateRoot: string) {
   const runner = await realpath(input.runnerConfigPath)
   const gate = await realpath(gateRoot).catch(() => null)
 
-  const insideGate = (path: string) =>
-    gate !== null && (path === gate || path.startsWith(gate + sep))
+  // A case-insensitive or normalising volume can make two spellings one file.
+  const spelling = (path: string) => path.normalize('NFC').toLowerCase()
 
-  const distinct = new Set([stage, verify, runner]).size === 3
+  const gateSpelling = gate === null ? null : spelling(gate)
+
+  const insideGate = (path: string) =>
+    gateSpelling !== null &&
+    (spelling(path) === gateSpelling || spelling(path).startsWith(gateSpelling + sep))
+
+  const distinct = new Set([stage, verify, runner].map(spelling)).size === 3
   if (!distinct || insideGate(stage) || insideGate(verify)) {
     throw refused
   }
@@ -329,15 +416,15 @@ async function requireSameGateVolume(
     throw mismatch
   }
   const changed = new Error('effects_gate_activation_changed')
-  const state = await publicationState(gate, stage.id)
-  if (state.current !== null) {
+  const kinds = { predecessor: earlierActivation(deployment), next: activation }
+  const state = await publicationState(gate, kinds)
+  if (state.current !== 'absent') {
     // A private, enabled activation, as a writer would accept it.
     await new ExternalGate(gate).activation().catch(() => {
       throw changed
     })
   }
-  const kinds = { predecessor: earlierActivation(deployment), next: activation }
-  if (!publicationResumable(state, kinds, stage.switched)) {
+  if (publicationStep(state.current, state.aside, stage.switched) === 'refuse') {
     throw changed
   }
   await requireGateWitnesses(pool, deployment.id, gate, { inFlight: false }).catch(() => {
@@ -441,13 +528,56 @@ async function fence(
   })
 }
 
+export interface PublicationFiles {
+  publish: (path: string, bytes: string) => Promise<void>
+  link: (from: string, to: string) => Promise<void>
+}
+
 interface PublicationKinds {
   predecessor: Activation
   next: Activation
 }
 
-/** The gate's activation and the aside a publication for this `/3` deployment leaves, as bytes. */
-async function publicationState(gate: string, stageId: string) {
+const REAL_PUBLICATION_FILES: PublicationFiles = {
+  publish: publishExclusive,
+  link,
+}
+
+/** What a file in the gate holds, relative to this cutover. */
+type GateFileKind = 'next' | 'predecessor' | 'other' | 'absent'
+
+export type PublicationStep =
+  'done' | 'remove_aside' | 'move_aside' | 'drop_duplicate_aside' | 'link_next' | 'refuse'
+
+/**
+ * Every on-disk state of `activation.json` and this cutover's aside, and the step publication
+ * takes from it. Any state not listed is an operator's change, which publication refuses and
+ * leaves as it is. The aside is removed only when the activation in place makes it redundant.
+ */
+export function publicationStep(
+  current: GateFileKind,
+  aside: GateFileKind,
+  switched: boolean,
+): PublicationStep {
+  const state = `${current}/${aside}`
+  switch (state) {
+    case 'next/absent':
+      return 'done'
+    case 'next/predecessor':
+      return 'remove_aside'
+    case 'predecessor/absent':
+      return 'move_aside'
+    case 'predecessor/predecessor':
+      return 'drop_duplicate_aside'
+    case 'absent/predecessor':
+      return switched ? 'link_next' : 'refuse'
+    default:
+      return 'refuse'
+  }
+}
+
+/** The gate's activation and the aside a publication for this `/3` deployment leaves, classified. */
+async function publicationState(gate: string, kinds: PublicationKinds) {
   const read = (path: string) =>
     readFile(path, 'utf8').catch((error: { code?: string }) => {
       if (error.code === 'ENOENT') {
@@ -456,9 +586,19 @@ async function publicationState(gate: string, stageId: string) {
       throw error
     })
 
+  const classify = (bytes: string | null): GateFileKind => {
+    if (bytes === null) {
+      return 'absent'
+    }
+    if (sameActivation(bytes, kinds.next)) {
+      return 'next'
+    }
+    return sameActivation(bytes, kinds.predecessor) ? 'predecessor' : 'other'
+  }
+
   return {
-    current: await read(join(gate, 'activation.json')),
-    aside: await read(asidePath(gate, stageId)),
+    current: classify(await read(join(gate, 'activation.json'))),
+    aside: classify(await read(asidePath(gate, kinds.next.deploymentId))),
   }
 }
 
@@ -468,78 +608,79 @@ function asidePath(gate: string, stageId: string) {
 }
 
 /**
- * States publication starts from or finishes: the earlier activation in place, the `/3` one in
- * place, or, once the switch is recorded, no activation with the exact predecessor aside.
- * Anything else, such as a disabled activation, is an operator's change and stands.
- */
-function publicationResumable(
-  state: Awaited<ReturnType<typeof publicationState>>,
-  kinds: PublicationKinds,
-  switched: boolean,
-) {
-  if (state.current !== null) {
-    return (
-      sameActivation(state.current, kinds.next) || sameActivation(state.current, kinds.predecessor)
-    )
-  }
-  return switched && state.aside !== null && sameActivation(state.aside, kinds.predecessor)
-}
-
-/**
- * Replaces the earlier activation with the `/3` one in the same gate directory, but only the exact
- * enabled earlier activation: an operator who disables or changes the gate meanwhile keeps their
- * file. There is no gate lock to take, so the predecessor is moved aside by rename to a name tied
- * to the `/3` deployment and checked there, and the `/3` activation is linked into place, which
- * fails if anything was written at the path in between. The gate holds no activation for that
- * moment, and writers refuse it; a rerun after an interruption there finds the predecessor aside
- * and finishes. Returns whether it changed anything.
+ * Replaces the earlier activation with the `/3` one in the same gate directory, one step of
+ * `publicationStep` at a time, so an interruption anywhere leaves a state a rerun continues from.
+ * There is no gate lock to share with an operator who disables apply, so the predecessor is moved
+ * aside by rename and checked there, and the `/3` activation is linked into place, which fails if
+ * anything was written at the path meanwhile. No failure removes the aside. Returns whether it
+ * changed anything.
  */
 async function publishActivation(
   gate: string,
   kinds: PublicationKinds,
-  afterAside?: () => Promise<void>,
+  hooks: { afterAside?: () => Promise<void>; files: PublicationFiles },
 ) {
   const path = join(gate, 'activation.json')
   const aside = asidePath(gate, kinds.next.deploymentId)
   const changed = new Error('effects_gate_activation_changed')
-  const state = await publicationState(gate, kinds.next.deploymentId)
-  if (state.current !== null && sameActivation(state.current, kinds.next)) {
-    // Linked before an interruption that left the predecessor aside.
-    if (state.aside !== null) {
-      await unlink(aside)
-    }
-    return false
-  }
-  if (state.current !== null) {
-    if (state.aside !== null) {
-      // A predecessor put back over a stale aside: the aside is the older copy of the same file.
-      if (!sameActivation(state.aside, kinds.predecessor)) {
+  let published = false
+  // Each step moves to a later state; four is the longest path from any starting state.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const state = await publicationState(gate, kinds)
+    const step = publicationStep(state.current, state.aside, true)
+    switch (step) {
+      case 'done':
+        return published
+      case 'remove_aside':
+      case 'drop_duplicate_aside':
+        await unlink(aside)
+        break
+      case 'move_aside':
+        await rename(path, aside)
+        await hooks.afterAside?.()
+        await restoreUnlessPredecessor(path, aside, kinds, hooks.files)
+        break
+      case 'link_next':
+        await hooks.files.publish(path, canonical(kinds.next)).catch(async (error: unknown) => {
+          // Someone wrote the empty path: theirs stands, and so does the aside.
+          if ((error as { code?: string }).code === 'EEXIST') {
+            throw changed
+          }
+          // Put the predecessor back if possible; the aside stays for the rerun either way.
+          await hooks.files.link(aside, path).catch(() => undefined)
+          throw error
+        })
+        published = true
+        break
+      case 'refuse':
         throw changed
-      }
-      await unlink(aside)
     }
-    await rename(path, aside)
   }
-  await afterAside?.()
-  if (!sameActivation(await readFile(aside, 'utf8'), kinds.predecessor)) {
-    // Put it back unless someone has written the path since; theirs then stands.
-    await link(aside, path).catch(() => undefined)
+  throw changed
+}
+
+/**
+ * The file moved aside was changed after the state was read: link it back, and remove the aside
+ * only once the path holds the same bytes again.
+ */
+async function restoreUnlessPredecessor(
+  path: string,
+  aside: string,
+  kinds: PublicationKinds,
+  files: PublicationFiles,
+) {
+  const moved = await readFile(aside, 'utf8')
+  if (sameActivation(moved, kinds.predecessor)) {
+    return
+  }
+  const restored = await files.link(aside, path).then(
+    () => true,
+    () => false,
+  )
+  if (restored && (await readFile(path, 'utf8')) === moved) {
     await unlink(aside)
-    throw changed
   }
-  try {
-    await publishExclusive(path, canonical(kinds.next))
-  } catch (error) {
-    if ((error as { code?: string }).code === 'EEXIST') {
-      // Someone wrote the path while it was empty; keep the predecessor aside for the record.
-      throw changed
-    }
-    await link(aside, path).catch(() => undefined)
-    await unlink(aside)
-    throw error
-  }
-  await unlink(aside)
-  return true
+  throw new Error('effects_gate_activation_changed')
 }
 
 function sameActivation(bytes: string, expected: Activation) {
