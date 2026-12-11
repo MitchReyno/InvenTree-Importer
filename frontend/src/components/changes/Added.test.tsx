@@ -236,6 +236,37 @@ describe('Added', () => {
     expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
   })
 
+  it('a /4 round on the owned test inventory never says it checks by import reference', () => {
+    const link = (lot: string, key: number) => ({
+      operation_key: id(key),
+      part_subject_id: lot,
+      kind: 'link_stock_barcode' as const,
+      label: 'Link barcode',
+      dependencies: [lot],
+      inputs: { barcode: 'bi1:x:y' },
+      certainty: 'none' as const,
+      remote_pks: [],
+      verification: null,
+      recovery_action: null,
+    })
+
+    const lost = run(7, {
+      state: 'recovery_required',
+      effect_certainty: 'unknown',
+      operations: [operation(lotC, 'unknown', null), operation(lotD, 'unknown', '7104')],
+      supported_effects: [link(lotC, 903), link(lotD, 904)] as ManualRunDto['supported_effects'],
+    })
+    setup([lost], [], OWNED)
+    const round = screen.getByRole('region', { name: 'Round 7' })
+    expect(round).not.toHaveTextContent('import reference')
+    expect(round).toHaveTextContent(
+      'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of its Part in its location. It is never created again.',
+    )
+    expect(round).toHaveTextContent(
+      'Packet D’s result is being checked. It is never created again.',
+    )
+  })
+
   it('behind the whole window, backs the outcome strip and the empty state', () => {
     document.documentElement.dataset.masthead = 'window'
     try {

@@ -25,7 +25,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T13:51+11:00, task 7 (PR-F):** The branch is `feat/write-to-real-inventree-local-profile`, as Mitch named it, not the task's `feat/write-to-real-inventree-local-target`.
 - **2026-12-11T13:51+11:00, task 7 (PR-F):** Connection status carries `write_label` and `writer_username` beside `writes`: the server menu names a designated target by its label and Settings names the writer user, and neither can be derived in the browser.
 - **2026-12-11T13:51+11:00, task 7 (PR-F):** `recordGone` takes the model it read (`StockItem` or `Part`) and accepts only that model's recorded body, `{"detail": "No <model> matches the given query."}` with no other key. A proxy page, DRF's generic "Not found." or another model's 404 now leaves the record's state unknown.
-- **2026-12-11T13:51+11:00, task 7 (PR-F):** The lost-create wording ("Lost create on a designated server") applies when approvals write to a designated target. The Added view decides by the connection's `writes`, since a designated deployment runs only `/4`.
+- **2026-12-11T14:10+11:00, task 7 (PR-F):** The Added view no longer says a `/4` round checks a stock line "by its import reference" on any target, since `/4` has none. A round whose effects include a barcode link, or any round on a designated target, shows the lost-create wording ("Lost create on a designated server") for a lost create, and "<lot>’s result is being checked" for an unknown create with a matched item. `/1`–`/3` rounds on the owned fake keep the import-reference wording. RED was confirmed first (`Added.test.tsx`, "a /4 round on the owned test inventory never says it checks by import reference").
 
 ## Unexpected challenges
 

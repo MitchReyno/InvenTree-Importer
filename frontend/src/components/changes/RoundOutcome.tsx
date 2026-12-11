@@ -49,6 +49,17 @@ function lostCreate(
   return `It isn’t known whether ${operation.lot_label} was added to ${approvalDestination(writesTo)}. Look there for ${where}. It is never created again.`
 }
 
+/**
+ * A `/4` round has no import reference to check a lost create by; every stock line of it carries
+ * a barcode link instead. A designated server runs only `/4`.
+ */
+function checksByImportReference(run: ManualRunDto, writesTo: ApprovalTarget | undefined) {
+  return (
+    !designated(writesTo) &&
+    !run.supported_effects?.some((effect) => effect.kind === 'link_stock_barcode')
+  )
+}
+
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
   running: 'Adding to InvenTree',
@@ -209,7 +220,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo, prepared
             InvenTree refused a value in this round, so nothing was created for it. The round stays
             open and holds this batch’s source, so a corrected value cannot be sent yet.
           </Banner>
-        ) : designated(writesTo) ? (
+        ) : !checksByImportReference(run, writesTo) ? (
           <Banner tone="warn">
             Stock may have been created, or the original physical owner may still be active. Nothing
             is created again; each line below says how its result is checked.
@@ -280,10 +291,12 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo, prepared
               </>
             ) : refusedStock(run, operation.operation_key) ? (
               'InvenTree refused this stock item, so it was not created.'
-            ) : operation.certainty === 'unknown' &&
-              !operation.remote_pk &&
-              designated(writesTo) ? (
-              lostCreate(operation, writesTo, prepared)
+            ) : operation.certainty === 'unknown' && !checksByImportReference(run, writesTo) ? (
+              operation.remote_pk ? (
+                `${operation.lot_label}’s result is being checked. It is never created again.`
+              ) : (
+                lostCreate(operation, writesTo, prepared)
+              )
             ) : operation.certainty === 'unknown' ? (
               `${operation.lot_label} is being checked by its import reference. It is never created again.`
             ) : (
