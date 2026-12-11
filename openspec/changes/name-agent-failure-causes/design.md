@@ -347,7 +347,7 @@ Rejected: a shared rule in the contracts fed by each surface's facts, as rounds 
 
 ### A session whose turns keep crashing stops waking ([#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527))
 
-A turn that crashes settles `interrupted` and leaves its delivered items unacknowledged, because only a `finished` turn moves the inbox cursor. The wake sweep (`wakePendingSessions`) then queues the session again on its next pass, about every 500 ms, with no new message. Nothing bounded that, so a CLI that crashes on the same input re-ran provider turns until the batch was paused.
+A turn that crashes settles `interrupted`. Settlement acknowledges the items steered into a turn only when the turn `finished`, so an interrupted settlement leaves them unacknowledged; acknowledgements the session already committed through `read_inbox` during the turn stand. When unread items remain, or the group is owed other work (`resumeOwed`), the wake sweep (`wakePendingSessions`) then queues the session again on its next pass, about every 500 ms, with no new message. Nothing bounded that, so a CLI that crashes on the same input re-ran provider turns until the batch was paused.
 
 **The bound.** A session whose last `CRASHED_TURN_LIMIT` (3) settled turns each ended `interrupted` is *crash-limited*. Only a clean settlement or a new attempt ends that run. An admission timeout the runner requeues isn't a settlement and leaves the streak as it was; a committed interruption adds one whether or not its failure diagnostic was kept, since the streak follows the committed state, not the diagnostic. One SQL predicate decides it (`crashLimitSql`, `intake-server/src/agents/session/crash-limit.ts`), and every reader uses it:
 

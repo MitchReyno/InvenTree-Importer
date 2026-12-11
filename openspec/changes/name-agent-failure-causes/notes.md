@@ -1939,3 +1939,41 @@ Impact check. `beforeCrashVocabulary` had one other reader, intake's `beforeCras
 
 - **Re-check the migration number against `origin/main` immediately before the PR merges.** Main keeps adding migrations, and two have collided with this branch already.
 - Otherwise unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 25 (at 4c2b7287)
+
+Two Medium documentation findings; no runtime change.
+
+### Findings and decisions
+
+1. **`intake-server/ARCHITECTURE.md` said only `resume_unavailable` counts an interrupted job as failed.** A crash-limited session also counts as failed, though its session state stays `interrupted` (`interruptedCannotResume` in `processing/steps.ts` and `header/processing.ts`). The paragraph now separates the two:
+   - the header's `resume_unavailable` flag is derived and set for either reason;
+   - the stored session state and the work item's `state` stay `interrupted`;
+   - below read level 2, `forHeaderReadLevel` sends a crash-limited item's state and steps as `failed`.
+2. **`design.md` said only a finished turn moves the inbox cursor.** `read_inbox` acknowledges during a turn (`readSessionInbox` in `tools/inbox.ts`; `acknowledgeGroupLane` in `lot-delivery.ts`), and those commits stand if the turn then crashes. The design now says that settlement acknowledges steered items only for a `finished` turn (`session-runner.ts`, the `next === 'finished' && live` branch), and that earlier acknowledgements stand. It also says the sweep wakes the session only while unread items remain or the group is owed other work (`resumeOwed`).
+
+### Claims checked against the code
+
+Search: every sentence mentioning acknowledgement, cursors, `acked_seq`, counting as failed or waiting, `resume_unavailable` or crash-limited in:
+
+- `design.md` and the spec delta;
+- `intake-server/ARCHITECTURE.md`, `intake-server/src/agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md`;
+- `tooling/deployment/README.md`.
+
+| Claim | Where | Checked against | Result |
+| --- | --- | --- | --- |
+| Settlement acknowledges a turn's steered items only when it finished; `read_inbox` acknowledgements stand | design.md | `session-runner.ts` settlement; `readSessionInbox`; `acknowledgeGroupLane` | Fixed (finding 2) |
+| The ack log row is written by `acknowledgeSessionInbox` for `read_inbox` and a steered turn's settlement | agents ARCHITECTURE | `acknowledgeGroupLane` delegates to `acknowledgeSessionInbox` for a lane it holds | Holds |
+| A waiting, finished or interrupted session with an unread item is woken, gated by `wakePendingSessions` and `resumeOwed`, which refuses a crash-limited session | agents ARCHITECTURE, design.md | The pending-inbox query filters `NOT crashLimitSql`; `queueSessionResume` asks `resumeOwed`; `pendingGroups` asks `resumeOwed` | Holds |
+| A crash-limited session keeps the instruction unread; Start fresh's session is given it | agents ARCHITECTURE | Replacement keeps the lineage's cursor (same section); the crash-wakes Start fresh tests | Holds |
+| `crashLimitSql` readers: `resumeOwed`, the sweep page, `readFacts`, `processingSummary`, the header's other batches | design.md | `crash-limit.ts` importers | Holds |
+| An interrupted job counts as failed when no message continues it; the header flag is derived and the retained state stays `interrupted` | intake ARCHITECTURE | `stageJobState` (`processing/steps.ts`); `header/processing.ts` open-batch and other-batch paths | Fixed (finding 1) |
+| Below level 3 a crashed stop reads `failed`, with no `lot_group`, and the session state `resume_unavailable`; below level 2 the header sends `failed` | design.md, agents ARCHITECTURE | `forReadLevel`, `forHeaderReadLevel` (`api/read-level.ts`) | Holds |
+| Frontend: an interrupted job whose session "can't resume (`resume_unavailable`)" reads Failed | frontend ARCHITECTURE | `sessionAwareState` takes the continuation and counts a `crashed` stop as failed too | **Same class as finding 1; fixed.** It now names both reasons and says the retained states stay as sent. The header-flag sentence says the server sets the flag for a crash-limited item, whose `state` stays `interrupted` |
+| "`interrupted` keeps the session resumable with the unacknowledged item still pending" | design.md, PR-B section (from main) | One interrupted settlement; the limit needs `CRASHED_TURN_LIMIT` in a row | Holds for that settlement; left as main wrote it |
+| Live cursors, revision acknowledgements, history cursors, credential and receipt acknowledgements | Both ARCHITECTURE files, deployment README | Not touched by this change | Out of scope; unchanged |
+| The spec's scenarios ("the message stays unread", "is given the unread message") | spec delta | Settlement doesn't acknowledge an interrupted turn's steered items; the scenario's message is never read | Holds |
+
+### Open items
+
+Unchanged: re-check the migration number against `origin/main` immediately before the PR merges. Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
