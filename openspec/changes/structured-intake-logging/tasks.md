@@ -16,7 +16,7 @@ Complete and verify a checkbox action, then check it before committing its work,
 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
-| 1. Logging layer | Behavior (library) | None | Envelope; minimum level; declared fields; error summaries; source frames |
+| 1. Logging layer | Behavior (library) | None | Envelope; minimum level; declared fields; error records; redaction |
 | 2. Renderer reads the envelope | Behavior (tooling) | None (reads both shapes) | Saved logs requirement, terminal rendering |
 | 3. Web API requests and web process | Behavior | 1, 2 | Request IDs and records; request errors; interface lines; envelope |
 | 4. Workers, media, review, execution and operations | Behavior (migration) | 1, 2 | Kept causes; interface lines; envelope |
@@ -43,31 +43,32 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 - Outcome: `src/events/` provides:
   - `processLog`, `EventLog` and `recordingLog` (`log.ts`);
   - the event catalogue (`catalogue.ts`);
-  - `summarizeError` (`error-summary.ts`);
+  - `errorRecord` (`error-record.ts`);
+  - the shared redactor, moved from `agents/raw-output-redaction.ts` to `src/redaction/` with a re-export at the old path, and its new credential forms;
   - `failureRun`;
   - `writeMarker` and `writeResult` (`interface-lines.ts`);
   - `INTAKE_LOG_LEVEL` parsing.
 
   No dependency is added, and no process uses the layer yet.
-- Scope and approach: see the design's Rule 1 and its first three decisions, plus the failure-run decision. `log.ts` writes with `fs.writeSync`.
+- Scope and approach: see the design's Rule 1 and its first three decisions, plus the failure-run decision. `log.ts` serializes each record, passes the line through the redactor, then writes it with `fs.writeSync`.
 - Prerequisites: None.
-- Acceptance: spec requirements "One record envelope", "A configured minimum level", "Fields are declared, never passed through", "Error summaries carry codes and locations, not messages" and "Source frames stay inside the repository".
-- TDD approach: unit tests against a temporary file descriptor fail first, because the modules don't exist. Proof-of-fit tests (frames under tsx, `pg` errors, sync flush at exit) are written before relying on them.
+- Acceptance: spec requirements "One record envelope", "A configured minimum level", "Fields are declared", "Error records carry full detail" and "Auth tokens and keys are redacted".
+- TDD approach: unit tests against a temporary file descriptor fail first, because the modules don't exist. Proof-of-fit tests (`pg` errors, sync flush at exit) are written before relying on them.
 - Verification: `pnpm --filter @invimport/intake-server exec tsx --test <new test files>`, `pnpm typecheck:intake`, `pnpm lint:readability`, and the new PG-tier and process-tier files run individually.
-- Risks and decisions: the Rule 1 sets (`SQLSTATES`, `SYSCALLS`, the initial `CODES`) are constant tables; record their sources in the file.
+- Risks and decisions: moving the redactor touches `capture-agent-raw-output`'s code. Keep the re-export and run its tests unchanged. Either fix #534 in the shared redactor or record the limit.
 
 - [ ] 1.1 Confirm the design's file layout under `src/events/` against the current `events/settled.ts`, and that no dependency is needed.
 - [ ] 1.2 RED: write the failing tests.
   - [ ] 1.2.1 Envelope fields and order-independent shape; level filter; `invalid_log_level`; `role` binding; write-error containment (closed stream).
-  - [ ] 1.2.2 Catalogue: undeclared field dropped and counted; string clipping at 256 and control-character escaping; `code` and `id` validation; a `@ts-expect-error` type test for an undeclared field and a wrong kind.
-  - [ ] 1.2.3 `summarizeError`: a registered code in the message and in `code`; a `pg` `DatabaseError` stand-in; a system error; a cause chain beyond depth 3; a self-cycle; an `AggregateError`; a thrown string; an error whose getters throw. Map frames for repo source, a package under `node_modules` (pnpm layout), `node:` paths, a non-source file and a non-existent path.
-  - [ ] 1.2.4 The Rule 1 seeded generator: random printable-ASCII strings, including every shape the earlier drafts accepted and names of real repository files, in every error field, nested causes and forged stack lines. Every output string must be a member of its set. Print the seed and inputs on failure.
-  - [ ] 1.2.5 The Fastify adapter: the seven methods exist; `child({}, { serializers })` ignores the serializers; a Fastify-style `log.error({ err, req }, 'msg')` writes only `framework_error` with a registered or `FST_ERR_*` code; `child({ reqId })` keeps only a UUID.
+  - [ ] 1.2.2 Catalogue: undeclared field dropped and counted; string clipping at 4096 and stacks at 16384 with a marker; a `@ts-expect-error` type test for an undeclared field and a wrong kind.
+  - [ ] 1.2.3 `errorRecord`: a `pg` `DatabaseError` stand-in keeps message, `detail`, `constraint` and `table`; a system error keeps `syscall`, `errno`, `address` and `port`; a cause chain beyond depth 3; a self-cycle; an `AggregateError`; a thrown string; an error whose getters throw.
+  - [ ] 1.2.4 The Rule 1 seeded redaction generator: known secrets (environment credentials, a saved read token, a session capability, a connection-string password) and each credential form (`Bearer`, `Token`, `sk-`, InvenTree token, JWT, URL password) planted raw, JSON-escaped, double-escaped (#534) and URL-encoded in random fields, messages, `detail`, stacks and nested causes. None may survive in the written line. Print the seed and inputs on failure.
+  - [ ] 1.2.5 The Fastify adapter: the seven methods exist; `child({}, { serializers })` ignores the serializers; a Fastify-style `log.error({ err, req }, 'msg')` writes `framework_error` with the message and the error's record, and no `req` headers; `child({ reqId })` keeps only a UUID.
   - [ ] 1.2.6 `always` lifecycle events are written at `INTAKE_LOG_LEVEL=error`.
   - [ ] 1.2.7 `failureRun`: one `failed` per run, one `recovered` after it, nothing on repeated success.
-- [ ] 1.3 GREEN: implement `log.ts`, `catalogue.ts` (events, `CODES`, `ERROR_TYPES`, `always` lifecycle events), `error-summary.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes. Add a unit test that fails when a startup allowlist (`startupFailureCode`, the worker `safeCodes`) names a code `CODES` lacks.
+- [ ] 1.3 GREEN: move the redactor and add its new forms; implement `log.ts` (with the secret registry), `catalogue.ts` (events and `always` lifecycle events), `error-record.ts`, `fastify-logger.ts`, `failure-run.ts` and `interface-lines.ts` until 1.2 passes.
 - [ ] 1.4 Proof of fit:
-  - [ ] 1.4.1 A process-tier test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging. Both records arrive, and frames name `.ts` source lines.
+  - [ ] 1.4.1 A process-tier test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging. Both records arrive.
   - [ ] 1.4.2 A PG-tier test: a real unique violation yields `type: "DatabaseError"` and `sqlstate: "23505"`, with no detail or constraint text.
   - [ ] 1.4.3 Fastify 5.12.7 accepts the adapter as `loggerInstance` and never calls its serializers (a real `Fastify()` instance in a fast test).
 - [ ] 1.5 Refactor and run typecheck, `pnpm lint:readability` and `pnpm format`. Record results and any limits (for example a bundle without source maps) in `notes.md`.
@@ -75,16 +76,16 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 ## 2. Renderer reads the envelope
 
 - PR delivery: PR-A.
-- Outcome: `tooling/dev/log-format.cjs` uses a record's `time`, hides `role` and renders an `error` summary compactly, while today's shapes render exactly as before.
+- Outcome: `tooling/dev/log-format.cjs` uses a record's `time`, hides `role` and renders an `error` record (type and message on the line, indented detail, cause and stack)ly, while today's shapes render exactly as before.
 - Scope and approach: see the design's dev launcher decision. Extend `jsonRecord` and `renderFields` only.
 - Prerequisites: None.
 - Acceptance: spec scenario "Reading a crashed run" (terminal half), and the existing `dev-log-format` tests unchanged.
-- TDD approach: new cases in `tooling/tests/dev-log-format.test.cjs` fail first: time used, role hidden, error summary rendered.
+- TDD approach: new cases in `tooling/tests/dev-log-format.test.cjs` fail first: time used, role hidden, error recordary rendered.
 - Verification: `node --test tooling/tests/dev-log-format.test.cjs`, then `pnpm test:dev`.
 - Risks and decisions: None.
 
 - [ ] 2.1 Run the existing renderer tests as the baseline.
-- [ ] 2.2 RED: add cases for an envelope record, an error summary with a cause, and a record with no `time`.
+- [ ] 2.2 RED: add cases for an envelope record, an error record with `detail` and a cause, and a record with no `time`.
 - [ ] 2.3 GREEN: implement, and confirm every existing case still passes unchanged.
 - [ ] 2.4 Verify a sample of each old line shape (JSON event, ready token, prose, logfmt) renders identically.
 
@@ -116,7 +117,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - [ ] 3.2.4 Health requests log at `debug`, and route patterns replace paths.
   - [ ] 3.2.5 Fastify's listen, client-error and malformed-body emissions write only `framework_*` records with no address or text.
   - [ ] 3.2.6 The Rule 2 seeded sequence test over real sockets: random endings (finish, handler throw, client close before, during and after the handler, partial upload, refused and accepted upgrades, drain), checking exactly one record per request that reached `onRequest`, none for the drain 503, and `request_failed` exactly when the client got `internal_error`. Print the seed and sequence on failure.
-  - [ ] 3.2.7 A live-update socket closed on a projection fault writes its `warn` record with the summary.
+  - [ ] 3.2.7 A live-update socket closed on a projection fault writes its `warn` record with the error record.
   - [ ] 3.2.8 The web process at `INTAKE_LOG_LEVEL=error` writes `web_draining` on SIGTERM and exits 0.
   - [ ] 3.2.9 A launcher test: `INTAKE_LOG_LEVEL` from the selected env file reaches a launched service, and an unrelated variable does not.
 - [ ] 3.3 GREEN: wire the adapter, `genReqId`, the silent log controller (every method, including `serviceUnavailable`), the Rule 2 recorder (`src/events/request-recorder.ts`) from `onRequest`, the accepted-upgrade signal, the error-handler record and `listenTextResolver`. Forward `INTAKE_LOG_LEVEL` through the launcher allowlist only. Migrate `main.ts` and the sweep to `EventLog` and `failureRun`.
@@ -131,17 +132,16 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 - Outcome: every non-agent process logs through the layer, and every absorbed failure in those areas logs its cause or is marked as cleanup. Command results and ready markers are unchanged.
 - Scope and approach:
   - Entrypoints:
-    - `execution/worker-main.ts`, where `console.error(error)` becomes a summary;
+    - `execution/worker-main.ts`, where `console.error(error)` becomes an error record;
     - `review/runner-main.ts`;
     - `media/*-main.ts`, `media/drain.ts` and `media/local-launcher.ts`, where the stop report keeps its fields;
     - `operations/*`;
     - `dev/*-main.ts` and `dev/setup.ts`.
   - Also `processing/lot-claim.ts`, `processing/examine-trigger.ts` and `processing/grants.ts`.
   - Every catch site in this task's directories (design table), including language `catch` blocks and `'error'` listeners.
-  - The message-regex code gates at `dev/retained-grants.ts:43`, `dev/setup.ts:210` and `operations/retained-apply-main.ts:23` move to registered codes. Every code those paths throw is registered, so their command output is unchanged.
 - Prerequisites: tasks 1 and 2 (PR-A merged).
 - Acceptance: "Retried and absorbed failures keep their cause"; "Interface lines keep their text and stream" for runner, media, processing and fake markers and for operations, designation, retained-apply and GC results; envelope.
-- TDD approach: per site group, switch the existing tests that replace `process.stderr.write` to `recordingLog` and add a failing case asserting the cause's summary (for example `lot_claim_retrying` with a `sqlstate`). Readiness and result tests are the characterization guard and must pass unchanged, apart from the stream.
+- TDD approach: per site group, switch the existing tests that replace `process.stderr.write` to `recordingLog` and add a failing case asserting the cause's error record (for example `lot_claim_retrying` with the `pg` message and `code`). Readiness and result tests are the characterization guard and must pass unchanged, apart from the stream.
 - Verification:
   - Fast suite.
   - Individually: `tests/process/figure-renders.test.ts`, `designation` (PG), `media-startup`, `dbos.test.ts`, `tests/support/processing-process.ts` users, and `raw-output-grants.test.ts`.
@@ -150,7 +150,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 
 - [ ] 4.1 Record the search over this task's directories and every match's class (absorbed work, propagated, deliberate refusal or cleanup) in `notes.md`.
 - [ ] 4.2 RED: add failing cause assertions for each absorbed-work site group (lot claim, examine trigger, media drain and render, execution worker exit).
-- [ ] 4.3 GREEN: move each entrypoint to a root `processLog` with its role, pass `EventLog` down, and convert absorbed-work sites to records with summaries and retry loops to `failureRun`. Write a cleanup comment on each silent cleanup catch.
+- [ ] 4.3 GREEN: move each entrypoint to a root `processLog` with its role, pass `EventLog` down, and convert absorbed-work sites to records with error records and retry loops to `failureRun`. Write a cleanup comment on each silent cleanup catch.
 - [ ] 4.4 Move ready markers and command results to `writeMarker` and `writeResult` with identical bytes, and confirm by running their consumers' tests.
 - [ ] 4.5 Update `tooling/deployment/README.md` where a named line moved stream, and run the verification above.
 
@@ -161,7 +161,7 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
   - Agent supervisors, the session worker, the model catalogue, credential channels, the coordinator, the VM guest and the session tool server log through the layer.
   - The tool server gets the adapter, random request IDs, the PR-A request recorder, and its pre-transport failure boundary: `tool_request_failed` and a 500 instead of a hung connection.
   - The #507 release-write failure is logged with its cause.
-  - The guest logs its error's summary before `guest_turn_refused`.
+  - The guest logs its error's record before `guest_turn_refused`.
   - `bench-turn-claimed` is unchanged.
 - Scope and approach:
   - `agents/worker-main.ts` and `agents/session/*`, `agents/model-catalog/*`, `agents/raw-output*.ts`, `agents/held-capacity.ts`, `agents/failures.ts`, `agents/tools/server.ts` and `agents/shared-vm/*`.
@@ -184,12 +184,12 @@ Tasks 4 and 6 are independent of each other. Task 6 is independent of everything
 
 - [ ] 5.1 Record the catch search over `agents/` and every match's class in `notes.md`, and check `name-agent-failure-causes`'s merge state.
 - [ ] 5.2 RED:
-  - [ ] 5.2.1 The coordinator logs a failed release write with its summary, and the view stays uncitable (#507).
-  - [ ] 5.2.2 The guest writes a summary record before `guest_turn_refused`, and stderr still carries the exact claimed line.
+  - [ ] 5.2.1 The coordinator logs a failed release write with its error record, and the view stays uncitable (#507).
+  - [ ] 5.2.2 The guest writes the error's record before `guest_turn_refused`, and stderr still carries the exact claimed line.
   - [ ] 5.2.3 Session-worker retry lines carry causes and recover once.
-  - [ ] 5.2.4 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and summary, and the client receives 500 `tool_request_failed`, not a hang.
+  - [ ] 5.2.4 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
   - [ ] 5.2.5 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500.
-- [ ] 5.3 GREEN: migrate the files above, keeping every event name. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` a summary with a registered code.
+- [ ] 5.3 GREEN: migrate the files above, keeping every event name. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
 - [ ] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
 - [ ] 5.5 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
 - [ ] 5.6 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Give every intake-server process one safe, structured log record shape, so a developer can find out what failed, where and for which request without reproducing it, and without the logs ever carrying secrets, user data or free-text error messages.
+Give every intake-server process one structured log record shape that carries each failure's full detail, so a developer can find out what failed, where and for which request without reproducing it, while auth tokens and keys never reach a log.
 
 ## ADDED Requirements
 
@@ -14,7 +14,7 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 
 - **GIVEN** the session worker running with the default level
 - **WHEN** it logs that a lot claim pass will be retried
-- **THEN** stderr gets one JSON line with `time`, `level: "warn"`, `role: "session-worker"`, `event: "lot_claim_retrying"` and an `error` summary, and nothing else
+- **THEN** stderr gets one JSON line with `time`, `level: "warn"`, `role: "session-worker"`, `event: "lot_claim_retrying"` and an `error` record, and nothing else
 
 ### Requirement: A configured minimum level
 
@@ -38,71 +38,53 @@ A process SHALL write only records at or above its minimum level, `info` by defa
 - **WHEN** the web process starts
 - **THEN** it refuses with `invalid_log_level` and writes no other record
 
-### Requirement: Fields are declared, never passed through
+### Requirement: Fields are declared
 
-A record SHALL carry only fields its event declares, with each value a string, number, boolean or null, or an error summary. Strings SHALL be at most 256 characters and SHALL escape control characters. No record SHALL carry a credential, the read token or a candidate token, an API key, a connection string, request headers, query strings, request or response bodies, SQL text, or an absolute filesystem path.
+A record SHALL carry only the fields its event declares, each a string, number, boolean, null or error record. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. An undeclared field SHALL be dropped and counted in `dropped_fields`.
 
-#### Scenario: A secret-bearing value is offered
+#### Scenario: An undeclared field
 
-- **GIVEN** code that passes an object holding a saved read token as a record field
+- **GIVEN** code that passes a field its event does not declare
 - **WHEN** the record is written
-- **THEN** typechecking refuses the undeclared field, and at runtime an undeclared field is dropped and the record carries `dropped_fields` with its count
+- **THEN** typechecking refuses it, and at runtime the field is dropped and the record carries `dropped_fields: 1`
 
-#### Scenario: Saved replacement token
+### Requirement: Error records carry full detail
 
-- **GIVEN** a saved replacement token, and a run that exercises Settings, connection status, a target read failure and an unexpected request error
-- **WHEN** every record the web process wrote is inspected
-- **THEN** none contains the token, raw or JSON-escaped
-
-### Requirement: Error summaries hold only trusted values
-
-An error SHALL be recorded only as a summary of its `type`, `code`, `sqlstate`, `syscall`, `errno`, source `frames` (up to eight) and its `cause`'s summary (at most three deep, stopping at a repeated error). Every string in a summary SHALL be a member of a set the code fixes in advance (registered codes, types, SQLSTATEs, system calls, source files, packages), and every number an integer. An unknown type SHALL read `external_error`. Summarising SHALL never throw.
+An error SHALL be recorded with its type, message, code, stack, its PostgreSQL fields (`detail`, `hint`, `constraint`, `table`, `column`, `schema`, `where`) and its system-error fields (`syscall`, `errno`, `address`, `port`) when present, and its cause recorded the same way, at most three levels deep and stopping at a repeated error. A thrown non-error SHALL be recorded as its string form. Recording SHALL never throw.
 
 #### Scenario: A PostgreSQL failure
 
 - **GIVEN** a unique-constraint violation raised by `pg` inside a capture write
 - **WHEN** the failure is logged
-- **THEN** the summary has `type: "DatabaseError"`, `sqlstate: "23505"` and frames such as `intake-server/src/capture/repository.ts:412`, and no message, detail, constraint value or SQL
+- **THEN** the record has `type: "DatabaseError"`, the message, `code: "23505"`, the `detail` naming the duplicate key and its values, the `constraint` and `table`, and the stack
 
-#### Scenario: A registered code in the message
+#### Scenario: A cause chain with a cycle
 
-- **GIVEN** `new Error('media_root_required')`, a registered code
+- **GIVEN** an error whose cause is a connection error whose cause refers back to the first
 - **WHEN** it is logged
-- **THEN** the summary's `code` is `media_root_required`
+- **THEN** the record holds both errors' detail once each and stops at the repeat
 
-#### Scenario: A secret shaped like a code
+### Requirement: Auth tokens and keys are redacted
 
-- **GIVEN** an error from a dependency whose `name`, `code` and message are each set to a credential-like value such as `abc_123`, with a cause carrying the same value
+Every string a process writes to its log SHALL pass one redactor first. It SHALL replace each auth token or key the process holds (the inventory read and replacement tokens, the development API key, session capabilities, provider keys and connection-string passwords) in raw, JSON-escaped and URL-encoded forms, and any token shaped like a `Bearer` or `Token` credential, an `sk-` key, an InvenTree token, a JWT or a URL password, with a marker naming its kind.
+
+#### Scenario: A token inside an error message
+
+- **GIVEN** a target read that fails with an error whose message quotes the request's `Authorization: Token …` header
+- **WHEN** the failure is logged
+- **THEN** the record keeps the message with the token replaced by `[redacted: inventory token]`
+
+#### Scenario: Saved replacement token
+
+- **GIVEN** a saved replacement token, and a run that exercises Settings, connection status, a target read failure and an unexpected request error
+- **WHEN** every record the web process wrote is inspected
+- **THEN** none contains the token, raw, JSON-escaped or URL-encoded
+
+#### Scenario: A connection string
+
+- **GIVEN** an error whose message or detail includes `postgres://intake:s3cret@localhost/intake`
 - **WHEN** it is logged
-- **THEN** neither the summary nor its cause contains the value: `type` is `external_error` and `code` is absent
-
-#### Scenario: A credential in system-error fields
-
-- **GIVEN** an error with a string `syscall`, a numeric `errno` and a `code` set to a credential shaped like `EABC123`
-- **WHEN** it is logged
-- **THEN** the summary keeps `errno` and leaves out the `code`, and its `syscall` only if it is a listed system call
-
-#### Scenario: A cause cycle and a thrown string
-
-- **GIVEN** an error whose cause refers back to itself, and separately a thrown string
-- **WHEN** each is logged
-- **THEN** the first summary has one level of `cause` and no repeat, and the second is `type: "non_error"`
-
-### Requirement: Source frames name files in the repository
-
-Each frame SHALL be one of the repository's source files, as a repository-relative path, with its line number. A frame in an installed package SHALL be reduced to that package's name, and any other frame, including one naming a non-source file, to `<external>`. No absolute path, home directory or checkout location SHALL be recorded.
-
-#### Scenario: Frames from three places
-
-- **GIVEN** an error thrown through intake-server source, the `pg` package and Node's internals
-- **WHEN** it is summarised
-- **THEN** its frames read like `intake-server/src/capture/repository.ts:412`, `pg` and `<external>`
-
-#### Scenario: A forged frame
-
-- **GIVEN** an error whose message holds lines shaped like stack frames, one naming a path that holds a token and one naming an existing non-source file such as a saved log
-- **WHEN** it is summarised
-- **THEN** both frames are `<external>` and neither the token nor the file name appears
+- **THEN** the URL is kept with its password replaced by a marker
 
 ### Requirement: Web API request IDs and request records
 
@@ -134,13 +116,13 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 ### Requirement: Unexpected request errors are recorded under the client's ID
 
-When a route fails unexpectedly and the client receives `internal_error`, the server SHALL write one `request_failed` record at `error` with the same request ID as the response's `correlation_id`, the route pattern and the error summary. A refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
+When a route fails unexpectedly and the client receives `internal_error`, the server SHALL write one `request_failed` record at `error` with the same request ID as the response's `correlation_id`, the route pattern and the error record. A refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
 
 #### Scenario: An unexpected failure
 
 - **GIVEN** a route whose repository call throws a database error
 - **WHEN** the client receives 500 `internal_error` with a `correlation_id`
-- **THEN** exactly one `request_failed` record has that ID, the route pattern and a summary with the error's type, `sqlstate` and frames
+- **THEN** exactly one `request_failed` record has that ID, the route pattern and the error's full record
 
 #### Scenario: A deliberate refusal
 
@@ -150,13 +132,13 @@ When a route fails unexpectedly and the client receives `internal_error`, the se
 
 ### Requirement: Session tool server requests are recorded
 
-The session tool server SHALL give each request a random UUID and exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the summary and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its summary.
+The session tool server SHALL give each request a random UUID and exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the error record and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its error record.
 
 #### Scenario: Capability lookup fails
 
 - **GIVEN** the database is unreachable when an agent calls the tool server
 - **WHEN** the capability lookup rejects
-- **THEN** one `tool_request_failed` record carries the request ID and a summary, the agent receives 500 `tool_request_failed` instead of a hung connection, and one `tool_request_completed` records status 500
+- **THEN** one `tool_request_failed` record carries the request ID and the error record, the agent receives 500 `tool_request_failed` instead of a hung connection, and one `tool_request_completed` records status 500
 
 #### Scenario: The transport fails internally
 
@@ -166,29 +148,29 @@ The session tool server SHALL give each request a random UUID and exactly one re
 
 ### Requirement: Retried and absorbed failures keep their cause
 
-A process that absorbs a failure in its own work and carries on, by retrying, skipping, degrading or leaving work for a later pass, SHALL write a `warn` record naming what it absorbed with the error's summary. It SHALL write one when a run of failures starts rather than on every retry, and an `info` record when that work next succeeds. Cleanup failures that cannot affect the outcome MAY stay silent.
+A process that absorbs a failure in its own work and carries on, by retrying, skipping, degrading or leaving work for a later pass, SHALL write a `warn` record naming what it absorbed with the error's record. It SHALL write one when a run of failures starts rather than on every retry, and an `info` record when that work next succeeds. Cleanup failures that cannot affect the outcome MAY stay silent.
 
 #### Scenario: A retry loop
 
 - **GIVEN** the Match sweep's search fails three passes in a row with a connection error, then succeeds
 - **WHEN** the passes run
-- **THEN** one `match_sweep_failed` `warn` record carries the error summary, and one `match_sweep_recovered` `info` record follows the success
+- **THEN** one `match_sweep_failed` `warn` record carries the error record, and one `match_sweep_recovered` `info` record follows the success
 
 #### Scenario: A release write fails during a VM turn
 
 - **GIVEN** a guest acknowledges a photo reply and the release write then fails in the database
 - **WHEN** the coordinator carries on with the turn
-- **THEN** a `warn` record names the failed release with the error summary, and the view stays uncitable
+- **THEN** a `warn` record names the failed release with the error record, and the view stays uncitable
 
 #### Scenario: A live-update socket fault
 
 - **GIVEN** an open live-update socket whose projection read fails
 - **WHEN** the server closes the socket
-- **THEN** a `warn` record names the closed socket with the error summary
+- **THEN** a `warn` record names the closed socket with the error record
 
 ### Requirement: Interface lines keep their text and stream
 
-Ready markers, the VM guest's `bench-turn-claimed` line and command results SHALL keep their exact text, shape and stream. They are not log records and are exempt from the envelope. Startup, drain and refusal records SHALL keep their fixed event codes and SHALL NOT carry error summaries, so they hold no raw error, SQL, path, key or connection string.
+Ready markers, the VM guest's `bench-turn-claimed` line and command results SHALL keep their exact text, shape and stream. They are not log records and are exempt from the envelope, but SHALL still pass the redactor. Startup, drain and refusal records SHALL keep their fixed event codes.
 
 #### Scenario: Launcher readiness
 
@@ -202,19 +184,9 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 - **WHEN** the relay reads its stderr
 - **THEN** a line exactly equal to `bench-turn-claimed` arrives, and the guest's log records arrive as other lines
 
-### Requirement: The media stop report keeps its specified fields
+### Requirement: The development launcher keeps recent logs
 
-The development media process's `development_decoder_stopped` and `local_decoder_owner_failed` records SHALL keep their specified fields, including the bounded message and stack, as the one exception to the error summary rule. They SHALL still carry the envelope's `time`, `level` and `role`.
-
-#### Scenario: The development decoder stops
-
-- **GIVEN** the development media process
-- **WHEN** an exception stops it
-- **THEN** its stop record carries the envelope fields and its specified name, message, code and stack fields, bounded as today
-
-### Requirement: The development launcher keeps recent logs privately
-
-`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its state directory, only after verifying that root is no symlink, is owned by the user with mode `0700` and lies outside the repository. It SHALL keep the ten newest finished runs and never remove a running launcher's run. A file reaching 20 MiB SHALL end with one truncation line. A failure SHALL warn once and not stop the services.
+`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its development state directory, outside the checkout, creating the directories owner-only. It SHALL keep the ten newest finished runs, never remove a running launcher's run, and never follow a symlink when removing. A file reaching 20 MiB SHALL end with one truncation line. A saving failure SHALL warn once and SHALL NOT stop the services.
 
 #### Scenario: Reading a crashed run
 
@@ -228,8 +200,8 @@ The development media process's `development_decoder_stopped` and `local_decoder
 - **WHEN** another `pnpm dev` starts in the same state directory
 - **THEN** the oldest finished run is removed so ten remain, and the running launcher's run is kept
 
-#### Scenario: Unsafe or unwritable directory
+#### Scenario: Symlinked entries and an unwritable root
 
-- **GIVEN** in turn: a log root inside the checkout, a log root that is a symlink, an existing log root with mode `0755`, and one that cannot be written
+- **GIVEN** in turn: a run entry in the log root that is a symlink to another directory, and a log root that cannot be written
 - **WHEN** `pnpm dev` starts
-- **THEN** in each case nothing is saved, the terminal shows one warning, and the services start
+- **THEN** the symlink's target is never touched, and with the unwritable root nothing is saved, the terminal shows one warning and the services start

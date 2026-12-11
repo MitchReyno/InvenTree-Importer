@@ -100,3 +100,16 @@ Round 1's finding 3 meant Fastify must go through our own adapter, which removed
   - Verification runs before the first `launch`, since `dev.cjs:204–208` resolves the state directory first.
   - Retention's only reader of the owner record is the launcher itself.
 - **Level forwarding.** Only `INTAKE_LOG_LEVEL` is added to the allowlist; `environment.cjs`'s other entries are unchanged.
+
+## 2026-12-11T13:10+11:00 — Mitch: log full error detail, redact only auth tokens and keys
+
+Mitch decided that logs should carry each error's full detail (message, Postgres `detail`, stack, causes), because only he reads them. Only auth tokens and keys are redacted.
+
+The plan changed to match:
+
+- **Rule 1** is now one redactor at the single write point. It reuses `agents/raw-output-redaction.ts`'s `Redactor`, moved to `src/redaction/`, with known secrets registered by each process and new `Token`, InvenTree-token and URL-password forms. It replaces the trusted-values rule.
+- **Error records** carry the full detail, bounded at 4096 characters per string and 16384 per stack.
+- **`operations-backup-restore`** gets a MODIFIED delta so a startup refusal can carry its redacted error record.
+- **Rule 3** drops the privacy checks on the log root. Logs stay outside the checkout so the dev server can't serve them, and retention keeps its no-symlink and owner rules.
+
+#534 (double escaping ends a `Bearer` redaction early) applies to the shared redactor. Task 1 either fixes it or records the limit.

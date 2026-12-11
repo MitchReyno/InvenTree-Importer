@@ -8,7 +8,7 @@ When the intake server fails, its logs often can't say why. A developer chasing 
 - **Causes are dropped.** Retry and degraded paths write a bare event such as `lot_claim_retrying` from `.catch(() => …)`, so a constraint violation and a dropped connection read the same. Other catches discard real work failures without any line.
 - **There is no shared record shape.** About 69 hand-written writes in 36 files mix JSON events, bare words and prose. Almost none carry a time, a level or the process that wrote them. Each site chooses its own stream and its own rule for which error details are safe.
 
-The outcome sought: every unexpected failure the server handles produces one structured record naming the failure's type and code, where it happened and any request it belongs to, without ever carrying secrets or free text. Every record shares one envelope, and a developer can read the last few `pnpm dev` runs after the fact.
+The outcome sought: every unexpected failure the server handles produces one structured record with the failure's full detail (message, code, Postgres detail, stack and cause chain) and any request it belongs to, with auth tokens and keys redacted. Every record shares one envelope, and a developer can read the last few `pnpm dev` runs after the fact.
 
 ## Change identity and linked items
 
@@ -52,9 +52,9 @@ Assumption, not verified: DBOS SDK 5.4.0's own output, configured at `logLevel: 
 
 **In scope (one cohesive outcome, several PRs):**
 
-1. **A logging layer for every intake-server process.** One envelope (time, level, process role, event) and named levels with a configured minimum. A typed event API that accepts only declared fields, plus one error summary rule: type, code, SQLSTATE, system-call fields, repo-relative source frames and cause chain. Each value comes from a trusted source (a registered code or class, or Node's and `pg`'s own error shapes), and free-text messages are never copied.
+1. **A logging layer for every intake-server process.** One envelope (time, level, process role, event) and named levels with a configured minimum. A typed event API that accepts only declared fields, plus one error record shape: type, message, code, stack, Postgres and system-error fields, and the cause chain. One redactor at the single write point removes auth tokens and keys from every line.
 2. **Request records.** Random request IDs, one completion record per web API request (route pattern, status, duration) and one error record per unexpected failure, under the ID the client receives. The session tool server gets its own failure boundary, since it hijacks its replies. No headers, query strings or bodies.
-3. **Causes kept.** Every retry or degraded record carries its error summary, and every catch that discards a real work failure either logs it or is marked as deliberate cleanup.
+3. **Causes kept.** Every retry or degraded record carries its error record, and every catch that discards a real work failure either logs it or is marked as deliberate cleanup.
 4. **Migration.** Move every existing log write onto the layer. Readiness markers, the turn-claimed protocol line and command results keep their exact text and stream.
 5. **Dev launcher.** Read the new envelope, and keep each run's raw lines per service, privately and outside the checkout, under the development state directory, keeping the last ten finished runs.
 
@@ -86,7 +86,7 @@ Checked 2026-12-11 with `npm view <pkg> version license time dependencies --json
 | Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
 | **pino 10.4.0 behind an in-house typed facade** | Already installed; Fastify's native logger. Has levels, child bindings, `messageKey`, `formatters`, `serializers` and a sync destination. No new transitive dependencies. | Fastify wraps any `loggerInstance` with its own serializers (`fastify/lib/logger-pino.js:28–36`), and pino's `child()` ignores `hooks` (`pino/lib/proto.js:85–176`), so Fastify must go through our own adapter anyway (plan review round 1). That leaves pino supplying only a sync JSON writer and a level filter. Its default `err` serializer copies every enumerable property (`pino-std-serializers/lib/err.js:28`). It would have to be bundled into the VM guest (`intake-server/scripts/build-guest.cjs`). | npm, 10.4.0 released 2026-10-02, MIT; `fastify/package.json`; `pnpm-lock.yaml:3506` | Rejected after review round 2; remains a drop-in engine behind the facade if throughput ever matters. |
-| **In-house writer behind the typed facade** (recommended; about 150 lines on `fs.writeSync`) | No dependency; synchronous; bundles into the guest unchanged; enforces the allowlist exactly. | Levels, child bindings and the writer are ours to maintain. The facade, catalogue, error summary and Fastify adapter are needed under every option, so the extra code is small. | Repository sources | Sync writes survive `process.exit(1)` and an uncaught exception (task 1 proof of fit). |
+| **In-house writer behind the typed facade** (recommended; about 150 lines on `fs.writeSync`) | No dependency; synchronous; bundles into the guest unchanged; enforces the field list and single redaction point exactly. | Levels, child bindings and the writer are ours to maintain. The facade, catalogue, error record, redaction point and Fastify adapter are needed under every option, so the extra code is small. | Repository sources | Sync writes survive `process.exit(1)` and an uncaught exception (task 1 proof of fit). |
 | **LogTape 2.4.3** | Zero dependencies, ESM, TypeScript, `.with()` children, optional implicit contexts. | A second logging stack beside Fastify's pino; smaller ecosystem; no native Fastify integration. | npm, 2.4.3 released 2026-11-26, MIT; [logtape.org/manual/contexts](https://logtape.org/manual/contexts) | Sink sync behaviour unverified. Rejected. |
 | **winston 3.19.0** | Mature; transports. | Heavier (11 dependencies, including `async` and `readable-stream`); no release in a year; no advantage over pino here. | npm, 3.19.0 released 2025-12-07, MIT | Rejected. |
 | **consola 3.4.2** | Zero dependencies; good CLI reporters. | Built for CLI output, not JSON records or child bindings; no release in about 21 months. | npm, 3.4.2 released 2025-03-18, MIT | Rejected. |
@@ -98,7 +98,7 @@ Bunyan (last release 2021-01-08) is unmaintained and was not considered further.
 **Recommendation: an in-house writer behind a small typed facade.** The facade owns what no package can safely own for this project:
 
 - the field allowlist;
-- the error summary rule (only values from sets fixed in advance, never free text);
+- the error record shape and the single redaction point (reusing the existing `Redactor`);
 - the line shapes that are interfaces;
 - the Fastify adapter.
 
@@ -108,11 +108,13 @@ The first draft of this plan recommended pino as the engine. Review round 1 show
 
 ### New capabilities
 
-- `server-logging`: the intake server's log records. Covers the shared envelope and levels, the error summary rule, request IDs and request records, kept causes, interface lines, and saved development logs.
+- `server-logging`: the intake server's log records. Covers the shared envelope and levels, error records, redaction of auth tokens and keys, request IDs and request records, kept causes, interface lines, and saved development logs.
 
 ### Modified capabilities
 
-None. `operations-backup-restore` (web drain records) and `access-identity` (no credential in logs) keep their requirements, and the new capability is written to satisfy them. `development-launcher` has no requirement about output formatting, so the saved-logs behaviour is specified under `server-logging`.
+- `operations-backup-restore`: the web drain requirement lets a startup refusal record carry the refusing error's redacted record. It previously barred raw errors from startup, drain and refusal records.
+
+`access-identity` (no credential in logs) keeps its requirement; the redactor is how the new capability satisfies it. `development-launcher` has no requirement about output formatting, so the saved-logs behaviour is specified under `server-logging`.
 
 ## Impact and dependencies
 
@@ -133,9 +135,12 @@ None. `operations-backup-restore` (web drain records) and `access-identity` (no 
 
 ## Open decisions and assumptions
 
+Decided:
+
+1. **Error detail (Mitch, 2026-12-11).** Full detail: message, Postgres `detail` and the other `pg` fields, stack and cause chain. Only auth tokens and keys are redacted. The logs are read only by Mitch.
+
 Decisions for Mitch (recommendations in the design):
 
-1. **Error detail.** Recommended: type, code, SQLSTATE, system-call fields, up to eight repo-relative source frames and a cause chain three deep. A message only when it is a registered code. Alternatives: include messages, which may carry data, SQL fragments or connection details; or codes only with no frames, which leaves most failures unlocatable.
 2. **Streams.** Recommended: every log record on stderr. Ready markers, the turn-claimed line and command results keep their exact text and stream. Alternative: keep each record on whatever stream it uses today, which saves test churn but keeps the inconsistency.
 3. **Saved dev logs.** Recommended: on by default, owner-only, under the development state directory (`~/.local/state/bench-intake/dev-logs/<run>/` by default), keeping the ten newest finished runs, each file capped at 20 MiB. Alternative: opt-in only.
 

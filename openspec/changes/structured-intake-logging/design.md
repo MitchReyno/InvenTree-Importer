@@ -11,11 +11,13 @@ The [proposal](proposal.md) lists the evidence. In short:
 
 **Complexity: medium.** The writer and envelope are small. The work is in three places, each a plan-wide rule below:
 
-- what an error summary may contain;
+- keeping auth tokens and keys out of every line;
 - seeing every way a request can end;
-- where saved logs may be written.
+- saving and pruning dev logs safely.
 
 Two review rounds found new cases in each, so each is stated once as a rule that makes the class impossible, rather than as a list of cases.
+
+**Decision by Mitch (2026-12-11).** Logs are read only by Mitch, so they carry each error's full detail (message, Postgres `detail`, stack). Only auth tokens and keys are redacted. This replaces the earlier rule that kept every free-text value out of error records.
 
 ## Goals and constraints
 
@@ -23,13 +25,13 @@ The goals are the [`server-logging` requirements](specs/server-logging/spec.md):
 
 - one envelope;
 - declared fields only;
-- error summaries from trusted values;
+- full error records, with auth tokens and keys redacted;
 - web API request IDs and records;
 - `request_failed` under the client's ID;
 - the tool server's failure boundary;
 - kept causes;
 - unchanged interface lines;
-- private saved dev logs.
+- saved dev logs.
 
 Constraints:
 
@@ -43,29 +45,29 @@ Constraints:
 
 ## Plan-wide rules
 
-### Rule 1: every string in a summary comes from a set fixed before the error existed
+### Rule 1: every line passes one redactor at the single write point
 
-An error summary may contain only:
+Redaction happens in exactly one place: `log.ts` serializes the whole record to its JSON line, then passes that line through the redactor before writing it. The interface-line helpers do the same. No field, error record, Fastify message or nested cause can reach the stream another way, so no case-by-case list of "fields that might hold a token" is needed.
 
-- strings that are members of sets the code builds itself;
-- integers.
+The redactor is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path for the raw-output code). It replaces:
 
-The sets:
+- **Known values the process holds**, registered when the process obtains them:
+  - credential environment values (`environmentSecrets`: names containing `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`, such as `INTAKE_DEV_API_KEY`);
+  - the saved replacement read token, when the web process loads or saves it;
+  - each session capability, when the worker mints it;
+  - provider keys the model-catalogue and credential code read;
+  - the password of every `*_URL` connection string in the environment.
 
-| Set | Built from |
-| --- | --- |
-| `CODES` | The catalogue's registered codes. This includes chosen Node system codes such as `ECONNREFUSED` and `ETIMEDOUT`, and chosen Fastify `FST_ERR_*` codes. |
-| `ERROR_TYPES` | A fixed map from constructor to label, matched by `instanceof`. |
-| `SQLSTATES` | PostgreSQL's documented SQLSTATE codes, as a constant table. |
-| `SYSCALLS` | A fixed list such as `connect`, `open`, `read`, `write`, `getaddrinfo`. |
-| `SOURCE_FILES` | The repository's source files, enumerated once from `intake-server/src`, `contracts/src` and `media-decoder/src` at first use. |
-| `PACKAGES` | The installed package names, read once from the repository's `node_modules`. |
+  Each is matched raw, JSON-escaped (the redactor's existing escape layers) and URL-encoded.
+- **Credential forms, without knowing the value:**
+  - the existing `Bearer` reach, `sk-`/`sk-ant-` keys and JWT rules;
+  - new rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`), and the password in a URL's userinfo.
 
-A value that is not in its set is left out, or for `type` becomes `external_error`. A line number is kept only as an integer and only beside a member of `SOURCE_FILES`.
+Markers read `[redacted: <kind>]`.
 
-No string is ever accepted because of its shape. Round 1 showed a credential can match a code pattern (the credential contract accepts printable ASCII, `contracts/src/header.ts:19–27`). Round 2 showed shape checks on system fields and file existence were the same mistake.
+**Test.** A seeded generator plants known secrets and each credential form, raw and in every escape form, into random record fields, error messages, Postgres `detail`, stacks and nested causes. It asserts that none survives in the written line, and prints the seed and inputs on failure.
 
-**Test.** A seeded generator puts random printable-ASCII strings, including ones that match every pattern the old drafts used and ones naming real repository files, into every field of an error and its causes, and into forged stack lines. It asserts that every string in the output is a member of its set. The seed and inputs are printed on failure.
+**Known limit.** [#534](https://github.com/MitchReyno/InvenTree-Importer/issues/534) (double JSON escaping can end a `Bearer` redaction early) applies here too, since the redactor is shared. A JSON-encoded record containing an already JSON-encoded message is exactly that case. The generator test includes it, so task 1 either fixes #534 in the shared redactor or records the limit.
 
 ### Rule 2: one recorder per request owns its record
 
@@ -96,16 +98,15 @@ A request Fastify answers before `onRequest`, such as the drain-time 503 (`fasti
 
 After each run it checks the invariant: exactly one record per request that reached `onRequest`, none for one that did not, and a `request_failed` exactly when the client received `internal_error`.
 
-### Rule 3: no file effect before the root is verified, and only inside it
+### Rule 3: retention only removes finished runs it created, and never follows a link
 
-The launcher saves and prunes logs only under a root it has verified in the same run:
+The launcher saves logs under `<state>/dev-logs`, outside the checkout, creating it `0700` if missing. Run directories are created inside it with `mkdtemp`. Retention touches only entries that:
 
-- `<state>/dev-logs` exists or is created by it;
-- it is not a symlink, and its real path equals its resolved path;
-- it is owned by the current user with mode `0700`; a looser mode is refused, not fixed;
-- its real path is not inside the repository's real path.
+- match the run-name pattern;
+- are directories, not symlinks (`lstat`);
+- are finished by the rule below.
 
-Run directories are created inside it with `mkdtemp`. Retention touches only entries that match the run-name pattern, are directories, are not symlinks, and are finished by the rule below.
+It removes them without following links.
 
 **Finished.** Each run directory holds an `owner` record, written first. It holds the launcher's PID and start time, and on clean exit its `ended_at`. A run is finished when:
 
@@ -115,15 +116,15 @@ Run directories are created inside it with `mkdtemp`. Retention touches only ent
 
 The record is kept after exit, so eleven quick clean runs still prune to ten. PID reuse can only keep a run longer, never delete a live one.
 
+**Why outside the checkout, when privacy is not the goal.** The Vite dev server, and the tailnet serve that `pnpm dev` can start, serve files in the checkout that `frontend/vite.config.ts` doesn't deny. Logs stay out of that path at no cost.
+
 **Test.** Under a temporary state directory:
 
-- an aliased root;
-- a pre-existing `0755` root;
-- a root inside the repository;
 - eleven recent clean exits alongside a live run and an ownerless stale run;
-- a symlinked run entry.
+- a symlinked run entry pointing at another directory;
+- an unwritable root.
 
-Each is refused or kept as the rule says.
+Each is kept, pruned or refused as the rule says.
 
 ## Decisions and alternatives
 
@@ -152,60 +153,46 @@ It writes each record with `fs.writeSync(fd, line)`: JSON, one line, synchronous
 
 - its level;
 - whether it is `always` written (lifecycle events: startup refusals, `web_draining`, the `*_stopped` events);
-- its field kinds: `string`, `number`, `boolean`, `id`, `code` or `error`.
+- its field kinds: `string`, `number`, `boolean` or `error`.
 
-The file also holds the Rule 1 sets. Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derives each event's field types from the table. At runtime the facade:
+Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derives each event's field types from the table. At runtime the facade:
 
 - drops undeclared fields and counts them in `dropped_fields`;
-- clips strings to 256 characters and escapes control characters;
-- accepts a `code` field only from `CODES`, otherwise writing `unregistered_code`;
-- checks `id` values against a UUID-or-integer pattern;
-- passes `error` values through the summary.
+- clips strings to 4096 characters;
+- passes `error` values through `errorRecord`.
 
 `always` events bypass the level filter, so `INTAKE_LOG_LEVEL=error` cannot suppress the drain record `operations-backup-restore` requires.
 
-**Rationale.** Levels, fields and trusted sets can be reviewed in one place, and an event code can be traced from the terminal to its declaration. Typed fields replace today's `{ event, ...result }` spreads, which leak any property added later.
+**Rationale.** Levels and fields can be reviewed in one place, and an event code can be traced from the terminal to its declaration. Typed fields keep records consistent, so the dev renderer and `jq` see the same shape every time.
+
+**Rejected:** free-form `log.info(fields, msg)`. Records drift in shape, and the renderer can't rely on them.
+
+**Accepted trade-off.** Adding an event means editing the catalogue.
+
+### Error records with full detail
+
+**Choice.** `errorRecord(value)` in `src/events/error-record.ts` returns:
+
+- `type` (`error.name`, else the constructor name), `message`, `code` and `stack`;
+- the `pg` fields `detail`, `hint`, `constraint`, `table`, `column`, `schema` and `where`, when present;
+- the system-error fields `syscall`, `errno`, `address` and `port`, when present;
+- `cause`, recorded the same way, at most 3 deep, with a visited set against cycles;
+- for an `AggregateError`, its first five `errors`, recorded the same way.
+
+Strings are clipped to 4096 characters and stacks to 16384, each with a `…[N more]` marker. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
+
+Redaction is not this function's job; Rule 1 applies it to the whole line.
+
+**Rationale.** The full message, `detail` and stack are what a developer needs to diagnose a failure without reproducing it. Mitch is the only reader of these logs. An earlier draft kept only codes and source locations, which lost the explanation for most failures.
 
 **Rejected:**
 
-- **Free-form `log.info(fields, msg)`.** It cannot keep the allowlist.
-- **Denylist redaction.** A new property leaks by default.
+- **Codes and frames only** (the earlier draft). Too little to diagnose with.
+- **pino's `err` serializer.** It copies every enumerable property, including large or binary ones, with no depth or size bound.
 
-**Accepted trade-off.** Adding an event or code means editing the catalogue. A unit test fails when a startup allowlist (`startupFailureCode`, the worker `safeCodes`) names a code `CODES` lacks.
+**Accepted trade-off.** Records can hold user and agent text (a check violation's `Failing row contains (…)`), so a record can be a few kilobytes. The clipping bounds bound it.
 
-### Error summaries under Rule 1
-
-**Choice.** `summarizeError(value)` in `src/events/error-summary.ts` returns:
-
-- `type`: from `ERROR_TYPES`, else `external_error`; `non_error` for a thrown non-error.
-- `code`: the error's `code` property, or else its message, when the value is in `CODES`.
-- `sqlstate`: for a `DatabaseError`, its `code` when it is in `SQLSTATES`.
-- `syscall` from `SYSCALLS`, and `errno` as an integer, on a system error.
-- `frames`: up to eight, parsed from the stack's `at` lines. Each is a `SOURCE_FILES` member with its line, a `PACKAGES` member, or `<external>`.
-- `cause`: the same summary, at most 3 deep, with a visited set against cycles.
-- `errors`: a count, for an `AggregateError`.
-
-It never throws: any getter that throws is treated as missing. In the VM guest, which runs a bundle without the repository, `SOURCE_FILES` and `PACKAGES` are empty and frames read `<external>`; codes and types still work.
-
-**Rationale.**
-
-- Messages routinely embed values (`pg` detail and constraint values, URLs, paths, token-bearing request URLs), and no shape test separates a code from a credential.
-- Codes say what failed and frames say where.
-- It follows [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443) ("its code, never its message").
-
-**Rejected:**
-
-- **Shape-checked codes, names and frames.** Rounds 1 and 2.
-- **Messages with redaction.** A denylist.
-- **Codes only, no frames.** An unregistered failure would be unlocatable.
-
-**Accepted trade-offs:**
-
-- A dependency's free-text-only failure reads as `external_error` plus frames.
-- An unregistered app code reads as absent until registered, so each migration task registers every code its sites throw.
-- Guest frames are `<external>`.
-
-**Left unchanged.** The media stop report (`media/stop-report.ts`) keeps its specified message and stack fields (`intake-server/ARCHITECTURE.md`); the spec states this exception. `execution/worker-main.ts:74`'s `console.error(error)` has no such specification, so it moves to the summary.
+**Media stop report.** `media/stop-report.ts`'s message and stack fields now match the general rule. Its records move onto `errorRecord` with the envelope, keeping their event names.
 
 ### Pass the logger explicitly
 
@@ -228,16 +215,16 @@ It never throws: any getter that throws is treated as missing. In the VM guest, 
 **Choice.**
 
 - **Fastify options:**
-  - `loggerInstance`: `fastifyLogger(log)` in `src/events/fastify-logger.ts`. It implements the seven methods Fastify requires (`fastify/lib/logger-factory.js:67–80`). Fastify wraps it with `child({}, { serializers })` (`fastify/lib/logger-pino.js:28–36`); the adapter ignores the options, so Fastify's `err` and `req` serializers never run. Each call writes `framework_<level>` with Fastify's error `code` only when it is in `CODES`, and drops the message and every object.
+  - `loggerInstance`: `fastifyLogger(log)` in `src/events/fastify-logger.ts`. It implements the seven methods Fastify requires (`fastify/lib/logger-factory.js:67–80`). Fastify wraps it with `child({}, { serializers })` (`fastify/lib/logger-pino.js:28–36`); the adapter ignores the options, so Fastify's `err` and `req` serializers never run. Each call writes `framework_<level>` with Fastify's message and, when it passes an error, its `errorRecord`. It drops `req` and `res` objects, because they carry headers that the request record already summarises.
   - `genReqId: () => randomUUID()`.
   - `requestIdHeader: false`, the default.
   - `logController`: a subclass whose every method writes nothing. Fastify 5.12 replaces `disableRequestLogging` with this option (`fastify.d.ts:135`).
 - **Hooks:** an `onRequest` hook creates the Rule 2 recorder and subscribes it to `reply.raw` and `request.raw`. The live route's WebSocket handler tells the recorder it accepted the upgrade.
 - **Record fields:** `request_id`, `method`, `route` (`request.routeOptions.url`, or null when unmatched), `status` and `duration_ms`. Health, readiness and static assets log at `debug`.
-- **Errors:** `setErrorHandler` writes `request_failed` with the request ID and summary whenever it answers 500.
+- **Errors:** `setErrorHandler` writes `request_failed` with the request ID and error record whenever it answers 500.
 - **Listen address:** `listen` uses `listenTextResolver: () => 'listening'` (`fastify/lib/server.js:376–394`).
 
-**Rationale.** pino's `child()` ignores `hooks` (`pino/lib/proto.js:85–176`), so only a non-pino adapter keeps Fastify's serializers out. Route patterns keep path IDs and queries out. Random IDs make `correlation_id` unique across restarts.
+**Rationale.** pino's `child()` ignores `hooks` (`pino/lib/proto.js:85–176`), so only a non-pino adapter keeps Fastify's serializers, and the raw headers they log, out. Route patterns keep path IDs and queries out. Random IDs make `correlation_id` unique across restarts.
 
 **Rejected:**
 
@@ -250,11 +237,11 @@ It never throws: any getter that throws is treated as missing. In the VM guest, 
 
 - the same adapter, `genReqId` and silent controller;
 - the Rule 2 recorder, so every request, including one Hono answers 500 inside the transport, gets one `tool_request_completed` or `tool_request_aborted` record with its status;
-- a `try`/`catch` around everything before `transport.handleRequest` (capability lookup and `server.connect`). A failure there writes `tool_request_failed` with the summary and answers 500 `{"error":"tool_request_failed"}` if nothing has been sent, or destroys the socket.
+- a `try`/`catch` around everything before `transport.handleRequest` (capability lookup and `server.connect`). A failure there writes `tool_request_failed` with the error record and answers 500 `{"error":"tool_request_failed"}` if nothing has been sent, or destroys the socket.
 
-The tool-call catch keeps `session_tool_failed` and gains the summary, with its code from `CODES` instead of the message regex at `:288`.
+The tool-call catch keeps `session_tool_failed` and gains the error record.
 
-**Not owned.** Inside `transport.handleRequest`, `@modelcontextprotocol/node` 2.1.2 calls `@hono/node-server`'s request listener with no error handler (`dist/index.mjs:237–244`). Hono answers fetch failures with 500 (`:876`), and on a response failure prints the raw error and writes its message (`:877–889`). The recorder sees the status, but not the cause. Hono's raw print is a pre-existing defect, filed as [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631).
+**Not owned.** Inside `transport.handleRequest`, `@modelcontextprotocol/node` 2.1.2 calls `@hono/node-server`'s request listener with no error handler (`dist/index.mjs:237–244`). Hono answers fetch failures with 500 (`:876`), and on a response failure prints the raw error and writes its message (`:877–889`). The recorder sees the status, but not the cause. Hono's raw print bypasses the redactor; it is a pre-existing defect, filed as [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631).
 
 **Rationale.** Owning Hono's boundary means replacing the MCP Node adapter, which is out of proportion here. The recorder still gives every tool request a record.
 
@@ -266,7 +253,7 @@ The tool-call catch keeps `session_tool_failed` and gains the summary, with its 
 
 Every place in `intake-server/src` that catches a failure is classified. That covers `.catch(` handlers, `settled()` escapes, language `catch` blocks and `'error'` listeners. Each is one of:
 
-- **absorbed work**: it gets a `warn` record with its summary. Examples: the target-health scope read (`header/binding.ts:75–90`), a live-update socket closed on a projection fault (`live/routes.ts:156–161`), and the operator-review delivery (`operator-review/routes.ts:77–86`).
+- **absorbed work**: it gets a `warn` record with its error record. Examples: the target-health scope read (`header/binding.ts:75–90`), a live-update socket closed on a projection fault (`live/routes.ts:156–161`), and the operator-review delivery (`operator-review/routes.ts:77–86`).
 - **propagated**: rethrown, or turned into a typed result its caller reports.
 - **deliberate refusal**: an expected domain outcome answered to the user.
 - **cleanup**: silent, with a one-line comment naming why.
@@ -279,12 +266,7 @@ Ownership is by directory:
 | 4 (PR-B) | `db/`, `dev/`, `digest.ts`, `events/`, `execution/`, `media/`, `operations/`, the rest of `processing/`, `research/`, `workers/` |
 | 5 (PR-C) | `agents/` |
 
-Each task records its search and every match's class in `notes.md`. The message-regex code gates are among them:
-
-- `dev/retained-grants.ts:43`, `dev/setup.ts:210` and `operations/retained-apply-main.ts:23` (task 4);
-- `agents/tools/server.ts:288` (task 5).
-
-These move to `CODES`, registering every code their paths throw, so command output is unchanged.
+Each task records its search and every match's class in `notes.md`.
 
 **Rejected:** a lint rule banning empty catch handlers. It is too blunt for cleanup; the comment markers give the review signal.
 
@@ -297,7 +279,7 @@ These move to `CODES`, registering every code their paths throw, so command outp
   - ready markers (`web_ready`, `DEV_*_READY`, the supervisor and runner ready prose, `FIGURE_RENDER_READY`, `SYNTHETIC_PROCESSING_READY`);
   - `bench-turn-claimed`;
   - command results (`designation_*`, `operations_complete`, `operations_refused`, `retained_apply_*`, `held_capacity_checked`, `Intake migrations verified.`, the media worker outcome messages, the GC result).
-- `web_draining` and `web_startup_refused` stay fixed-code `always` records with no summary, and move to stderr. `operations.test.ts:184` reads the combined output.
+- `web_draining` and `web_startup_refused` stay fixed-code `always` records and move to stderr. `web_startup_refused` also carries the refusing error's record (the `operations-backup-restore` delta allows it). `operations.test.ts:184` reads the combined output and checks the key and database URL are absent, which redaction keeps true.
 
 **Rationale.** Diagnostics on stderr and results on stdout. The launcher merges both, so a developer sees no difference.
 
@@ -310,22 +292,21 @@ These move to `CODES`, registering every code their paths throw, so command outp
 - **Renderer.** `log-format.cjs`:
   - uses a record's `time` for the clock column when present;
   - hides `role`, because the service label already shows it;
-  - renders an `error` summary compactly, as `error=DatabaseError sqlstate=23505 at intake-server/src/capture/repository.ts:412`.
+  - renders an `error` record as its type and message on the line, followed by indented `detail`, cause and stack lines.
 - **Configuration.** `INTAKE_LOG_LEVEL` is added to the launcher's environment allowlist (`tooling/dev/environment.cjs`) and forwarded to the services it starts (`tooling/dev/stack.cjs:93–96`). It is read from the shell or the selected env file like the other `INTAKE_*` settings, and nothing else is widened. Task 3 owns this, with a launcher test.
 - **Saved runs.** Under Rule 3, `process.cjs`'s `launch` appends each child's lines unchanged to `<state>/dev-logs/<run>/<service>.log`:
   - `<state>` is the state directory `dev.cjs` already resolves (`stateDirectory` in `intake-server/src/dev/pg-identity.ts`: `INTAKE_DEV_STATE` or `~/.local/state/bench-intake`).
-  - Files are `0600`.
   - Service names are the launcher's own (`api`, `apply`, `media`, `agents`, `processing`, `inventory`, `ui`, …).
   - A writer that reaches `MAX_SERVICE_LOG_BYTES` (20 MiB) writes one `{"event":"dev_log_truncated"}` line and stops. Any file error prints one launcher warning and disables saving for that service.
 - **Not saved.** Setup and migration steps run through `run()` with inherited stdio and are not saved.
 
-**Rationale.** It reuses the formatter the team already reads, and raw lines stay greppable. The files are private and outside the checkout because saved lines include legacy output until each migration lands, including the media stop report's clipped messages and stacks. The Vite dev server can serve anything in the checkout that `frontend/vite.config.ts` doesn't deny (round 1).
+**Rationale.** It reuses the formatter the team already reads, and raw lines stay greppable. Saved lines are what the services wrote. Until each migration lands, legacy lines haven't passed the redactor, which is one more reason they stay outside the served checkout.
 
 **Rejected:**
 
 - **pino-pretty.** It would duplicate the renderer.
 - **Saving rendered lines.** They lose structure.
-- **`.temp/dev-logs/` in the checkout.** Servable.
+- **`.temp/dev-logs/` in the checkout.** Servable by the dev server.
 
 ## State, authority and failure behavior
 
@@ -338,7 +319,7 @@ These move to `CODES`, registering every code their paths throw, so command outp
 Further points:
 
 - **No app state.** The change persists nothing in the app.
-- **Authority.** No new capability. The change narrows what reaches logs: the catalogue allowlist, Rule 1 summaries, and Fastify's text and serializers dropped.
+- **Authority.** No new capability. Logs gain error detail. Auth tokens and keys are removed by Rule 1, and Fastify's header-carrying serializers are dropped.
 - **Request ID format.** `correlation_id` stays an opaque string (`api/errors.ts:15`); the frontend does not read it.
 - **Coordination with `name-agent-failure-causes`.** That plan adds fixed events (`turn_end_field_dropped`, `journal_detail_unavailable`) in `shared-vm/turn-end.ts` and the guest. Whichever change merges second declares them in the catalogue and moves their writes onto `EventLog`, keeping the names. The coordinator cause of [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441)/[#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443) stays with that plan.
 
@@ -348,7 +329,7 @@ Further points:
 | --- | --- | --- |
 | Envelope, levels, `always`, `invalid_log_level` | Fast unit tests of `processLog` writing to a temporary fd | The facade's output |
 | Allowlist and clipping | Unit tests and a `@ts-expect-error` type test | Compile-time and runtime field control |
-| Rule 1 | The seeded generator test above; a PG-tier test with a real `pg` unique violation | Only set members leave a summary |
+| Rule 1 | The seeded redaction generator above, including the #534 double-escape case; a PG-tier test with a real `pg` unique violation whose record keeps `detail` and `constraint` | No token or key survives; detail is kept |
 | Sync flush | Process test: a tsx child logs then calls `process.exit(1)`, and another throws uncaught after logging; both records arrive | No loss at exit |
 | Rule 2 (web) | The seeded real-socket sequence test above, plus a 500 under the response's ID, a 409, a client `x-request-id` ignored, health at debug, and Fastify's own client-error and malformed-body emissions | One record per request; Fastify's text dropped |
 | Tool server | Process test over a real connection: a rejected capability lookup gives `tool_request_failed` and a 500; a fault injected inside the transport gives a `tool_request_completed` with status 500 | The pre-transport boundary and the recorder |
@@ -358,7 +339,7 @@ Further points:
 | Kept causes | `failureRun` unit tests; the sweep, lot-claim and coordinator tests on `recordingLog`, including the #507 release-write rejection | Per-site behavior |
 | Interface lines | The launcher, relay and process tests that read them (`dev-log-format`, `relay-turns`, `startup`, `stale-slots`, `figure-renders`, designation) pass with only stream changes | No consumer broke |
 | Guest bundle | `intake-server/scripts/build-guest.cjs` builds; the relay test and a bundled-guest run show the exact `bench-turn-claimed` line and envelope records; deployed-runner qualification per `tooling/deployment/README.md` when a VM is available, otherwise recorded as unverified | The deployed guest |
-| Rule 3 | The temporary-state tests above | Private storage and retention |
+| Rule 3 | The temporary-state tests above | Safe retention |
 | Catch audit | Each task's recorded search and classification | Coverage of absorbed failures |
 
 The full PostgreSQL and process tiers run in CI. Locally, only the files covering each PR run, per `AGENTS.md`.
@@ -375,7 +356,8 @@ The full PostgreSQL and process tiers run in CI. Locally, only the files coverin
 **Risks:**
 
 - **Signature churn could conflict with active agent-area changes.** PR-C is rebased last and coordinates with `name-agent-failure-causes`.
-- **Registered sets lag the code base.** An unregistered code or type reads as absent. Each migration task registers what its sites throw, and the allowlist test catches startup codes.
+- **A secret the redactor doesn't know.** A token the process never registers, in a form no rule matches, would be logged. Each migration task registers the secrets its process obtains; the generator test covers every registered kind and form.
+- **Moving the shared redactor.** `capture-agent-raw-output` owns the redactor's current use. The move keeps a re-export at the old path, and its tests run unchanged.
 - **Fastify's `logController` is newer API.** It is used only to silence Fastify; if it misbehaves, the adapter's methods drop the same lines.
 
-**Open decisions:** the proposal's three (error detail, streams, saved dev logs) are resolved here as recommended, pending Mitch's confirmation.
+**Open decisions:** error detail is decided (full detail, tokens and keys redacted). Streams and saved dev logs are resolved here as recommended, pending Mitch's confirmation.
