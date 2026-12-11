@@ -487,12 +487,16 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   assert.deepEqual(await first.coordinator.frame(), { raw_output: record })
   await serving
 
-  // The same negotiated command again, with a live cutoff, finds the journal entry.
+  // The same negotiated command again, with a live cutoff, finds the journal entry. The guest
+  // turns a provider's error into an ordinary failure, so the count, kept outside the provider,
+  // is what shows it never ran; were it run, it would leave a record to take.
+  let invocations = 0
   const again = await pairedGuestSocket(t, root)
   const replaying = serveGuestTurn(again.socket, {
     ...guestOptions(root),
-    runNative: async () => {
-      throw new Error('attempt to replay completed turn')
+    runNative: async (...args) => {
+      invocations += 1
+      return leaves(record, failed)(...args)
     },
   })
   await again.coordinator.frame()
@@ -500,6 +504,7 @@ test('a command replayed to its completed entry runs no turn and sends no traile
   assert.deepEqual(await again.coordinator.frame(), final)
   assert.deepEqual(await again.coordinator.end(), Buffer.alloc(0))
   await replaying
+  assert.equal(invocations, 0, 'the provider is not run again')
   // Only the first delivery's capture wait, held to the clock; the replay takes no record.
   assert.deepEqual(
     clock.trailerTimers.map(({ origin }) => origin),

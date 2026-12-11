@@ -705,17 +705,37 @@ test("the coordinator sends an opted-in guest its turn's time left, and the reco
     deadline_ms: true,
   })
   const turnMs = 60_000
+  // The child write and the send gate each hold while the clock moves, as a slow durable write
+  // and a dispatch wait do: the time left is sampled when the command is sent, not before.
+  const recording = deferred()
+  const recorded = deferred()
+  const gating = deferred()
+  const gateOpen = deferred()
   const context: SessionDriverContext = {
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     manifest: guestManifest('shared-vm-agent/1', 'claude'),
     cwd: '/unused',
     signal: new AbortController().signal,
     deadline: clock.now + turnMs,
-    recordChild: async () => {},
+    recordChild: async () => {
+      recording.resolve()
+      await recorded.promise
+    },
+    sendGate: async (send) => {
+      gating.resolve()
+      await gateOpen.promise
+      await send()
+    },
   }
   const running = fixture.bridge.driver(coordinatorTurn, context).catch(() => undefined)
+  await recording.promise
+  clock.advance(1_000)
+  recorded.resolve()
+  await gating.promise
+  clock.advance(2_000)
+  gateOpen.resolve()
   const sent = await peer.frames.read()
-  assert.equal(sent.deadline_ms, turnMs)
+  assert.equal(sent.deadline_ms, turnMs - 3_000, 'the time left when the command is sent')
   await peer.frames.send({ failure: 'agent_turn_failed' })
   await running
 

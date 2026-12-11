@@ -2335,7 +2335,7 @@ So the merge changes neither what the guest sends nor when. `main` added no PG o
 ### Findings and fixes
 
 1. **The wire tests didn't catch a deadline restarted on receipt.** Two new tests, "a turn whose time left ran out in transit…" and "a probe whose time left ran out in transit…", deliver a packet late: the coordinator reads the greeting, the clock moves 600 ms, and only then is the packet delivered.
-   - **The turn** is sent with 1100 ms, 100 ms more than the report reserve at sending. The guest must wait for no record, and still send its final frame.
+   - **The turn** is sent with 1500 ms, 500 ms more than the report reserve at sending, and arrives with 900 ms, 100 ms less. The guest must wait for no record, and still send its final frame. (Corrected in round 18.)
    - **The probe** is sent with 750 ms, 500 ms more than the answer reserve at sending. The guest must not open the record, and must answer from the outcome.
    - **Mutation:** a guest that counts from receipt (`receivedDeadline(deadlineField, performance.now())`) fails both tests.
 2. **The final-write test could release a callback that hadn't arrived.** `heldFinalWrite` now has a `captured` promise that resolves when the socket confirms the write and the callback is stored. The test awaits it before asserting that `take` hasn't started, and before releasing.
@@ -2371,3 +2371,49 @@ These ran on the working tree that became the round's fix commit, which includes
 Each `pnpm test:intake` run had one failure, in a different case each time, but both in `raw-output-capture`'s "a {finished, failed} Claude VM turn with a stalled final store read" tests, which #651 brought from `main`. The first run failed the finished/timeout case, the second the failed/shutdown case. The finished/timeout case passed alone three times in a row.
 
 These tests reach none of this PR's code. The tree differs from `main` only in `session-runner.ts`, `coordinator.ts`, `guest-turn.ts`, `journal.ts`, `turn-end.ts` and the docs, and the test imports none of them. No open issue covers the failures, so they are reported to the coordinator as a possible known issue already on `main`.
+
+## 2026-12-11 — PR-D review round 18 (at 0f23dd1b)
+
+Three blocking findings: two in tests and one in docs. The review confirmed the merge resolution and found no runtime defect. It also found a trailing blank line in `write-to-real-inventree`'s notes, which is already on `main`; the coordinator filed that separately, and it is left alone here.
+
+### Findings and fixes
+
+1. **The coordinator test didn't prove the budget is sampled at dispatch.**
+   - "the coordinator sends an opted-in guest its turn's time left…" now holds `recordChild` and then the send gate on explicit barriers. The clock moves 1000 ms while the child write is held, and 2000 ms while the gate is held.
+   - The test asserts `deadline_ms` = 60 s − 3 s on the wire.
+   - **Mutation:** a coordinator that samples the time left in `driver`, before acquiring a peer, sends 60000 and fails the test.
+2. **The captured replay test could pass after a second provider run.**
+   - The guest turns a provider's error into an ordinary failure (`native-outcome.ts`), so a throwing runner proved nothing.
+   - The replay's runner now counts its invocations in a variable outside the provider, and runs the same record-leaving provider as the first delivery. The test asserts zero invocations.
+   - **Mutation:** a guest that runs the provider again on a replay, but still reports the recorded end and takes no record, passes every frame assertion and fails the count.
+3. **Docs.**
+   - The runbook (`tooling/deployment/README.md`), `ARCHITECTURE.md` and the design now say:
+     - the record is usually on disk before the report when the guest has headroom to wait;
+     - with an older coordinator, or a failure inside the reserve, the guest can report while publication is still in flight, even on healthy storage;
+     - the record can then be lost in the background.
+   - Round 17's note on the turn-in-transit test is corrected to the test's values: sent with 1500 ms, 500 ms above the report reserve, and arriving with 900 ms.
+
+### Impact check
+
+- **Production code** is unchanged.
+- **The held `recordChild` and send gate** apply only to the first coordinator turn in that test. The second turn reuses the context after both barriers have resolved, so it passes through them at once.
+- **The replay's provider** runs only if the guest invokes it, which the count now rules out.
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs each of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output` and `shared-vm-turn-end` | 34, 31, 29 and 17 of each, all passing every time |
+| `shared-vm-turn-end-codec`, `shared-vm-guest-claim`, `shared-vm-synthetic-failure`, `session-failures` and `raw-output-capture` | 68 of 68 |
+| `pnpm test:intake`, two runs | 327 and 114 both times; 1667 of 1670 in the third suite each time (see below) |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check origin/main...HEAD` | all passing |
+| The seven PG and process files, plus #629's `pg/db-relax`, `pg/raw-output-connection` and `pg/raw-output-storage`, each under `timeout 900` | 106 of 106 |
+
+Both `pnpm test:intake` runs ran while other worktrees loaded the machine, at load averages of 26 to 55. Each failed three tests, all different and none in this PR's files:
+
+- **The first run:** `child-differential`'s two lifecycle-machine traces and its scripted-process test, each timing out at 60 s.
+- **The second run:** `model-catalog-cli`'s "a CLI that exits after its last frame…", `agent-child-lifecycle`'s "a CLI that never answers…", and `raw-output`'s Bearer-reach test.
+
+Run alone, `child-differential` and `child-script` passed 6 of 6, and the second run's three files passed 144 of 144. None of these files differs from `main`. They are reported to the coordinator, beside #513 (a known `child-differential` ordering under heavy load).
