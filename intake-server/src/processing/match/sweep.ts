@@ -24,8 +24,9 @@ export const MATCH_SWEEP_INTERVAL_MS = 1000
  * the next interval tries again after a failure, so a request committed before a restart or a
  * failure still settles.
  *
- * Failures are reported as two runs. A scan failure (the drift scan or the pending-list query)
- * recovers on the next pass whose scan succeeds. A settle failure remembers each failed request,
+ * Failures are reported as two runs. A scan failure (the drift scan, the departed-request read or
+ * the pending-list query) recovers on the next pass whose reads all succeed, unless that pass
+ * fails to save a request's backoff. A settle failure remembers each failed request,
  * and recovers only once every one has left the pending set: settled, superseded, or settled by
  * another sweep. A pass in which other requests settle, or none is due, is not recovery.
  */

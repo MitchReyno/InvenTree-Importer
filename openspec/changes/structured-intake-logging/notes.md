@@ -607,3 +607,13 @@ Adversarial pass (by hand): `wrapForeign` passes our own errors and any 4xx thro
 Non-blocking, fixed anyway (small): a probe answer labelled JSON that isn't valid UTF-8 lost its decoder error. Decoding is now separate from parsing, and the decoder error, which does not quote the body, is kept as the cause; the parser's excerpt is still dropped. Regression: a `{ 0xff }` body gives `probe_answer_not_json` with cause `ERR_ENCODING_INVALID_ENCODED_DATA`. Control: without the cause, it fails.
 
 Adversarial pass (by hand): `/*` is the only catch-all (`rg "'/\*'" src`). Unknown non-API paths still log quietly as static, as the spec allows. A matched API route never has `routeOptions.url === '/*'`, so it is unaffected. `loggedServer` now awaits its `extend` callback; existing callers return nothing, so they behave as before.
+
+## 2026-12-11 — PR-A review round 11 (GPT-6.2 Sol, at 6df6f2e35, narrowed bar): 3 blocking, all documentation
+
+1. **Minor: the scan run's reads were listed incompletely.** The design and `sweep.ts`'s comment now name the departed-request read (made only while failed requests are remembered) and the backoff-save exception.
+2. **Minor: `web_startup_refused` was said always to carry the error.** An empty or invalid `INTAKE_LOG_LEVEL` refusal is code-only, because no logger exists yet; the design now says so.
+3. **Minor: the class-code test was said to cover every `IntakeError` subclass.** It throws a listed set of exported classes; the design and task 1.2.5 now say so, and that TypeScript's abstract `code` covers the rest.
+
+Non-blocking, filed: [#724](https://github.com/MitchReyno/InvenTree-Importer/issues/724) (Low). An API miss with a percent-encoded prefix is still recorded as a quiet static request; the site is marked `TODO(#724)`.
+
+Adversarial pass (by hand): documentation and one comment only; `departedRequests` returns early with no keys, so "while any are remembered" matches the code. No code paths changed.

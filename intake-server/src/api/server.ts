@@ -98,6 +98,7 @@ const QUIET_ROUTES: ReadonlySet<string> = new Set([
 ])
 
 /** The static fallback also catches unknown API paths; those are API misses, not assets. */
+// TODO(#724): a percent-encoded `/api/` prefix is not recognised here.
 const apiMiss = (request: FastifyRequest) =>
   request.routeOptions.url === '/*' && request.url.startsWith('/api/')
 
