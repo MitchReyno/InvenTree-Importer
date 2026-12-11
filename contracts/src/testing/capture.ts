@@ -30,6 +30,34 @@ export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNot
   return note
 }
 
+/**
+ * The path and value of the first time field (`*_at`, at any depth) that the repository would not
+ * write; it writes every one with `toISOString()` (`capture/repository.ts`, `capture/context.ts`).
+ */
+function unparsedTime(value: unknown, path = ''): string | undefined {
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      const found = unparsedTime(item, `${path}/${index}`)
+      if (found !== undefined) {
+        return found
+      }
+    }
+  } else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      const found =
+        key.endsWith('_at') && typeof item === 'string'
+          ? isoTime(item)
+            ? undefined
+            : `${path}/${key} ${item}`
+          : unparsedTime(item, `${path}/${key}`)
+      if (found !== undefined) {
+        return found
+      }
+    }
+  }
+  return undefined
+}
+
 /** Whether `time` is written as the repository writes every time, with `toISOString()`. */
 function isoTime(time: string): boolean {
   const at = new Date(time)
@@ -72,11 +100,7 @@ function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   if (value.revision === '1' && (value.lots.length > 0 || value.parts.length > 0)) {
     throw new Error('CaptureSnapshot refuses the built value: /revision holds subjects at creation')
   }
-  const unparsed = [
-    value.updated_at,
-    ...value.notes.map((each) => each.created_at),
-    ...value.observations.map((each) => each.observed_at),
-  ].find((time) => !isoTime(time))
+  const unparsed = unparsedTime(value)
   if (unparsed !== undefined) {
     throw new Error(`CaptureSnapshot refuses the built value: ${unparsed} is not an ISO time`)
   }
@@ -258,11 +282,7 @@ export function nextCapture(
   const earlier = new Set(before.notes.map((each) => each.id))
 
   // The repository writes every time with `toISOString()`.
-  const unparsed = [
-    before.updated_at,
-    after.updated_at,
-    ...after.notes.map((each) => each.created_at),
-  ].find((time) => !isoTime(time))
+  const unparsed = unparsedTime(before) ?? unparsedTime(after)
   if (unparsed !== undefined) {
     throw new Error(`capture_step_note_time: ${unparsed} is not an ISO time`)
   }

@@ -2090,3 +2090,22 @@ Removing each of the two fixes failed a test.
 
 - **`contracts/src/index.ts`.** It only adds an export. The server and client callers of `validate` and `validationIssues` are unchanged.
 - **`checked.ts`.** Its readers are every builder. Both suites pass.
+
+### PR-E round 17 (2026-12-12, GPT-6.2 Sol, reviewed `995479ea5`)
+
+Two blocking findings in guarantees round 16 touched. Both are fixed here for their whole class, not per field.
+
+- **#1, nested times.** Times nested in settings and drafts were unchecked. One recursive check, `unparsedTime`, now covers every `*_at` string at any depth of a Capture read. The repository writes every one with `toISOString()`. Both `checkedCapture` and the step use it. The regression is a lot's `formed_at`, with a valid control.
+- **#2, missing-field paths.** Part errors are reported through `copyValidationIssues`, the same path logic the named contracts use, so a missing field names `/label`.
+
+Removing each fix failed a test.
+
+### PR-E adversarial pass before round 18
+
+- **`_at` fields that are not repository times.** In `capture.ts` and `capture-primitives.ts` there are only `created_at`, `updated_at`, `observed_at` and `formed_at`, and all are `toISOString()`. Optional fields that are absent are skipped, and a null value is not a string.
+- **Recursion cost.** A snapshot is at most a few hundred nodes.
+- **`copyValidationIssues` limits.** It caps issues at its bound. Builders throw on the first problem anyway.
+
+### PR-E impact check before round 18
+
+- **`checked.ts` and `capture.ts`.** Their readers are unchanged from round 16. Both suites pass.

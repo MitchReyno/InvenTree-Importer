@@ -1,6 +1,7 @@
 import type { TSchema } from '@sinclair/typebox'
 import type { ValidateFunction } from 'ajv/dist/2020.js'
 import { contractAjv, schemas, validationIssues } from '../index.ts'
+import { copyValidationIssues } from '../validation-issues.ts'
 
 export type ContractName = keyof typeof schemas
 
@@ -28,7 +29,9 @@ export function checkedPart<T>(label: string, schema: TSchema, value: T): T {
     partValidators.set(schema, validate)
   }
   if (!validate(value)) {
-    const fields = (validate.errors ?? []).map((error) => error.instancePath || '/').join(', ')
+    const fields = copyValidationIssues(schema, validate.errors ?? [])
+      .map((issue) => issue.path || '/')
+      .join(', ')
     throw new Error(`${label} refuses the built value: ${fields}`)
   }
   return value

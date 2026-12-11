@@ -152,6 +152,32 @@ test('a step over several commits keeps each note at its own time between the tw
   assert.throws(() => twice('not-a-date'), /created_at not-a-date/)
 })
 
+test('a part builder names a missing field', () => {
+  assert.throws(() => captureLot({ label: undefined }), /refuses the built value: \/label/)
+})
+
+test('a time nested anywhere in a snapshot is checked', () => {
+  const lots = twoLots()
+  assert.throws(
+    () =>
+      nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
+        ...read,
+        lots: read.lots.map((lot, index) =>
+          index === 0 ? { ...lot, formed_at: '2026-11-02 00:00' } : lot,
+        ),
+      })),
+    /\/lots\/0\/formed_at 2026-11-02 00:00 is not an ISO time/,
+  )
+  assert.doesNotThrow(() =>
+    nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
+      ...read,
+      lots: read.lots.map((lot, index) =>
+        index === 0 ? { ...lot, formed_at: '2026-11-02T00:00:00.000Z' } : lot,
+      ),
+    })),
+  )
+})
+
 test('a part builder counts string length in code points, as the contracts do', () => {
   assert.equal(captureLot({ label: '🧪'.repeat(129) }).label.length, 258)
   assert.throws(() => captureLot({ label: '🧪'.repeat(257) }), /\/label/)
@@ -397,7 +423,7 @@ test('a Capture step compares content, not key order, and a new observation need
         ...read,
         observations: [{ ...observation, observed_at: 'not-a-date' }],
       })),
-    /not-a-date is not an ISO time/,
+    /observed_at not-a-date is not an ISO time/,
   )
   assert.throws(
     () => nextCapture(lots, { events: 0 }, observe),
