@@ -45,3 +45,11 @@ repos:
         entry: pnpm exec remark --frail --output --
         language: system
         types: [markdown]
+      # Last, so it judges the staged content the other hooks have accepted. See docs/impact-analysis.md.
+      - id: impact-analysis
+        name: Impact analysis acknowledged for the staged changes
+        entry: node tooling/impact-analysis/cli.cjs gate
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
