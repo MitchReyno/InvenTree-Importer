@@ -111,6 +111,9 @@ export function createPanZoomController(
   let holding = false
   let holderTimer: ReturnType<typeof setTimeout> | undefined
 
+  // The target of the eased step running now, so a press made during it steps on from there.
+  let stepTarget: { input: number; scale: number } | null = null
+
   let dragging = false
   let shown = { zoom: 1, atStart: true }
 
@@ -392,6 +395,14 @@ export function createPanZoomController(
     hold()
   }
 
+  function handleTouchEnd(event: TouchEvent) {
+    // A tap's emulated mouse events would reach the library's mouse handlers, whose press
+    // cancels the double-tap zoom it has just started.
+    if (event.cancelable) {
+      event.preventDefault()
+    }
+  }
+
   function handleTouchCancel() {
     // The library listens for touchend but not touchcancel; a touchend ends its pan and pinch.
     const wrapper = library()?.instance.wrapperComponent
@@ -451,10 +462,17 @@ export function createPanZoomController(
       return
     }
     discardPending()
+    const base = stepTarget?.input === sequence ? stepTarget.scale : from.scale
     const input = startZoom()
-    const target = stepZoom(from.scale, levels, direction)
+    const target = stepZoom(base, levels, direction)
+    stepTarget = { input, scale: target }
     const next = boundedTransform(from, target, stageCentre(), stageSize(), content, range)
-    void apply(next, STEP_MS).then(() => endZoom(input))
+    void apply(next, STEP_MS).then(() => {
+      if (stepTarget?.input === input) {
+        stepTarget = null
+      }
+      endZoom(input)
+    })
   }
 
   function fit() {
@@ -528,6 +546,7 @@ export function createPanZoomController(
     element.addEventListener('gesturestart', handleGestureStart)
     element.addEventListener('gesturechange', handleGestureChange)
     element.addEventListener('gestureend', handleGestureEnd)
+    element.addEventListener('touchend', handleTouchEnd, { passive: false })
     element.addEventListener('touchcancel', handleTouchCancel)
     refresh()
     return () => {
@@ -535,6 +554,7 @@ export function createPanZoomController(
       element.removeEventListener('gesturestart', handleGestureStart)
       element.removeEventListener('gesturechange', handleGestureChange)
       element.removeEventListener('gestureend', handleGestureEnd)
+      element.removeEventListener('touchend', handleTouchEnd)
       element.removeEventListener('touchcancel', handleTouchCancel)
       unwatch()
       release()
@@ -580,6 +600,9 @@ export function createPanZoomController(
       },
       onPinchStart: () => {
         pinchZoom ??= startZoom()
+        // A second finger turns a pan into a pinch without the library's pan stop.
+        dragging = false
+        refresh()
       },
       onPinchStop: endPinch,
       onPanningStart: () => {

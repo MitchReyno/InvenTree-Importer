@@ -578,6 +578,14 @@ describe('the shown zoom and the cursor', async () => {
     expect(onZoom).toHaveBeenLastCalledWith(2, false)
   })
 
+  test('the library’s own placement counts, though its onTransform prop isn’t called for it', async () => {
+    const { onZoom } = setup({ content: DOCUMENT, alignTop: true })
+    act(() => latestLibrary().align({ scale: 1, positionX: 0, positionY: -445 }))
+    expect(onZoom).toHaveBeenLastCalledWith(1, false)
+    act(() => latestLibrary().align({ scale: 1, positionX: 0, positionY: 0 }))
+    expect(onZoom).toHaveBeenLastCalledWith(1, true)
+  })
+
   test('shows an open hand while the picture can move and a closed one during a drag', async () => {
     setup()
     expect(stage().dataset.pan).toBeUndefined()
@@ -587,6 +595,23 @@ describe('the shown zoom and the cursor', async () => {
     expect(stage().dataset.pan).toBe('dragging')
     act(() => latestLibrary().fire('onPanningStop'))
     expect(stage().dataset.pan).toBe('ready')
+  })
+
+  test('a pinch that starts during a one-finger pan ends the closed hand', async () => {
+    setup()
+    place({ scale: 2, x: -250, y: -175 })
+    act(() => latestLibrary().fire('onPanningStart'))
+    act(() => latestLibrary().fire('onPinchStart'))
+    expect(stage().dataset.pan).toBe('ready')
+  })
+
+  test('a tap’s touchend is prevented, so its emulated mouse events never reach the library', async () => {
+    setup()
+    const end = new Event('touchend', { bubbles: true, cancelable: true })
+    act(() => {
+      picture().dispatchEvent(end)
+    })
+    expect(end.defaultPrevented).toBe(true)
   })
 
   test('a press on the picture focuses the stage, which the library’s prevented press wouldn’t', async () => {
@@ -623,6 +648,18 @@ describe('buttons and keys (design D4, D5)', async () => {
       duration: 200,
     })
     expect(target.scale).toBe(2)
+  })
+
+  test('a second press during an eased step steps on from its target', async () => {
+    const { handle } = setup()
+    act(() => handle.current?.step(1))
+    // Shown partway through the ease, still below 150%.
+    place({ scale: 1.2, x: -50, y: -30 })
+    act(() => handle.current?.step(1))
+    expect(latestLibrary().lastCall?.target.scale).toBe(2)
+    await finish()
+    act(() => handle.current?.step(-1))
+    expect(latestLibrary().lastCall?.target.scale).toBe(1.5)
   })
 
   test('Fit resets to the starting placement', async () => {

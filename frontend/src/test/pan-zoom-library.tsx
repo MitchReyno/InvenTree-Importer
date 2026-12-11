@@ -3,6 +3,8 @@
  * the library could use. It models only what `PanZoomStage` relies on, each behaviour citing the
  * library's `dist/index.esm.js` or the proof of fit's observations (design O1–O16):
  *
+ * - every applied transform notifies `instance.onTransform` subscribers (`applyTransformation`,
+ *   3264–3281; 3307–3313), including the named initial placement the `onTransform` prop misses;
  * - it starts at the start placement: centred, or at the top with `initialPositionY: 'top'`
  *   (`centerOnInit`; design O2), which `resetTransform` returns to;
  * - a plain wheel that reaches the wrapper pans and is prevented (`onWheelPanning`, 2804–2835;
@@ -13,7 +15,8 @@
  * - `resetTransform` from anywhere but the start fires `onZoomStart`, and `onZoomStop` on a timer
  *   once its animation time has passed, even when the animation is cancelled first
  *   (`runZoomAnimation`, 1107–1124); from the start it resolves at once with no events (1290–1297);
- * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086);
+ * - a `touchend` on the wrapper ends a pan and a pinch (`onTouchPanningStop`, 3083–3086); a
+ *   pinch that starts during a pan ends the pan without its `onPanningStop` (`handlePinchStart`);
  * - unmounting cancels the animation and resolves its promise (2608–2611, 2674–2679).
  *
  * A test decides when an animation finishes (`finish`) and drives the library's own gestures
@@ -78,6 +81,7 @@ export class LibraryStub {
   content: { width: number; height: number } | null = null
   pinching = false
   mounted = true
+  private subscribers = new Set<(state: StubTransform) => void>()
   private running: Animation | null = null
 
   readonly handle = {
@@ -100,12 +104,21 @@ export class LibraryStub {
     },
   } as unknown as ReactZoomPanPinchRef
 
+  private subscribe(callback: (state: StubTransform) => void) {
+    this.subscribers.add(callback)
+    return () => {
+      this.subscribers.delete(callback)
+    }
+  }
+
   private instance() {
     const state = () => this.state
 
     const animation = () => (this.running ? () => undefined : null)
 
     const wrapper = () => this.wrapper
+
+    const subscribe = (callback: (state: StubTransform) => void) => this.subscribe(callback)
 
     return {
       get state() {
@@ -117,6 +130,7 @@ export class LibraryStub {
       get wrapperComponent() {
         return wrapper()
       },
+      onTransform: subscribe,
     }
   }
 
@@ -159,6 +173,17 @@ export class LibraryStub {
   move(next: StubTransform) {
     this.state = { ...next, previousScale: this.state.scale }
     this.props.onTransform?.(this.handle, { ...next })
+    for (const subscriber of this.subscribers) {
+      subscriber({ ...next })
+    }
+  }
+
+  /** The library placing the content itself, as at its named initial position: no prop callback. */
+  align(next: StubTransform) {
+    this.state = { ...next, previousScale: this.state.scale }
+    for (const subscriber of this.subscribers) {
+      subscriber({ ...next })
+    }
   }
 
   fire(name: Callback) {

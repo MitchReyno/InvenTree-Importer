@@ -116,6 +116,18 @@ export function PanZoomStage({
 
   useImperativeHandle(ref, () => ({ step: controller.step, fit: controller.fit }), [controller])
 
+  const mounted = content !== null
+  useLayoutEffect(() => {
+    const instance = library.current?.instance
+    if (!mounted || !instance) {
+      return
+    }
+    // Every applied transform, the library's own initial placement included, which the
+    // `onTransform` prop misses.
+    controller.library.onTransform(instance.state)
+    return instance.onTransform((state) => controller.library.onTransform(state))
+  }, [controller, contentKey, mounted])
+
   // Binds the stage's listeners and reports its size, now and on every resize.
   const bindStage = useCallback(
     (element: HTMLDivElement | null) => {
@@ -192,7 +204,6 @@ export function PanZoomStage({
           pinch={PINCH}
           doubleClick={{ ...DOUBLE_CLICK, disabled }}
           keyboard={KEYBOARD}
-          onTransform={(_, state) => controller.library.onTransform(state)}
           onZoomStart={controller.library.onZoomStart}
           onZoomStop={controller.library.onZoomStop}
           onPinchStart={controller.library.onPinchStart}

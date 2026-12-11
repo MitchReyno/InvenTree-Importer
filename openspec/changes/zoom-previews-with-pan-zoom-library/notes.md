@@ -13,7 +13,15 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
 - **The library's `onZoomStop` comes on a timer.** `runZoomAnimation` (`dist/index.esm.js` 1107–1124) fires `onZoomStop` once the animation time has passed, even when a newer call cancelled the animation, and a reset already at the start resolves with no events (1290–1297). The stub first fired it at the final frame, which left an input open forever after a cancelled Fit. The stub now follows the source, and the seeded test found it (seed 20261222).
 - **An input outlived by a newer one.** The seeded test found that a ctrl+wheel gesture that carries on after a button press or a content change, and a library pinch or double-click that carries on past a cut-short touch, applied zoom that never settled (seeds 20261228, then again in the double-click case). The rule they share: an input that moves the picture after a newer one started becomes the latest again. The wheel and Safari paths take it on each zoom event; the library's pinch and double-click take it on each frame that changes the scale while none of our own animations is running. Hand-written regressions cover each case.
 
+- **Found by the browser matrix, all fixed in PR-A with regression tests:**
+  - **Quick button presses didn't add up.** Each press stepped from the shown zoom, so + pressed twice within the 200 ms ease reached 150 %, not 200 %. A press during an eased step now steps on from that step's target.
+  - **The library's own placement was missed.** It places a named initial position (a document's top) by setting its state and calling `applyTransformation`, which notifies `instance.onTransform` subscribers but not the `onTransform` prop (`dist/index.esm.js` 3264–3298). Fit then stayed enabled at a document's start. The stage now subscribes through `instance.onTransform` and reads the state when it subscribes.
+  - **A touch double-tap stopped at 101.6 %.** The library starts its double-tap zoom on the second `touchstart`; the browser's emulated `mousedown` for that tap then reaches the library's mouse handler, which cancels the animation. The stage now prevents a `touchend`'s default, so no emulated mouse events follow a tap. Nothing inside either stage needs a click.
+  - **A pinch that began as a one-finger pan left the closed hand on.** The library's `handlePinchStart` ends the pan without its `onPanningStop`. The controller now ends the pan when a pinch starts.
+
 ## Decisions made during implementation
+
+- **Browser acceptance method.** A Playwright script outside the repository drives the fixture pages (`evidence-viewer.html` for Review › Lots and the Images viewer, `processing.html` for the question dialog) on the Vite dev server, with the preview and figure routes answered by sized SVGs, and the full page delayed or failed where a case needs it. Chrome gets CDP touch; WebKit gets synthetic Safari gesture events with trusted ctrl-wheel twins. Final runs: Chrome 27/27, WebKit 24/24 three times in a row. Two WebKit checks were flaky on input timing (a keyboard scroll started after the 250 ms wait, and a ctrl-wheel notch 16 ms after the last was dropped); longer waits in the script fixed both, with no code change.
 
 - **Zoom state is keyed by content.** The viewer and the dialog keep `{key, shown, settled}` and read it only for the current page and retry or picture, so a page change resets the label, the buttons and the request by derivation, with no reset call to forget.
 - **Failed upgrades.** The viewer records the request level of the last source that loaded for the page and retry; an error after it caps the request there for that page and retry (D6).
@@ -147,4 +155,5 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
 
 ## Open items
 
+- #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.
 - Pen input follows the library's mouse handling; manual check only (design risks).
