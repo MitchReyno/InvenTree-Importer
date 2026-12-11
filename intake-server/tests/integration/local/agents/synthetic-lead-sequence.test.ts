@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
+import { checked } from '@invimport/contracts/testing'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
   type Photo,
@@ -19,6 +20,8 @@ import {
   saved,
   withCwd,
 } from '../../../support/synthetic-lead-world.ts'
+
+const OPERATOR_ID = '00000000-0000-4000-8000-0000000000aa'
 
 /** A seeded generator, so a failing sequence can be replayed from its seed. */
 function seeded(seed: number) {
@@ -146,7 +149,12 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       .findLast((id) => citable(id) && readings.get(id)!.count !== undefined)
   }
 
-  const makeStale = (affected: (proposal: WorldProposal) => boolean, raced?: string) => {
+  // The reason each stale change gives, as Review sends it (processing/currentness.ts).
+  const makeStale = (
+    affected: (proposal: WorldProposal) => boolean,
+    reason: 'evidence_removed' | 'operator_correction',
+    raced?: string,
+  ) => {
     for (const proposal of proposals.filter((each) => !each.stale && affected(each))) {
       proposal.stale = true
       proposal.raced = raced
@@ -155,7 +163,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
         proposal_id: proposal.id,
         proposal_kind: mode === 7 ? 'examine-identity/1' : 'bench-intake-proposal/5',
         state: 'stale',
-        reason: 'evidence_changed',
+        reason,
       })
     }
   }
@@ -166,7 +174,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
   // A removal stales every current proposal citing the photo, a reading on it or its note, and
   // sends a revision notice (processing/currentness.ts, evidenceRemoved).
   const remove = (versionId: string, raced = false) => {
-    makeStale(onPhoto(versionId), raced ? versionId : undefined)
+    makeStale(onPhoto(versionId), 'evidence_removed', raced ? versionId : undefined)
     photos.get(versionId)!.removed = true
     staleChanges.push({
       kind: 'evidence',
@@ -199,7 +207,7 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
       markQuiet()
     }
     if (mode === 7) {
-      makeStale((proposal) => proposal.cited.includes(id))
+      makeStale((proposal) => proposal.cited.includes(id), 'operator_correction')
     }
     readings.get(id)!.edited = true
     revision += 1
@@ -480,12 +488,14 @@ function reviewWorld(rng: Draws, log: string[], mode: 6 | 7) {
               id: randomUUID(),
               seq: '2',
               kind: 'revision',
-              payload: {
+              payload: checked('SessionRevisionV2', {
                 schema_version: 'bench-intake-revision/2',
                 fields: ['identity'],
                 reason: 'Review changed the batch.',
                 changes,
-              },
+                source: { kind: 'operator', actor_id: OPERATOR_ID },
+                brief_revision: String(revision),
+              }),
             },
           ]
         : []

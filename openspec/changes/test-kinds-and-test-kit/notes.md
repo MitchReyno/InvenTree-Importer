@@ -2868,3 +2868,27 @@ The first attempt hung waiting on stdin until it timed out. The rerun closed std
 - **Can the filter change the legacy run?** No. With `midwayReadingEdits: true` the filter keeps every event, so the draws and the tuples are the same.
 - **Can the filter empty the options?** Only when no other event is possible, and the existing `options.length` guard already skips that case.
 - **Can mid-turn note edits hit the same class?** I ran four `deep` runs (1,500 cases per variant each) under both designs. None failed.
+
+### PR-F review round 5 (GPT-6.2 Sol, on `b18d8a6ee`)
+
+Round 5 confirmed the generator change resolves rounds 1 to 4.
+
+1. **`deep` on this PR still reaches #721 through the legacy corpus at seed 197.**
+   - **Decision: the same exception as task 4.8.** Deep is not a required check, and on `main` it already fails on the known issues (#721, #722, #664, #735).
+   - **The bar is restated:** a failing *required* check blocks. Deep blocks only on a failure that is not a known issue. PR-F's Deep run must fail only on those issues, and the PR body lists them.
+2. **Fixed: the `/7` world sent a revision notice the server cannot.** This predates PR-F, but the new property uses it.
+   - **Notice fields:**
+     - `makeStale` now takes the server's reason: `evidence_removed` for a removal (`processing/currentness.ts`, `evidenceRemoved`) and `operator_correction` for an operator's reading correction (`observationCorrected`).
+     - The notice now carries an operator `source` and `brief_revision`.
+     - Each notice is built through `checked('SessionRevisionV2', …)`.
+   - **Why the lead's behaviour cannot change:** it reads only `kind`, `evidence_id`, `removed`, `proposal_id` and `state` from a notice's changes (`synthetic-lead.ts`, the notice loop). So its behaviour and the legacy draws are unchanged.
+   - **Checks:**
+     - The sequence file passes 32 of 32 under `ci`, and the three legacy tuples equal the baseline.
+     - Negative control: putting back `evidence_changed` makes `checked` refuse the notice in the `/7` tests.
+3. **Low, fixed: two plan references named the deleted file.** They were in `explicit-agent-turn-state` task 2's acceptance and in this design's run-profile paragraph. The design's other mentions of the old file describe the pre-split state the plan addresses, and stay.
+
+### PR-F adversarial pass before round 6
+
+- **Readers of `makeStale`:** the two call sites, removal and the `/7` reading edit. Under `/6`, the edit path calls `markQuiet` and never `makeStale`, as before. A `/7` note edit stales nothing and sends no notice, as the server does (`media/edit.ts`).
+- **The notice:** `brief_revision` is the world's revision when the notice is sent, which is at least 4 and so a valid `Revision`. The source is the operator, as for both server paths.
+- **Hand-driven `/7` tests:** they use the same `notices()`, so every `/7` notice now passes through `checked`, and the file passes.

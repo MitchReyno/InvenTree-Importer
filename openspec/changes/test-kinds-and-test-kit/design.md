@@ -262,7 +262,7 @@ Rejected:
   - An unknown value fails the run.
   - `TEST_PROFILE=ci` is also set explicitly in `test.yml`'s Frontend and Intake contracts and HTTP jobs and in every `intake-database.yml` shard. `deep.yml` sets `TEST_PROFILE=deep`.
 - **Pinned counts.** The `ci` counts are written as a table in the kit, one row per harness, copied from task 1's baseline. They are not derived from a formula.
-- **Logged counts.** Each harness logs the tuples it actually executed: a stable variant ID, seed and step count. The variant ID names every input that changes the generated scenario, so the synthetic lead's `[6, false]` and `[6, true]` (`labelOnly`, `synthetic-lead.test.ts:5121–5126`) are different variants. Task 4 compares the executed tuples from a CI run with the baseline's tuples for every harness, not only totals or test names.
+- **Logged counts.** Each harness logs the tuples it actually executed: a stable variant ID, seed and step count. The variant ID names every input that changes the generated scenario, so the synthetic lead's `[6, false]` and `[6, true]` (`labelOnly`, `SEQUENCE_VARIANTS` in `synthetic-lead-sequence.test.ts`) are different variants. Task 4 compares the executed tuples from a CI run with the baseline's tuples for every harness, not only totals or test names.
 - **Explicit seed overrides still win.** `SEQUENCE_SEED` replays one seed and no longer overrides the count (the quirk at `synthetic-lead.test.ts:5118`).
 - **The legacy corpus stays in required CI.**
   - A seed only means something with the generator that consumed it. So porting a harness to fast-check reuses no seed numbers.
