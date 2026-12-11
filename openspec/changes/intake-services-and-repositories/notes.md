@@ -196,3 +196,16 @@ Four blocking findings and one minor one, all fixed:
 Impact check before round 10:
 - The search used: `grep -rlE "queryDatabase|executeDatabaseQuery|\.query\(|PoolClient|from 'pg'"` and `grep -rlE "SET TRANSACTION|BEGIN|SAVEPOINT|transaction\("` over `intake-server/src`. Matches by module: agents, attention, capture, db, dev, execution, header, inbox, live, media, operations, operator-review, processing, records, research, review, workers and the root `main.ts`. Each is now owned by a task: Task 2, 3, 4, 5, 6, 7 or 8 for owners, and Task 9 for the rest.
 - The PR-F prerequisite moved from PR-D to PR-C. Its readers are the task map, PR map, plan context, the design's order and BI-041 coordination, the proposal and the index entry, all updated.
+
+### Round 10 (2026-12-11, GPT-6.2 Sol, reviewed `adb3affd`, option B bar)
+
+Two blocking findings and two minor ones, all fixed:
+
+1. The check's failure rule and PR-I's ESLint rule now include the `fragments` producer allowance added in round 9.
+2. The layer rules and PR-I's search are scoped to the intake PostgreSQL data layer. The guest credential store and the media dispatcher's lock use SQLite; they are named out of scope, and PR-E and PR-H confirm they are unchanged.
+3. The capture audit's retarget names the files it scans and asserts both a nonempty file set and nonempty parsed imports.
+4. The BI-033 paragraph no longer implies `compatibleSchema()` takes the migration lock.
+
+Impact check before round 11:
+- The `fragments` allowance now has three readers (the fragments section, the check's failure rule and PR-I's ESLint rule), and all three name it. A search for "joined` entr" across the design and tasks found no other rule that lists import allowances.
+- Scoping to PostgreSQL affects the layer table, PR-I and Tasks 5 and 8; all four are updated.

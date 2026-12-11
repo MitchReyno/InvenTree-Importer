@@ -165,7 +165,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
 - [ ] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
 - [ ] 4.4 Switch `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
-- [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.test.ts`, which reads `capture/repository.ts` from disk, to scan every file that inherits the record-edit path. Keep its case names and its assertion that the scan found files, so the split does not narrow the audit.
+- [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.test.ts`, which reads `capture/repository.ts` from disk, to scan every `capture/*.service.ts` and `capture/*.repository.ts` file, the files that inherit the record-edit path. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
 - [ ] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 5. `media`
@@ -184,7 +184,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 5.3 Move the use cases into services, and delete `media/repository.ts` and `media/commands.ts`.
 - [ ] 5.4 Switch consumers to media services.
 - [ ] 5.5 Update tests, the map's `migratedModules` and cited paths.
-- [ ] 5.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [ ] 5.6 Confirm `media/local-dispatcher-main.ts`'s SQLite lock is unchanged. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 6. `processing` without `match`
 
@@ -251,7 +251,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 8.3 Switch `processing`, `header`, `media`, `capture` and `operations` to agent services.
 - [ ] 8.4 List agents' joined reads, with reasons.
 - [ ] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
-- [ ] 8.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [ ] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 9. `db`, `research`, modules without tables, final enforcement
 
@@ -263,7 +263,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Scope and approach:
   - `db`'s shared tables get `db/*.repository.ts` files: commands, outbox, streams and events, idempotency, targets. `db/authority.ts` keeps its API and calls them.
   - `research` gets a repository for its one table.
-  - Every remaining module that reaches the database moves its reads to owners' services or its own joined-read repository, and its transaction control into a service: `header`, `inbox` (whose projections run `SET TRANSACTION` snapshots), `attention`, `records`, `live`, `workers`, `dev` and the root `main.ts`. The list comes from a search for database use and transaction control across `src`, which PR-I reruns; any module it finds that is not owned by an earlier task joins this PR.
+  - Every remaining module that reaches the intake PostgreSQL database moves its reads to owners' services or its own joined-read repository, and its transaction control into a service: `header`, `inbox` (whose projections run `SET TRANSACTION` snapshots), `attention`, `records`, `live`, `workers`, `dev` and the root `main.ts`. The list comes from a search for database use and transaction control across `src`, which PR-I reruns; any module it finds that is not owned by an earlier task joins this PR.
 - Prerequisites: task 8.
 - Acceptance:
   - the owner PR gates;
@@ -277,9 +277,9 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [ ] 9.1 Inventory the remaining legacy entries.
 - [ ] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.
-- [ ] 9.3 Move the remaining modules' reads to owner services or listed joined-read repositories, and their transaction control into services, with the snapshot, connection and call order recorded in the adversarial pass. Rerun the search for database use and transaction control and confirm every module is covered.
+- [ ] 9.3 Move the remaining modules' reads to owner services or listed joined-read repositories, and their transaction control into services, with the snapshot, connection and call order recorded in the adversarial pass. Rerun the search for database use and transaction control and confirm every module is covered. The two SQLite stores the design names are out of scope.
 - [ ] 9.4 RED: add the `legacy`-key fixture and see it fail. Then GREEN: remove `legacy` from the map and the check, and retire the policy cases that exercise legacy rules, listing each in the PR body.
-- [ ] 9.5 Turn ESLint on for every module, add its rule restricting other modules' table imports to the `joined` entries' files, and update the guideline section to drop the migration-period instructions.
+- [ ] 9.5 Turn ESLint on for every module, add its rule restricting other modules' table imports to the files and names that `joined` and `fragments` producer entries give, and update the guideline section to drop the migration-period instructions.
 - [ ] 9.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 10. Sync specs and archive
