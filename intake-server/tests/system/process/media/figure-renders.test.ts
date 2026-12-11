@@ -351,7 +351,9 @@ test(
         await grantCapture(db.pool, name)
         await grantProcessing(db.pool, name, 'api')
       })
-      const runner = await devRole(db, (name) => grantProcessing(db.pool, name, 'runner'))
+      const runner = await devRole(db, async (name) => {
+        await grantProcessing(db.pool, name, 'runner')
+      })
       const mediaUser = await devRole(db, async (name) => {
         await grantMedia(db.pool, name, 'decoder')
         await grantProjection(db.pool, name)

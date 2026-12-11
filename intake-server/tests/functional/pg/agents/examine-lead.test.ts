@@ -15,6 +15,7 @@ import {
   runSessionTurn,
   syntheticSessionDriver,
 } from '#/agents/session/session-runner.ts'
+import { discardLog } from '#/events/log.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -55,7 +56,7 @@ test('the synthetic lead session forms lots from regions and adds later evidence
       '1N4148 diodes ×100; 16 MHz crystal; LED 0603 red ×500',
     )
     const reel = await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red ×500')
-    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
     const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
       "SELECT id,current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
       [batchId],
@@ -97,7 +98,10 @@ test('the synthetic lead session forms lots from regions and adds later evidence
 
     // A later photo of the same reel: only it is examined, and it joins the LED lot.
     const back = await photoWithNote(fixture, batchId, 'Reel back', 'LED 0603 red')
-    const notified = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const notified = await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(),
+      quietMs: 0,
+    })
     assert.deepEqual(notified.notified, [back.version])
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, lead.rows[0].id))
     assert.equal(await runSessionTurn(deps, attemptId, new AbortController().signal), 'finished')

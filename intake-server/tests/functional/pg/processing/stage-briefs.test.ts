@@ -54,6 +54,7 @@ import {
   type SessionDriverContext,
 } from '#/agents/session/session-runner.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { discardLog } from '#/events/log.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 
@@ -803,7 +804,7 @@ test('queueing follows the lead’s sealed version: a retained /6 lead never get
   // New evidence with a new item: the `/6` lead forms a lot and publishes its identity.
   // Read from the label, since a note delivered after sealing is not citable (#389).
   await seedPhoto(fixture, batchId, { width: 768, height: 512 }, '10k resistor')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
   const resistor = await batch.lot('10k resistor')
@@ -835,7 +836,7 @@ test('a legacy regroup supersedes a successor queued for a resume, and its repla
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, research.job_id))
   // A later photo of the same reel joins the lot: the lead regroups it and republishes.
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
   const prior = await fixture.db.pool.query<{ state: string }>(
@@ -1396,7 +1397,7 @@ test('a same-item mark flags its lot with that reason and is not a reading corre
   const { fixture, deps, batchId, leadJob, leadAttempt } = batch
   // A later photo of the same reel joins the LED lot, so it has two observations.
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
   const led = await batch.lot('led 0603 red')

@@ -25,12 +25,13 @@ import { createSessionAttempt } from '#/processing/session-attempts.ts'
 import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionProfiles } from '#/processing/session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.ts'
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { queueLotWork } from '#/processing/lot-work.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
 import { cancelProcessing, startProcessing } from '#/processing/commands.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
 import { setBatchPause } from '#/agents/pause.ts'
+import { discardLog } from '#/events/log.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -236,7 +237,7 @@ test('the Examine lead seals only Examine’s own text; a synthetic lead seals n
       await saveInstructions(fixture, saved)
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+      await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
       const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
         "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
         [capture.batch.id],
@@ -479,7 +480,7 @@ test('lots queued on either side of an edit never share a group; each keeps its 
   await saveInstructions(fixture, { research: RESEARCH_B }, 8)
   await requeueResearch(fixture, batchId, second)
 
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
 
   const lots = await researchLots(fixture, batchId)
   const underA = byJob(lots, first)
@@ -506,7 +507,7 @@ test('lots queued with the same text group as before, and keep it after a later 
   await requeueResearch(fixture, batchId, second)
   await saveInstructions(fixture, { research: RESEARCH_B }, 8)
 
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
 
   const lots = await researchLots(fixture, batchId)
   const attemptId = byJob(lots, first).attemptId
@@ -538,7 +539,7 @@ test('a lot queued before its text was captured groups only with lots that have 
     [[first.jobId, third.jobId]],
   )
 
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
 
   const lots = await researchLots(fixture, batchId)
   const retained = byJob(lots, first).attemptId
@@ -574,9 +575,9 @@ async function retryAfterEdit({ fixture, batchId }: Awaited<ReturnType<typeof fo
   await saveInstructions(fixture, { research: RESEARCH_B }, 8)
 
   // The first pass requeues the lots; the next claims them once the failed slot is released.
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
   await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, failed))
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
 
   const lots = await researchLots(fixture, batchId)
   const retry = lots[0].attemptId!
@@ -660,7 +661,7 @@ test('Start and Start fresh queue a lot with the text saved when they run, not a
   })
   await saveInstructions(fixture, { research: RESEARCH_C, images: IMAGES }, 8)
 
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
 
   const images = await stageLots(fixture, batchId, 'images')
   const underA = images.find((lot) => lot.jobId === first.jobId)!
@@ -699,7 +700,7 @@ test('lots Match queued before an edit open their group session with the text th
   await saveInstructions(fixture, { research: RESEARCH_B }, 8)
   await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
 
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
 
   const lots = await researchLots(fixture, batchId)
   const attemptId = lots[0].attemptId!

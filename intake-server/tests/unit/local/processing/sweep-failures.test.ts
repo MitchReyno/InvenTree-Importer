@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Pool } from 'pg'
+import { recordingLog, type LogRecord } from '#/events/log.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
+import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { ProcessingError } from '#/processing/model.ts'
+
+const CONFIG: ProcessingConfig = {
+  actorId: '11111111-1111-4111-8111-111111111111',
+  targetId: '22222222-2222-4222-8222-222222222222',
+  targetContextId: '33333333-3333-4333-8333-333333333333',
+  channelSecret: 'c'.repeat(64),
+  profileId: 'synthetic-session/1',
+  stageInputs: 'local',
+}
+
+const BATCH = '44444444-4444-4444-8444-444444444444'
+
+/** A `pg` error as the driver raises it on a dropped connection. */
+function connectionLost() {
+  return Object.assign(new Error('terminating connection due to administrator command'), {
+    code: '57P01',
+    severity: 'FATAL',
+  })
+}
+
+interface PoolScript {
+  failedGroups?: () => unknown[]
+  pairs?: () => unknown[]
+  connect?: () => never
+}
+
+/** Answers the sweep's two reads; every claim transaction's connection is refused. */
+function scriptedPool(script: () => PoolScript) {
+  return {
+    query: async (sql: string) => {
+      const step = script()
+      if (sql.includes("a.state='failed'")) {
+        return { rows: step.failedGroups ? step.failedGroups() : [] }
+      }
+      return { rows: step.pairs ? step.pairs() : [] }
+    },
+    connect: async () => {
+      throw connectionLost()
+    },
+  } as unknown as Pool
+}
+
+function events(records: LogRecord[]) {
+  return records.map((record) => record.event)
+}
+
+test('a failing lot claim writes one retrying record with its cause, then one recovery', async () => {
+  const log = recordingLog({ role: 'session-worker' })
+  const runs = lotClaimRuns(log)
+  let failing = true
+  const pool = scriptedPool(() => ({
+    pairs: () => (failing ? [{ batch_id: BATCH, stage: 'research' }] : []),
+  }))
+
+  assert.equal(await claimLotGroups(pool, CONFIG, runs), 0)
+  assert.equal(await claimLotGroups(pool, CONFIG, runs), 0)
+  failing = false
+  await claimLotGroups(pool, CONFIG, runs)
+  await claimLotGroups(pool, CONFIG, runs)
+
+  assert.deepEqual(events(log.records), ['lot_claim_retrying', 'lot_claim_recovered'])
+  const [retrying] = log.records
+  assert.deepEqual(Object.keys(retrying).sort(), ['error', 'event', 'level', 'role', 'time'])
+  assert.equal(retrying.level, 'warn')
+  assert.equal(retrying.role, 'session-worker')
+  assert.deepEqual(retrying.error, {
+    type: 'LotClaimFailed',
+    name: 'Error',
+    message: 'lot_claim_failed',
+    code: 'lot_claim_failed',
+    stack: (retrying.error as { stack: string }).stack,
+    context: { batch_id: BATCH, stage: 'research' },
+    cause: {
+      type: 'Error',
+      message: 'terminating connection due to administrator command',
+      code: '57P01',
+      stack: (retrying.error as { cause: { stack: string } }).cause.stack,
+    },
+  })
+})
+
+test('a failed read of the waiting pairs keeps its cause', async () => {
+  const log = recordingLog()
+  const pool = scriptedPool(() => ({
+    pairs: () => {
+      throw connectionLost()
+    },
+  }))
+
+  await claimLotGroups(pool, CONFIG, lotClaimRuns(log))
+
+  assert.deepEqual(events(log.records), ['lot_claim_retrying'])
+  const error = log.records[0].error as { type: string; cause: { code: string } }
+  assert.equal(error.type, 'LotClaimFailed')
+  assert.equal(error.cause.code, '57P01')
+})
+
+test('a failed group that cannot be settled is retried with its cause, then recovers', async () => {
+  const log = recordingLog()
+  const runs = lotClaimRuns(log)
+  let failing = true
+  const pool = scriptedPool(() => ({
+    failedGroups: () => (failing ? [{ attempt_id: 'attempt-1', batch_id: BATCH }] : []),
+  }))
+
+  await claimLotGroups(pool, CONFIG, runs)
+  await claimLotGroups(pool, CONFIG, runs)
+  failing = false
+  await claimLotGroups(pool, CONFIG, runs)
+
+  assert.deepEqual(events(log.records), ['failed_group_retrying', 'failed_group_recovered'])
+  const error = log.records[0].error as {
+    type: string
+    context: unknown
+    cause: { message: string; code: string }
+  }
+  assert.equal(error.type, 'FailedGroupSettleFailed')
+  assert.deepEqual(error.context, { batch_id: BATCH, attempt_id: 'attempt-1' })
+  assert.equal(error.cause.code, '57P01')
+  assert.match(error.cause.message, /terminating connection/)
+})
+
+/** Offers one candidate batch; each batch transaction's connection fails with `connect`'s error. */
+function examinePool(connect: () => unknown) {
+  return {
+    query: async () => ({
+      rows: [{ batch_id: BATCH, stream_id: 's', lead_job_id: null, signature: '1' }],
+    }),
+    connect: async () => {
+      throw connect()
+    },
+  } as unknown as Pool
+}
+
+test('an Examine trigger failure is recorded once with its cause until the batch is swept', async () => {
+  const log = recordingLog()
+  const retrying = new Set<string>()
+  let error: unknown = connectionLost()
+  const pool = examinePool(() => error)
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    const swept = await triggerExamine(pool, CONFIG, { log, quietMs: 0, retrying })
+    assert.deepEqual(swept.failed, [BATCH])
+  }
+  // A concurrent sweep's lead job is the batch being swept.
+  error = Object.assign(new Error('duplicate key value'), { code: '23505' })
+  await triggerExamine(pool, CONFIG, { log, quietMs: 0, retrying })
+  await triggerExamine(pool, CONFIG, { log, quietMs: 0, retrying })
+
+  assert.deepEqual(events(log.records), ['examine_trigger_retrying', 'examine_trigger_recovered'])
+  assert.equal(log.records[0].batch_id, BATCH)
+  const recorded = log.records[0].error as { type: string; cause: { code: string } }
+  assert.equal(recorded.type, 'UnexpectedError')
+  assert.equal(recorded.cause.code, '57P01')
+  assert.equal(log.records[1].batch_id, BATCH)
+})
+
+test('a batch too large for one lead input is skipped with its error', async () => {
+  const log = recordingLog()
+  const skipped = new Map<string, string>()
+  const pool = examinePool(() => new ProcessingError('processing_input_capacity'))
+
+  await triggerExamine(pool, CONFIG, { log, quietMs: 0, skipped })
+
+  assert.deepEqual(events(log.records), ['examine_trigger_skipped'])
+  assert.deepEqual(skipped, new Map([[BATCH, '1']]))
+  const recorded = log.records[0].error as { type: string; code: string }
+  assert.equal(recorded.type, 'ProcessingError')
+  assert.equal(recorded.code, 'processing_input_capacity')
+})
+
+test('every identity work failure of a pass is kept, not only the first', async () => {
+  const pool = {
+    query: async () => ({ rows: [{ proposal_id: 'proposal-a' }, { proposal_id: 'proposal-b' }] }),
+    connect: async () => {
+      throw connectionLost()
+    },
+  } as unknown as Pool
+  const log = recordingLog()
+
+  const error = await applyPendingIdentityWork(pool, CONFIG).then(
+    () => assert.fail('the pass failed'),
+    (failure: unknown) => failure,
+  )
+  log.write('identity_work_retrying', { error })
+
+  const recorded = log.records[0].error as {
+    type: string
+    cause: { type: string; errors: { context: unknown; cause: { code: string } }[] }
+  }
+  assert.equal(recorded.type, 'IdentityWorkFailed')
+  assert.equal(recorded.cause.type, 'AggregateError')
+  assert.deepEqual(
+    recorded.cause.errors.map((failure) => [failure.context, failure.cause.code]),
+    [
+      [{ proposal_id: 'proposal-a' }, '57P01'],
+      [{ proposal_id: 'proposal-b' }, '57P01'],
+    ],
+  )
+})

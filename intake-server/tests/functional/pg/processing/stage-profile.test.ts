@@ -27,6 +27,7 @@ import {
   syntheticSessionDriver,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
+import { discardLog } from '#/events/log.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 
@@ -388,7 +389,10 @@ test('without the switch a /4 configuration seals no session input', async (t) =
         capture.batch.id,
       ])
     ).rowCount
-  const refused = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const refused = await triggerExamine(fixture.writer.pool, fixture.config, {
+    log: discardLog(),
+    quietMs: 0,
+  })
   assert.deepEqual(refused.created, [])
   assert.deepEqual(refused.failed, [capture.batch.id])
   assert.equal(await jobs(), 0)
@@ -410,7 +414,10 @@ test('without the switch a /4 configuration seals no session input', async (t) =
   )
   // The same batch gets its lead once the test-only switch is on.
   fixture.config.stageInputs = 'local'
-  const created = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const created = await triggerExamine(fixture.writer.pool, fixture.config, {
+    log: discardLog(),
+    quietMs: 0,
+  })
   assert.equal(created.created.length, 1)
   assert.equal(await jobs(), 1)
 })

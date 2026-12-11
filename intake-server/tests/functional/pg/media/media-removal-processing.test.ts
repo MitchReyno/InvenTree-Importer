@@ -36,6 +36,7 @@ import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.ts'
 import { startProcessing } from '#/processing/commands.ts'
 import { claimProcessingCommand } from '#/processing/runner.ts'
 import type { BlobStore as Store } from '#/media/blob-store.ts'
+import { discardLog } from '#/events/log.ts'
 
 interface Job {
   id: string
@@ -388,10 +389,16 @@ test('the Examine trigger skips a removed photo, and a restored one wakes it', a
   const photo = await seedPhoto(fixture, capture.batch.id, { width: 32, height: 24 }, 'Reel', 60)
   const media = mediaEditor(fixture.api.pool, fixture.config, capture.batch.id)
   await media.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
-  const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
+    log: discardLog(),
+    quietMs: 0,
+  })
   assert.deepEqual(swept.created, [], 'removed evidence never wakes the lead')
   await media.applied({ kind: 'restore', evidence_ids: [photo.evidence] })
-  const woken = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const woken = await triggerExamine(fixture.writer.pool, fixture.config, {
+    log: discardLog(),
+    quietMs: 0,
+  })
   assert.equal(woken.created.length, 1)
 })
 

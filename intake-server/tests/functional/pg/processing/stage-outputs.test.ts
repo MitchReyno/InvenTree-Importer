@@ -44,6 +44,7 @@ import { replaceSession } from '#/processing/session-replacement.ts'
 import { currentBinding } from '#/processing/match/state.ts'
 import type { PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
+import { discardLog } from '#/events/log.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 type Result = Omit<StageToolResult, 'images'>
@@ -1100,7 +1101,7 @@ test('a /7 citation needs a released view on the current attempt, which a restar
   // released; the lead's own turn already fetched and released the tray.
   await photoWithNote(fixture, batchId, 'Bag', '10k resistor', batch.store)
   await photoWithNote(fixture, batchId, 'Box', '1N4148 diode', batch.store)
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   const versions = await fixture.db.pool.query<{
     label: string
     evidence_id: string
@@ -2040,7 +2041,7 @@ test('marking observations as the same item stales what relied on them', async (
   const { fixture, deps, batchId, leadJob, leadAttempt } = batch
   // A later photo of the same reel joins the LED lot, so it has two observations.
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
   await settleClear(fixture)
@@ -2545,7 +2546,7 @@ test('removing a photo of a member no identity cites still stales the identity o
   const { fixture, deps, batchId, leadJob, leadAttempt } = batch
   // A later photo of the same reel joins the LED lot, so it has two observations.
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
   const led = await batch.lot('led 0603 red')
@@ -2917,7 +2918,7 @@ test('removing a member’s photo stales an identity citing that lot’s set fro
   const { fixture, deps, batchId, leadJob, leadAttempt } = batch
   // The LED lot gets a second observation on a photo of its own.
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
   const led = await batch.lot('led 0603 red')

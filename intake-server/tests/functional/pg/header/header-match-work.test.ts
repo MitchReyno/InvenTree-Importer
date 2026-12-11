@@ -11,7 +11,7 @@ import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import type { MatchFakeRecords } from '../../../fixtures/inventory-fake.ts'
@@ -19,6 +19,7 @@ import { manualFixture } from '../../../support/manual.ts'
 import { clientLevel } from '../../../support/client-level.ts'
 import { olderBuildIssues } from '../../../support/read-level-zero.ts'
 import { READ_LEVEL_HEADER } from '@invimport/contracts'
+import { discardLog } from '#/events/log.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -191,7 +192,7 @@ test('a Match batch’s searches, questions and holds count within Examine until
   // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
   // couldn't answer stays Research's. Its finished Research isn't held; its Images still is.
   // The session worker's claim gives the queued job its attempt, which then finishes.
-  await claimLotGroups(fixture.writer!.pool, processing(fixture))
+  await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns(discardLog()))
   const ran = await fixture.api.pool.query<{ id: string; current_attempt_id: string }>(
     "SELECT id,current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
     [capture.b.id],

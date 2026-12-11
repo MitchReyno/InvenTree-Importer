@@ -38,7 +38,7 @@ import {
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
   heldCapacityChecked,
@@ -76,6 +76,8 @@ import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
 import { modelCatalogWorker, type ModelCatalogWorker } from '#/agents/model-catalog/worker.ts'
+import { processLogFromEnvironment } from '#/events/log.ts'
+import { failureRun } from '#/events/failure-run.ts'
 
 /** The channel a refresh request notifies; the worker also checks for requests every pass. */
 const MODEL_CATALOG_CHANNEL = 'bench_model_catalog'
@@ -145,6 +147,7 @@ function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
 
 /** Explicit supervised process for the session profiles. The web process never launches it. */
 async function main() {
+  const log = processLogFromEnvironment('session-worker', process.env)
   const config = processingConfig(devConfig(process.env), process.env)
   if (!config.profileId || !isSessionProfile(config.profileId) || !config.channelSecret) {
     throw new Error('session_agent_configuration_required')
@@ -197,6 +200,12 @@ async function main() {
   let launched = false
   const shutdown = new AbortController()
   const examineSkipped = new Map<string, string>()
+  const examineRetrying = new Set<string>()
+  const claimRuns = lotClaimRuns(log)
+  const identityWork = failureRun(log, {
+    failed: 'identity_work_retrying',
+    recovered: 'identity_work_recovered',
+  })
   const turns = drivingTurns()
   let ownerLost = false
   // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
@@ -485,16 +494,19 @@ async function main() {
     while (!shutdown.signal.aborted) {
       if (writer) {
         // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
-        await triggerExamine(writer.pool, config, { skipped: examineSkipped })
+        await triggerExamine(writer.pool, config, {
+          log,
+          skipped: examineSkipped,
+          retrying: examineRetrying,
+        })
         // Research's amendments and match notes, recorded on the runner connection, are merged
         // here; a piece that fails stays pending for the next pass.
-        await applyPendingIdentityWork(writer.pool, config).catch(() => {
-          process.stderr.write(`${JSON.stringify({ event: 'identity_work_retrying' })}\n`)
-        })
+        await applyPendingIdentityWork(writer.pool, config).then(
+          () => identityWork.succeeded(),
+          (error: unknown) => identityWork.failed({ error }),
+        )
         // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
-        await claimLotGroups(writer.pool, config).catch(() => {
-          process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
-        })
+        await claimLotGroups(writer.pool, config, claimRuns)
       }
       await dispatchProcessingCommands(db.pool, scheduler, config)
       // A failed relay pass is retried next pass; it must not stop dispatch or wake-ups.
@@ -654,6 +666,7 @@ main().catch((error: unknown) => {
     'database_version_quarantined',
     'agent_supervisor_lock_lost',
     'agent_supervisor_writes_in_flight',
+    'invalid_log_level',
   ]
   let code =
     error instanceof Error && safeCodes.includes(error.message)

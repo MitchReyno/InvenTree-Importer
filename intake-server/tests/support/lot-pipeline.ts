@@ -1,4 +1,4 @@
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -21,6 +21,7 @@ import { transaction } from '#/db/database.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
+import { discardLog } from '#/events/log.ts'
 
 export type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -40,7 +41,7 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
     )
     if (!settled.length) {
       // Lots Match queued wait unclaimed; the session worker's claim groups them.
-      await claimLotGroups(fixture.writer.pool, fixture.config)
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
       return outcomes
     }
     outcomes.push(...settled)
@@ -71,7 +72,7 @@ export async function settleClear(fixture: Fixture) {
       }),
     )
     if (!settled.length) {
-      await claimLotGroups(fixture.writer.pool, fixture.config)
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
       return
     }
   }
@@ -209,7 +210,7 @@ export async function formedBatch(
   const batchId = capture.batch.id
   await photoWithNote(fixture, batchId, 'Tray', note, store)
   await beforeExamine?.(fixture, batchId)
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
     "SELECT id,current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
     [batchId],
@@ -236,7 +237,7 @@ export async function formedBatch(
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!
   const successors = async (lotId: string) => {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config)
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     return (
       await fixture.db.pool.query<Successor>(
         `SELECT j.id AS job_id,j.stage,j.state AS job_state,a.id AS attempt_id,a.state AS attempt_state,

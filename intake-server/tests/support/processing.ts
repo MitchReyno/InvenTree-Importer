@@ -1,5 +1,5 @@
 import type { EventLog } from '#/events/log.ts'
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
 import { access } from 'node:fs/promises'
@@ -28,6 +28,7 @@ import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
 import { isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
+import { discardLog } from '#/events/log.ts'
 
 export interface ProcessingFixtureAllocation {
   readonly databaseName: string
@@ -259,7 +260,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
       // runs every pass, groups them before the test looks.
       if (body !== undefined) {
-        await claimLotGroups(writer.pool, config)
+        await claimLotGroups(writer.pool, config, lotClaimRuns(discardLog()))
       }
       return response
     }

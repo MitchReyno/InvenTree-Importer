@@ -28,6 +28,7 @@ import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
+import { discardLog } from '#/events/log.ts'
 
 const protectedHosts = ['127.0.0.1', 'inventory.example.com']
 
@@ -57,7 +58,7 @@ async function stageLead(
   const capture = await fixture.seedCapture()
   const blobs = store ? await store(fixture) : undefined
   const photo = await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500', blobs)
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   const {
     rows: [lead],
   } = await fixture.db.pool.query<{

@@ -69,6 +69,17 @@ export const CATALOGUE = {
     fields: { lot_id: 'string', generation: 'string', error: 'error' },
   },
   match_settle_recovered: { level: 'info', fields: { settled: 'number', superseded: 'number' } },
+
+  lot_claim_retrying: { level: 'warn', fields: { error: 'error' } },
+  lot_claim_recovered: { level: 'info', fields: {} },
+  failed_group_retrying: { level: 'warn', fields: { error: 'error' } },
+  failed_group_recovered: { level: 'info', fields: {} },
+  examine_trigger_retrying: { level: 'warn', fields: { batch_id: 'string', error: 'error' } },
+  examine_trigger_recovered: { level: 'info', fields: { batch_id: 'string' } },
+  examine_trigger_skipped: { level: 'warn', fields: { batch_id: 'string', error: 'error' } },
+  identity_work_retrying: { level: 'warn', fields: { error: 'error' } },
+  identity_work_recovered: { level: 'info', fields: {} },
+  raw_output_parameter_logging_unset: { level: 'warn', fields: { role: 'string', error: 'error' } },
 } as const satisfies Record<string, EventSpec>
 
 export type EventCode = keyof typeof CATALOGUE

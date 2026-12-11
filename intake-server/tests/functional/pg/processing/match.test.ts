@@ -1,6 +1,6 @@
 import { failOnWarnings } from '../../../support/logs.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -22,7 +22,7 @@ import {
   type MatchSearch,
 } from '#/processing/match/settle.ts'
 import { matchSweepRuns, startMatchSweep } from '#/processing/match/sweep.ts'
-import { recordingLog, type RecordingLog } from '#/events/log.ts'
+import { recordingLog, type RecordingLog, discardLog } from '#/events/log.ts'
 import type { Pool } from 'pg'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
@@ -155,7 +155,7 @@ async function readMatch(fixture: Fixture, batchId: string) {
 
 async function stageJobs(fixture: Fixture, lotId: string) {
   // Lots queued since wait unclaimed until the session worker's claim groups them.
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
   const rows = await fixture.db.pool.query<{
     stage: string
     attempt_id: string

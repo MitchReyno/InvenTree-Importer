@@ -12,6 +12,7 @@ import { singleProvider } from '../../../support/agent-settings.ts'
 import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { discardLog } from '#/events/log.ts'
 
 test('a stable identity queues the lot’s Research and Images, pinned to it, as agent_writer', async (t) => {
   const { fixture, lot, successors, identities, pinned } = await formedBatch(t)
@@ -43,7 +44,7 @@ test('a lot regrouped before its successors start supersedes them; the next iden
   const before = await successors(led.id)
   // A later photo of the same reel joins the LED lot: its observation set changes.
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 
@@ -82,7 +83,7 @@ test('a running successor is told about a revised identity instead of being repl
     [research.attempt_id],
   )
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 

@@ -24,6 +24,7 @@ import { deliverInstructions } from '#/agents/instructions.ts'
 import { retainSessionFailure } from '#/agents/failures.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
 import { readSessionHistory } from '#/agents/tools/history.ts'
+import { discardLog } from '#/events/log.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
@@ -1355,7 +1356,7 @@ test('a lot identity revised by the lead session reaches Research as the app’s
   const research = (await successors(led.id)).find((row) => row.stage === 'research')!
   await setState(fixture, research.attempt_id, 'running', 'running')
   await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 

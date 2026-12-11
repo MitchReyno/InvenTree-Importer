@@ -30,6 +30,7 @@ import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { sessionProfiles } from '#/processing/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { discardLog } from '#/events/log.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -370,7 +371,7 @@ test('the Examine lead session uses the examine step choice', async () => {
     })
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
     const lead = await fixture.db.pool.query<{ input_id: string }>(
       `SELECT a.input_id FROM processing_attempt a JOIN processing_job j ON j.id=a.job_id
        WHERE j.batch_id=$1 AND j.stage='examine'`,
