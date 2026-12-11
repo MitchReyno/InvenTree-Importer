@@ -58,6 +58,7 @@ import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { stageEvidence } from '#/agents/shared-vm/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
+import { recordingLog } from '#/events/log.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Setup = Awaited<ReturnType<typeof figureSession>> & { fixture: Fixture; root: string }
@@ -1494,8 +1495,9 @@ test('render claims honour leases, recover an expired one, fail after three atte
       [exhausted!.id, randomUUID(), new Date(t0.getTime() + 3_600_000), MAX_RENDER_ATTEMPTS],
     )
     const ok = fakeRenderer()
+    const renderLog = recordingLog()
     const step = (clock: () => Date, render: RenderView = ok) =>
-      renderFigureStep(media.pool, store, binding, render, clock)
+      renderFigureStep(media.pool, store, binding, render, clock, renderLog)
 
     assert.equal(await step(at(0)), 'idle', 'every lease is held')
     let events = await processingChanged(fixture, setup.batchId)
@@ -1535,6 +1537,19 @@ test('render claims honour leases, recover an expired one, fail after three atte
       outcomes.push(await step(at(RENDER_LEASE_MS + ms), failing))
     }
     assert.deepEqual(outcomes, ['retrying', 'idle', 'retrying', 'failed'])
+    // Each failed attempt is recorded with the renderer's error as its cause.
+    const retried = renderLog.records.filter(
+      (record) => record.event === 'figure_render_attempt_failed',
+    )
+    assert.equal(retried.length, 3)
+    for (const record of retried) {
+      assert.equal(record.render_id, flaky!.id)
+      assert.equal(record.batch_id, setup.batchId)
+      assert.equal(
+        (record.error as { cause: { message: string } }).cause.message,
+        'decoder_dispatch_refused',
+      )
+    }
     const failed = await figureRender(setup, asked.id!, 2)
     assert.deepEqual([failed!.state, failed!.attempts], ['failed', MAX_RENDER_ATTEMPTS])
     assert.equal(await processingChanged(fixture, setup.batchId), events + 1)

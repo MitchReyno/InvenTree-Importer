@@ -1,9 +1,12 @@
 import { fork } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
 import { ExternalGate } from './ownership.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import type { StockSnapshot } from './authority.ts'
+import type { Level } from '#/events/catalogue.ts'
+import { parseLogLevel, writeWhole } from '#/events/log.ts'
 
 export interface WorkerInput {
   databaseUrl: string
@@ -13,8 +16,10 @@ export interface WorkerInput {
   profile: TargetProfile
   mediaBlobRoot?: string
   recoveryIds: string[]
+  /** The supervisor's validated level: the child's environment holds only `PATH`. */
+  logLevel: Level
 }
-export type SupervisorInput = Omit<WorkerInput, 'claimToken' | 'recoveryIds'> & {
+export type SupervisorInput = Omit<WorkerInput, 'claimToken' | 'recoveryIds' | 'logLevel'> & {
   recoveryIds?: string[]
 }
 
@@ -22,12 +27,26 @@ export type SupervisorInput = Omit<WorkerInput, 'claimToken' | 'recoveryIds'> & 
  * The claim survives parent death. No second supervisor may steal it.
  */
 export async function startApply(input: SupervisorInput) {
+  const logLevel = parseLogLevel(process.env.INTAKE_LOG_LEVEL)
   const gate = new ExternalGate(input.gateRoot)
   const claim = await gate.claim()
   const child = fork(fileURLToPath(new URL('./worker-main.ts', import.meta.url)), [], {
     execArgv: ['--import', 'tsx'],
     env: { PATH: process.env.PATH },
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  })
+  // The child's lines are already redacted records, so each is relayed unchanged. As with the
+  // process log, a stderr that fails stops the relay rather than the runner.
+  let relaying = true
+  createInterface({ input: child.stderr!, crlfDelay: Infinity }).on('line', (line) => {
+    if (!relaying) {
+      return
+    }
+    try {
+      writeWhole(2, `${line}\n`)
+    } catch {
+      relaying = false
+    }
   })
   let result: StockSnapshot | undefined
   child.on('message', (message: { kind?: string; result?: StockSnapshot }) => {
@@ -46,7 +65,12 @@ export async function startApply(input: SupervisorInput) {
   })()
   // Attach immediately: a caller may be doing cancellation before awaiting completion.
   void completed.catch(() => undefined)
-  child.send({ ...input, recoveryIds: input.recoveryIds ?? [], claimToken: claim.token })
+  child.send({
+    ...input,
+    recoveryIds: input.recoveryIds ?? [],
+    claimToken: claim.token,
+    logLevel,
+  } satisfies WorkerInput)
   return {
     child,
     completed,

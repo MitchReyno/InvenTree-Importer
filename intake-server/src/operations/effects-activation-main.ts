@@ -6,6 +6,7 @@ import { CutoverBlockedError } from '#/execution/cutover.ts'
 import { id } from '#/execution/plan.ts'
 import { operationalDatabase, requireOperationalDatabase } from './config.ts'
 import { activateEffectsDeployment, EFFECTS_ACTIVATION_ENABLED } from './effects-activation.ts'
+import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 
 async function main() {
   const { values } = parseArgs({
@@ -40,7 +41,7 @@ async function main() {
       },
       { enabled: EFFECTS_ACTIVATION_ENABLED },
     )
-    process.stdout.write(`${JSON.stringify({ event: 'effects_activation_complete', ...result })}\n`)
+    writeResult('stdout', { event: 'effects_activation_complete', ...result })
   } finally {
     await db.close()
   }
@@ -61,6 +62,6 @@ function refusalLine(error: unknown) {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`${refusalLine(error)}\n`)
+  writeMarker('stderr', refusalLine(error))
   process.exitCode = 1
 })

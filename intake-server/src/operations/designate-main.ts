@@ -5,6 +5,7 @@ import { database } from '#/db/database.ts'
 import { operationalDatabase, requireOperationalDatabase } from './config.ts'
 import { designate } from './designate.ts'
 import { designationRefusalLine, readTokenFile } from './designate-input.ts'
+import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 
 async function main() {
   const { values } = parseArgs({
@@ -52,13 +53,13 @@ async function main() {
       writerToken,
       readerToken,
     })
-    process.stdout.write(`${JSON.stringify({ event: 'designation_complete', ...result })}\n`)
+    writeResult('stdout', { event: 'designation_complete', ...result })
   } finally {
     await db.close()
   }
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`${designationRefusalLine(error)}\n`)
+  writeMarker('stderr', designationRefusalLine(error))
   process.exitCode = 1
 })

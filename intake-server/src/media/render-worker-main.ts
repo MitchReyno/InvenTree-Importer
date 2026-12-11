@@ -6,9 +6,12 @@ import { database } from '#/db/database.ts'
 import { id } from '#/execution/plan.ts'
 import { BlobStore } from './blob-store.ts'
 import { isolatedViewRenderer, runFigureRenderConsumer } from './figure-render-consumer.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import type { EventLog } from '#/events/log.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 
 /** Supervised figure render consumer. No inventory/provider credentials or .env discovery. */
-async function main() {
+async function main(log: EventLog) {
   const { databaseUrl, blobRoot } = mediaRuntimeConfig(process.env)
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
   const actorId = process.env.INTAKE_ACTOR_ID
@@ -27,7 +30,7 @@ async function main() {
   const db = database(databaseUrl)
   try {
     const store = await BlobStore.initialize(blobRoot, await readMediaStoreIdentity(db.pool))
-    process.stdout.write('FIGURE_RENDER_READY\n')
+    writeMarker('stdout', 'FIGURE_RENDER_READY')
     const mode = process.env.INTAKE_MEDIA_DRAIN ?? '0'
     if (mode === '1') {
       const slots = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
@@ -40,6 +43,7 @@ async function main() {
         image,
         slots,
         stop.signal,
+        log,
       )
       return
     }
@@ -53,9 +57,10 @@ async function main() {
       image,
       render: isolatedViewRenderer(image),
       signal: stop.signal,
+      log,
       onOutcome: (outcome) => {
         if (outcome !== 'idle') {
-          process.stdout.write(JSON.stringify({ event: 'figure_render', outcome }) + '\n')
+          log.write('figure_render', { outcome })
         }
       },
     })
@@ -64,7 +69,6 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  process.stderr.write('Figure render consumer stopped; queued renders stay for the next one.\n')
-  process.exitCode = 1
-})
+runEntrypoint('figure-render', main, () =>
+  writeMarker('stderr', 'Figure render consumer stopped; queued renders stay for the next one.'),
+)

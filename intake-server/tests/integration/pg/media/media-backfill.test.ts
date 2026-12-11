@@ -17,6 +17,7 @@ import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { mediaContent } from '#/media/content.ts'
 import { backfillRenditions, mediaWorkerStep } from '#/media/backfill.ts'
+import { recordingLog } from '#/events/log.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { decodeQueuedMedia } from '../../../support/media-decode.ts'
@@ -284,9 +285,14 @@ test('an interrupted page is upgraded on its retry once the backoff passes', { s
   try {
     await fixture.upload('Photo', await jpeg(2400, 1600))
     await fixture.forgetRenditions()
+    const log = recordingLog()
     const run = (target: string, now?: () => Date) =>
-      backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now })
+      backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now, log })
     assert.equal(await run(missingImage), 'interrupted')
+    const [interrupted] = log.records
+    assert.equal(interrupted?.event, 'rendition_backfill_interrupted')
+    assert.equal(typeof interrupted?.preview_id, 'string')
+    assert.ok((interrupted?.error as { cause?: unknown }).cause, 'the render failure is the cause')
     assert.equal(await run(image!, later(11)), 'completed')
     assert.equal((await fixture.counts()).renditions, 3)
   } finally {

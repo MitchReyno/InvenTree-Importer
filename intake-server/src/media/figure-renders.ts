@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   assertMediaLitViewRecipe,
   assertMediaViewMarks,
@@ -491,6 +492,7 @@ export async function renderFigureStep(
   binding: CaptureBinding,
   render: RenderView,
   clock: () => Date = () => new Date(),
+  log: EventLog = discardLog(),
 ): Promise<RenderStepOutcome> {
   const claimed = await claimRender(pool, binding, clock())
   if (!claimed) {
@@ -522,6 +524,9 @@ export async function renderFigureStep(
       return 'retrying'
     }
     // An infrastructure failure doesn't prove the request bad, so it is retried.
+    log
+      .child({ batch_id: claim.batch_id })
+      .write('figure_render_attempt_failed', { render_id: claim.id, error })
     return settleAttemptFailed(pool, binding, claim, false, clock())
   }
   if (rendered.state !== 'ready' || (claim.purpose === 'preview' && !rendered.preview)) {

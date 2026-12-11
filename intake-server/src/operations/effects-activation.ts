@@ -275,7 +275,7 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
       if (error instanceof Error && refusals.includes(error.message)) {
         throw error
       }
-      throw new Error('effects_runner_database_unreachable')
+      throw new Error('effects_runner_database_unreachable', { cause: error })
     } finally {
       // Ending the probe's session releases a lock it may have taken elsewhere.
       await client.end().catch(() => undefined)

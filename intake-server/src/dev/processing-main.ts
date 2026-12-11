@@ -4,6 +4,8 @@ import { database } from '#/db/database.ts'
 import { executeProcessingCommand, dispatchProcessingCommands } from '#/processing/delivery.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import { readDevState, schedulerUrl } from './state.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 import { syntheticDevelopmentRunner } from './synthetic-runner.ts'
 
 async function main() {
@@ -56,9 +58,10 @@ async function main() {
       systemDatabaseUrl: schedulerUrl(state),
       systemDatabasePoolSize: 1,
     })
-    process.stdout.write('DEV_PROCESSING_READY\n')
+    writeMarker('stdout', 'DEV_PROCESSING_READY')
     while (!stop.signal.aborted) {
       await dispatchProcessingCommands(db.pool, scheduler, config)
+      // Aborting the wait is how the loop stops; the loop condition sees it.
       await delay(500, undefined, { signal: stop.signal }).catch(() => undefined)
     }
   } finally {
@@ -68,7 +71,6 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  process.stderr.write('Synthetic development processing stopped.\n')
-  process.exitCode = 1
-})
+runEntrypoint('dev-processing', main, () =>
+  writeMarker('stderr', 'Synthetic development processing stopped.'),
+)

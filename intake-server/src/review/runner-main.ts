@@ -8,6 +8,8 @@ import { requireHandlerVersion } from '#/workers/delivery.ts'
 import { dispatchManualCommands, executeManualDispatch, type ManualRunnerConfig } from './runner.ts'
 import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
 import { requireVerifyOnlySwitched } from './cutover.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 
 /** A runner serves one build: a designated server's, its effects version's, else media or stock. */
 function runnerBuild(config: ManualRunnerConfig) {
@@ -75,7 +77,7 @@ async function main() {
       stopping = true
     })
   }
-  process.stdout.write(runnerReadyLine(config.profile))
+  writeMarker('stdout', runnerReadyLine(config.profile))
   try {
     while (!stopping) {
       await dispatchManualCommands(db.pool, scheduler, config)
@@ -88,9 +90,9 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  process.stderr.write(
-    'Manual runner stopped; inspect retained original-run authority before recovery.\n',
-  )
-  process.exitCode = 1
-})
+runEntrypoint('runner', main, () =>
+  writeMarker(
+    'stderr',
+    'Manual runner stopped; inspect retained original-run authority before recovery.',
+  ),
+)

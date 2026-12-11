@@ -1,5 +1,4 @@
 // One-shot packaging entry point. Only this container receives both database secrets.
-import { readFile } from 'node:fs/promises'
 import { database } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { grantFoundation } from '#/operations/grants.ts'
@@ -7,9 +6,12 @@ import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProcessing } from '#/processing/grants.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import { readMountedSecret, rolePasswordSql } from '#/redaction/secrets.ts'
 
 async function provision() {
-  const apiPassword = (await readFile('/run/secrets/api_password', 'utf8')).trim()
+  const apiPassword = await readMountedSecret('api_password', 'database password')
   if (!/^[0-9a-f]{64}$/.test(apiPassword)) {
     throw new Error('expected_hex_api_password')
   }
@@ -21,7 +23,7 @@ async function provision() {
         CREATE ROLE intake_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
       END IF;
     END $$`)
-    await db.pool.query(`ALTER ROLE intake_api PASSWORD '${apiPassword}'`)
+    await db.pool.query(rolePasswordSql('intake_api', apiPassword))
     await grantFoundation(db.pool, 'intake_api')
     await grantCapture(db.pool, 'intake_api')
     await grantManual(db.pool, 'intake_api', 'api')
@@ -32,7 +34,4 @@ async function provision() {
   }
 }
 
-provision().catch(() => {
-  process.stderr.write('deployment_provision_failed\n')
-  process.exitCode = 1
-})
+runEntrypoint('provision', provision, () => writeMarker('stderr', 'deployment_provision_failed'))

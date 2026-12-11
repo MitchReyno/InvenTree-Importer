@@ -720,3 +720,747 @@ The moved tests run under their tiers, and their paths resolve. Four Low finding
 ## 2026-12-11 — Second merge of `main`; CI's unused-export check
 
 CI's new `lint:unused` check (from `main`) flagged five exports that this change adds for task 4 to use: `writeResult`, `secretFromUrl`, `generatePassword`, `readSecretFile` and `rolePasswordSql`. Each now carries `@planned task 4.3` or `task 4.4`. PR-B removes those tags as it starts calling the functions. A second merge of `main` brought #733's test kit, and the operations process test now imports `until` from `@invimport/test-kit/io`. Checked at this merge: every lint step of CI's TypeScript job, typecheck, the fast suite (2,172 pass) and the operations process file (3/3).
+
+## 2026-12-11 — PR-B (task 4): workers, media, execution, operations and dev entrypoints
+
+### 4.1 Catch and credential-source searches
+
+The catch search is `grep -rn "catch" intake-server/src` over task 4's directories (`db`, `dev`, `events`, `execution`, `media`, `operations`, `research`, `workers`, `processing` without `processing/match`, `review`): 227 sites, each classed in the appendix below. Outcomes:
+
+- Absorbed work now writes a record with its error: media decode interruption (`media_decode_interrupted`), backfill read or render failure (`rendition_backfill_interrupted`, `rendition_backfill_failed`), figure render infrastructure failure (`figure_render_attempt_failed`), the lot claim, failed-group, Examine and identity-work sweeps (first PR-B commit, fixes #698), the apply child's run failure (`apply_run_failed`), the deployed dispatcher's drain failure at shutdown and the dev decoder's secondary close failure (`media_database_close_failed`).
+- Stop points move to `runEntrypoint`, which writes `process_stopped` (or `development_decoder_stopped`) with the error and then the process's own fixed stop line: dev setup, fake inventory, processing, media, media worker, figure render worker, deployed dispatcher, GC, runner and deployment provisioning.
+- Wrappers that dropped a foreign error now keep it as the cause: `dev/agent-writer.ts` (state read, login), `dev/target.ts`, `dev/pg-identity.ts` (non-`ENOENT` read), `dev/effects-migration.ts`, `dev/local-writer.ts` (`55P03`), `execution/ownership.ts` (`SELECT 1`), `execution/cutover.ts`, `execution/designation.ts`, `media/decoder-cleanup.ts`, `media/docker-decoder.ts`, `operations/pg-tools.ts` and `operations/effects-activation.ts:274`. The `ENOENT` decisions are unchanged.
+- Deliberately unchanged: JSON-parse wrappers of state files (`dev/agent-writer.ts:43`, `dev/pg-identity.ts:98`, `dev/local-inventree.ts:21,46`), because Node's `SyntaxError` quotes part of the unparsed text and those files hold credentials not yet registered; untrusted remote bodies (`execution/server-identity.ts:39`, `execution/effects/effects-sent-body.ts:42`); the operator commands' refusals (`operations/effects-activation.ts` gate checks, `operations/designate.ts`), whose output is one fixed code line by contract and whose tests pin it.
+- Left for follow-up as Low known issues: #743 (apply and verification outcomes drop the transport error), #744 (the local decoder owner's output is discarded), #745 (the drain drops the second lane's error), #746 (`.catch(() => null)` reads treat any failure as absence), #747 (refusals that drop their original), #748 (`reapDecoder` retries without recording). Single-site ones carry `TODO(#n)`.
+
+Credential sources and their registration points: generated role passwords through `generatePassword()` before the statement (`dev/setup.ts`, `dev/readonly-setup.ts`, `dev/local-writer.ts`, `dev/agent-writer.ts`); the stored agent-writer URL through `secretFromUrl` when read; the deployment API password through `readMountedSecret` when read; the dev state file and the runner config through `registerConfigSecrets` right after parsing; the apply child's IPC input through `registerConfigSecrets` before it opens its database; channel secrets and local inventory tokens through `registerSecret` when made or read. No source file but `redaction/secrets.ts` writes `PASSWORD '` or reads `/run/secrets`, and the event-log guard test now has no allowlist.
+
+### Departures from the plan
+
+- `applyPendingIdentityWork` takes no `EventLog`. It now throws `IdentityWorkFailed` with the failures as its cause (an `AggregateError` for more than one), and the session worker's sweep logs that, so the function needs no log of its own.
+- The media `EventLog` is an optional field of the existing option bags (`MediaCommandOptions.log`, `BackfillOptions.log`, `RenderConsumerOptions.log`, `renderFigureStep`'s last parameter), defaulting to `discardLog()`. `drainMedia` takes it as a required parameter. This keeps about 80 test callers unchanged; every production caller passes its process's log.
+- The decoder owner's startup failure is no longer a `local_decoder_owner_failed` line. The elector rejects with `LocalDecoderOwnerFailed` (code `local_decoder_owner_failed`), whose cause is rebuilt from the owner's bounded report, so whoever logs the rejection keeps the report. `stopReport` redacts each field before clipping it, and `stopEventLine` is gone: the dev decoder writes a `development_decoder_stopped` record, then its one-line summary.
+- `raw_output_parameter_logging_unset` carries `database_role`, because `role` is the envelope's field.
+- `runEntrypoint` and `process_stopped` are new: one helper gives every migrated entrypoint the same order (record, then fixed stop line, then exit code), including the refusal of an invalid `INTAKE_LOG_LEVEL`.
+- `registerConfigSecrets` walks parsed config by key (`…Url` through `secretFromUrl`; keys naming a secret, token, credential or password through `registerSecret`), so the dev state, runner config and apply IPC input share one rule. `readMountedSecret` is the one reader of `/run/secrets`.
+- The operations commands (`designate`, `effects-activation`, `operations`, `retained-apply`, `migrate`) keep their own catch and write no stop record: their stderr is one fixed refusal line by contract. Their lines move to `writeResult` and `writeMarker` with identical bytes. `writeResult` now takes any result object, redacting every value except `event`, so the GC result (no `event`) keeps its bytes too.
+- The figure render outcomes (`figure_render`, `renditions_backfilled`, `renditions_skipped_mismatch`) move from stdout JSON to stderr records; `tests/system/process/media/figure-renders.test.ts` reads both streams and is unchanged. `tooling/tests/dev-log-format.test.cjs` still feeds the formatter a flat stop line; the formatter is PR-D's (task 6), which updates that fixture.
+- 4.3's provisioning tests: `tests/integration/local/redaction/credential-sources.test.ts` covers the generated password through `ensureAgentWriter` with a pool that refuses quoting it, and the dev state and runner config registrations. Setup, read-only setup and the local writer use the same `generatePassword()` and `rolePasswordSql`, and provisioning's `readMountedSecret` reads a fixed path, so those are covered through the shared helpers rather than each entrypoint. The apply child's level travels in `WorkerInput.logLevel`; `tests/functional/local/execution/apply-child-log.test.ts` covers the exit-cause record and credential registration through the real fork, and that an invalid level stops the supervisor before it claims the writer. No apply event is level-dependent yet, so the level's effect in the child has no output to assert.
+- 4.5: no deployment or development doc names the stream of a moved line, so `tooling/deployment/README.md` needs no change.
+
+### Adversarial pass before review round 1 (by hand)
+
+What the change does: the parts listed under 4.1 and the departures above. What was tried, and what it found:
+
+- Every place a decoder owner's failure can surface. The report now lives only in `LocalDecoderOwnerFailed`'s cause, so each caller of `withDecoderAdmission` must log the rejection: the media worker and drain (lane failure → stop record), backfill (`rendition_backfill_failed`) and figure renders (`figure_render_attempt_failed`) do. Agents' image tools (`withWaitingAdmission`) are task 5's: **open item for PR-C**, log the rejection's cause there.
+- The owner fork's `'error'` rejected with the raw foreign error; it is now `LocalDecoderOwnerFailed` with the error as its cause.
+- A stop on an error whose `message` is `null` or `undefined` (#488): `stopReport` now reads only string fields, a non-string message becomes `unreadable message` in both the summary and the owner's IPC report (which the elector would otherwise refuse, losing the report), and a non-string stack is skipped. With `stopEventLine` gone, the record goes through `errorRecord`. Fixes #488; regression test added.
+- The render failure record was named `figure_render_retrying` but is also written on the attempt that exhausts the retries and settles `failed`; renamed `figure_render_attempt_failed`.
+- Outcome records at idle: `figure_render` is written only for non-idle outcomes in both the drain and the consumer.
+- Key walk of `registerConfigSecrets` over the dev state, runner config and apply IPC input: every URL key ends in `Url`; the claim token, profile credential and channel secret match the credential key rule; the dev state holds no nested tokens.
+- Event order on stop: each entrypoint writes the record, then its fixed line, then sets the exit code; the apply child writes synchronously before `process.exit(1)`. The supervisor may relay the child's last record after the runner has seen the child exit; only the order of two stderr lines differs.
+- Consumers of the fixed stop lines and results: no script or test reads the stop lines' exact bytes; the operations commands' refusal lines are byte-identical and pinned by their tests; `runnerReadyLine` lost its newline, which `writeMarker` adds.
+
+### Verification at the PR-B working tree
+
+- `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tests`, `pnpm test:known-issues`: pass.
+- `pnpm test` (intake fast suite): 1687 pass, 0 fail.
+- Individual PG files with the decoder image built from this tree: `media.test.ts`, `media-backfill.test.ts`, `question-figures.test.ts`, `designation.test.ts`, `executor.test.ts` (PG), `effects-activation.test.ts` (PG), `operations.test.ts` (PG), `media-startup-authority.test.ts`, `dev-local-writer.test.ts`: all pass.
+- Individual process files: `executor.test.ts`, `figure-renders.test.ts`, `effects-activation.test.ts`, `operations.test.ts`, `dbos.test.ts`, `processing.test.ts`: 49 pass. The serial dev tiers (`dev-stack`, `dev-environment`) are left to CI.
+- Mutation checks: dropping the cause in a sweep, clipping before redacting in `stopReport` (unit and real election path), and removing each registration point (apply IPC, dev state, runner config, `generatePassword`) each fail their test.
+
+### Appendix: PR-B catch audit
+
+
+Source list: `b-catches.txt` (227 sites; paths relative to `intake-server/src`). Worktree read at `feat/structured-intake-logging-workers` HEAD 9968f8ff7. One primary class per row; flags follow in the reason:
+**RAW** = decides on a raw error code/message or foreign type; **drops cause** = a wrapper discards the original error.
+
+Conventions used:
+- A catch that turns an *untrusted remote reply or stored byte* that fails validation into a domain outcome (`unavailable`, `unreadable`, `false`, `null`) is **deliberately silent**: the bytes are retained as evidence, so nothing is lost. (These are the bulk of `execution/`.)
+- A catch that turns a *transport/health failure* into a durable checkpoint outcome (`transport_loss`, `proven_not_sent`, verification `unavailable`) is **propagated (drops cause)**: the outcome is recorded and reported, but the underlying error (network code, lock-loss reason) is gone. These are good candidates for a `warn` record even though they are not strictly "absorbed".
+- `main().catch` handlers that write a line to stderr are **logging point** (stderr), whether or not they print the error.
+
+#### db/
+
+##### db/database.ts
+| line | class | reason |
+| --- | --- | --- |
+| 16 | propagated | unwraps `DrizzleQueryError` to its pg cause and rethrows; **RAW** (`instanceof DrizzleQueryError`) — deliberately drops Drizzle's SQL-bearing wrapper |
+| 45 | unsure (absorbed work vs deliberately silent) | pool `'error'` listener swallows idle-client errors (connection drop) with no record; comment says apply owns lock loss. A dropped idle connection is something a developer would want to see once |
+| 69 | propagated | prewarm `'error'` listener stores first lost-client error; rethrown after closing |
+| 165 | cleanup | ignores errors while closing a connection; waits for `end` or deadline |
+| 220 | cleanup | protocol-cancel socket errors ignored (best effort) |
+| 236 | deliberately silent | `'error'` listener only marks client broken; the in-flight query rejects with the error and propagates via line 242 |
+| 242 | propagated | ROLLBACK then rethrow |
+| 244 | cleanup | ROLLBACK failure ignored after another failure |
+
+#### dev/
+
+##### dev/agent-writer.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | propagated (drops cause) | ENOENT → `undefined` (absent); anything else → `private_agent_writer_required` without cause; **RAW** `code === 'ENOENT'` |
+| 42 | propagated (drops cause) | JSON parse/read failure → `invalid_agent_writer_state` |
+| 119 | propagated (drops cause) | login/binding check failure → `agent_writer_login_failed`; also swallows the `agent_writer_binding_mismatch` thrown inside the try |
+
+##### dev/target.ts
+| line | class | reason |
+| --- | --- | --- |
+| 61 | propagated (drops cause) | bad URL → `invalid_development_target_origin` (config validation) |
+
+##### dev/docker-cli.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | deliberately silent | `access` miss on one app bundle → try next; final failure throws `docker_not_found_set_DOCKER_BIN` |
+| 148 | propagated | daemon-down → typed `dockerNotRunning` (drops cause); else rethrow; **RAW** decides on docker stderr text (`dockerDaemonDown(commandOutput(error))`) |
+
+##### dev/pg-identity.ts
+| line | class | reason |
+| --- | --- | --- |
+| 58 | propagated (drops cause) | ENOENT → undefined; else `private_owned_state_required` without cause; **RAW** ENOENT (named in design) |
+| 98 | propagated (drops cause) | JSON parse → `invalid_owned_service_state` |
+
+##### dev/setup.ts
+| line | class | reason |
+| --- | --- | --- |
+| 184 | deliberately silent | ENOENT on `app.json` means no state yet → create; else rethrow; **RAW** ENOENT |
+| 246 | logging point | `main().catch` writes `setupRefusal(error)` to stderr (snake_case message only; stack/cause dropped) |
+
+##### dev/fake-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 22 | logging point | stderr fixed line "Owned development inventory stopped."; error dropped entirely |
+
+##### dev/media-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 31 | propagated | drain failure kept, rethrown after close |
+| 36 | propagated | close failure rethrown only if drain didn't fail; otherwise the close error is silently dropped (secondary failure lost) |
+| 46 | logging point | stderr `stopEventLine('development_decoder_stopped', stopReport)` + summary |
+
+##### dev/local-inventree.ts
+| line | class | reason |
+| --- | --- | --- |
+| 21 | propagated (drops cause) | JSON parse → `invalid_local_inventree_state` |
+| 46 | propagated (drops cause) | JSON parse → `invalid_local_inventree_state` |
+
+##### dev/retained-grants.ts
+| line | class | reason |
+| --- | --- | --- |
+| 41 | converted to public refusal | bind failure → returned refusal code string (message if snake_case, else `claim_location_bind_refused`) printed by setup; original error dropped |
+
+##### dev/processing-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 62 | deliberately silent | `delay` abort on stop signal |
+| 71 | logging point | stderr fixed "Synthetic development processing stopped."; error dropped |
+
+##### dev/effects-migration.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | propagated (drops cause) | `access` W_OK failure → `development_state_unwritable` |
+
+##### dev/local-writer.ts
+| line | class | reason |
+| --- | --- | --- |
+| 32 | deliberately silent | `exists()` — any `access` error → false (also maps EACCES etc. to "absent"; no ENOENT check) |
+| 51 | cleanup | `readdir` failure → no temporaries to remove |
+| 205 | propagated (drops cause) | `55P03` → `local_writer_setup_busy` without cause; else rethrow; **RAW** `code === '55P03'` |
+| 221 | cleanup | advisory-unlock failure kept only to destroy the client via `release(err)`; never reported |
+| 227 | cleanup | `RESET lock_timeout` failure ignored |
+
+#### events/
+
+##### events/error-record.ts
+| line | class | reason |
+| --- | --- | --- |
+| 53 | deliberately silent | throwing getter on a logged error → field omitted (serializer hardening) |
+| 71 | deliberately silent | hostile prototype → no class name |
+| 162 | deliberately silent | unprintable value → placeholder string |
+
+##### events/settled.ts
+| line | class | reason |
+| --- | --- | --- |
+| 11 | propagated | the `settled` mechanism itself: routes escapes to the caller's `onEscape` (each use site classified separately) |
+
+##### events/log.ts
+| line | class | reason |
+| --- | --- | --- |
+| 338 | deliberately silent | EAGAIN on a full pipe → wait and retry; else rethrow; **RAW** `code !== 'EAGAIN'` |
+| 376 | deliberately silent | sink write failure marks the logger broken and drops later lines; the logger cannot log its own failure (unsure whether a one-time stderr note is wanted) |
+
+(`digest.ts` had no matches in the list.)
+
+#### execution/
+
+##### execution/apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 235 | propagated (drops cause) | `health()` failure → checkpoint `proven_not_sent`, return null; the health error (lock/connection loss reason) is lost — warn candidate |
+| 255 | propagated (drops cause) | send/body failure → checkpoint `transport_loss`; transport error lost — warn candidate |
+| 278 | deliberately silent | create reply fails output contract → certainty stays `unknown`; reply bytes retained |
+| 382 | deliberately silent | precondition reply unparsable → preconditions false, stop; reply retained |
+
+##### execution/server-identity.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | propagated (drops cause) | parse failure → `IdentityReadError` without cause |
+
+##### execution/response.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | cleanup | reader cancel on timeout |
+| 44 | cleanup | reader cancel in finally |
+| 71 | deliberately silent | non-JSON 404 body → not "gone" |
+
+##### execution/cutover-bind.ts
+| line | class | reason |
+| --- | --- | --- |
+| 131 | propagated (drops cause) | any witness read error → null → `earlier_gate_witness_missing`; conflates EACCES/EIO with absence |
+
+##### execution/cutover.ts
+| line | class | reason |
+| --- | --- | --- |
+| 223 | propagated (drops cause) | `reconcileWitnesses` failure → `claim_location_witnesses_refused` |
+
+##### execution/supervisor.ts
+| line | class | reason |
+| --- | --- | --- |
+| 48 | deliberately silent | early no-op handler so `completed` is never unhandled; the caller still awaits it |
+
+##### execution/worker-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 20 | logging point | `settled` escape → `console.error(error)` then `process.exit(1)` |
+| 62 | propagated (drops cause) | apply-child failure → `exitCode = 1` only; supervisor turns it into `apply_interrupted_inspect_original_run`; the child's error is never written anywhere — must convert (worker stop record) |
+
+##### execution/cutover-policy.ts
+| line | class | reason |
+| --- | --- | --- |
+| 175 | deliberately silent | ENOENT → gate not visible (false); else rethrow; **RAW** ENOENT |
+| 187 | deliberately silent | ENOENT → no writer claim (false); else rethrow; **RAW** ENOENT |
+
+##### execution/ownership.ts
+| line | class | reason |
+| --- | --- | --- |
+| 92 | propagated | unlink temp then rethrow; if `unlink` itself throws, it replaces the rename error (original lost) |
+| 303 | propagated (drops cause) | client `'error'` → `alive = false`; next `check()` throws `writer_connection_lost` without the error |
+| 329 | propagated (drops cause) | `SELECT 1` failure → `writer_connection_lost` |
+| 340 | cleanup | `client.end()` on close |
+
+##### execution/verification.ts
+| line | class | reason |
+| --- | --- | --- |
+| 138 | propagated (drops cause) | read/transport failure → recorded verification `unavailable`; transport error lost — warn candidate |
+| 161 | deliberately silent | malformed reply kept as evidence |
+
+##### execution/designation.ts
+| line | class | reason |
+| --- | --- | --- |
+| 100 | propagated (drops cause) | `readCurrentUser` failure → `writer_identity_unreadable` |
+
+##### execution/attachments/part-attachment-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 76 | deliberately silent | metadata reply fails validation → `missing_or_changed`/`unavailable` outcome; reply retained |
+| 279 | deliberately silent | destination reply invalid → `'stop'` |
+
+##### execution/attachments/stock-attachment-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 126 | deliberately silent | destination reply invalid → `'stop'` |
+
+##### execution/attachments/attachment-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 48 | propagated (drops cause) | `health()` failure → checkpoint `proven_not_sent` — warn candidate |
+| 79 | propagated (drops cause) | send failure → checkpoint `transport_loss` — warn candidate |
+| 100 | deliberately silent | incomplete receipt → certainty unknown |
+| 147 | deliberately silent | lookup reply not attributable → recorded verification outcome |
+| 175 | deliberately silent | downloaded file fails identity check → unverified |
+| 281 | deliberately silent | stock reply mismatch/invalid → skip that attachment (`continue`) |
+
+##### execution/effects/stock-scan.ts
+| line | class | reason |
+| --- | --- | --- |
+| 41 | deliberately silent | unparsable scan reply → `unreadable` |
+| 60 | deliberately silent | bad pk → `unreadable` |
+| 73 | deliberately silent | bad journalled spec → null |
+| 86 | deliberately silent | conflict body unparsable → null |
+| 104 | deliberately silent | bad journalled spec → null |
+| 124 | deliberately silent | item read unparsable → null |
+
+##### execution/effects/effects-index.ts
+| line | class | reason |
+| --- | --- | --- |
+| 289 | unsure | `requirePriorRecord` → false on any throw: intended for `prior_record_unconfirmed` (domain), but it also turns database read failures into "reuse not usable" with no record — candidate absorbed work |
+
+##### execution/effects/effects-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 286 | deliberately silent | reply invalid → assessment `unavailable`; reply retained |
+
+##### execution/effects/effects-preconditions.ts
+| line | class | reason |
+| --- | --- | --- |
+| 52 | deliberately silent | precondition reply invalid → false |
+| 62 | deliberately silent | `validatePartSpec` refusal → false |
+
+##### execution/effects/effects-evidence.ts
+| line | class | reason |
+| --- | --- | --- |
+| 15 | deliberately silent | invalid pk skipped among siblings |
+| 111 | deliberately silent | loose evidence → not confirmed |
+
+##### execution/effects/effects-request.ts
+| line | class | reason |
+| --- | --- | --- |
+| 72 | propagated (drops cause) | `health()` failure → retained `proven_not_sent` — warn candidate |
+| 89 | propagated (drops cause) | send failure → retained `transport_loss` — warn candidate |
+| 117 | deliberately silent | reply output validation fails → uncertainty retained |
+
+##### execution/effects/stage-effects-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 173 | deliberately silent | destination reply invalid → `unavailable` state |
+| 479 | deliberately silent | reply invalid → assessment `unavailable` |
+| 496 | deliberately silent | `samePk` parse → false |
+| 573 | deliberately silent | image read invalid → recorded assessment |
+
+##### execution/effects/effects-sent-body.ts
+| line | class | reason |
+| --- | --- | --- |
+| 42 | propagated (drops cause) | stored request bytes unparsable → `verification_binding_unavailable` |
+
+#### media/
+
+##### media/routes.ts
+| line | class | reason |
+| --- | --- | --- |
+| 146 | deliberate refusal | bad percent-encoding → 400 `invalid_upload_label` |
+
+##### media/drain.ts
+| line | class | reason |
+| --- | --- | --- |
+| 56 | deliberately silent | `delay` abort on stop |
+| 59 | propagated | aborts the sibling lane, rethrows |
+
+##### media/dispatcher-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 20 | deliberately silent | ENOENT → no stale socket; else rethrow; **RAW** ENOENT |
+| 39 | cleanup | drain failure on SIGTERM/SIGINT → `exitCode = 1` only; error dropped — candidate stop record |
+
+##### media/inputs.ts
+| line | class | reason |
+| --- | --- | --- |
+| 91 | deliberate refusal | `MediaInputUnavailableError` → typed `blocked` result (`media_not_ready`/`media_input_capacity`); else rethrow |
+| 152 | deliberate refusal | same as 91 |
+
+##### media/blob-store.ts
+| line | class | reason |
+| --- | --- | --- |
+| 80 | deliberately silent | EEXIST on mkdir → existing dir is checked next; **RAW** EEXIST |
+| 162 | deliberately silent | EEXIST on link → dedupe against existing bytes; else rethrow; **RAW** EEXIST |
+| 174 | cleanup | staging unlink, ENOENT ignored; else rethrow; **RAW** ENOENT |
+| 190 | deliberately silent | ENOENT → `has()` false; **RAW** ENOENT |
+| 238 | propagated | close fd then rethrow |
+| 300 | deliberately silent | ENOENT → already collected; **RAW** ENOENT |
+
+##### media/dispatcher-client.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | deliberately silent | `DecoderDispatcherBusyError` → retry until deadline (expected backpressure); else rethrow |
+| 69 | propagated | `settled` escape → `res.destroy()`, `reject(error)` |
+| 88 | propagated | destroy response, reject |
+| 99 | propagated | request `'error'` → reject |
+| 125 | propagated | response `'error'` → reject |
+| 143 | propagated | request `'error'` → reject |
+| 165 | propagated | response `'error'` → reject |
+| 172 | propagated | request `'error'` → reject |
+| 179 | propagated | destroy agent, rethrow |
+
+##### media/decoder-cleanup.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | absorbed work | `docker rm` failure → check/ retry forever every 1s; the error is never recorded |
+| 31 | absorbed work | engine unreachable while confirming → retry; error dropped |
+| 56 | propagated (drops cause) | rm failure → `decoder_owner_cleanup_unconfirmed` if still listed, else silently fine |
+
+##### media/local-dispatcher-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 22 | deliberately silent | SQLite `errcode 5` (SQLITE_BUSY) → another owner holds the lock; else rethrow; **RAW** `errcode !== 5` |
+| 31 | deliberately silent | ENOENT → no stale socket; **RAW** ENOENT |
+| 74 | logging point | sends `ownerFailureMessage(error)` over IPC; launcher writes `ownerFailureLine` to its stderr (local-launcher.ts:76–78) |
+| 82 | cleanup | IPC send failure ignored; electing process records the exit |
+
+##### media/local-launcher.ts
+| line | class | reason |
+| --- | --- | --- |
+| 27 | deliberately silent | ENOENT → default 1 slot; **RAW** ENOENT |
+| 69 | propagated | child `'error'` → reject |
+| 107 | deliberately silent | ENOENT/ECONNREFUSED → no owner yet, elect one; ECONNRESET → retry; else rethrow; ends in `null` at deadline with the last error dropped; **RAW** codes |
+
+##### media/edit.ts
+| line | class | reason |
+| --- | --- | --- |
+| 143 | deliberate refusal | recipe out of bounds → 409 `invalid_recipe_source` |
+
+##### media/store-binding.ts
+| line | class | reason |
+| --- | --- | --- |
+| 52 | deliberately silent | EEXIST → marker exists, verify it; else rethrow; **RAW** EEXIST |
+
+##### media/render-worker-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 67 | logging point | stderr fixed "Figure render consumer stopped…"; error dropped |
+
+##### media/figure-render-consumer.ts
+| line | class | reason |
+| --- | --- | --- |
+| 66 | propagated | listener `'error'` stored as `lost`, wakes loop, rethrown |
+| 72 | propagated | LISTEN failure → discard client, throw `lost ?? error` |
+| 98 | deliberately silent | `delay` abort |
+| 106 | deliberately silent | `delay` abort |
+| 116 | cleanup | UNLISTEN failure ignored |
+
+##### media/worker-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 44 | logging point | stderr fixed "Media worker stopped…"; error dropped |
+
+##### media/decoder-dispatcher.ts
+| line | class | reason |
+| --- | --- | --- |
+| 73 | absorbed work | `settled` escape → `res.destroy()` only; error dropped (design: settled escapes must log) |
+| 165 | converted to public refusal | decode failure → HTTP 502 to the dispatcher client; error dropped |
+
+##### media/region-crops.ts
+| line | class | reason |
+| --- | --- | --- |
+| 36 | deliberately silent | ENOENT → cache miss, render; else rethrow; **RAW** ENOENT |
+
+##### media/image-selection-edit.ts
+| line | class | reason |
+| --- | --- | --- |
+| 115 | deliberate refusal | bad layout → 409 `invalid_recipe_source` |
+
+##### media/gc-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 34 | logging point | stderr fixed "Media collection refused or interrupted…"; error dropped |
+
+##### media/backfill.ts
+| line | class | reason |
+| --- | --- | --- |
+| 219 | absorbed work | blob read failure → `BlobCorruptError` ⇒ `skipped_mismatch`, else `interrupted` (retried); error dropped |
+| 234 | absorbed work | render failure → `interrupted`, retried; error dropped |
+| 294 | absorbed work | any backfill failure → `'interrupted'`, decoding continues; error dropped |
+
+##### media/docker-decoder.ts
+| line | class | reason |
+| --- | --- | --- |
+| 45 | propagated (drops cause) | `docker create` failure → reap, `decoder_interrupted` |
+| 74 | deliberately silent | stdin EPIPE when the child exits early; exit code decides |
+| 77 | propagated | child `'error'` → reject |
+| 80 | propagated | reap, rethrow |
+
+##### media/worker.ts
+| line | class | reason |
+| --- | --- | --- |
+| 300 | absorbed work | busy → defer (expected); any other failure → published as decode `interrupted`; the infrastructure error is dropped |
+
+##### media/figure-renders.ts
+| line | class | reason |
+| --- | --- | --- |
+| 518 | absorbed work | busy → defer (expected); other render failure → `settleAttemptFailed` (retry); error dropped |
+| 634 | deliberately silent | `RequeueDeferred` (blob lock taken) → 0; else rethrow |
+
+#### operations/
+
+##### operations/readiness.ts
+| line | class | reason |
+| --- | --- | --- |
+| 35 | converted to public refusal | any DB/config error → 503 `readiness_unavailable`; error dropped (comment: never publishes DB errors) |
+
+##### operations/effects-activation.ts
+| line | class | reason |
+| --- | --- | --- |
+| 155 | propagated | fence failure → unlink written configs, rethrow |
+| 158 | cleanup | unlink failure ignored |
+| 213 | propagated | destroy client, rethrow |
+| 226 | cleanup | unlock failure → end session |
+| 234 | propagated | release, rethrow |
+| 274 | propagated (drops cause) | non-refusal probe error → `effects_runner_database_unreachable` |
+| 281 | cleanup | `client.end()` ignored |
+| 386 | propagated (drops cause) | realpath failure → null → `effects_runner_configuration_directory_refused` |
+| 562 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
+| 580 | propagated (drops cause) | → `effects_gate_activation_changed` |
+| 587 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
+| 594 | propagated (drops cause) | → `effects_gate_not_writable` |
+| 607 | propagated (drops cause) | realpath failure → null → `effects_gate_volume_mismatch` |
+| 646 | propagated (drops cause) | → `effects_runner_configuration_invalid` |
+| 671 | propagated | EROFS/EACCES/EPERM → `effects_runner_configuration_unwritable` (drops cause); else rethrow; **RAW** codes |
+| 674 | cleanup | unlink of the other config ignored |
+| 768 | deliberately silent | ENOENT → absent; else rethrow; **RAW** ENOENT |
+| 830 | propagated | EEXIST → `changed` (drops cause); else restore and rethrow; **RAW** EEXIST |
+| 836 | cleanup | restore link ignored |
+| 875 | deliberately silent | unparsable activation → not the same |
+
+##### operations/quiescence.ts
+| line | class | reason |
+| --- | --- | --- |
+| 34 | deliberately silent | ENOENT → no writer claim; **RAW** ENOENT |
+
+##### operations/archive.ts
+| line | class | reason |
+| --- | --- | --- |
+| 75 | propagated | ENOENT + referenced → `archive_blob_missing` with `{ cause }`; unreferenced → null; else rethrow; **RAW** ENOENT on `store.read` |
+| 206 | propagated | ROLLBACK, rethrow |
+| 207 | cleanup | ROLLBACK ignored |
+| 291 | propagated | ROLLBACK, rethrow |
+| 292 | cleanup | ROLLBACK ignored |
+
+##### operations/designate-input.ts
+| line | class | reason |
+| --- | --- | --- |
+| 44 | propagated (drops cause) | token file read failure → `designation_token_file_refused`; deliberate (cause names the path) |
+
+##### operations/retained-apply-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 22 | logging point | stderr `retained_apply_upgrade_refused <code>` (code only) |
+
+##### operations/deployment-provision.ts
+| line | class | reason |
+| --- | --- | --- |
+| 35 | logging point | stderr `deployment_provision_failed`; error dropped |
+
+##### operations/effects-activation-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 63 | logging point | stderr JSON `effects_activation_refused` with code / blockers |
+
+##### operations/designate-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 61 | logging point | stderr `designationRefusalLine` (code only) |
+
+##### operations/main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | logging point | stderr JSON `operations_refused`; error dropped |
+
+##### operations/designate.ts
+| line | class | reason |
+| --- | --- | --- |
+| 201 | converted to public refusal | ENOENT → false; else `DesignationRefusal('designation_gate_refused')` (drops cause); **RAW** ENOENT |
+| 249 | converted to public refusal | `TokenEchoError` → `designation_token_echoed`; else `designation_server_unreadable` (drops cause, deliberately) |
+| 279 | converted to public refusal | gateLocation failure → null → `designation_exists`; conflates I/O failure with mismatch |
+| 329 | converted to public refusal | DB trigger message (`deployment_origin_bound_to_another_target`, `claim_root_bound_to_another_target`, migration 0069) → `DesignationRefusal`; else rethrow; **RAW** decides on pg error `message` |
+| 433 | deliberately silent | ENOENT → null; **RAW** ENOENT |
+| 475 | converted to public refusal | any gate check failure → `designation_gate_refused` (drops cause) |
+| 484 | deliberately silent | EEXIST → existing dir checked next; **RAW** EEXIST |
+| 502 | converted to public refusal | → `designation_gate_refused` (drops cause) |
+| 538 | converted to public refusal | activation publish failure → `designation_gate_refused` (drops cause) |
+
+##### operations/pg-tools.ts
+| line | class | reason |
+| --- | --- | --- |
+| 71 | propagated (drops cause) | terminate child, `postgres_tool_failed` |
+| 73 | cleanup | await exit, ignore |
+
+#### research/
+
+##### research/broker.ts
+| line | class | reason |
+| --- | --- | --- |
+| 72 | propagated | non-`ResearchError` → `research_request_invalid` with `{ cause }` |
+
+##### research/child-transport.ts
+| line | class | reason |
+| --- | --- | --- |
+| 129 | cleanup | `close()` after a protocol stop |
+| 158 | propagated (drops cause) | bad frame → `research_protocol_invalid` via `frames.finish` |
+| 171 | propagated (drops cause) | stdin `'error'` → `research_protocol_interrupted` |
+| 172 | propagated (drops cause) | child `'error'` (e.g. spawn ENOENT) → `research_protocol_interrupted` |
+| 245 | propagated (drops cause) | `JSON.stringify` failure → `research_protocol_invalid` |
+
+##### research/source-policy.ts
+| line | class | reason |
+| --- | --- | --- |
+| 37 | deliberate refusal | bad URL → `research_source_refused` |
+| 97 | deliberate refusal | bad protected origin → `research_source_refused` |
+
+##### research/protocol.ts
+| line | class | reason |
+| --- | --- | --- |
+| 160 | propagated (drops cause) | non-canonical args → `research_protocol_invalid` |
+
+##### research/adapter.ts
+| line | class | reason |
+| --- | --- | --- |
+| 366 | propagated (drops cause) | close failure or timeout → `ResearchReapPendingError` |
+| 418 | deliberately silent | duplicate observer on `pending`; its rejection is reported by `awaitResearchResult` |
+| 432 | cleanup | late session close after abort |
+| 435 | deliberately silent | duplicate observer, as 418 |
+| 437 | propagated (drops cause) | factory/await failure → `ResearchReapPendingError` |
+| 485 | propagated | non-`ResearchError` → `research_protocol_invalid` with `{ cause }` |
+
+##### research/source-fetch.ts
+| line | class | reason |
+| --- | --- | --- |
+| 80 | propagated | request `'error'` → reject |
+| 130 | propagated | cancel/deadline → `research_cancelled`/`research_source_unavailable` (drops cause); else wraps with `{ cause }` |
+
+##### research/receipts.ts
+| line | class | reason |
+| --- | --- | --- |
+| 123 | propagated | → `research_receipt_corrupt` with `{ cause }` |
+
+##### research/inventory.ts
+| line | class | reason |
+| --- | --- | --- |
+| 31 | propagated | abort → `research_cancelled` (drops cause); else `research_inventory_unavailable` with `{ cause }` |
+
+#### workers/
+
+##### workers/delivery.ts
+| line | class | reason |
+| --- | --- | --- |
+| 52 | deliberately silent | enqueue failure while the workflow exists → collision, treated as delivered and compared next; no workflow → rethrow |
+| 86 | deliberately silent | non-canonical retained input → durable `payload_conflict` |
+
+#### processing/ (excluding processing/match/)
+
+##### processing/brief-pages.ts
+| line | class | reason |
+| --- | --- | --- |
+| 223 | deliberate refusal | unparsable page token → null (caller refuses the token) |
+
+##### processing/authority.ts
+| line | class | reason |
+| --- | --- | --- |
+| 205 | deliberately silent | listed closed `ProcessingError` codes → input stale (false); else rethrow |
+
+##### processing/examine-trigger.ts
+| line | class | reason |
+| --- | --- | --- |
+| 220 | logging point | `23505` → silent (concurrent sweep); otherwise absorbed (skip or retry next sweep) and logged to stderr as JSON `examine_trigger_skipped`/`examine_trigger_retrying` with `batch_id` and code only (foreign errors become `examine_trigger_failed`, error dropped); **RAW** `code === '23505'` |
+
+##### processing/delivery.ts
+| line | class | reason |
+| --- | --- | --- |
+| 114 | converted to public refusal | `ResearchReapPendingError` → 503 `research_reap_unconfirmed`; else interrupt attempt and `research_runner_interrupted`; error dropped |
+
+##### processing/lot-claim.ts
+| line | class | reason |
+| --- | --- | --- |
+| 96 | deliberate refusal | `UnsealableLot` → fail the entry (`ended`), a domain outcome; else rethrow to line 109 |
+| 109 | logging point | stderr JSON `lot_claim_retrying`; absorbed (pair retried next pass); error dropped |
+| 213 | deliberately silent | `MediaInputUnavailableError` → group falls back to one lot; else rethrow |
+| 329 | unsure | over-limit media → `'failed'` (domain); `not_ready` media or **any** `ProcessingError` → `undefined` (skip, retried later) with no record; the ProcessingError branch may absorb real failures |
+| 398 | logging point | stderr JSON `failed_group_retrying`; absorbed (retried next pass); error dropped |
+| 420 | propagated (drops cause) | `processing_input_capacity` → `UnsealableLot` without cause; else rethrow |
+
+##### processing/media.ts
+| line | class | reason |
+| --- | --- | --- |
+| 72 | deliberate refusal | `MediaInputUnavailableError` → `{ available: false, blockedCode }`; else rethrow |
+
+##### processing/grants.ts
+| line | class | reason |
+| --- | --- | --- |
+| 135 | logging point | `42501` (insufficient privilege) → stderr JSON `raw_output_parameter_logging_unset`, provisioning continues; else rethrow; **RAW** `code !== '42501'` |
+
+##### processing/model.ts
+| line | class | reason |
+| --- | --- | --- |
+| 114 | deliberately silent | unsafe number → null → `noncanonical_retained_input` |
+| 332 | converted to public refusal | bad source URL → `fail('processing_source_policy_invalid', 503)`; cause dropped |
+
+##### processing/start-fresh-eligibility.ts
+| line | class | reason |
+| --- | --- | --- |
+| 381 | deliberate refusal | listed `ProcessingError` codes → Start fresh refusal; else rethrow |
+
+#### review/
+
+##### review/runner-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 91 | logging point | stderr fixed "Manual runner stopped…"; error dropped |
+
+#### Totals
+
+| class | count |
+| --- | --- |
+| propagated | 82 (45 of them drop the cause) |
+| deliberately silent | 69 |
+| cleanup | 23 |
+| logging point | 19 |
+| converted to public refusal | 12 |
+| deliberate refusal | 11 |
+| absorbed work | 8 |
+| unsure | 3 (`db/database.ts:45`, `execution/effects/effects-index.ts:289`, `processing/lot-claim.ts:329`; each likely absorbed work) |
+| not a catch | 0 |
+| **total** | **227** (matches `b-catches.txt` line for line) |
+
+Raw-code decisions flagged: 32 rows.
+
+#### Sites the implementation must convert
+
+##### Absorbed work (needs a `warn` record with the error)
+- `media/decoder-cleanup.ts:24`, `:31` — docker rm / confirm retried forever, errors never recorded (a failureRun fits).
+- `media/decoder-dispatcher.ts:73` — `settled` escape destroys the response, error dropped.
+- `media/backfill.ts:219`, `:234`, `:294` — backfill read/render failures become `interrupted`/`skipped_mismatch`.
+- `media/worker.ts:300` — non-busy decode failure published as `interrupted`.
+- `media/figure-renders.ts:518` — non-busy render failure → `settleAttemptFailed`.
+- Unsure, likely absorbed: `db/database.ts:45` (pool idle-client errors), `execution/effects/effects-index.ts:289` (DB failure read as "reuse unusable"), `processing/lot-claim.ts:329` (any `ProcessingError` → skip).
+- Not strictly absorbed but lose the error while recording an outcome (warn candidates): `execution/apply.ts:235`, `:255`; `execution/attachments/attachment-apply.ts:48`, `:79`; `execution/effects/effects-request.ts:72`, `:89`; `execution/verification.ts:138`; `execution/worker-main.ts:62` (child error never written — the supervisor only sees exit code 1).
+
+##### Converted to public refusal (needs a `warn` naming the refusal code with the original)
+`dev/retained-grants.ts:41`, `media/decoder-dispatcher.ts:165`, `operations/readiness.ts:35`, `operations/designate.ts:201, 249, 279, 329, 475, 502, 538`, `processing/delivery.ts:114`, `processing/model.ts:332`.
+
+##### Logging points (write the error somewhere today)
+| site | where |
+| --- | --- |
+| `dev/setup.ts:246` | stderr, `setupRefusal` (code only) |
+| `dev/fake-main.ts:22` | stderr, fixed line, error dropped |
+| `dev/media-main.ts:46` | stderr, `stopEventLine` + `stopSummary` (media stop report) |
+| `dev/processing-main.ts:71` | stderr, fixed line, error dropped |
+| `execution/worker-main.ts:20` | `console.error(error)` then exit |
+| `media/local-dispatcher-main.ts:74` | IPC `ownerFailureMessage` → launcher stderr `ownerFailureLine` |
+| `media/render-worker-main.ts:67` | stderr, fixed line, error dropped |
+| `media/worker-main.ts:44` | stderr, fixed line, error dropped |
+| `media/gc-main.ts:34` | stderr, fixed line, error dropped |
+| `operations/retained-apply-main.ts:22` | stderr, `retained_apply_upgrade_refused <code>` |
+| `operations/deployment-provision.ts:35` | stderr, `deployment_provision_failed` |
+| `operations/effects-activation-main.ts:63` | stderr JSON `effects_activation_refused` |
+| `operations/designate-main.ts:61` | stderr JSON `designation_refused` |
+| `operations/main.ts:39` | stderr JSON `operations_refused` |
+| `processing/examine-trigger.ts:220` | stderr JSON `examine_trigger_skipped/retrying` (code only) |
+| `processing/lot-claim.ts:109` | stderr JSON `lot_claim_retrying` (no error) |
+| `processing/lot-claim.ts:398` | stderr JSON `failed_group_retrying` (no error) |
+| `processing/grants.ts:135` | stderr JSON `raw_output_parameter_logging_unset` |
+| `review/runner-main.ts:91` | stderr, fixed line, error dropped |
+
+Also: `media/dispatcher-main.ts:39` (drain failure at shutdown sets exitCode only) is classed cleanup but drops the error; consider a stop record.
+
+##### Raw-code decisions
+- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.ts:175`, `:187`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.ts:768`, `operations/quiescence.ts:34`, `operations/archive.ts:75`, `operations/designate.ts:201`, `:433`.
+- EEXIST: `media/blob-store.ts:80`, `:162`, `media/store-binding.ts:52`, `operations/effects-activation.ts:830`, `operations/designate.ts:484`.
+- EROFS/EACCES/EPERM: `operations/effects-activation.ts:671`.
+- EAGAIN: `events/log.ts:338`.
+- PostgreSQL SQLSTATE: `55P03` `dev/local-writer.ts:205`; `23505` `processing/examine-trigger.ts:220`; `42501` `processing/grants.ts:135`.
+- PostgreSQL trigger message text: `operations/designate.ts:329`.
+- SQLite errcode 5: `media/local-dispatcher-main.ts:22`.
+- Foreign type: `instanceof DrizzleQueryError` `db/database.ts:16`.
+- Tool output text: docker stderr in `dev/docker-cli.ts:148`.
+
+Observations:
+- `execution/ownership.ts:92`: if the `unlink` in the catch throws, it replaces the rename error.
+- `dev/media-main.ts:36`: a close failure after a drain failure is dropped.
+- Several `.catch(() => null)` reads conflate I/O failure with absence (`execution/cutover-bind.ts:131`, `operations/effects-activation.ts:386, 607`, `operations/designate.ts:279`, `dev/local-writer.ts:32`).

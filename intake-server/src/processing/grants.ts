@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import type { EventLog } from '#/events/log.ts'
 import { grantCaptureAgentWrites, grantCaptureInputLocks } from '#/capture/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -8,6 +9,20 @@ import { grantResearch } from '#/research/grants.ts'
 export interface ProcessingGrantOutcome {
   /** The runner's parameter-logging limits were refused for want of superuser; the error. */
   parameterLoggingUnset?: unknown
+}
+
+/** Records what a processing grant could not do on the provisioner's log. */
+export function reportProcessingGrant(
+  log: EventLog,
+  role: string,
+  outcome: ProcessingGrantOutcome,
+) {
+  if (outcome.parameterLoggingUnset !== undefined) {
+    log.write('raw_output_parameter_logging_unset', {
+      database_role: role,
+      error: outcome.parameterLoggingUnset,
+    })
+  }
 }
 
 /** Provisioning only. A research coordinator cannot manufacture a human answer or input. */

@@ -1,4 +1,5 @@
 import { withDecoderAdmission } from './decoder-admission.ts'
+import type { EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -49,6 +50,8 @@ export interface RenderConsumerOptions {
   yieldMs?: number
   sweepIntervalMs?: number
   onOutcome?: (outcome: string) => void
+  /** Where a render retried for an infrastructure failure is recorded with its cause. */
+  log?: EventLog
 }
 
 /**
@@ -86,13 +89,21 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
       }
 
       const step = () =>
-        renderFigureStep(options.pool, options.store, options.binding, options.render)
+        renderFigureStep(
+          options.pool,
+          options.store,
+          options.binding,
+          options.render,
+          undefined,
+          options.log,
+        )
 
       const outcome = options.image
         ? await withDecoderAdmission(options.image, 'figure', 'idle' as const, step)
         : await step()
       options.onOutcome?.(outcome)
       if (outcome !== 'idle') {
+        // Aborting the pause is how the consumer stops; the loop condition sees it.
         await delay(options.yieldMs ?? RENDER_YIELD_MS, undefined, {
           signal: options.signal,
         }).catch(() => undefined)
@@ -113,6 +124,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     if (lost) {
       listener.release(true)
     } else {
+      // Best-effort cleanup: the session ends its subscription when the pool closes it anyway.
       await listener.query(`UNLISTEN ${FIGURE_RENDER_CHANNEL}`).catch(() => undefined)
       listener.release()
     }

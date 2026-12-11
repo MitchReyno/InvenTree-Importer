@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { reserveDispatcher, type DecoderWork } from './dispatcher-client.ts'
-import { ownerFailureLine } from './stop-report.ts'
+import { LocalDecoderOwnerFailed, ownerFailure } from './stop-report.ts'
 
 /** One POSIX host directory across worktrees, database namespaces and one-shot processes. */
 const hostDirectory = '/tmp/bench-intake-media-launcher'
@@ -58,6 +58,7 @@ async function electOwner(directory: string) {
       execArgv: ['--import', 'tsx'],
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       detached: true,
+      // TODO(#744): the owner's own output is discarded, so a later decode failure loses its error.
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
     },
@@ -66,18 +67,16 @@ async function electOwner(directory: string) {
   try {
     await new Promise<void>((resolve, reject) => {
       timeout = setTimeout(() => reject(new Error('local_decoder_owner_start_timeout')), 5000)
-      child.once('error', reject)
+      child.once('error', (error) =>
+        reject(new LocalDecoderOwnerFailed('local_decoder_owner_failed', { cause: error })),
+      )
       child.once('exit', () => reject(new Error('local_decoder_owner_stopped')))
       child.once('message', (message) => {
         if (message === 'ready') {
           resolve()
           return
         }
-        const line = ownerFailureLine(message)
-        if (line) {
-          process.stderr.write(`${line}\n`)
-        }
-        reject(new Error('local_decoder_owner_failed'))
+        reject(ownerFailure(message) ?? new LocalDecoderOwnerFailed('local_decoder_owner_failed'))
       })
     })
   } finally {

@@ -42,9 +42,9 @@ export async function launchDecoder(
       '--disallow-code-generation-from-strings',
       '/app/media-decoder/src/decoder-main.ts',
     ])
-  } catch {
+  } catch (error) {
     await reapDecoder(name)
-    throw new Error('decoder_interrupted')
+    throw new Error('decoder_interrupted', { cause: error })
   }
   const child = spawn('docker', ['start', '--attach', '--interactive', name], {
     env: { PATH: process.env.PATH },

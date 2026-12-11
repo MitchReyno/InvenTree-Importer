@@ -7,7 +7,10 @@ import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
 import { raiseConnectionLimit } from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.ts'
-import { grantProcessing } from '#/processing/grants.ts'
+import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
+import type { EventLog } from '#/events/log.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
@@ -40,6 +43,7 @@ async function newState(
   root: string,
   target: DevelopmentTarget,
   serverId: string,
+  log: EventLog,
 ): Promise<DevState> {
   await writeFile(
     join(root, 'initializing'),
@@ -56,7 +60,7 @@ async function newState(
       target.kind === 'local-inventree'
         ? (await readLocalInventree(process.env)).instanceId
         : undefined
-    const state = { ...(await readonlyState(root, target, instanceId)), serverId }
+    const state = { ...(await readonlyState(root, target, instanceId, log)), serverId }
     await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
     return state
   }
@@ -68,13 +72,13 @@ async function newState(
 
     async function role(purpose: 'processing' | 'media' | 'fake') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
-      const password = randomUUID()
+      const password = generatePassword()
       const limit = purpose === 'processing' ? PROCESSING_CONNECTION_LIMIT : 4
       await fixture.db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
+        `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}; ${rolePasswordSql(name, password)}`,
       )
       if (purpose === 'processing') {
-        await grantProcessing(fixture.db.pool, name, 'runner')
+        reportProcessingGrant(log, name, await grantProcessing(fixture.db.pool, name, 'runner'))
       }
       if (purpose === 'media') {
         await grantMedia(fixture.db.pool, name, 'decoder')
@@ -124,7 +128,7 @@ async function newState(
       runnerConfig: fixture.runnerConfig,
       runnerConfigPath: fixture.runnerConfigPath,
       blobRoot: join(retained, 'blobs'),
-      channelSecret: randomBytes(32).toString('hex'),
+      channelSecret: registerSecret(randomBytes(32).toString('hex'), 'channel secret'),
     }
     await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
     return state
@@ -154,6 +158,8 @@ async function localWriter(pool: Pool, root: string, state: LocalDevState) {
     throw new Error('public_origin_required')
   }
   const tokens = await readLocalWriter(process.env)
+  registerSecret(tokens.writerToken, 'inventory token')
+  registerSecret(tokens.readerToken, 'inventory token')
   await startLocalWriter(
     pool,
     root,
@@ -172,7 +178,7 @@ async function localWriter(pool: Pool, root: string, state: LocalDevState) {
   )
 }
 
-async function main() {
+async function main(log: EventLog) {
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
     throw new Error('dev_state_required')
@@ -185,7 +191,7 @@ async function main() {
     if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') {
       throw error
     }
-    await newState(root, target, serverId)
+    await newState(root, target, serverId, log)
   }
   const state = await readDevState(root)
   assertStateServer(state, serverId)
@@ -217,7 +223,11 @@ async function main() {
     await grantRetainedRunner(db.pool, state)
     await grantMedia(db.pool, apiRole, 'api')
     await grantProcessing(db.pool, apiRole)
-    await grantProcessing(db.pool, processingRole, 'runner')
+    reportProcessingGrant(
+      log,
+      processingRole,
+      await grantProcessing(db.pool, processingRole, 'runner'),
+    )
     // A namespace made before the worker kept a raw output connection gets room for it here.
     await raiseConnectionLimit(db.pool, processingRole, PROCESSING_CONNECTION_LIMIT)
     await grantMedia(db.pool, mediaRole, 'decoder')
@@ -243,7 +253,4 @@ async function main() {
   )
 }
 
-main().catch((error: unknown) => {
-  process.stderr.write(setupRefusal(error))
-  process.exitCode = 1
-})
+runEntrypoint('dev-setup', main, (error) => process.stderr.write(setupRefusal(error)))

@@ -50,6 +50,20 @@ export const CATALOGUE = {
   request_failed: { level: 'error', fields: { ...requestFields, error: 'error' } },
 
   web_draining: { level: 'info', always: true, fields: {} },
+  development_decoder_stopped: { level: 'error', always: true, fields: { error: 'error' } },
+  media_database_close_failed: { level: 'warn', fields: { error: 'error' } },
+  media_decode_interrupted: { level: 'warn', fields: { command_id: 'string', error: 'error' } },
+  rendition_backfill_interrupted: {
+    level: 'warn',
+    fields: { preview_id: 'string', error: 'error' },
+  },
+  rendition_backfill_failed: { level: 'warn', fields: { error: 'error' } },
+  figure_render_attempt_failed: { level: 'warn', fields: { render_id: 'string', error: 'error' } },
+  renditions_backfilled: { level: 'info', fields: {} },
+  renditions_skipped_mismatch: { level: 'info', fields: {} },
+  figure_render: { level: 'info', fields: { outcome: 'string' } },
+  apply_run_failed: { level: 'error', always: true, fields: { run_id: 'string', error: 'error' } },
+  process_stopped: { level: 'error', always: true, fields: { error: 'error' } },
   web_startup_refused: { level: 'error', always: true, fields: { code: 'string', error: 'error' } },
   target_health: { level: 'info', fields: { outcome: 'string', elapsedMs: 'number' } },
   target_health_scope_failed: { level: 'warn', fields: { error: 'error' } },
@@ -79,7 +93,10 @@ export const CATALOGUE = {
   examine_trigger_skipped: { level: 'warn', fields: { batch_id: 'string', error: 'error' } },
   identity_work_retrying: { level: 'warn', fields: { error: 'error' } },
   identity_work_recovered: { level: 'info', fields: {} },
-  raw_output_parameter_logging_unset: { level: 'warn', fields: { role: 'string', error: 'error' } },
+  raw_output_parameter_logging_unset: {
+    level: 'warn',
+    fields: { database_role: 'string', error: 'error' },
+  },
 } as const satisfies Record<string, EventSpec>
 
 export type EventCode = keyof typeof CATALOGUE

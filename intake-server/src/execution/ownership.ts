@@ -326,9 +326,9 @@ export class WriterConnection {
     }
     try {
       await this.client.query('SELECT 1')
-    } catch {
+    } catch (error) {
       this.alive = false
-      throw new Error('writer_connection_lost')
+      throw new Error('writer_connection_lost', { cause: error })
     }
     if (!this.alive) {
       throw new Error('writer_connection_lost')

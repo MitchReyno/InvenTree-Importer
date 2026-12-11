@@ -1,6 +1,7 @@
 // One-shot trusted step for an installed Apply runner after migration 0065; see the deployment README.
 import { database } from '#/db/database.ts'
 import { upgradeRetainedApply } from './retained-apply.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 
 async function main() {
   const runnerConfigPath = process.env.INTAKE_RUNNER_CONFIG
@@ -13,7 +14,7 @@ async function main() {
       runnerConfigPath,
       earlierWriterExited: process.env.INTAKE_EARLIER_WRITER_EXITED === '1',
     })
-    process.stdout.write(`retained_apply_${outcome}\n`)
+    writeMarker('stdout', `retained_apply_${outcome}`)
   } finally {
     await db.close()
   }
@@ -21,6 +22,6 @@ async function main() {
 
 main().catch((error: unknown) => {
   const code = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : 'failed'
-  process.stderr.write(`retained_apply_upgrade_refused ${code}\n`)
+  writeMarker('stderr', `retained_apply_upgrade_refused ${code}`)
   process.exitCode = 1
 })
