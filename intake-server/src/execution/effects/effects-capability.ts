@@ -93,6 +93,8 @@ export type CapabilityKind =
   | 'parameter_fill'
   | 'stock_attachment'
   | 'link_stock_barcode'
+  /** Categories, templates, links and manufacturers from a batch's drafts; no gate admits it yet. */
+  | 'catalogue_create'
 
 export type WritableProfileKind = 'owned-disposable' | 'designated-inventree'
 
@@ -164,6 +166,11 @@ export function stageEffectsAdmitted(capability: string | undefined) {
   return (['part_image', 'datasheet_fill', 'parameter_fill'] as const).every((kind) =>
     capabilityAdmits(capability, kind),
   )
+}
+
+/** Whether the deployment can create a batch's catalogue drafts, which the fifth version adds. */
+export function catalogueCreationAdmitted(capability: string | undefined) {
+  return capabilityAdmits(capability, 'catalogue_create')
 }
 
 /** `/1`–`/3` have one capability per plan version; `/4` has a manifest for each capability. */

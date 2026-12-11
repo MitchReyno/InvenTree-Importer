@@ -172,4 +172,54 @@ describe('ParameterMatrix', () => {
     render(<ParameterMatrix batch={batch} records={records} open={vi.fn()} edit={vi.fn()} />)
     expect(screen.queryByRole('button', { name: /^Ask/ })).toBeNull()
   })
+
+  it('sends the parameter it read as the base when its link is a draft', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    const link = { draft_id: '0b6f9a52-4e1d-4c1a-9f65-000000000052', kind: 'category_parameter' }
+    const read = {
+      template: ref('volt', '5', 'parameter_template'),
+      category_mapping: link,
+      value: '25 V',
+    }
+    const drafted = {
+      ...batch,
+      catalogue_drafts: [
+        {
+          draft_id: link.draft_id,
+          kind: 'category_parameter',
+          value: { category: ref('cap', '90', 'category'), template: read.template },
+          version: '4',
+          actor_id: link.draft_id,
+          created_at: '2026-12-11T00:00:00.000Z',
+        },
+      ],
+      parts: [
+        {
+          ...batch.parts[0],
+          choice: {
+            mode: 'create',
+            spec: {
+              ...(batch.parts[0].choice as { spec: object }).spec,
+              parameters: [read],
+            },
+          },
+        },
+      ],
+    } as unknown as CaptureSnapshotDto
+    render(<ParameterMatrix batch={drafted} records={records} open={vi.fn()} edit={edit} />)
+    const conflict = screen.getByRole('group', { name: 'CAP-0101 Voltage: sources disagree' })
+    await user.click(within(conflict).getByRole('button', { name: 'Use 35 V' }))
+    expect(edit).toHaveBeenCalledWith({
+      kind: 'record',
+      target: { kind: 'parameter', part_subject_id: 'c', template_pk: '5' },
+      operation: {
+        op: 'set_parameter',
+        template: ref('volt', '5', 'parameter_template'),
+        category_mapping: link,
+        value: '35 V',
+        base: read,
+      },
+    })
+  })
 })

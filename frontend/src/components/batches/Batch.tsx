@@ -19,7 +19,7 @@ import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import { approvedLotIds, predecessorLotIds, retiredLotIds } from '#/operator/review-model'
 import { unusedEvidenceCount } from '#/operator/review-map'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { classifyFailure, failureMessage, isStockRefusal } from '#/operator/command-failure'
+import { classifyFailure, failureMessage, isDefiniteRefusal } from '#/operator/command-failure'
 import { validate } from '@invimport/contracts'
 import type {
   CaptureEditDto,
@@ -367,7 +367,7 @@ export function Batch({
         } catch {
           /* Remain stale; never silently rebase. */
         }
-      } else if (error instanceof IntakeRequestError && isStockRefusal(error.code)) {
+      } else if (error instanceof IntakeRequestError && isDefiniteRefusal(error.code)) {
         // A definite refusal applied nothing, so a corrected edit may be sent with a new key.
         editIntent.current = null
         setError(failureMessage(classifyFailure(error)))

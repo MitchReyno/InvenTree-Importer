@@ -8,9 +8,10 @@ import {
   boundClaimRoot,
   lockTarget,
   retainedDeployment,
+  retainedDeploymentExists,
   writerClaimHeld,
 } from './cutover-policy.ts'
-import { ExternalGate } from './ownership.ts'
+import { ExternalGate, reconcileWitnesses } from './ownership.ts'
 import { executorDeployments } from './schema.ts'
 import { executorTransaction } from './transaction.ts'
 
@@ -34,7 +35,13 @@ export async function bindEarlierClaimLocation(
           .where(eq(executorDeployments.id, input.runner.deploymentId)),
       )
     )[0]
-    if (!deployment || !(await retainedDeployment(client, deployment.id))) {
+    // A deployment from after migration 0065 binds by its first write; it may be bound here first
+    // only while its target has no retained deployment, whose own gate the bind must name.
+    const bindable =
+      deployment &&
+      ((await retainedDeployment(client, deployment.id)) ||
+        !(await retainedDeploymentExists(client, deployment.targetId)))
+    if (!deployment || !bindable) {
       throw new Error('earlier_runner_configuration_mismatch')
     }
     await lockTarget(client, deployment.targetId)
@@ -51,7 +58,7 @@ export async function bindEarlierClaimLocation(
     if (!ownActivation) {
       throw new Error('earlier_gate_activation_mismatch')
     }
-    await requireSentWitnesses(client, deployment.id, input.runner.gateRoot)
+    await requireGateWitnesses(client, deployment.id, input.runner.gateRoot, { inFlight: true })
     const claimRoot = await realpath(input.runner.gateRoot)
     const bound = await boundClaimRoot(client, deployment.targetId)
     if (bound) {
@@ -82,26 +89,36 @@ export async function bindEarlierClaimLocation(
 }
 
 /**
- * Every create that may have been sent has a witness, written at the writer's gate before the send:
- * one with a sent result, and one with no result yet, which may still be in flight. A create whose
- * writer stopped between its intent and its witness also has none, so its gate fails closed.
+ * Every create the deployment's writer sent has its witness in the gate, written there before the
+ * send. With `inFlight`, so does every create with no result yet, which may still be in flight; a
+ * create whose writer stopped between its intent and its witness then has none, so its gate fails
+ * closed.
  */
-async function requireSentWitnesses(client: PoolClient, deploymentId: string, gateRoot: string) {
+export async function requireGateWitnesses(
+  client: Pick<PoolClient, 'query'>,
+  deploymentId: string,
+  gateRoot: string,
+  options: { inFlight: boolean },
+) {
+  // proven_not_sent never reached the send; a null outcome is a create with no result yet.
+  const sentFilter = options.inFlight
+    ? "x.outcome IS DISTINCT FROM 'proven_not_sent'"
+    : "x.outcome IN ('response','transport_loss')"
   const sent = await client.query<{ id: string; request_digest: Buffer; plan_digest: Buffer }>(
     `SELECT i.id,i.request_digest,a.plan_digest FROM executor_intent i
        LEFT JOIN executor_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create_stock' AND x.outcome IS DISTINCT FROM 'proven_not_sent'
+     WHERE a.deployment_id=$1 AND i.kind='create_stock' AND ${sentFilter}
      UNION ALL
      SELECT i.id,i.request_digest,a.plan_digest FROM executor_attachment_intent i
        LEFT JOIN executor_attachment_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create_attachment' AND x.outcome IS DISTINCT FROM 'proven_not_sent'
+     WHERE a.deployment_id=$1 AND i.kind='create_attachment' AND ${sentFilter}
      UNION ALL
      SELECT i.id,i.request_digest,a.plan_digest FROM executor_supported_intent i
        LEFT JOIN executor_supported_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create' AND x.outcome IS DISTINCT FROM 'proven_not_sent'`,
+     WHERE a.deployment_id=$1 AND i.kind='create' AND ${sentFilter}`,
     [deploymentId],
   )
   for (const row of sent.rows) {
@@ -115,7 +132,10 @@ async function requireSentWitnesses(client: PoolClient, deploymentId: string, ga
       () => null,
     )
     if (actual !== expected) {
+      // TODO(#626): a pre-0065 writer that stopped between a create's intent and its witness leaves its real gate unbindable for good.
       throw new Error('earlier_gate_witness_missing')
     }
   }
+  // And the journal as a whole is one the writer accepts.
+  await reconcileWitnesses(client, gateRoot)
 }

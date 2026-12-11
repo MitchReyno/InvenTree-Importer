@@ -443,3 +443,200 @@ test('raw text cut before any kept character decodes to the kept text before it'
     }
   }
 })
+
+/** Where a shape is written: bare, as a rollout line, or as a rollout line's turn item. */
+type Envelope = 'bare' | 'rollout' | 'turnItem'
+
+/**
+ * One reasoning shape the pinned Codex CLI (0.166.0) or Claude Code can print, holding `text`,
+ * with its `type` first as both serializers write it, and the envelopes it is written in.
+ * Sources are cited on `codexRollout` and `codexEventDeltas` in the fixtures.
+ */
+function reasoningShape(random: Random, text: string) {
+  const delta = (type: string, index: string) => ({
+    type,
+    thread_id: 'thr_1',
+    turn_id: 'turn_1',
+    item_id: 'rs_1',
+    delta: text,
+    [index]: 0,
+  })
+  const shapes: [() => Record<string, unknown>, Envelope[]][] = [
+    [() => ({ type: 'thinking', thinking: text, signature: 's' }), ['bare']],
+    [() => ({ type: 'agent_reasoning', text }), ['bare', 'rollout']],
+    [() => ({ type: 'agent_reasoning_raw_content', text }), ['bare', 'rollout']],
+    [() => delta('reasoning_content_delta', 'summary_index'), ['bare']],
+    [() => delta('reasoning_raw_content_delta', 'content_index'), ['bare']],
+    [
+      () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [text], raw_content: [] }),
+      ['bare', 'turnItem'],
+    ],
+    [
+      () => ({ type: 'Reasoning', id: 'rs_1', summary_text: [], raw_content: [text] }),
+      ['bare', 'turnItem'],
+    ],
+    [() => ({ type: 'reasoning', id: 'rs_1', summary: [text], content: [] }), ['bare']],
+    // The pinned serializer writes content only when it holds a `reasoning_text` part.
+    [
+      () => ({
+        type: 'reasoning',
+        summary: [{ type: 'summary_text', text }],
+        content: [{ type: 'reasoning_text', text }],
+        encrypted_content: null,
+      }),
+      ['bare', 'rollout'],
+    ],
+    [() => ({ type: 'summary_text', text }), ['bare']],
+    [
+      () => ({
+        method: random.pick(['item/reasoning/summaryTextDelta', 'item/reasoning/textDelta']),
+        params: { threadId: 'thr_1', turnId: 'turn_1', itemId: 'rs_1', delta: text },
+      }),
+      ['bare'],
+    ],
+  ]
+  const [shape, envelopes] = random.pick(shapes)
+  return { shape: shape(), envelope: random.pick(envelopes) }
+}
+
+/** A value with every object's keys in reverse order, as a tool that reorders them may print. */
+function reversedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(reversedKeys)
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).reverse()
+    return Object.fromEntries(entries.map(([key, item]) => [key, reversedKeys(item)]))
+  }
+  return value
+}
+
+/** A value with every object's keys sorted, as `jq -S` prints it. */
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortedKeys)
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+    return Object.fromEntries(entries.map(([key, item]) => [key, sortedKeys(item)]))
+  }
+  return value
+}
+
+/** A shape in one of its envelopes, with its property names spelled. */
+function quotedReasoning(random: Random, text: string) {
+  const { shape, envelope } = reasoningShape(random, text)
+  const spelledShape = Object.fromEntries(
+    Object.entries(shape).map(([key, value]) => [spelled(random, key), value]),
+  )
+  const envelopes: Record<Envelope, () => unknown> = {
+    bare: () => spelledShape,
+    rollout: () => ({
+      timestamp: '2026-12-10T09:00:00.000Z',
+      type: shape.type === 'reasoning' ? 'response_item' : 'event_msg',
+      payload: spelledShape,
+    }),
+    turnItem: () => ({
+      timestamp: '2026-12-10T09:00:00.000Z',
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed',
+        thread_id: 'thr_1',
+        turn_id: 'turn_1',
+        item: spelledShape,
+      },
+    }),
+  }
+  const wrapped = envelopes[envelope]()
+  // Keys sorted or reversed can put the reasoning before its `type` or `method`.
+  const orders = [() => wrapped, () => sortedKeys(wrapped), () => reversedKeys(wrapped)]
+  const ordered = random.pick(orders)()
+  return JSON.stringify(ordered, null, random.pick([0, 2]))
+}
+
+type QuotingRoute =
+  'Claude tool output' | 'Claude assistant text' | 'Codex reply' | 'Codex command output'
+
+/** A frame of `route` carrying `content` where that route prints text. */
+function quotingFrame(route: QuotingRoute, content: string) {
+  const frames: Record<QuotingRoute, unknown> = {
+    'Claude tool output': {
+      type: 'user',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content }] },
+    },
+    'Claude assistant text': {
+      type: 'assistant',
+      message: { content: [{ type: 'text', text: content }] },
+    },
+    'Codex reply': {
+      method: 'item/completed',
+      params: { item: { type: 'agentMessage', id: 'm', text: content } },
+    },
+    'Codex command output': {
+      method: 'item/completed',
+      params: { item: { type: 'commandExecution', id: 'c', aggregatedOutput: content } },
+    },
+  }
+  return frames[route]
+}
+
+test('reasoning quoted in any pinned shape, depth or route is never kept', async () => {
+  let cut = 0
+  let separated = 0
+  for (let seed = 1; seed <= SEEDS; seed += 1) {
+    const random = generator(seed)
+    // Reasoning about JSON or code quotes braces and quotes, which must not end its string.
+    const punctuation = random.pick(['', 'quote "} ', '{"text": ', 'a \\"} b '])
+    const text = `${punctuation}${REASONING} ${random.word(8)}`
+    let quoted = quotedReasoning(random, text)
+    // A line cut inside its reasoning text or just after it, which no parse covers. A preview
+    // may then close it with the wrong bracket.
+    const whole = random.int(4) !== 0
+    if (!whole) {
+      const inside = quoted.indexOf(REASONING) + REASONING.length + random.int(6)
+      const after = quoted.indexOf('"', quoted.indexOf(REASONING)) + 1
+      quoted = quoted.slice(0, random.pick([inside, after])) + random.pick(['', ']', '}', ')'])
+      cut += 1
+    }
+    // Quoted JSON may not parse inside the text, and then the residue check withholds it.
+    const layers = random.int(3)
+    for (let layer = layers; layer > 0; layer -= 1) {
+      quoted = JSON.stringify(quoted)
+    }
+    const kept = `kept${random.word(6)}`
+    const content = `${kept} log:\n${quoted}\nend`
+    const route = random.pick([
+      'Claude tool output',
+      'Claude assistant text',
+      'Codex reply',
+      'Codex command output',
+    ] as const)
+    const input = `seed ${seed}, ${route}: ${JSON.stringify(content)}`
+
+    const provider = route.startsWith('Claude') ? 'claude' : 'codex'
+    const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: [] })
+    rec.providerStarted()
+    const raw = Buffer.from(JSON.stringify(quotingFrame(route, content)))
+    rec.stdoutChunk(raw.length + 1)
+    rec.stdoutLine(raw, JSON.parse(raw.toString()))
+    const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+    assert.ok(record, `${input}: no record`)
+
+    assert.ok(!views(record).some((view) => view.includes(REASONING)), `${input}: reasoning kept`)
+    // Only the reasoning goes: the rest is kept unless the whole text is withheld as its size.
+    const withheld = /reasoning not separable|too much embedded JSON|frame not inspected/
+    assert.ok(
+      record.stdout.text.includes(kept) || withheld.test(record.stdout.text),
+      `${input}: ordinary output lost`,
+    )
+    separated += withheld.test(record.stdout.text) ? 0 : 1
+    // A whole line that isn't quoted again parses, so the text around it is kept. One of its
+    // strings may still keep only its size, such as a notification's method (#430).
+    if (whole && !layers) {
+      assert.ok(record.stdout.text.includes(kept), `${input}: a parsed line was withheld`)
+      separated += 1
+    }
+  }
+  assert.ok(cut >= SEEDS / 10, `only ${cut} seeds cut a line`)
+  assert.ok(separated >= SEEDS / 10, `only ${separated} seeds parsed a whole line`)
+})

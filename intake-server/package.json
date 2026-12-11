@@ -21,6 +21,7 @@
     "db:dev": "node scripts/dev-services.cjs",
     "apply:manual": "tsx src/review/runner-main.ts",
     "apply:designate": "tsx src/operations/designate-main.ts",
+    "apply:activate-effects": "tsx src/operations/effects-activation-main.ts",
     "media:decode": "tsx src/media/worker-main.ts",
     "media:gc": "tsx src/media/gc-main.ts",
     "preview:manual": "tsx tests/fixtures/manual-browser.ts",

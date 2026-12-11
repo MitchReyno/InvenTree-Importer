@@ -5,6 +5,7 @@ import type { InventoryPartSpecDto } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
   defaultLocationDraft as sharedDefaultLocationDraft,
+  mappedPartSpec,
   resolveLotLocation,
   type LotLocationGroups,
   type LotLocationResolution,
@@ -510,7 +511,12 @@ export function materialize(
     )
     if (part?.choice.mode === 'create') {
       try {
-        validatePartSpec(part.choice.spec, snapshot.target_context_id, snapshot.observations)
+        validatePartSpec(
+          part.choice.spec,
+          snapshot.target_context_id,
+          snapshot.observations,
+          snapshot.catalogue_drafts,
+        )
       } catch (error) {
         if (!(error instanceof PartSpecError)) {
           throw error
@@ -523,7 +529,19 @@ export function materialize(
           ),
         )
       }
-      newParts.set(part.id, part.choice.spec)
+      // A Part naming a catalogue draft waits until a plan version can create the draft.
+      const plannable = mappedPartSpec(part.choice.spec)
+      if (!plannable) {
+        issues.push(
+          issue(
+            'catalogue_draft_unplanned',
+            'This Part uses a new catalogue record, which this deployment can’t create yet.',
+            lotId,
+          ),
+        )
+        continue
+      }
+      newParts.set(part.id, plannable)
       if (quantity.mode === 'set' && draftLocation?.parentValid) {
         usedLocationDrafts.set(draftLocation.location.draftId, draftLocation.location)
         effects.push({
