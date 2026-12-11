@@ -1,6 +1,6 @@
 /**
  * Synthetic provider frames for the raw output recorder. Shapes follow Claude Code's stream-json
- * output and the Codex app-server protocol (`codex app-server generate-ts`, 0.173.0); every value
+ * output and the Codex app-server protocol (`codex app-server generate-ts`, pinned 0.166.0); every value
  * that would be secret or personal is a fixed canary.
  */
 
@@ -127,6 +127,88 @@ export const transcriptLine = JSON.stringify({
   },
 })
 
+/**
+ * Lines of a Codex rollout file, as a reply or tool would quote them, each holding reasoning in a
+ * different shape. Shapes follow the pinned CLI's `codex-rs/protocol` at `rust-v0.166.0`:
+ * a rollout line's `timestamp`, `type` and `payload` (`codex-rs/history`, `RolloutLine` and
+ * `RolloutItemWire`), `EventMsg` (`protocol.rs`, tagged by snake_case `type`) as an `event_msg`,
+ * `TurnItem::Reasoning` (`items.rs`, tagged by its variant name), and `ResponseItem::Reasoning`
+ * with its summary and content parts (`codex app-server generate-ts`).
+ */
+export const codexRollout = {
+  agentReasoning: {
+    timestamp: '2026-12-10T09:00:00.000Z',
+    type: 'event_msg',
+    payload: { type: 'agent_reasoning', text: 'rollout summary reasoning' },
+  },
+  agentReasoningRawContent: {
+    timestamp: '2026-12-10T09:00:00.100Z',
+    type: 'event_msg',
+    payload: { type: 'agent_reasoning_raw_content', text: 'rollout raw reasoning' },
+  },
+  reasoningContentDelta: {
+    timestamp: '2026-12-10T09:00:00.200Z',
+    type: 'event_msg',
+    payload: {
+      type: 'reasoning_content_delta',
+      thread_id: 'thr_1',
+      turn_id: 'turn_1',
+      item_id: 'rs_1',
+      delta: 'rollout delta reasoning',
+      summary_index: 0,
+    },
+  },
+  reasoningRawContentDelta: {
+    timestamp: '2026-12-10T09:00:00.300Z',
+    type: 'event_msg',
+    payload: {
+      type: 'reasoning_raw_content_delta',
+      thread_id: 'thr_1',
+      turn_id: 'turn_1',
+      item_id: 'rs_1',
+      delta: 'rollout raw delta reasoning',
+      content_index: 0,
+    },
+  },
+  turnItem: {
+    timestamp: '2026-12-10T09:00:00.400Z',
+    type: 'event_msg',
+    payload: {
+      type: 'item_completed',
+      thread_id: 'thr_1',
+      turn_id: 'turn_1',
+      item: {
+        type: 'Reasoning',
+        id: 'rs_1',
+        summary_text: ['turn item summary reasoning'],
+        raw_content: ['turn item raw reasoning'],
+      },
+    },
+  },
+  responseItem: {
+    timestamp: '2026-12-10T09:00:00.500Z',
+    type: 'response_item',
+    payload: {
+      type: 'reasoning',
+      summary: [{ type: 'summary_text', text: 'response summary reasoning' }],
+      content: [{ type: 'reasoning_text', text: 'response content reasoning' }],
+      encrypted_content: null,
+    },
+  },
+} as const
+
+/** The reasoning text each `codexRollout` line holds, none of which may reach a record. */
+export const codexRolloutReasoning = [
+  'rollout summary reasoning',
+  'rollout raw reasoning',
+  'rollout delta reasoning',
+  'rollout raw delta reasoning',
+  'turn item summary reasoning',
+  'turn item raw reasoning',
+  'response summary reasoning',
+  'response content reasoning',
+]
+
 export const codex = {
   initialized: { id: 1, result: { userAgent: 'bench_intake/0.166.0 (Linux; x86_64)' } },
   reasoningStarted: {
@@ -171,6 +253,25 @@ export const codex = {
   agentDelta: {
     method: 'item/agentMessage/delta',
     params: { threadId: 'thr_1', turnId: 'turn_1', itemId: 'msg_1', delta: 'Hello' },
+  },
+  agentMessage(text: string) {
+    return {
+      method: 'item/completed',
+      params: {
+        threadId: 'thr_1',
+        turnId: 'turn_1',
+        completedAtMs: 1_765_357_200_000,
+        item: {
+          type: 'agentMessage',
+          id: 'msg_1',
+          text,
+          phase: null,
+          memoryCitation: null,
+          delivery: null,
+          questions: null,
+        },
+      },
+    }
   },
   command(output: string) {
     return {

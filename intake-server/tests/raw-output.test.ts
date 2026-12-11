@@ -25,6 +25,8 @@ import {
   HOME,
   claude,
   codex,
+  codexRollout,
+  codexRolloutReasoning,
   stderr,
   transcriptLine,
 } from './fixtures/raw-output-frames.ts'
@@ -644,6 +646,43 @@ test('Codex command output is scanned as tool output', async () => {
   const record = await finish(rec)
   assert.ok(!record.stdout.text.includes('transcript reasoning'))
   assert.equal(lines(record).length, 2)
+})
+
+test('a Codex rollout quoted in a reply or tool output loses every shape of its reasoning', async () => {
+  const rollout = Object.values(codexRollout)
+    .map((entry) => JSON.stringify(entry))
+    .join('\n')
+  for (const route of ['Claude tool output', 'Codex reply', 'Codex command output'] as const) {
+    const rec = recorder({ provider: route === 'Claude tool output' ? 'claude' : 'codex' })
+    if (route === 'Claude tool output') {
+      line(rec, claude.toolResult(rollout))
+    } else if (route === 'Codex reply') {
+      line(rec, codex.agentMessage(`The session log reads:\n${rollout}`))
+    } else {
+      line(rec, codex.command(rollout))
+    }
+    const record = await finish(rec)
+    for (const text of codexRolloutReasoning) {
+      assert.ok(!record.stdout.text.includes(text), `${route}: ${text}`)
+    }
+    // Each line was parsed and only its reasoning replaced, not withheld whole.
+    assert.ok(record.stdout.text.includes('2026-12-10T09:00:00.400Z'), route)
+    assert.ok(!record.stdout.text.includes('reasoning not separable'), route)
+  }
+})
+
+test('a Codex rollout reasoning line cut short in tool output is withheld', async () => {
+  for (const entry of Object.values(codexRollout)) {
+    const quoted = JSON.stringify(entry)
+    // Cut inside its first reasoning text, so no parse covers the line.
+    const text = codexRolloutReasoning.find((reasoning) => quoted.includes(reasoning))!
+    const cut = quoted.slice(0, quoted.indexOf(text) + 5)
+    const rec = recorder()
+    line(rec, claude.toolResult(`partial log: ${cut}`))
+    const record = await finish(rec)
+    const kept = JSON.parse(lines(record)[0]!).message.content[0].content as string
+    assert.match(kept, /reasoning not separable/, cut)
+  }
 })
 
 test('a plain-text transcript excerpt in tool output is kept, as the documented limit', async () => {

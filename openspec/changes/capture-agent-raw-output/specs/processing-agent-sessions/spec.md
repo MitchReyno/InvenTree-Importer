@@ -68,6 +68,12 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 - **WHEN** its raw output record is read
 - **THEN** the reasoning text is replaced by a placeholder and each item's type and ID are kept.
 
+#### Scenario: A quoted Codex rollout
+
+- **GIVEN** a turn whose reply or tool output quotes lines of a Codex rollout file holding `agent_reasoning` or `agent_reasoning_raw_content` events, their deltas, a `Reasoning` turn item with `summary_text` and `raw_content`, or a `reasoning` item with its summary and content parts
+- **WHEN** its raw output record is read
+- **THEN** none of that reasoning text is kept: a line that parses keeps everything but its reasoning, and a line cut short inside its reasoning keeps only the tool output's size.
+
 #### Scenario: A line that can't be inspected safely
 
 - **GIVEN** a Claude VM tool turn whose stdout has a 1.7 MB image echo line and then an accepted frame with more than 100,000 values, and two other turns that each end on a line the parser refuses, one nested too deep and one not valid JSON

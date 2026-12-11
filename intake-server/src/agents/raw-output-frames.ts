@@ -118,14 +118,29 @@ const CLAUDE_FRAGMENT_FIELDS = new Map<string, string>([
   ['input_json_delta', 'partial_json'],
 ])
 
-/** A reasoning block's text fields, replaced wherever the block appears. */
-// TODO(#532): Codex rollout reasoning shapes are missing here and from the residue check.
+/**
+ * Every reasoning shape, by its `type`, with the fields holding its text, replaced wherever the
+ * shape appears. The residue check is built from the same types. The Codex shapes are those of
+ * the pinned CLI, 0.166.0: app-server items and parts from `codex app-server generate-ts`, and
+ * the rollout events and turn items it still reads and writes from `codex-rs/protocol`.
+ */
 const REASONING_FIELDS = new Map<string, readonly string[]>([
   ['thinking', ['thinking', 'signature']],
   ['redacted_thinking', ['data']],
   ['thinking_delta', ['thinking']],
   ['signature_delta', ['signature']],
+  // Codex response item and v2 thread item.
   ['reasoning', ['summary', 'content', 'text', 'encrypted_content']],
+  // A Codex reasoning item's summary and content parts.
+  ['summary_text', ['text']],
+  ['reasoning_text', ['text']],
+  // Codex rollout events and their streamed deltas.
+  ['agent_reasoning', ['text']],
+  ['agent_reasoning_raw_content', ['text']],
+  ['reasoning_content_delta', ['delta']],
+  ['reasoning_raw_content_delta', ['delta']],
+  // A Codex turn item, as `item_started` and `item_completed` carry it.
+  ['Reasoning', ['summary_text', 'raw_content']],
 ])
 
 /**
@@ -180,11 +195,12 @@ function named(key: string, names: readonly string[]) {
 
 /**
  * Reasoning-shaped JSON left in tool output that no parse covered, checked once escapes are
- * undone: a reasoning block's type, or a Codex reasoning notification.
+ * undone: any type in `REASONING_FIELDS`, or a Codex reasoning notification.
  */
 // TODO(#430): the bare `item/reasoning/` substring also replaces a notification's own method.
-const REASONING_RESIDUE =
-  /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning|thinking_delta|signature_delta)"|item\/reasoning\//
+const REASONING_RESIDUE = new RegExp(
+  `"type"\\s*:\\s*"(?:${[...REASONING_FIELDS.keys()].join('|')})"|item/reasoning/`,
+)
 
 /**
  * The readings of text the residue check tests, decoded as the record keeps it: with every
