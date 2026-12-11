@@ -56,7 +56,7 @@ An error SHALL be recorded with its type, message, code, stack, its PostgreSQL f
 
 - **GIVEN** a unique-constraint violation raised by `pg` inside a capture write
 - **WHEN** the failure is logged
-- **THEN** the record has `type: "DatabaseError"`, the message, `code: "23505"`, the `detail` naming the duplicate key and its values, the `constraint` and `table`, and the stack
+- **THEN** the `pg` error's record, under the capture error that leads, has `type: "DatabaseError"`, the message, `code: "23505"`, the `detail` naming the duplicate key and its values, the `constraint` and `table`, and the stack
 
 #### Scenario: A cause chain with a cycle
 
@@ -116,7 +116,7 @@ Every string value a process logs SHALL pass one redactor before the line is for
 
 ### Requirement: Web API request IDs and request records
 
-The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. Every request SHALL get exactly one record: `request_completed` (request ID, method, route pattern or null, status, milliseconds) when its response finishes or fails, or `request_aborted` when it closes first. Health, readiness and static assets SHALL log at `debug`.
+The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. Every request SHALL get exactly one terminal record, written subject to its level: `request_completed` (request ID, method, route pattern or null, status, milliseconds) when its response finishes or fails, or `request_aborted` when it closes first. Health, readiness and static assets SHALL log at `debug`.
 
 #### Scenario: A normal request
 
@@ -144,7 +144,7 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 ### Requirement: Unexpected request errors are recorded under the client's ID
 
-When a route fails unexpectedly and the client receives `internal_error`, the server SHALL write one `request_failed` record at `error` with the same request ID as the response's `correlation_id`, the route pattern and the error record. A refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
+When a route fails unexpectedly and the server answers `internal_error`, it SHALL write one `request_failed` record at `error` with the request ID the response carries as `correlation_id`, the route pattern and the error record, even if the client has gone. A refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
 
 #### Scenario: An unexpected failure
 

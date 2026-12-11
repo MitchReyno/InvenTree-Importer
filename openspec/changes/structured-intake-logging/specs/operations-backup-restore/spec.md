@@ -16,4 +16,10 @@ On SIGTERM or SIGINT the web process SHALL log `web_draining`, terminate its liv
 
 - **GIVEN** a database URL whose server refuses the connection
 - **WHEN** the web process starts
-- **THEN** it writes `web_startup_refused` with its fixed code and the error's record, the URL's password appears only as a redaction marker, and the process exits non-zero
+- **THEN** it writes `web_startup_refused` with its fixed code and the record of the refusing connection error, not only the code, and the process exits non-zero
+
+#### Scenario: A startup error that quotes the database URL
+
+- **GIVEN** a startup failure whose message quotes the database URL with its password
+- **WHEN** `web_startup_refused` is written
+- **THEN** the URL appears with its password replaced by a marker and the rest of the URL kept

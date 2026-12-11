@@ -51,7 +51,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `INTAKE_LOG_LEVEL` parsing.
 
   No dependency is added, and no process uses the layer yet.
-- Scope and approach: see the design's Rule 1 and its first three decisions, plus the failure-run decision. `log.ts` serializes each record, passes the line through the redactor, then writes it with `fs.writeSync`.
+- Scope and approach: see the design's Rule 1 and its first three decisions, plus the failure-run decision. `log.ts` redacts every string value in the record, then clips and serializes it, then writes the line with `fs.writeSync`.
 - Prerequisites: None.
 - Acceptance: spec requirements "One record envelope", "A configured minimum level", "Fields are declared", "Error records carry full detail", "Logged failures lead with the server's own error" (its type rules; the boundary wrapping is done per area in tasks 3–5) and "Auth tokens and keys are redacted".
 - TDD approach: unit tests against a temporary file descriptor fail first, because the modules don't exist. Proof-of-fit tests (`pg` errors, sync flush at exit) are written before relying on them.
@@ -118,12 +118,13 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - [ ] 3.2.3 IDs are UUIDs, and a client `x-request-id` is ignored.
   - [ ] 3.2.4 Health requests log at `debug`, and route patterns replace paths.
   - [ ] 3.2.5 Fastify's listen, client-error and malformed-body emissions write only `framework_*` records with no address or text.
-  - [ ] 3.2.6 The Rule 2 seeded sequence test over real sockets: random endings (finish, handler throw, client close before, during and after the handler, partial upload, an app-level 403 upgrade refusal, a handshake refusal for a malformed key, an accepted upgrade, drain), checking exactly one record per request that reached `onRequest`, none for the drain 503, and `request_failed` exactly when the client got `internal_error`. Print the seed and sequence on failure.
+  - [ ] 3.2.6 The Rule 2 seeded sequence test over real sockets: random endings (finish, handler throw, client close before, during and after the handler, partial upload, an app-level 403 upgrade refusal, a handshake refusal for a malformed key, an accepted upgrade, drain), checking exactly one record per request that reached `onRequest`, none for the drain 503, and `request_failed` exactly when the error handler attempted a 500. Print the seed and sequence on failure.
   - [ ] 3.2.7 A live-update socket closed on a projection fault writes its `warn` record with the error record.
-  - [ ] 3.2.8 The web process at `INTAKE_LOG_LEVEL=error` writes `web_draining` on SIGTERM and exits 0.
-  - [ ] 3.2.9 A launcher test: `INTAKE_LOG_LEVEL` from the selected env file reaches a launched service, and an unrelated variable does not.
+  - [ ] 3.2.8 A client disconnects while the handler works, then the handler throws: one `request_failed` (an attempted 500) and one `request_aborted`.
+  - [ ] 3.2.9 The web process at `INTAKE_LOG_LEVEL=error` writes `web_draining` on SIGTERM and exits 0.
+  - [ ] 3.2.10 A launcher test: `INTAKE_LOG_LEVEL` from the selected env file reaches a launched service, and an unrelated variable does not.
 - [ ] 3.3 GREEN: register the web process's credentials where they enter (the saved read token on load, the Settings candidate when its body is parsed at `inventory/credential-routes.ts:54`, before the probe), add a test that a rejected candidate quoted by its probe error is redacted, then wire the adapter, `genReqId`, the silent log controller (every method, including `serviceUnavailable`), the Rule 2 recorder (`src/events/request-recorder.ts`) from `onRequest`, the accepted-upgrade signal, the error-handler record and `listenTextResolver`. Forward `INTAKE_LOG_LEVEL` through the launcher allowlist only. Migrate `main.ts` and the sweep to `EventLog` and `failureRun`.
-- [ ] 3.4 Catch audit for this task's directories: record the search and every match's class in `notes.md`, then give each absorbed-work site its record and each cleanup site its comment. Where a foreign error leaves one of these modules (capture, records and review repositories, the inventory transport, the live projection), wrap it in the module's `IntakeError` with `{ cause }` after any raw-code decision, and add a test that the logged record leads with it.
+- [ ] 3.4 Catch audit for this task's directories: record the search and every match's class in `notes.md`, then give each absorbed-work site its record and each cleanup site its comment. Where a foreign error leaves one of these modules (capture, records and review repositories, the inventory transport, the live projection), wrap it in the module's `IntakeError` with `{ cause }` after any raw-code decision. Add a test at the real capture boundary: a duplicate-key write logs a record that leads with the capture error and its context, with the `pg` error's `detail` in its cause. Keep the startup catch's original error as the cause of its code error (`main.ts:305–316`), and test a real connection refusal and an injected error quoting the database URL.
 - [ ] 3.5 Extend the operations process test: saved replacement token, target read failure and forced 500, then all web stderr is scanned for the raw and JSON-escaped token, API key and DB URL.
 - [ ] 3.6 Update `intake-server/ARCHITECTURE.md` ("Never echoed": request records exist and carry only the route pattern, status and duration) and any test that read the moved lines from stdout.
 - [ ] 3.7 Run the verification above and record results on the PR.
@@ -135,7 +136,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - Scope and approach:
   - Entrypoints:
     - `execution/worker-main.ts`, where `console.error(error)` becomes an error record;
-    - `review/runner-main.ts`;
+    - `review/runner-main.ts` (its migration and catch audit belong to this task, not task 3);
     - `media/*-main.ts`, `media/drain.ts` and `media/local-launcher.ts`, where the stop report keeps its fields;
     - `operations/*`;
     - `dev/*-main.ts` and `dev/setup.ts`.
@@ -150,9 +151,9 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 - Risks and decisions: an exact-string test (for example `raw-output-grants.test.ts:40`, designation JSON) may encode a record that is really a result. Classify it per the design and say which in the PR.
 
-- [ ] 4.1 Record the search over this task's directories and every match's class (absorbed work, propagated, deliberate refusal or cleanup) in `notes.md`.
+- [ ] 4.1 Record the catch search over this task's directories and every match's class (absorbed work, propagated, deliberate refusal or cleanup), and the credential-source search with each source's registration point, in `notes.md`.
 - [ ] 4.2 RED: add failing cause assertions for each absorbed-work site group (lot claim, examine trigger, media drain and render, execution worker exit).
-- [ ] 4.3 GREEN: move each entrypoint to a root `processLog` with its role, pass `EventLog` down, and convert absorbed-work sites to records with error records and retry loops to `failureRun`. Wrap foreign errors where they leave these modules, after the `ENOENT` decisions in `media/` and `dev/pg-identity.ts`, whose tests must pass unchanged. Write a cleanup comment on each silent cleanup catch.
+- [ ] 4.3 GREEN: register the agent-writer password when generated or loaded (`dev/agent-writer.ts:70–93`) and the deployment API password when read (`operations/deployment-provision.ts:12`), before the statements that use them, with a test where a failing statement repeats a synthetic password. Move each entrypoint to a root `processLog` with its role, pass `EventLog` down, and convert absorbed-work sites to records with error records and retry loops to `failureRun`. Wrap foreign errors where they leave these modules, after the `ENOENT` decisions in `media/` and `dev/pg-identity.ts`, whose tests must pass unchanged. Write a cleanup comment on each silent cleanup catch.
 - [ ] 4.4 Move ready markers and command results to `writeMarker` and `writeResult` with identical bytes, and confirm by running their consumers' tests.
 - [ ] 4.5 Update `tooling/deployment/README.md` where a named line moved stream, and run the verification above.
 
@@ -184,7 +185,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `node --test tooling/tests/relay-turns.test.cjs`.
 - Risks and decisions: conflicts with active agent-area changes. Rebase last and resolve by keeping their event names.
 
-- [ ] 5.1 Record the catch search over `agents/` and every match's class in `notes.md`, and check `name-agent-failure-causes`'s merge state.
+- [ ] 5.1 Record the catch search over `agents/` and every match's class, and the credential-source search with each source's registration point, in `notes.md`, and check `name-agent-failure-causes`'s merge state.
 - [ ] 5.2 RED:
   - [ ] 5.2.1 The coordinator logs a failed release write with its error record, and the view stays uncitable (#507).
   - [ ] 5.2.2 The guest writes the error's record before `guest_turn_refused`, and stderr still carries the exact claimed line.
@@ -209,6 +210,8 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - truncation at a small injected cap;
   - a state directory reached through a symlinked ancestor into the repository is refused with one warning;
   - an unstructured child line holding the env file's API key, a `Bearer` header and an InvenTree-shaped token is saved and printed with all three redacted;
+  - a 20,000-character line with a credential across the old 8,192-character cut, and a line over `MAX_CHILD_LINE_BYTES`, are each saved and printed with no credential fragment;
+  - a JSON line holding an escaped control character and a token stays valid JSON after redaction;
   - an unwritable directory warns once and starts.
 - Verification: `pnpm test:dev`, plus one manual `pnpm dev` start and stop, with the resulting directory listing on the PR.
 - Risks and decisions: setup and migration output (inherited stdio) is not saved. Record it as a limit in `notes.md`.

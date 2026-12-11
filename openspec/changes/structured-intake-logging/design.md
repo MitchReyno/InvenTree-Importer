@@ -61,8 +61,14 @@ Rule 1 has three parts.
 | Candidate read token | When Settings' request body is parsed, before the probe (`inventory/credential-routes.ts:54`) |
 | Session capability | When the worker mints it, and when the tool server parses a `Bearer` header, before its lookup (`agents/tools/server.ts:257`) |
 | Provider keys | When the model-catalogue and credential code read them |
+| Generated or mounted database passwords | When generated or read, before the statement that uses them: the agent-writer password (`dev/agent-writer.ts:88`) and the deployment API password (`operations/deployment-provision.ts:12`) |
 
-**The launcher too.** `pnpm dev` imports the same redactor (as it already imports `src/dev/pg-identity.ts` through tsx). It registers every credential it reads from the env file or passes to a child, and redacts every child line before printing or saving it. Lines no service controls, such as Hono's raw prints (#631), DBOS output and Node warnings, are therefore redacted for every credential the launcher knows and every credential form, before they reach a saved file.
+Each migration task searches its directories for credential sources (`rg -n "password|randomBytes|randomUUID\(\)|/run/secrets|readFile.*(token|key|secret)"`) and records every match and its registration point in `notes.md`. A source the search misses, in a form no rule matches, is the rule's residual risk.
+
+**The launcher too.** `pnpm dev` imports the same redactor (as it already imports `src/dev/pg-identity.ts` through tsx). It registers every credential it reads from the env file or passes to a child, and redacts every child line before printing or saving it.
+
+- **Whole lines only.** The launcher's line writer today flushes a partial line once it passes 8,192 characters (`tooling/dev/log-format.cjs:338–357`), which would hand the redactor half a credential. Full error records make long lines ordinary. The writer instead holds a line up to `MAX_CHILD_LINE_BYTES` (1 MiB). A longer line is cut and marked, and the cut keeps no partial credential: the redactor's `partialEnding` rule cuts before the last unbroken token. The rest of the line is discarded through its newline.
+- **JSON lines as values.** A line that parses as a JSON object is redacted value by value and reserialized, so it stays valid JSON (redacting serialized text can unescape `\u0001` into a raw control character). Other lines are redacted as text. Lines no service controls, such as Hono's raw prints (#631), DBOS output and Node warnings, are therefore redacted for every credential the launcher knows and every credential form, before they reach a saved file.
 
 The redactor is the existing `Redactor` from `agents/raw-output-redaction.ts`, moved to `src/redaction/` (with a re-export at the old path). It gains rules for an `Authorization: Token …` value, InvenTree's `inv-…-YYYYMMDD` token shape (`dev/local-inventree.ts:8`) and a URL's userinfo password. Markers read `[redacted: <kind>]`.
 
@@ -100,7 +106,7 @@ A request Fastify answers before `onRequest`, such as the drain-time 503 (`fasti
 - an application-level upgrade refusal (403), a handshake-level refusal (malformed key) and an accepted upgrade;
 - drain.
 
-After each run it checks the invariant: exactly one record per request that reached `onRequest`, none for one that did not, and a `request_failed` exactly when the client received `internal_error`.
+After each run it checks the invariant at `debug` level: exactly one terminal record per request that reached `onRequest`, none for one that did not, and a `request_failed` exactly when the error handler attempted a 500. At higher levels, a record below the minimum is filtered after classification, never reclassified.
 
 ### Rule 3: the log root is canonically outside the checkout, and retention only removes finished runs it created
 
@@ -123,6 +129,8 @@ It removes them without following links.
 The record is kept after exit, so eleven quick clean runs still prune to ten. PID reuse can only keep a run longer, never delete a live one.
 
 **Why outside the checkout.** The Vite dev server, and the tailnet serve `pnpm dev` can start, serve files in the checkout that `frontend/vite.config.ts` doesn't deny.
+
+**Limit.** Vite checks a requested path lexically, then follows links when opening it. A symlink placed inside the checkout and pointing out to the log root would make saved logs servable. Nothing in the repository or its tooling creates such a link, so this is recorded as a plan limit rather than guarded. Saved lines are redacted under Rule 1 either way.
 
 **Test.** Under a temporary state directory:
 
@@ -256,7 +264,7 @@ Redaction is not this function's job; Rule 1 applies it to the whole line.
   - `logController`: a subclass whose every method writes nothing. Fastify 5.12 replaces `disableRequestLogging` with this option (`fastify.d.ts:135`).
 - **Hooks:** an `onRequest` hook creates the Rule 2 recorder and subscribes it to `reply.raw` and `request.raw`. The live route's WebSocket handler tells the recorder it accepted the upgrade.
 - **Record fields:** `request_id`, `method`, `route` (`request.routeOptions.url`, or null when unmatched), `status` and `duration_ms`. Health, readiness and static assets log at `debug`.
-- **Errors:** `setErrorHandler` writes `request_failed` with the request ID and error record whenever it answers 500.
+- **Errors:** `setErrorHandler` writes `request_failed` with the request ID and error record whenever it attempts a 500 answer, whether or not the client is still there to receive it. The recorder's terminal record shows what the response did.
 - **Listen address:** `listen` uses `listenTextResolver: () => 'listening'` (`fastify/lib/server.js:376–394`).
 
 **Rationale.** pino's `child()` ignores `hooks` (`pino/lib/proto.js:85–176`), so only a non-pino adapter keeps Fastify's serializers, and the raw headers they log, out. Route patterns keep path IDs and queries out. Random IDs make `correlation_id` unique across restarts.
@@ -297,8 +305,8 @@ Ownership is by directory:
 
 | Task (PR) | Directories |
 | --- | --- |
-| 3 (PR-A) | `main.ts`, `config.ts`, `api/`, `attention/`, `capture/`, `header/`, `inbox/`, `inventory/`, `live/`, `operator-review/`, `records/`, `review/`, `processing/match/` |
-| 4 (PR-B) | `db/`, `dev/`, `digest.ts`, `events/`, `execution/`, `media/`, `operations/`, the rest of `processing/`, `research/`, `workers/` |
+| 3 (PR-A) | `main.ts`, `config.ts`, `api/`, `attention/`, `capture/`, `header/`, `inbox/`, `inventory/`, `live/`, `operator-review/`, `records/`, `review/` except `review/runner-main.ts`, `processing/match/` |
+| 4 (PR-B) | `db/`, `dev/`, `digest.ts`, `events/`, `execution/`, `media/`, `operations/`, the rest of `processing/`, `research/`, `review/runner-main.ts`, `workers/` |
 | 5 (PR-C) | `agents/` |
 
 Each task records its search and every match's class in `notes.md`.
@@ -314,7 +322,7 @@ Each task records its search and every match's class in `notes.md`.
   - ready markers (`web_ready`, `DEV_*_READY`, the supervisor and runner ready prose, `FIGURE_RENDER_READY`, `SYNTHETIC_PROCESSING_READY`);
   - `bench-turn-claimed`;
   - command results (`designation_*`, `operations_complete`, `operations_refused`, `retained_apply_*`, `held_capacity_checked`, `Intake migrations verified.`, the media worker outcome messages, the GC result).
-- `web_draining` and `web_startup_refused` stay fixed-code `always` records and move to stderr. `web_startup_refused` also carries the refusing error's record (the `operations-backup-restore` delta allows it). `operations.test.ts:184` reads the combined output and checks the key and database URL are absent, which redaction keeps true.
+- `web_draining` and `web_startup_refused` stay fixed-code `always` records and move to stderr. `web_startup_refused` also carries the refusing error's record (the `operations-backup-restore` delta allows it). The startup catch (`main.ts:305–316`) today replaces the error with `new Error(code)`; it keeps the original as that error's cause instead, so the record has the real failure. `operations.test.ts:184` reads the combined output and checks the key and database URL are absent, which redaction keeps true.
 
 **Rationale.** Diagnostics on stderr and results on stdout. The launcher merges both, so a developer sees no difference.
 
@@ -396,5 +404,12 @@ The full PostgreSQL and process tiers run in CI. Locally, only the files coverin
 - **A secret the redactor doesn't know.** A token the process never registers, in a form no rule matches, would be logged. Each migration task registers the secrets its process obtains; the generator test covers every registered kind and form.
 - **Moving the shared redactor.** `capture-agent-raw-output` owns the redactor's current use. The move keeps a re-export at the old path, and its tests run unchanged.
 - **Fastify's `logController` is newer API.** It is used only to silence Fastify; if it misbehaves, the adapter's methods drop the same lines.
+
+**Review bar for redaction.** Following Mitch's standing rule for guards, a Rule 1 or Rule 3 escape blocks only when it is reached on an ordinary path: the server's own records, the credentials the app handles in normal use, the launcher's normal output. A rarer route is recorded as a plan limit here, or as a Low known issue once merged code has it.
+
+**Plan limits:**
+
+- A symlink placed inside the checkout pointing at the log root (Rule 3).
+- A credential that enters from a source the per-task search misses, in a form no rule matches (Rule 1).
 
 **Open decisions:** error detail is decided (full detail, tokens and keys redacted). Streams and saved dev logs are resolved here as recommended, pending Mitch's confirmation.

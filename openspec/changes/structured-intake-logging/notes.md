@@ -156,3 +156,30 @@ Three Critical and five Important findings. All held against the code; finding 8
 - **Launcher redaction.** The launcher already imports intake TypeScript through tsx (`tooling/dev.cjs:204–208`), so importing the redactor needs no new loader. Ready-marker checks read `text` before redaction (`process.cjs:42`), so readiness is unaffected.
 - **`SlotLockBusy`.** `rg -n "requireTurnOwned" intake-server/src` must list every caller when task 5 starts; the `55P03` check at `session-runner.ts:1483` is the only one known today.
 - **The PR order change.** PR-D now waits for PR-A. Nothing else depended on PR-D.
+
+## 2026-12-11T14:30+11:00 — Review round 4 (GPT-6.2 Sol, at 010830f04)
+
+Two Critical and five Important findings. Six were fixed; one is recorded as a plan limit under the review bar below.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 (Critical) | The launcher's line writer flushes a partial line past 8,192 characters (`log-format.cjs:338–357`), splitting credentials. Redacting serialized JSON can unescape `\u0001` into invalid JSON. | The launcher holds whole lines up to 1 MiB, cuts longer ones before the last unbroken token, and redacts JSON lines value by value. Tests cover a split credential, an over-long line and an escaped control character. Task 1's leftover "serialize first" wording is fixed. |
+| 2 (Critical) | Generated or mounted database passwords (`dev/agent-writer.ts:88`, `operations/deployment-provision.ts:12`) are built into SQL before any registration. | Both are registered when generated or read, with a test. Each migration task now also searches its directories for credential sources and records them. |
+| 3 | `request_failed` was tied to the client receiving `internal_error`, which a disconnect breaks. "Exactly one record" conflicted with level filtering. | `request_failed` means an attempted 500. The recorder's invariant is one terminal classification, checked at `debug`, with emission filtered by level afterwards. A disconnect-then-throw test was added. |
+| 4 | A symlink placed inside the checkout pointing at the log root would make saved logs servable through Vite. | Plan limit, under the review bar: nothing creates such a link, and saved lines are redacted anyway. |
+| 5 | The startup scenario expected a marker that a real refusal need not produce, and the startup catch drops the original error (`main.ts:305–316`). | The scenario is split: a real refusal carries its cause, and an injected error quoting the URL has its password redacted. The catch keeps the original as the cause. |
+| 6 | `review/runner-main.ts` was owned by both task 3 and task 4. | Assigned to task 4 only. |
+| 7 | The Postgres scenario put `DatabaseError` at the top, contradicting the wrapping rule. | The scenario now describes the `pg` error's record under the leading capture error, and task 3 tests the real capture boundary. |
+
+### Review bar for redaction
+
+Rule 1 had a Critical finding in every round, each on a rarer path than the last. Mitch's standing rule for guards is that escapes block only on ordinary paths, with rarer routes recorded. That rule is applied to the redaction and saved-log rules from round 5 on. The design's "Risks and open decisions" lists the plan limits.
+
+### Impact check of the round 4 fixes
+
+- **Launcher line handling.**
+  - `createLineWriter` is also used by `commandLogger` (`log-format.cjs:369`) for launcher commands. The new 1 MiB limit applies there too, which only raises today's bound.
+  - Ready checks read the raw `text` buffer, not the writer, so readiness is unaffected.
+- **`request_failed` as an attempted 500.** Its only reader is the spec's own scenario and the sequence test; both were updated.
+- **Startup cause kept.** `startupFailureCode` still maps the outer error to its fixed code, so the record's `code` field is unchanged; only the error record is added.
+- **Ownership move.** `review/runner-main.ts` now appears in task 4's directory list and nowhere in task 3's.
