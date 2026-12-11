@@ -32,9 +32,11 @@ None yet.
 
 - **2026-12-11T14:05+11:00, behaviour neutrality (decision by Mitch):** option B. Behaviour neutrality rests on test preservation on the exact base and head, a moved-diff reading and a recorded adversarial pass, not a machine proof. The ownership check is a best-effort guard with documented gaps. A PostgreSQL-tier SQL trace is optional evidence, not a gate. Rejected: option A, a hardened runtime trace built as its own first PR, because it is a tooling project larger than the refactor's first PR, and rounds 2–3 showed it would need several more rounds to be trustworthy.
 
+- **2026-12-11, strict services rule (Mitch delegated the decision):** kept. Other modules call only the owner's services, with the design's listed exceptions. It is enforceable by import path, which the read-only-repository alternative is not, and the design and tasks were already written for it. The cost is some thin pass-through service functions.
+
 ## Open items
 
-- Mitch to confirm the strict services rule (proposal, "Open decisions and assumptions").
+- None.
 
 ## Review rounds
 
@@ -291,3 +293,25 @@ No blocking findings. The review loop stops here, under Mitch's instruction to k
 2. Task 1.2.2 says the runner's owner-scoped `CREATE TABLE IF NOT EXISTS schema_migration` needs no exempt entry, matching the design.
 
 These two fixes change wording only and were not reviewed by a further round.
+
+### Strict services decision record (2026-12-11, GPT-6.2 Sol, reviewed `11670550`)
+
+Three blocking findings, all fixed: the design still called the rule Mitch's to confirm and kept the read-only alternative open (design and Task 1); the fragment rule said its imports were the only cross-module repository imports, leaving out the shared `db` repositories; and the owner PR gate allowed only carry-overs in a migrated owner's files, though the design also keeps joined writes there under legacy entries until the written table's owner moves. The last was already in the merged plan.
+
+A second round on `ce30cc62` found one blocking finding: the gate's first clause still tied joined writes to the consumer's PR. It now uses the design's wording, joined reads by the consumer's PR and joined writes by the written table owner's PR.
+
+A third round on `8123983f` found the rollout summary still said each owner PR moves every statement on its tables, including joined ones. The same paraphrase was in the proposal. A search for restatements of the rule ("every statement on", "joined statements it runs", "each joined") found those two and Task standard move step 5, which already states the rule correctly; both summaries now say single-owner statements, and point at the legacy conditions for joined ones.
+
+A fourth round on `2f7701b8` found three more passages that restated the rule loosely (the standard move's step 2, the carry-over instructions, and the PR-D and PR-H scopes). Two rounds in a row had found the same class, so instead of patching cases the design now defines **joined** and **single-owner** statements once, in the joined section, and says it is the one rule for which PR moves a joined statement. Every scope summary now names single-owner statements. Search used, across proposal, design and tasks: `every statement|each statement|capture SQL|reads and writes of|carry-over|foreign statement|statement on`. Each match was checked; the ones changed are the standard move steps 2 and 5, the carry-over steps and summary, the PR-D and PR-H map rows and outcomes, and (in round 3) the rollout and proposal summaries.
+
+A fifth round on `51bd2b2f` found the same class again in the caller steps (standard move step 4 and each task's "switch … to services" step), the joined section's heading and the rollout summary. A search for `switch|callers` across the three files found the standard move step and the seven task steps 2.3–8.3; all now say single-owner statements, and step 4 says joined ones follow step 5. The heading now names both halves of the rule. No link pointed at the old heading anchor.
+
+A sixth round on `ab1705f6` found the class again: the caller-switch summaries, the carry-over steps' "it" and their claim that no use case is split, and Task 2's "reached only through". Rather than run a seventh round to find the next one, a search across the three files for every exclusive-access or whole-move claim was run and each match fixed: `reached|only through|every caller|callers in other|no use case|split across|gathered|switches`. Matches: design 20, 138, 259; proposal 15, 63; tasks 117, 137, 155, 175, 193, 221, 238, 261. Tasks 155, 238 and 261 already qualified; the rest now do. The carry-over section now says joined statements are not carry-overs and gives the media sweep as a use case that is split across PRs.
+
+A seventh round on `19cd800a` found one blocker, introduced by the sixth round's fix: the proposal's exception list left out the shared `db` repositories. It now names the design's full list.
+
+An eighth round on `98a1326b` found two blockers: the verification table's failing fixture rejected shared `db` repository imports, and PR-F's outcome did not limit agents' service switch to single-owner writes. Both fixed. A further search for `go through|goes through|foreign repository|another module's repository` found only these and passages already consistent (design 91, 124; tasks 238).
+
+A ninth round on `aa67a720` found one blocker: the ownership recommendation for `processing_*` tables did not say how the joined `processing_proposal_match` insert moves. It now does. A search for `through … services` claims found one more unqualified one, the PR-B map row, now limited to single-owner writes.
+
+A tenth round on `207916b2` found no blocking issue.

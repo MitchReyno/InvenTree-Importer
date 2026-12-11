@@ -1,0 +1,313 @@
+# Notes
+
+## 2026-12-11T11:55+11:00 — Review scope and bar
+
+**Scope.** The plan for intake-server logging:
+
+- the record envelope, levels and lifecycle bypass;
+- the catalogue allowlist;
+- error summaries (trusted values only);
+- source frames;
+- web API request IDs and records, including upgrades, aborts and drain;
+- `request_failed` under the response's `correlation_id`;
+- the session tool server's failure boundary;
+- kept causes and the catch audit;
+- unchanged interface lines (ready markers, `bench-turn-claimed`, command results);
+- the dev launcher's renderer and saved logs.
+
+**Non-goals.** Log shipping or tracing; `AsyncLocalStorage` context; showing `correlation_id` in the UI; DBOS's own output; the media stop report's specified fields; provider raw output (`capture-agent-raw-output`); agent turn failure classification (`name-agent-failure-causes`).
+
+**Blocking bar.** A plan defect that, implemented as written, would:
+
+- contradict an existing spec or the code;
+- rest on a false claim about the code, tests, Fastify 5.12.7 or pino 10.4.0;
+- let a secret or token reach a log or a served file;
+- break an interface line without saying so;
+- leave work without an owning task, or split a task across PRs;
+- or state a scenario that cannot be verified as written.
+
+**Adversarial pass before round 1** (at 989f225ac):
+
+- Can pino's `err` serializer be reached through Fastify? Thought covered by a `logMethod` hook. Round 1 showed it wasn't (finding 3).
+- `request_failed` written twice? No: one completion and one failure record.
+- Route patterns carrying IDs? No: they are fixed strings.
+- Refused WebSocket upgrades? Recorded.
+- Ready markers routed through the logger by mistake? Covered by `writeMarker`.
+- Sync writes blocking the guest's stderr pipe? Recorded as a risk.
+- Retention racing a second launcher? A one-hour age guard was added. Round 1 showed it was insufficient (finding 8).
+
+## 2026-12-11T12:00+11:00 — Review round 1 (GPT-6.2 Sol, at 989f225ac plus the retention edit)
+
+One Critical and seven Important findings. All held against the code; none was rejected.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 (Critical) | Saved logs under `.temp/dev-logs/` sit inside the checkout, which the Vite dev server can serve. `frontend/vite.config.ts` has no `.temp` entry in its `fs.deny` list. The media stop report's messages and stacks would be saved there. | Logs move to `<state>/dev-logs/` (the existing dev state directory, outside the checkout), owner-only. Saving is refused for a directory inside the repository. |
+| 2 | Code-shaped messages, `error.name` and regex-matched codes can carry a credential, because the credential contract accepts printable ASCII. | Summaries take `type` only from registered or built-in classes, and `code` only from the registered `CODES` list or Node's and `pg`'s own error shapes. Frames must name existing files. Sentinel tests cover allowed fields, a forged frame and nested causes. |
+| 3 | pino's `child()` ignores `hooks`, and Fastify wraps `loggerInstance` with its own serializers. | A non-pino `fastifyLogger` adapter implements Fastify's seven methods and drops messages and objects. A proof-of-fit test uses a real Fastify instance. |
+| 4 | The tool server hijacks its replies, so `setErrorHandler` never sees a capability-lookup rejection. | A separate requirement and design section: its own `try`/`catch`, `tool_request_failed`, and a 500 when nothing has been sent. |
+| 5 | `requestCompleted` misses accepted upgrades, abandoned requests and Fastify's drain-time 503. | Explicit lifecycle points: an `onRequestAbort` hook, a 101 record on the accepted live upgrade, and the drain 503 deliberately unrecorded. Each is a spec scenario. |
+| 6 | The catch audit missed language `catch` blocks and event listeners (`header/binding.ts:75–90`, `live/routes.ts:156–161`), and web-area sites had no owning PR. | The audit covers all four kinds, with four classes (absorbed, propagated, refusal, cleanup). Ownership is by directory, with a table in the design; task 3 owns the web directories. |
+| 7 | The level filter could suppress `web_draining`. | Lifecycle events are `always` and bypass the filter, with a test at `INTAKE_LOG_LEVEL=error`. |
+| 8 | Directory mtime does not show a run is still alive, and the spec named `session-worker.log` where the launcher uses `agents`. | Each run gets a random suffix and an `owner` file (PID and start time). Retention keeps runs with a live owner. The scenario uses `agents.log`. |
+
+### Impact check of the round 1 fixes
+
+- **Registered codes.** Readers: the summary, the catalogue's `code` kind, the tool server's `session_tool_failed`, and a new test tying the startup allowlists to `CODES`. Sibling sites that let a message through as a code were found by `rg -n "\^\[a-z_\]" intake-server/src`:
+  - `dev/retained-grants.ts:43`, `dev/setup.ts:210` and `operations/retained-apply-main.ts:23`: added to task 4, with codes registered so command output is unchanged.
+  - `agents/tools/server.ts:288`: in task 5.
+  - `agents/provider-status-channel.ts:424`: validates channel names, not error codes, so it does not apply.
+- **The adapter.** `rg -n "request\.log|req\.log|reply\.log|\.log\.(info|warn|error|debug)" intake-server/src` finds no app code calling Fastify's logger, so only Fastify's own calls reach the adapter.
+- **Saved logs moved.** `tooling/dev.cjs:204–208` resolves the state directory before any child launches, so the writer has its root in time. The state directory already holds private dev state, so permissions match its use.
+- **Lifecycle points.** `onRequestAbort` exists in Fastify 5.12.7 (`lib/hooks.js:21`). The accepted-upgrade record sits in the live route's own handler, which already owns that socket.
+
+## 2026-12-11T12:40+11:00 — Review round 2 (GPT-6.2 Sol, at 6f4c29df6)
+
+One Critical and six Important findings. All held against the code.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 (Critical) | Summaries still trusted shapes: system-error fields, `FST_ERR_*` codes, and file existence as proof a frame is safe. | Rule 1 (below). |
+| 2 | The MCP Node adapter hands requests to Hono's listener with no error handler (`@modelcontextprotocol/node` `dist/index.mjs:237–244`). Hono answers 500 or prints the raw error itself (`@hono/node-server` `dist/index.mjs:876–889, 993`), so the outer catch sees neither. | The Rule 2 recorder records every tool request's status. The boundary covers only what precedes the transport. Hono's raw print is pre-existing, filed as #631. |
+| 3 | `onRequestAbort` misses a fully received request whose client closes mid-handler. Fastify's `serviceUnavailable` logs during drain. | Rule 2 (below). |
+| 4 | A pre-existing or symlinked log root is not shown to be private. The media stop report's message and stack exception was only in the design. | Rule 3 (below); the exception is now a spec requirement. |
+| 5 | Removing the owner file on clean exit defeats retention for quick runs. | Rule 3: the owner record is kept with `ended_at`. |
+| 6 | No task forwards `INTAKE_LOG_LEVEL` through `pnpm dev`'s restricted environment (`tooling/dev/environment.cjs`, `stack.cjs:93–96`). | Task 3 adds it to the launcher allowlist, with a test. |
+| 7 | PR-C changes the deployed guest bundle (`scripts/build-guest.cjs`, linked source maps) without a bundle or runner gate. | Task 5.4 and PR-C's gate: the bundle build, a bundled-guest relay check, and deployed-runner qualification or an explicit unverified note. |
+
+### Not converging: three classes, now rules
+
+Rounds 1 and 2 found new cases in the same three classes. Following the review standards, each is now one rule in the design ([Plan-wide rules](design.md#plan-wide-rules)), and each has a direct test instead of a case list:
+
+- **Rule 1, trusted values.** Round 1 #2 and round 2 #1. Every string in a summary is a member of a set fixed in advance (codes, types, SQLSTATEs, system calls, source files, packages). Nothing is accepted for its shape. Tested by a seeded generator.
+- **Rule 2, one recorder per request.** Round 1 #5 and round 2 #3. One once-only recorder per request, fed by every ending, with Fastify's own request lines silenced. Tested by a seeded real-socket sequence test.
+- **Rule 3, verified private root.** Round 1 #1 and #8, round 2 #4 and #5. No file effect before the root is verified non-symlink, owned, `0700` and outside the repository. Finished runs are decided by a kept owner record.
+
+### Package decision changed
+
+Round 1's finding 3 meant Fastify must go through our own adapter, which removed pino's main advantage. Round 2's finding 7 added the cost of bundling pino into the VM guest. The proposal and design now recommend an in-house writer behind the same facade. pino stays a drop-in engine if throughput ever matters.
+
+### Impact check of the round 2 fixes
+
+- **Rule 1 sets.**
+  - `SOURCE_FILES` and `PACKAGES` are read from the repository at first use. In the VM guest bundle there is no repository, so both are empty and frames read `<external>`; the design states this.
+  - Readers of `CODES`: the summary, the catalogue's `code` kind, the Fastify adapter and `session_tool_failed`. The startup allowlist test covers `startupFailureCode` and the worker `safeCodes`.
+- **Rule 2 recorder.**
+  - It replaces `requestCompleted` and `onRequestAbort` as the record source. The silent controller now covers `serviceUnavailable`.
+  - The tool server shares the recorder (task 5 depends on PR-A, as the map already says).
+  - No app code reads Fastify's logger (round 1 search).
+- **Rule 3 root.**
+  - Verification runs before the first `launch`, since `dev.cjs:204–208` resolves the state directory first.
+  - Retention's only reader of the owner record is the launcher itself.
+- **Level forwarding.** Only `INTAKE_LOG_LEVEL` is added to the allowlist; `environment.cjs`'s other entries are unchanged.
+
+## 2026-12-11T13:10+11:00 — Mitch: log full error detail, redact only auth tokens and keys
+
+Mitch decided that logs should carry each error's full detail (message, Postgres `detail`, stack, causes), because only he reads them. Only auth tokens and keys are redacted.
+
+The plan changed to match:
+
+- **Rule 1** is now one redactor at the single write point. It reuses `agents/raw-output-redaction.ts`'s `Redactor`, moved to `src/redaction/`, with known secrets registered by each process and new `Token`, InvenTree-token and URL-password forms. It replaces the trusted-values rule.
+- **Error records** carry the full detail, bounded at 4096 characters per string and 16384 per stack.
+- **`operations-backup-restore`** gets a MODIFIED delta so a startup refusal can carry its redacted error record.
+- **Rule 3** drops the privacy checks on the log root. Logs stay outside the checkout so the dev server can't serve them, and retention keeps its no-symlink and owner rules.
+
+#534 (double escaping ends a `Bearer` redaction early) applies to the shared redactor. Task 1 either fixes it or records the limit.
+
+## 2026-12-11T13:25+11:00 — Mitch: our errors lead, library errors are causes
+
+Mitch suggested logging library errors as the causes of our own errors, and confirmed the plan's two limits:
+
+- a logging point never drops an error it didn't wrap, and presents it as `unexpected_error`;
+- modules wrap where an error leaves them, after their own decisions on raw codes (`ENOENT`, `ESRCH`, `55P03`).
+
+Every error class in `intake-server/src` (32 today) extends a new `IntakeError` base, with a guard test against `extends Error`. The cause chain is recorded five deep. Spec: "Logged failures lead with the server's own error". Design: "Our own errors lead; library errors are their causes".
+
+### Impact check of the wrapping rule
+
+- **Changing 32 classes to extend `IntakeError`.**
+  - `instanceof Error` stays true.
+  - `rg -n "constructor\.name ===|=== Error\b|getPrototypeOf\(\w*rror" intake-server/src` finds no code that compares an error's constructor to `Error` itself.
+  - The base takes `Error`'s own `(message, options)` constructor and does not set `name`, so each class's existing `super(...)` call and any `this.name` assignment are unchanged.
+  - Only `intake-server/src` is in scope; `contracts` and `media-decoder` keep their classes.
+- **Logging points wrap foreign errors.** Fastify's `FST_ERR_*` errors reach the adapter as foreign, so they read as `UnexpectedError` caught by `framework_error`, with Fastify's error as the cause. That is consistent with the rule.
+- **Raw-code decisions.** The three listed sites are the ones `rg -n "\.code === '"` finds that decide on a foreign code. `agents/prompt.ts:86` and `session-runner.ts:1563–1567` check our own errors' codes, which wrapping does not hide.
+
+## 2026-12-11T13:55+11:00 — Review round 3 (GPT-6.2 Sol, at 5ec36efc5)
+
+Three Critical and five Important findings. All held against the code; finding 8 was accepted in part.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 (Critical) | Redacting the serialized line can consume JSON syntax; a probe showed a message ending in `Bearer …` producing invalid JSON. | Rule 1: redaction runs on every value before clipping and serialization. The test parses every line. Fixing #534 is now a gate (PR-A, `Fixes #534`). |
+| 2 (Critical) | Credentials are registered after their first fallible use (the Settings candidate is probed before it is saved), and short keys are skipped. | Rule 1: a registration table names where each credential enters the process. Named variables are registered whatever their length. Tests cover a rejected candidate and a short key. |
+| 3 (Critical) | Saved dev logs persist child lines that never passed the redactor (Hono's raw print, DBOS, legacy lines). | Rule 1: the launcher redacts every child line with the same redactor and the credentials it knows, before printing or saving. PR-D now depends on PR-A. |
+| 4 | `ws` refuses a malformed handshake straight to the socket, so the recorder misses it. | Rule 2: the recorder watches the upgrade socket's `close`, and an unaccepted upgrade records `upgrade_refused: true` with no status. A 403 and a handshake refusal are both in the sequence test. |
+| 5 | A symlinked ancestor of `INTAKE_DEV_STATE` can put the log root inside the checkout. | Rule 3: the root and the repository are compared by `realpath`, with a symlinked-ancestor test. |
+| 6 | Wrapping in `slots.ts` would hide the `55P03` its caller decides on. | The wrapping rule now means: wrap where no caller still decides on the raw error. `requireTurnOwned` throws a typed `SlotLockBusy` instead, and each task searches callers before wrapping. |
+| 7 | Task 1's Postgres proof of fit still tested the retired rule. | Rewritten: a real duplicate key, wrapped, whose record leads with the wrapper and keeps `code`, `detail` and `constraint` in its cause. |
+| 8 | PR-A emits startup detail before the `operations-backup-restore` delta is synced, and PR-Z named one delta. | Accepted in part. Deltas sync at archive, as `docs/openspec.md` sets for every change, so code ahead of the main spec during delivery is the normal state. Task 7.2 now syncs both deltas and checks neither is left pending. |
+
+**Still converging on the rules.** Findings 1–5 are new cases of Rules 1–3. Each rule is now stated as an invariant at a single point (the value redaction point, the one recorder, the canonical root), each with a generated or real-socket test. The next round should be checked for whether any new case escapes those single points.
+
+### Impact check of the round 3 fixes
+
+- **Value-level redaction.** Readers of the old line-level step: only `log.ts` and the interface-line helpers. Interface lines are plain text, so they still pass as text, and `bench-turn-claimed` holds no credential form.
+- **Launcher redaction.** The launcher already imports intake TypeScript through tsx (`tooling/dev.cjs:204–208`), so importing the redactor needs no new loader. Ready-marker checks read `text` before redaction (`process.cjs:42`), so readiness is unaffected.
+- **`SlotLockBusy`.** `rg -n "requireTurnOwned" intake-server/src` must list every caller when task 5 starts; the `55P03` check at `session-runner.ts:1483` is the only one known today.
+- **The PR order change.** PR-D now waits for PR-A. Nothing else depended on PR-D.
+
+## 2026-12-11T14:30+11:00 — Review round 4 (GPT-6.2 Sol, at 010830f04)
+
+Two Critical and five Important findings. Six were fixed; one is recorded as a plan limit under the review bar below.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 (Critical) | The launcher's line writer flushes a partial line past 8,192 characters (`log-format.cjs:338–357`), splitting credentials. Redacting serialized JSON can unescape `\u0001` into invalid JSON. | The launcher holds whole lines up to 1 MiB, cuts longer ones before the last unbroken token, and redacts JSON lines value by value. Tests cover a split credential, an over-long line and an escaped control character. Task 1's leftover "serialize first" wording is fixed. |
+| 2 (Critical) | Generated or mounted database passwords (`dev/agent-writer.ts:88`, `operations/deployment-provision.ts:12`) are built into SQL before any registration. | Both are registered when generated or read, with a test. Each migration task now also searches its directories for credential sources and records them. |
+| 3 | `request_failed` was tied to the client receiving `internal_error`, which a disconnect breaks. "Exactly one record" conflicted with level filtering. | `request_failed` means an attempted 500. The recorder's invariant is one terminal classification, checked at `debug`, with emission filtered by level afterwards. A disconnect-then-throw test was added. |
+| 4 | A symlink placed inside the checkout pointing at the log root would make saved logs servable through Vite. | Plan limit, under the review bar: nothing creates such a link, and saved lines are redacted anyway. |
+| 5 | The startup scenario expected a marker that a real refusal need not produce, and the startup catch drops the original error (`main.ts:305–316`). | The scenario is split: a real refusal carries its cause, and an injected error quoting the URL has its password redacted. The catch keeps the original as the cause. |
+| 6 | `review/runner-main.ts` was owned by both task 3 and task 4. | Assigned to task 4 only. |
+| 7 | The Postgres scenario put `DatabaseError` at the top, contradicting the wrapping rule. | The scenario now describes the `pg` error's record under the leading capture error, and task 3 tests the real capture boundary. |
+
+### Review bar for redaction
+
+Rule 1 had a Critical finding in every round, each on a rarer path than the last. Mitch's standing rule for guards is that escapes block only on ordinary paths, with rarer routes recorded. That rule is applied to the redaction and saved-log rules from round 5 on. The design's "Risks and open decisions" lists the plan limits.
+
+### Impact check of the round 4 fixes
+
+- **Launcher line handling.**
+  - `createLineWriter` is also used by `commandLogger` (`log-format.cjs:369`) for launcher commands. The new 1 MiB limit applies there too, which only raises today's bound.
+  - Ready checks read the raw `text` buffer, not the writer, so readiness is unaffected.
+- **`request_failed` as an attempted 500.** Its only reader is the spec's own scenario and the sequence test; both were updated.
+- **Startup cause kept.** `startupFailureCode` still maps the outer error to its fixed code, so the record's `code` field is unchanged; only the error record is added.
+- **Ownership move.** `review/runner-main.ts` now appears in task 4's directory list and nowhere in task 3's.
+
+## 2026-12-11T15:05+11:00 — Review round 5 (GPT-6.2 Sol, at d5b69f3bf): no Critical findings
+
+Six Important findings and one Minor. All held against the code and all were fixed in the plan. No round 6 was run: rounds stop finding Critical problems here, at the fifth round, which is the plan-review stopping point.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `errorRecord` clipped strings before the writer redacted them, so a credential straddling a cap becomes a fragment. | `errorRecord` no longer clips. `log.ts` redacts, then applies the caps. The generator straddles both caps. |
+| 2 | The apply runner's config (`review/runner-config.ts`: three database URLs and an inventory credential) and the apply child's IPC input were not registration points. | Both added to the registration table and task 4, with tests. |
+| 3 | The apply worker is forked with all output discarded (`execution/supervisor.ts:24–31`), so its new records go nowhere. | The supervisor pipes and relays the child's stderr, keeping its environment and IPC results. Verified through the real fork in task 4. |
+| 4 | `@fastify/websocket` attaches the response to the upgrade socket, so the response's `close` can classify a refused handshake as aborted. | One classifier tracks hijack state; after a hijack only the accept signal or the socket's `close` decides. |
+| 5 | A short registered key equal to a literal such as `ready` would redact a fixed marker the launcher waits for. | Fixed text (event codes, field names, marker text) is never redacted; only dynamic values are. Tested with a key equal to `ready`. |
+| 6 | `pg` sets `name` to `'error'`, so taking `type` from `error.name` contradicts the `DatabaseError` scenario. The public `CaptureError` is consumed by the scoped handler. | `type` comes from the class and `name` is kept when it differs. Task 3's real-boundary test uses an internal capture-failure error the scoped handler rethrows. |
+| 7 (Minor) | Pruning ownerless directories by age could delete a directory the launcher didn't make. | Ownerless directories are never pruned; they are left with a warning. |
+
+### Impact check of the round 5 fixes
+
+- **Caps moved to the writer.** `errorRecord`'s only consumer is `log.ts`, and the launcher handles line length separately, so nothing else relied on pre-clipped records.
+- **Apply stderr relay.** `startApply`'s result handling reads only IPC (`supervisor.ts:32–49`). Piping stderr adds a stream that must be drained, or a chatty child could block; the relay reads it continuously.
+- **Literal exemption.** The redactor runs on record values and on command results' dynamic fields. Ready checks in `dev.cjs` match the unchanged literals.
+- **Ownerless runs kept.** Retention can now leave directories behind after a crash between `mkdtemp` and the owner write. They are named in a warning and do not count towards the ten.
+
+## 2026-12-11T15:40+11:00 — Review round 6 (GPT-6.2 Sol, at f809327e4)
+
+Mitch asked for reviews to continue until a round has no blocking finding. Round 6 had no Critical findings: five Important and one Minor. All held against the code and all were fixed.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The MCP server hijacks ordinary HTTP replies, so treating every hijack as an upgrade loses keep-alive responses. | Rule 2 tracks whether a request is a WebSocket upgrade, not whether it was hijacked. MCP keeps the response events. Tested with two requests on one connection. |
+| 2 | The fixed-text exemption stopped at the process writer, so the launcher could rewrite `web_ready` in saved files. | The launcher applies the same policy: JSON keys and envelope fields are kept, known interface lines pass unchanged, and other text is redacted. |
+| 3 | The VM relay splits unfinished lines over 4,096 characters (`relay.mjs:314–350`), breaking long guest error records. | A 65,536-character whole-record cap is enforced in `log.ts`. The relay holds every `{` line whole up to it, as it already does for `guest_launch`. PR-C owns this. |
+| 4 | The Fastify test expected `framework_*` records for cases the wiring answers as requests, and Fastify logs client errors at `trace`. | Expectations separated: `listen` is `framework_info`, client errors are `framework_debug` (`trace` maps to `debug`, `fatal` to `error`), and malformed JSON is a 400 `request_completed`. |
+| 5 | The shared redactor removes long base64 runs and a fixed 64-character reach after `Bearer`, which would strip ordinary detail. | A separate logging policy on the shared engine matches known values and credential forms only. The capture policy is unchanged. A test checks the detail survives. |
+| 6 (Minor) | A symlinked `owner` file could pass as proof of provenance. | It must be a regular file (`lstat`, `O_NOFOLLOW`); otherwise the run counts as ownerless and is kept. |
+
+### Impact check of the round 6 fixes
+
+- **Upgrade detection.** The live route is the only WebSocket route (`live/routes.ts`), and the MCP routes are the only other hijackers (`agents/tools/server.ts`). `rg -n "reply.hijack" intake-server/src` shows nothing else.
+- **Record cap.** Its readers are `log.ts`, the launcher's 1 MiB line bound (larger, so unaffected) and the relay. Truncating causes deepest-first keeps the leading `IntakeError`.
+- **Relay.** The claim marker is matched only as a whole line. Holding `{` lines longer does not change how `bench-turn-claimed` is found, and the two-lane test checks it.
+- **Logging policy.** The capture policy and `capture-agent-raw-output`'s tests are untouched. Only the logging path uses the new policy object.
+
+## 2026-12-11T16:20+11:00 — Review round 7 (GPT-6.2 Sol, at 133933f2a)
+
+Six Important findings and one Minor; no Critical. All held against the code. Six were fixed; the Minor one is recorded as a plan limit.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `@fastify/websocket` hijacks an upgrade on any route and calls `noHandle` when the route has no WebSocket handler, so classifying by route declaration misses it. | Upgrade mode is entered by the upgrade header plus the plugin's hijack. An unhandled upgrade reads `upgrade_refused`, added to the real-socket sequence and the spec scenario. |
+| 2 | One `fs.writeSync` to a slow pipe wrote 65,536 of 123,033 bytes with no error, and the cap had no fallback for an oversized leading error. | The cap is in UTF-8 bytes with an ordered fallback that keeps every cause's identity. `log.ts` loops until the whole line is written, waiting on `EAGAIN` up to 2 s, and flags an incomplete write on the next record. Tested through a real slowed pipe. |
+| 3 | Token shape alone matches `authentication`, and reusing `redact()` rewrites non-secret escapes. | Unknown credentials are matched only after a credential context and only when credential-like (16+ characters with a digit). Matching uses decoded forms but replaces spans in the original text. Tests cover the prose and escaped JSON. |
+| 4 | Settings' probe catch discards the error, so the redaction test could pass without the candidate reaching the redactor. | A new catch class, "converted to a public refusal", logs the original at `warn`. The Settings test asserts a marker and non-secret text both appear. |
+| 5 | Match's sweep resolves every second during backoff, so calling `succeeded()` on any resolved pass reports false recovery. | `succeeded()` needs evidence: the settle step reports attempts, and recovery needs a pass that attempted at least one and failed none. A scenario and a test cover failure, idle passes, failed retry, then success. |
+| 6 | PR-B adds a logger parameter to functions only the session worker (PR-C's area) calls, and the apply child gets no environment for its level. | PR-B updates those three call sites with the session worker's root logger. The apply child's level travels in typed IPC. |
+| 7 (Minor) | A hand-made directory with a valid-looking `owner` file and a dead PID would be pruned. | Plan limit: nothing but the launcher creates such directories. |
+
+### Impact check of the round 7 fixes
+
+- **Write loop.** `log.ts` is the only writer. Interface lines go through the same loop, so `web_ready` is also written whole. A blocked stderr can now delay a process by up to 2 s per line, which is the accepted cost.
+- **Logging policy.** The raw-output capture keeps its own policy, and the launcher uses the logging policy, so both halves of Rule 1 use the same credential context.
+- **`failureRun` evidence.** `rg -n "failing = " intake-server/src` must list every hand-coded run flag when tasks 3 and 4 start. Each one is checked for whether an idle pass can reach its reset.
+- **PR-B touching `session-worker-main.ts`.** PR-C rebases on PR-B, and only three call lines overlap.
+
+## 2026-12-11T17:05+11:00 — Review round 8 (GPT-6.2 Sol, at ebb8a48a4)
+
+Six Important findings and one Minor; no Critical. All held against the code and all were fixed. Three of them replace a patched mechanism with a simpler one, so the class can't recur.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | Dev media and processing workers read credential URLs from the dev state file, not `*_URL` variables, so a password quoted alone was never registered. | Registered when the state file is loaded (`dev/state.ts:123–139`), each password on its own. Tested with the password alone. |
+| 2 | The plugin marks upgrades by `request.ws`, not the header, and an upgrade to an ordinary route gets a wire 101 before `noHandle` closes it. | **Simplified:** the wire decides. `ws` emits `headers` just before writing 101; seen means status 101 (`closed_by_server` for `noHandle`), not seen means `upgrade_refused`. Upgrade mode follows the plugin's marker. |
+| 3 | The round 7 deadline ended a partly written line with a newline, emitting a broken record. | **Simplified:** a started line is always finished, however long the reader stalls. No deadline, no fragment. Tested with a reader paused for several seconds. |
+| 4 | Another request settling during backoff satisfied "attempted at least one and failed none", and scan failures were mixed with settle failures. | **Simplified:** two runs. Scan recovers on any good scan. Settle remembers the failed request IDs and recovers only when each has settled or been superseded. `match_sweep_failed` has no reader beyond its emitter (`rg` over the repository), so splitting it is safe. |
+| 5 | Moving to `IntakeError` gives code-less classes such as `ProjectionAborted` no `code`. | `code` is abstract, so TypeScript enforces it. Code-less classes get a stable code. A test throws each class and checks the logged code. |
+| 6 | Retention ran only at launch, so a clean stop left eleven runs. | Retention also runs at a clean stop, after `ended_at` is written. Tested. |
+| 7 (Minor) | `partialEnding` isn't a safe cut point for lines over 1 MiB. | **Simplified:** such lines are discarded whole and replaced by a fixed marker. |
+
+**Convergence.** Rule 2 (upgrade classification) has now had a finding in four rounds, and Rule 1 in every round. Round 8's fixes replace each patched mechanism with one that removes the case rather than adds to it: the wire's own `headers` event, a write that never stops partway, per-request recovery evidence, and discarding over-long lines. If round 9 still finds new cases in the same rules, the loop is reported to Mitch as not converging.
+
+### Impact check of the round 8 fixes
+
+- **Endless write wait.** Readers: the launcher's pipe reader, the relay and deployment logging all read continuously. The VM relay's stall handling doesn't depend on guest write timing.
+- **`headers` signal.** Only the live route has a WebSocket handler. The 403 refusal goes through the reply before any handshake, so it keeps its status.
+- **Abstract `code`.** Every class gets a code; the 32 classes are listed in task 1's migration, and `startupFailureCode` reads its own mapping, not `code`.
+- **Retention at stop.** It runs after children are drained (`tooling/dev.cjs:689–715`), so no file of the stopping run is still open.
+
+## 2026-12-11T17:50+11:00 — Review round 9 (GPT-6.2 Sol, at 94e6ede45)
+
+Six Important findings; no Critical. All held against the code and all were fixed. Rules 1 and 2 had new cases again, so, as round 8's note said, the loop is reported to Mitch as not converging. Two design changes in this round remove those classes instead of adding cases.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `@fastify/websocket` is registered inside the live route's scope, so its marker and hijack exist only there; an upgrade to another route gets ordinary HTTP. `headers` fires before the write, so it doesn't prove a 101. | **Design change:** the live scope marks its upgrades through `recorder.markUpgrade`. Every other request is HTTP. A marked upgrade is 101 when the live handler receives the socket, and `upgrade_refused` otherwise. The ordinary-route scenario asserts its real HTTP answer. |
+| 2 | First-run fake and read-only setup put generated passwords into SQL before any registration, with stdio the launcher doesn't see. The state file's `channelSecret` wasn't registered. | **Design change:** one credential ingress, `src/redaction/secrets.ts`, whose helpers register before returning a branded `Secret`. Role password SQL goes through one helper. A guard test fails on `PASSWORD '` or `/run/secrets` anywhere else. Setup and `channelSecret` are moved onto it. |
+| 3 | The settle loop returns anonymous outcomes, so per-request recovery had no data, and a failing `deferRequest` lost the original error. | An `onOutcome` observer reports keyed outcomes while keeping the array return. A failed defer keeps the original as its cause. A generation another sweep settled counts as settled. |
+| 4 | Keeping every cause's identity could still exceed the record cap. | The tree is bounded first (20 error nodes; identities clipped to 256 characters), and a final fixed small record always fits. Tested with nested multibyte aggregates. |
+| 5 | The media decoder's IPC failure report and operator summary had no owner, and SQLite `errcode` was dropped. | Task 4 owns both hops: they're kept, redacted before clipping, keep `errcode`, and are verified through the real-fork test. |
+| 6 | An invalid level would surface as a generic startup code, and `pnpm dev:intake` drops the variable. | A minimal writer emits `web_startup_refused` with `invalid_log_level`, and `startupFailureCode` maps it. `dev:intake`'s allowlist gains it. Tested through the real child. |
+
+### Impact check of the round 9 fixes
+
+- **`markUpgrade`.** Only the live scope calls it, and the recorder's HTTP path is now the default for every other request, the MCP server included.
+- **Secrets module.** `rg -n "PASSWORD '|/run/secrets" intake-server/src` lists `dev/setup.ts`, `dev/readonly-setup.ts`, `dev/agent-writer.ts` and `operations/deployment-provision.ts` today. Each is moved by task 4, so the guard lands with task 4's migration. Task 1 adds the module and the guard, with those four files on an allowlist that task 4 empties.
+- **`onOutcome`.** Optional, so the PG test and other callers are unchanged.
+
+## 2026-12-11T18:35+11:00 — Review round 10 (GPT-6.2 Sol, at e8e02435f)
+
+Six Important findings and one Minor; no Critical. All held against the code and all were fixed.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `pg-connection-string` reads a `password` query parameter, which the URL matcher missed. | `secretFromUrl` registers both forms, and the matcher covers both. The generator includes both and the effective password alone. |
+| 2 | The plugin marks a request in `onRequest` but hijacks only at handler entry, so an early 403 or a pre-handoff disconnect would read as a refused handshake. Root guards ran before the recorder. | The recorder is the first root hook. The live scope marks an upgrade candidate, and socket ownership switches only at handoff. Real-socket cases cover root-guard and live-route 403s and pre-handoff disconnect. |
+| 3 | A settlement failure followed by a failed `deferRequest` produced no keyed outcome, and another sweep's settlement could go unseen. | A keyed `failed` outcome is reported before backoff is saved. Keys clear only on persisted evidence, including a per-pass check of stored state. |
+| 4 | PR-A would emit startup detail the main operations spec still forbids. | PR-A syncs the `operations-backup-restore` delta itself (task 3.7); PR-Z syncs only `server-logging`. This departs from the archive-time sync of round 3's finding 8, because here the code would break a main-spec rule, not merely run ahead of it. |
+| 5 | The decoder test never crossed the launcher's stderr boundary. | Added a test through the real launcher's election path. |
+| 6 | The final fallback dropped causes, contradicting the spec and the task. | The spec names the fallback as the one exception. The task splits into a fits-after-reduction case and an exact-fallback case. |
+| 7 (Minor) | Hono uses 504 for timeouts and keeps a status already sent. | The MCP test names its injected fault and records the observed status. |
+
+### Impact check of the round 10 fixes
+
+- **Recorder first.** The root guards send replies through Fastify, so the recorder's response events see them. Nothing ran before the guards that the recorder depends on.
+- **Candidate then handoff.** Only the live scope calls either method; the MCP server never does.
+- **PR-A syncing a delta.** `openspec:overlap` must show no other active change touching the operations drain requirement; task 3.7 runs it first.
+
+## 2026-12-11T18:50+11:00 — Plan review stopped (decision by Mitch)
+
+After round 10 the loop was reported as not converging: every round from 6 to 10 found about six Important findings and none Critical, each a narrower case of Rules 1 or 2. Mitch chose to stop plan review and apply the delivery review bar now in the design's "Risks and open decisions": in delivery PRs, a Rule 1 or 2 edge case blocks only on an ordinary path, and rarer cases are fixed where cheap or recorded as Low known issues once merged. No round 11 was run, so the round 10 fixes in `3cd905d51` have not been reviewed again.

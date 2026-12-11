@@ -369,6 +369,16 @@ Checkouts on one machine that target the same VM and runner tag, as they all do 
 - Prerequisites: [BI-038](#bi-038--faster-vm-agent-turns) (`faster-vm-agent-turns`), which introduces the matched-version requirement; satisfied.
 - OpenSpec: [vm-checkout-ownership](../openspec/changes/vm-checkout-ownership/)
 
+#### BI-056 — Structured intake-server logging
+
+When an intake-server process fails, its logs often can't say why: unexpected request errors answer `internal_error` with a correlation ID that matches no log line, retry loops log a bare event without the error, and about 69 hand-written writes mix JSON, bare words and prose with no time, level or process. Every process instead writes one JSON record shape (time, level, role, event) through a small typed facade, with each error's full detail (message, Postgres detail, stack and causes) and auth tokens and keys redacted. Every request gets a random ID and a completion record, every unexpected failure is logged under the ID the client receives, and absorbed failures keep their cause. `pnpm dev` keeps the last ten runs' logs per service; ready markers, the VM guest's protocol line and command results keep their exact text.
+
+- Change: `structured-intake-logging`
+- Status: Planned — plan in review; planned fix for #507, related to #441, #443 and #631.
+- Size: L — a logging layer, the web API's request records, and a migration across every intake-server process and the dev launcher, in four PRs after the plan.
+- Prerequisites: None. Coordinates with `name-agent-failure-causes` (BI-032) on the agent and VM events it adds.
+- OpenSpec: [structured-intake-logging](../openspec/changes/structured-intake-logging/)
+
 ### Unassessed
 
 #### BI-019 — Agent interaction improvements
@@ -609,3 +619,13 @@ Fifteen intake-server files read `process.env` although they are neither `config
 - Size: Unknown — 15 files on 2026-12-11, four of them development tooling under `src/dev/`.
 - Prerequisites: None. Coordinates with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files: whichever touches a file second adapts.
 - OpenSpec: [read-config-at-the-edges](../openspec/changes/read-config-at-the-edges/)
+
+#### BI-055 — Inject the clock
+
+Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception.
+
+- Change: `inject-the-clock`
+- Status: Proposed
+- Size: Unknown — 37 files and 92 calls on 2026-12-11.
+- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
+- OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)
