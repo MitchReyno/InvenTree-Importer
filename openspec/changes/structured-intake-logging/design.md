@@ -49,7 +49,9 @@ Constraints:
 
 Rule 1 has three parts.
 
-**Values, not lines.** `log.ts` builds the record tree, passes every string value in it through the redactor (fields, error messages, `detail`, stacks, causes), then clips and serializes it. A redaction can therefore never cut across JSON syntax, and every line stays valid JSON. Interface lines are plain text and pass the redactor as text.
+**Values, not lines.** `log.ts` builds the record tree, unclipped, and passes every dynamic string value in it through the redactor: fields, error messages, `detail`, stacks and causes. Only then does it apply the size caps and serialize, so neither a clip nor JSON syntax can cut a credential before the redactor sees it whole. Every line stays valid JSON.
+
+**Fixed text is never redacted.** Event codes, field names and the fixed text of interface lines (`web_ready`, `DEV_*_READY`, `bench-turn-claimed`, the ready prose) are literals from the code. The redactor runs only on dynamic values, so a short registered key that happens to equal a literal (a development key `ready`, say) cannot change a marker the launcher waits for. The dynamic fields of command results are redacted as values.
 
 **Registered where they enter.** Every credential is registered with the process's redactor at the point it enters the process, before any call that can fail with it:
 
@@ -61,6 +63,7 @@ Rule 1 has three parts.
 | Candidate read token | When Settings' request body is parsed, before the probe (`inventory/credential-routes.ts:54`) |
 | Session capability | When the worker mints it, and when the tool server parses a `Bearer` header, before its lookup (`agents/tools/server.ts:257`) |
 | Provider keys | When the model-catalogue and credential code read them |
+| The apply runner's credentials | When the runner's private JSON config is parsed (`review/runner-config.ts:34–63, 114–139`: three database URLs and an inventory credential), and when the apply child receives its IPC input, before it opens its database (`execution/worker-main.ts:28–36`) |
 | Generated or mounted database passwords | When generated or read, before the statement that uses them: the agent-writer password (`dev/agent-writer.ts:88`) and the deployment API password (`operations/deployment-provision.ts:12`) |
 
 Each migration task searches its directories for credential sources (`rg -n "password|randomBytes|randomUUID\(\)|/run/secrets|readFile.*(token|key|secret)"`) and records every match and its registration point in `notes.md`. A source the search misses, in a form no rule matches, is the rule's residual risk.
@@ -84,14 +87,14 @@ Every request that reaches Fastify's `onRequest` gets a once-only recorder. The 
 - the request's abort;
 - the live route's accepted upgrade.
 
-Whichever comes first decides the record:
+One classifier decides the record. It tracks whether the reply was hijacked: once Fastify hijacks a reply for an upgrade, the response's own `close` no longer decides anything, because `@fastify/websocket` attaches the `ServerResponse` to the upgrade socket before routing (`@fastify/websocket/index.js:112–124, 203–207`) and that response can close first. For an unhijacked request, the first ending decides:
 
 - `request_completed`, with the response's status;
 - `request_aborted`, when the response closed before finishing;
 - `request_completed` with status 101, for an accepted upgrade;
 - `request_completed` with no status and `upgrade_refused: true`, when a hijacked upgrade's socket closes without being accepted. `ws` writes such a refusal (a malformed key, for example) straight to the socket (`ws/lib/websocket-server.js:546–561`), so neither the response nor the live handler sees it.
 
-For a hijacked upgrade, the recorder also watches `request.raw.socket`'s `close`.
+For a hijacked upgrade, only the accept signal or the socket's `close` decides: accepted gives 101, and a close without acceptance gives `upgrade_refused`.
 
 Later endings are ignored. Fastify's own request log lines are switched off entirely: every `LogController` method writes nothing, including `serviceUnavailable` (`fastify/lib/log-controller.js:157–165`). The recorder therefore has no competitor.
 
@@ -123,8 +126,9 @@ It removes them without following links.
 **Finished.** Each run directory holds an `owner` record, written first. It holds the launcher's PID and start time, and on clean exit its `ended_at`. A run is finished when:
 
 - `ended_at` is set; or
-- the owner PID is gone; or
-- there is no owner record and the directory is more than an hour old (an interrupted startup).
+- the owner PID is gone.
+
+A matching directory with no valid owner record is never pruned, because nothing proves the launcher made it. It is left for manual cleanup and named in a launcher warning. The owner record is written straight after `mkdtemp`, so only a crash between the two leaves one.
 
 The record is kept after exit, so eleven quick clean runs still prune to ten. PID reuse can only keep a run longer, never delete a live one.
 
@@ -135,7 +139,7 @@ The record is kept after exit, so eleven quick clean runs still prune to ten. PI
 **Test.** Under a temporary state directory:
 
 - a state directory reached through a symlinked ancestor that points into a temporary "repository";
-- eleven recent clean exits alongside a live run and an ownerless stale run;
+- eleven recent clean exits alongside a live run and an ownerless run, which is kept with a warning;
 - a symlinked run entry pointing at another directory;
 - an unwritable root.
 
@@ -188,14 +192,14 @@ Writers call `log.write('lot_claim_retrying', { error })`, and TypeScript derive
 
 **Choice.** `errorRecord(value)` in `src/events/error-record.ts` returns:
 
-- `type` (`error.name`, else the constructor name), `message`, `code` and `stack`;
+- `type`, from the error's class (its constructor's name, so a `pg` error reads `DatabaseError`), and `name` too when it differs (`pg` sets `name` to `'error'`, `pg-protocol/dist/messages.js:37–40`); `message`, `code` and `stack`;
 - the `pg` fields `detail`, `hint`, `constraint`, `table`, `column`, `schema` and `where`, when present;
 - the system-error fields `syscall`, `errno`, `address` and `port`, when present;
 - `cause`, recorded the same way, at most 5 deep, with a visited set against cycles;
 - for an `IntakeError`, its declared `context` fields; for a foreign error caught at a logging point, the `UnexpectedError` wrapper described in the next decision;
 - for an `AggregateError`, its first five `errors`, recorded the same way.
 
-Strings are clipped to 4096 characters and stacks to 16384, each with a `…[N more]` marker. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
+`errorRecord` does not clip: `log.ts` applies the caps (4096 characters per string and 16384 per stack, each with a `…[N more]` marker) after redaction, under Rule 1. A thrown non-error is recorded as `{ type: "non_error", message: String(value) }`. It never throws: any getter that throws is treated as missing.
 
 Redaction is not this function's job; Rule 1 applies it to the whole line.
 
@@ -341,6 +345,7 @@ Each task records its search and every match's class in `notes.md`.
   - `<state>` is the state directory `dev.cjs` already resolves (`stateDirectory` in `intake-server/src/dev/pg-identity.ts`: `INTAKE_DEV_STATE` or `~/.local/state/bench-intake`).
   - Service names are the launcher's own (`api`, `apply`, `media`, `agents`, `processing`, `inventory`, `ui`, …).
   - A writer that reaches `MAX_SERVICE_LOG_BYTES` (20 MiB) writes one `{"event":"dev_log_truncated"}` line and stops. Any file error prints one launcher warning and disables saving for that service.
+- **The apply worker's output.** The supervisor forks the apply worker with all output discarded (`execution/supervisor.ts:24–31`), so its records would go nowhere. The fork pipes the child's stderr instead, and the supervisor relays each line to its own stderr unchanged. The child's lines are already redacted records. Its environment (`PATH` only) and its IPC results are unchanged. Task 4 owns this.
 - **Not saved.** Setup and migration steps run through `run()` with inherited stdio and are not saved.
 
 **Rationale.** It reuses the formatter the team already reads, and raw lines stay greppable. Saved lines are what the services wrote. Until each migration lands, legacy lines haven't passed the redactor, which is one more reason they stay outside the served checkout.

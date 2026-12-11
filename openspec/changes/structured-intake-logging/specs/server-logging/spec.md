@@ -88,7 +88,7 @@ Every error a log record carries SHALL have one of the server's own error types 
 
 ### Requirement: Auth tokens and keys are redacted
 
-Every string value a process logs SHALL pass one redactor before the line is formed, so each record stays valid JSON. It SHALL replace each auth token or key the process holds (inventory tokens, the development API key, session capabilities, provider keys, connection-string passwords) in raw, escaped and URL-encoded forms, and any `Bearer`, `Token`, `sk-`, InvenTree, JWT or URL-password credential.
+Every dynamic string value a process logs SHALL pass one redactor before it is clipped and the line is formed, so each record stays valid JSON. It SHALL replace each auth token or key the process holds (inventory tokens, the development API key, session capabilities, provider keys, connection-string passwords) in raw, escaped and URL-encoded forms, and any `Bearer`, `Token`, `sk-`, InvenTree, JWT or URL-password credential.
 
 #### Scenario: A token inside an error message
 
@@ -198,7 +198,7 @@ A process that absorbs a failure in its own work and carries on, by retrying, sk
 
 ### Requirement: Interface lines keep their text and stream
 
-Ready markers, the VM guest's `bench-turn-claimed` line and command results SHALL keep their exact text, shape and stream. They are not log records and are exempt from the envelope, but SHALL still pass the redactor. Startup, drain and refusal records SHALL keep their fixed event codes.
+Ready markers, the VM guest's `bench-turn-claimed` line and command results SHALL keep their exact text, shape and stream. They are not log records and are exempt from the envelope. Their fixed text SHALL never be redacted; their dynamic values SHALL be. Startup, drain and refusal records SHALL keep their fixed event codes.
 
 #### Scenario: Launcher readiness
 
@@ -214,7 +214,7 @@ Ready markers, the VM guest's `bench-turn-claimed` line and command results SHAL
 
 ### Requirement: The development launcher keeps recent logs
 
-`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its state directory, refusing a root whose real path is inside the checkout, after passing each line through the same redactor. It SHALL keep the ten newest finished runs, never remove a running launcher's run, and never follow a symlink when removing. A file reaching 20 MiB SHALL end with one truncation line. A saving failure SHALL warn once and SHALL NOT stop the services.
+`pnpm dev` SHALL write each service's output lines unchanged to `dev-logs/<run>/<service>.log` under its state directory, refusing a root whose real path is inside the checkout, after passing each line through the same redactor. It SHALL keep the ten newest finished runs, never remove a running launcher's run or one it cannot prove it made, and never follow a symlink. A file reaching 20 MiB SHALL end with one truncation line. A saving failure SHALL warn once and SHALL NOT stop the services.
 
 #### Scenario: Reading a crashed run
 

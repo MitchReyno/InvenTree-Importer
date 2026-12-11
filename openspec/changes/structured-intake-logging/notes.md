@@ -183,3 +183,24 @@ Rule 1 had a Critical finding in every round, each on a rarer path than the last
 - **`request_failed` as an attempted 500.** Its only reader is the spec's own scenario and the sequence test; both were updated.
 - **Startup cause kept.** `startupFailureCode` still maps the outer error to its fixed code, so the record's `code` field is unchanged; only the error record is added.
 - **Ownership move.** `review/runner-main.ts` now appears in task 4's directory list and nowhere in task 3's.
+
+## 2026-12-11T15:05+11:00 — Review round 5 (GPT-6.2 Sol, at d5b69f3bf): no Critical findings
+
+Six Important findings and one Minor. All held against the code and all were fixed in the plan. No round 6 was run: rounds stop finding Critical problems here, at the fifth round, which is the plan-review stopping point.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `errorRecord` clipped strings before the writer redacted them, so a credential straddling a cap becomes a fragment. | `errorRecord` no longer clips. `log.ts` redacts, then applies the caps. The generator straddles both caps. |
+| 2 | The apply runner's config (`review/runner-config.ts`: three database URLs and an inventory credential) and the apply child's IPC input were not registration points. | Both added to the registration table and task 4, with tests. |
+| 3 | The apply worker is forked with all output discarded (`execution/supervisor.ts:24–31`), so its new records go nowhere. | The supervisor pipes and relays the child's stderr, keeping its environment and IPC results. Verified through the real fork in task 4. |
+| 4 | `@fastify/websocket` attaches the response to the upgrade socket, so the response's `close` can classify a refused handshake as aborted. | One classifier tracks hijack state; after a hijack only the accept signal or the socket's `close` decides. |
+| 5 | A short registered key equal to a literal such as `ready` would redact a fixed marker the launcher waits for. | Fixed text (event codes, field names, marker text) is never redacted; only dynamic values are. Tested with a key equal to `ready`. |
+| 6 | `pg` sets `name` to `'error'`, so taking `type` from `error.name` contradicts the `DatabaseError` scenario. The public `CaptureError` is consumed by the scoped handler. | `type` comes from the class and `name` is kept when it differs. Task 3's real-boundary test uses an internal capture-failure error the scoped handler rethrows. |
+| 7 (Minor) | Pruning ownerless directories by age could delete a directory the launcher didn't make. | Ownerless directories are never pruned; they are left with a warning. |
+
+### Impact check of the round 5 fixes
+
+- **Caps moved to the writer.** `errorRecord`'s only consumer is `log.ts`, and the launcher handles line length separately, so nothing else relied on pre-clipped records.
+- **Apply stderr relay.** `startApply`'s result handling reads only IPC (`supervisor.ts:32–49`). Piping stderr adds a stream that must be drained, or a chatty child could block; the relay reads it continuously.
+- **Literal exemption.** The redactor runs on record values and on command results' dynamic fields. Ready checks in `dev.cjs` match the unchanged literals.
+- **Ownerless runs kept.** Retention can now leave directories behind after a crash between `mkdtemp` and the owner write. They are named in a warning and do not count towards the ten.
