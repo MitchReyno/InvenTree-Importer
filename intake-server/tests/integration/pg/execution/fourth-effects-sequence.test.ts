@@ -5,7 +5,11 @@ import { cancelRun } from '#/execution/authority.ts'
 import { linkEffectKey } from '#/execution/effects/fourth-effects-scope.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fourthEffectsFixture, keyHash, type FourthEffects } from '../../../support/fourth-effects.ts'
+import {
+  fourthEffectsFixture,
+  keyHash,
+  type FourthEffects,
+} from '../../../support/fourth-effects.ts'
 
 /**
  * What can land between any two calls one `/4` attempt makes (before an intent, after it commits,

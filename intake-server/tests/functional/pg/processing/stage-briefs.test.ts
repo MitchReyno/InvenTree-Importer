@@ -14,7 +14,12 @@ import type {
   SessionBriefPageDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { formedBatch, photoWithNote, settleMatch, type Fixture } from '../../../support/lot-pipeline.ts'
+import {
+  formedBatch,
+  photoWithNote,
+  settleMatch,
+  type Fixture,
+} from '../../../support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { editMedia } from '#/media/edit.ts'

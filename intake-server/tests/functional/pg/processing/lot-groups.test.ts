@@ -10,7 +10,12 @@ import type {
 import { formedBatch, type Fixture } from '../../../support/lot-pipeline.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
-import { call, running, withClients, type StageToolResult } from '../../../support/stage-sessions.ts'
+import {
+  call,
+  running,
+  withClients,
+  type StageToolResult,
+} from '../../../support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
 import { childImageOperations } from '../../../support/decoder-child.ts'

@@ -369,11 +369,15 @@ test(
         approval(preview),
       )
       assert.equal(accepted.status, 200)
-      child = fork(fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)), [], {
-        execArgv: ['--import', 'tsx'],
-        env: { PATH: process.env.PATH },
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      })
+      child = fork(
+        fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)),
+        [],
+        {
+          execArgv: ['--import', 'tsx'],
+          env: { PATH: process.env.PATH },
+          stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        },
+      )
       const messages: { kind?: string; pid?: number }[] = []
       child.on('message', (message) => messages.push(message as { kind?: string; pid?: number }))
       const exited = once(child, 'exit')

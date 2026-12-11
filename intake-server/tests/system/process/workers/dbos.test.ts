@@ -32,7 +32,11 @@ async function stop(child: ChildProcess, signal: NodeJS.Signals) {
 async function worker(url: string, version: string): Promise<ChildProcess> {
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', fileURLToPath(new URL('../../../support/workers/dbos-worker.ts', import.meta.url))],
+    [
+      '--import',
+      'tsx',
+      fileURLToPath(new URL('../../../support/workers/dbos-worker.ts', import.meta.url)),
+    ],
     {
       env: {
         PATH: process.env.PATH,

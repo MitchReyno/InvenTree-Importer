@@ -30,7 +30,10 @@ async function hostOpening(
   const root = await mkdtemp(join(tmpdir(), 'step-instructions-process-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'provider.cjs')
-  const source = await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url), 'utf8')
+  const source = await readFile(
+    new URL('../../../fixtures/session-agent.cjs', import.meta.url),
+    'utf8',
+  )
   await writeFile(executable, `#!/usr/bin/env node\n${source}`, { mode: 0o700 })
   const capture = await fixture.seedCapture()
   const session = await lotSession(fixture, capture, capture.packetA, {

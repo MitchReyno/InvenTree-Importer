@@ -186,11 +186,15 @@ test(
       const claim = await f.gate.claim()
       try {
         const run = await f.reserve()
-        child = fork(fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)), [], {
-          execArgv: ['--import', 'tsx'],
-          env: { PATH: process.env.PATH },
-          stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-        })
+        child = fork(
+          fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)),
+          [],
+          {
+            execArgv: ['--import', 'tsx'],
+            env: { PATH: process.env.PATH },
+            stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+          },
+        )
         const messages: { kind: string }[] = []
         child.on('message', (value) => messages.push(value as { kind: string }))
         child.send({
@@ -240,11 +244,15 @@ test(
     let child: ChildProcess | undefined
     try {
       const run = await f.reserve()
-      child = fork(fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)), [], {
-        execArgv: ['--import', 'tsx'],
-        env: { PATH: process.env.PATH },
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      })
+      child = fork(
+        fileURLToPath(new URL('../../../support/workers/executor-worker.ts', import.meta.url)),
+        [],
+        {
+          execArgv: ['--import', 'tsx'],
+          env: { PATH: process.env.PATH },
+          stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        },
+      )
       const messages: { kind: string; pid?: number }[] = []
       child.on('message', (value) => messages.push(value as { kind: string; pid?: number }))
       child.send({
@@ -380,11 +388,15 @@ test(
     try {
       const run = await f.reserve()
       await f.fake.fault('hold_response')
-      supervisor = fork(fileURLToPath(new URL('../../../support/workers/executor-supervisor.ts', import.meta.url)), [], {
-        execArgv: ['--import', 'tsx'],
-        env: { PATH: process.env.PATH },
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      })
+      supervisor = fork(
+        fileURLToPath(new URL('../../../support/workers/executor-supervisor.ts', import.meta.url)),
+        [],
+        {
+          execArgv: ['--import', 'tsx'],
+          env: { PATH: process.env.PATH },
+          stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        },
+      )
       supervisor.on('message', (value: { kind: string; pid: number }) => {
         if (value.kind === 'physical_child') physicalPid = value.pid
       })

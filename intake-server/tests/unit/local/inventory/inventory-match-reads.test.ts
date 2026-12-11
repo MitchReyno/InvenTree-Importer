@@ -14,7 +14,10 @@ const CONTEXT = '7d2e5b3f-0c4a-4f6e-9b8c-1d2e3f4a5b6c'
 const BINDING = { targetId: 'target-match', contextId: 'context-match' }
 const ORIGIN = 'http://127.0.0.1:9'
 const PINNED = JSON.parse(
-  readFileSync(new URL('../../../fixtures/inventree-1.5.0-match-filters.json', import.meta.url), 'utf8'),
+  readFileSync(
+    new URL('../../../fixtures/inventree-1.5.0-match-filters.json', import.meta.url),
+    'utf8',
+  ),
 ) as { paths: Record<string, string[]>; undeclared: Record<string, string[]> }
 
 function json(value: unknown, status = 200, contentType = 'application/json') {

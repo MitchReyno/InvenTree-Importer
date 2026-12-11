@@ -43,16 +43,20 @@ export async function processingProcess() {
     )
     output = ''
     diagnostic = ''
-    child = spawn(process.execPath, ['--import', 'tsx', 'tests/support/workers/processing-worker.ts'], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)),
-      env: {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        TMPDIR: process.env.TMPDIR,
-        INTAKE_SYNTHETIC_PROCESSING_CONFIG: configPath,
+    child = spawn(
+      process.execPath,
+      ['--import', 'tsx', 'tests/support/workers/processing-worker.ts'],
+      {
+        cwd: fileURLToPath(new URL('../../', import.meta.url)),
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          TMPDIR: process.env.TMPDIR,
+          INTAKE_SYNTHETIC_PROCESSING_CONFIG: configPath,
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
       },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
+    )
     child.stdout!.on('data', (bytes) => {
       output += bytes.toString()
     })

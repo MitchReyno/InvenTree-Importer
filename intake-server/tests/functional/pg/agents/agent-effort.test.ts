@@ -288,7 +288,10 @@ async function runSealedTurn(t: TestContext, agent: AgentSelectionDto, mode = 'n
   })
   release(() => server.close())
   const executable = join(stateRoot, 'provider.cjs')
-  const source = await readFile(new URL('../../../fixtures/session-agent.cjs', import.meta.url), 'utf8')
+  const source = await readFile(
+    new URL('../../../fixtures/session-agent.cjs', import.meta.url),
+    'utf8',
+  )
   await writeFile(executable, '#!/usr/bin/env node\n' + source)
   await chmod(executable, 0o755)
   const capture = await fixture.seedCapture()

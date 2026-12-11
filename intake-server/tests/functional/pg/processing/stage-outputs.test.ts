@@ -11,7 +11,12 @@ import {
   type SessionInboxItemDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, photoWithNote, type Fixture, settleClear } from '../../../support/lot-pipeline.ts'
+import {
+  formedBatch,
+  photoWithNote,
+  type Fixture,
+  settleClear,
+} from '../../../support/lot-pipeline.ts'
 import { requeueLot, running, type StageToolResult } from '../../../support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'

@@ -12,7 +12,11 @@ const run = promisify(execFile)
 async function register(url: string, name: string) {
   const { stdout } = await run(
     process.execPath,
-    ['--import', 'tsx', fileURLToPath(new URL('../../../support/workers/queue-owner-worker.ts', import.meta.url))],
+    [
+      '--import',
+      'tsx',
+      fileURLToPath(new URL('../../../support/workers/queue-owner-worker.ts', import.meta.url)),
+    ],
     {
       env: {
         PATH: process.env.PATH,

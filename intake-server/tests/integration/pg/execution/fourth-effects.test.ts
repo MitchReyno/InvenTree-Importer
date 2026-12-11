@@ -5,7 +5,11 @@ import { partTransferKey, type PartTransfer } from '#/execution/attachments/part
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fourthEffectsFixture, keyHash, type FourthEffects } from '../../../support/fourth-effects.ts'
+import {
+  fourthEffectsFixture,
+  keyHash,
+  type FourthEffects,
+} from '../../../support/fourth-effects.ts'
 
 const image = (label: string) => Buffer.from(`synthetic stock photo ${label}`)
 /** The stock line's own requests: scans, links, the create and item reads, in order. */

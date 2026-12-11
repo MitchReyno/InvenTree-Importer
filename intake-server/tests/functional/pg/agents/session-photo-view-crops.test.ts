@@ -6,7 +6,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import { processingFixture } from '../../../support/processing.ts'
-import { leadSession, lotSession, nextSessionAttempt, seedPhoto } from '../../../support/sessions.ts'
+import {
+  leadSession,
+  lotSession,
+  nextSessionAttempt,
+  seedPhoto,
+} from '../../../support/sessions.ts'
 import { mediaEditor } from '../../../support/media-removal.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
