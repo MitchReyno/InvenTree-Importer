@@ -282,3 +282,12 @@ Three blocking findings, all fixed:
 Impact check before round 17:
 - Other filters that drop commands before matching: function resolution (round 14) and exemptions (this round) both now run before the drop. The CLI-argument and catalogue rules exempt by rule, not by entry, so they need no match.
 - Other unqualified DDL in `src`: `CREATE TABLE IF NOT EXISTS` appears only in the runner and the SQLite stores, which are out of scope.
+
+### Round 17 (2026-12-11, GPT-6.2 Sol, reviewed `21beca5b`, option B bar)
+
+No blocking findings. The review loop stops here, under Mitch's instruction to keep reviewing until a round finds no blocking issue. Two minor findings, both fixed after the round:
+
+1. Whichever PR changes the test-template digest inputs also updates the file list in `intake-server/TESTING.md`; both plans say so.
+2. Task 1.2.2 says the runner's owner-scoped `CREATE TABLE IF NOT EXISTS schema_migration` needs no exempt entry, matching the design.
+
+These two fixes change wording only and were not reviewed by a further round.
