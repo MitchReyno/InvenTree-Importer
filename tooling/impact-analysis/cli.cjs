@@ -77,7 +77,8 @@ async function status(root) {
 async function report(root, options) {
   const source = options.base ? branchSource(root, options.base) : stagedSource(root)
   const result = await buildReport(root, source, { full: options.full, depth: options.depth })
-  if (source.kind === 'index' && result.needed.length > 0) {
+  if (source.kind === 'index') {
+    // Every staged report replaces the last, an empty one included.
     writeRecord(root, 'report', { entries: entriesOf(result.needed) })
   }
   if (options.json) {

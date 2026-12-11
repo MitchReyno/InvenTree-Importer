@@ -197,6 +197,14 @@ test('the impact-analysis hook blocks an unacknowledged commit until the pass is
   const summary = 'Checked probe.cjs: new module, nothing imports it yet; no tests needed.'
   run('node', ['tooling/impact-analysis/cli.cjs', 'ack', '--summary', summary])
   run('git', commit)
+  // `git commit -a` commits a temporary index; the hook must judge those bytes, not the old ones.
+  write('probe.cjs', "module.exports = { message: 'changed' }\n")
+  const all = ['-c', 'commit.gpgsign=false', 'commit', '-a', '-m', 'test: impact gate, all']
+  assert.match(run('git', all, 1), /probe\.cjs: changed since it was acknowledged/)
+  git('add', 'probe.cjs')
+  run('node', ['tooling/impact-analysis/cli.cjs', 'report'])
+  run('node', ['tooling/impact-analysis/cli.cjs', 'ack', '--summary', summary])
+  run('git', all)
 })
 
 test('partial staging is preserved and malformed code fails the actual hook', (t) => {

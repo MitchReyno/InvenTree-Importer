@@ -29,7 +29,7 @@ The acknowledgement is local and is never committed. For an OpenSpec change, the
 
 ## Changes that need no analysis
 
-A staged file is exempt when nothing else can depend on it. `pnpm impact status` shows how each staged file is classed and why. Below, *names it* means another tracked file contains the file's path, its path relative to that file, a path built from quoted pieces (`ROOT / "backend" / "README.md"`) or a distinctive file name. A shared name such as `README.md` counts bare only from a file in the same directory or below it. Markdown files and OpenSpec plans never count.
+A staged file is exempt when nothing else can depend on it. `pnpm impact status` shows how each staged file is classed and why. Below, *names it* means another tracked file contains the file's path, its path relative to that file, a path built from quoted pieces (`ROOT / "backend" / "README.md"`) or a distinctive file name. A shared name such as `README.md` counts bare only from a file in the same directory or below it. A test is also named by its module name, its file name without the extension, as imports spell it (`tests.execution.test_stock_workflow`, `./cart.test`). Markdown files and OpenSpec plans never count.
 
 | Exempt change                                                                                                                                                     | Unless                                                                                                                                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -59,7 +59,7 @@ Run them from the repository root, or with `pnpm -w impact ...` from inside a pa
 
 ## How the acknowledgement works
 
-`pnpm impact report` records which staged content it covered, and `pnpm impact ack` refuses unless the last report covers the content staged now. The acknowledgement then lists each file that needs analysis with its exact staged content. The hook passes when every such file staged for the commit is in the acknowledgement with the same content. An acknowledgement may cover more files than one commit stages, so splitting acknowledged work into several commits needs no new pass.
+`pnpm impact report` records which staged content it covered, and every staged report replaces the last, even one with nothing to analyse. `pnpm impact ack` refuses unless the last report covers the content staged now. The acknowledgement then lists each file that needs analysis with its exact staged content. The hook passes when every such file staged for the commit is in the acknowledgement with the same content. An acknowledgement may cover more files than one commit stages, so splitting acknowledged work into several commits needs no new pass.
 
 Both records are JSON files in the worktree's own Git directory (`git rev-parse --git-path impact-analysis`). They are never committed, and each worktree has its own.
 

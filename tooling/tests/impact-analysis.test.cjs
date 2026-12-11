@@ -66,6 +66,10 @@ const BASE_FILES = {
     "import { total } from '#/cart.ts'\n\nexport const pay = () => total([1])\n",
   'app/tests/cart.test.ts': "import { total } from '../src/cart.js'\n\ntotal([])\n",
   'tests/named.test.cjs': "require('node:assert')\n",
+  'py/tests/__init__.py': '',
+  'py/tests/test_shared.py': 'def make():\n    return 1\n',
+  'py/tests/test_uses.py': 'from tests.test_shared import make\n',
+  'py/tests/test_alone.py': 'def test_alone():\n    pass\n',
   'docs/guide.md': '# Guide\n\nPrices come from `price`.\n',
   'docs/read-by-code.md': '# Read by code\n',
   'tools/load.cjs': "require('node:fs').readFileSync('docs/read-by-code.md')\n",
@@ -207,9 +211,13 @@ test('a leaf that code names is not exempt', (t) => {
   write('tests/named.test.cjs', "require('node:assert/strict')\n")
   write('docs/read-by-code.md', '# Read by code, changed\n')
   write('app/tests/listed.test.ts', 'export const listed = true\n')
+  write('py/tests/test_shared.py', 'def make():\n    return 2\n')
+  write('py/tests/test_alone.py', 'def test_alone():\n    assert True\n')
   git('add', '-A')
   const refused = impact(['gate'], 1)
   assert.match(refused, /M app\/tests\/listed\.test\.ts/, 'named by its package manifest')
+  assert.match(refused, /M py\/tests\/test_shared\.py/, 'imported by another test as a module')
+  assert.doesNotMatch(refused, /test_alone/)
   assert.match(refused, /M tests\/named\.test\.cjs/)
   assert.match(refused, /M docs\/read-by-code\.md/)
   assert.match(impact(['status']), /docs\/read-by-code\.md \(named by tools\/load\.cjs:1\)/)
@@ -296,6 +304,17 @@ test('acknowledging needs a report of the same staged content and a real summary
   assert.match(impact(['ack', '--summary', SUMMARY]), /acknowledged for 1 staged file/)
   impact(['gate'])
   assert.match(impact(['status']), /Acknowledged: the commit hook will pass/)
+})
+
+test('every staged report replaces the last, even one with nothing to analyse', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 1000\n}\n')
+  git('add', '-A')
+  impact(['report'])
+  git('restore', '--staged', 'app/src/price.ts')
+  impact(['report'])
+  git('add', '-A')
+  assert.match(impact(['ack', '--summary', SUMMARY], 1), /Run `pnpm impact report`/)
 })
 
 test('editing a file after acknowledging it voids that acknowledgement', (t) => {

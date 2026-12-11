@@ -165,13 +165,33 @@ async function sameWhenFormatted(path, oldText, newText) {
  * Non-Markdown tracked files that name each candidate path, keyed by path.
  * Plans and the file itself do not count as readers.
  */
+/** A test's module name: its file name without the extension, as imports of it spell it. */
+function moduleName(path) {
+  return posix.basename(path).replace(/\.[^.]+$/, '')
+}
+
+/** Does `text` name the test at `path` as a module, as `tests.execution.test_x` or `./a.test` do? */
+function namesModule(path, text) {
+  return new RegExp(`(?:^|[^\\w-])${escapeRegex(moduleName(path))}(?![\\w-])`).test(text)
+}
+
+function namesLeaf(path, match) {
+  if (namesFile(path, match.text, match.path)) {
+    return true
+  }
+  return leafKind(path) === 'test' && namesModule(path, match.text)
+}
+
 function findReaders(root, source, paths) {
   const readers = new Map(paths.map((path) => [path, []]))
   if (paths.length === 0) {
     return readers
   }
-  const basenames = [...new Set(paths.map((path) => posix.basename(path)))]
-  const matches = searchTracked(root, source, basenames, {
+  // A test's module name is part of its basename, so searching for it finds both.
+  const terms = paths.map((path) =>
+    leafKind(path) === 'test' ? moduleName(path) : posix.basename(path),
+  )
+  const matches = searchTracked(root, source, [...new Set(terms)], {
     pathspecs: [
       ':(exclude,glob)**/*.md',
       ':(exclude,glob)**/*.mdx',
@@ -180,7 +200,7 @@ function findReaders(root, source, paths) {
   })
   for (const match of matches) {
     for (const path of paths) {
-      if (match.path !== path && namesFile(path, match.text, match.path)) {
+      if (match.path !== path && namesLeaf(path, match)) {
         readers.get(path).push(match)
       }
     }
