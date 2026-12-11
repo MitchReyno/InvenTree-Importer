@@ -350,7 +350,7 @@ When a VM turn settled from the guest's journal failed, it SHALL keep each field
 
 ### Requirement: The journal keeps a turn's outcome first
 
-Detail SHALL never drop or change a turn's recorded outcome: the guest SHALL complete the journal entry with its outcome before writing the record. Publishing the record SHALL add no wait inside the time the host needs for the final frame and any available trailer, and none when the coordinator sent no time left. A probe that finds the entry still being completed for the same command SHALL wait for it within its time budget, without running the turn.
+Detail SHALL never drop or change a turn's recorded outcome: the guest SHALL complete the journal entry with its outcome before writing the record. Publishing the record SHALL add no wait inside the time the host needs for the final frame and any available trailer, and none when the coordinator sent no time left. A probe that finds the entry still being completed for the same command SHALL wait for it without running the turn, answering only an entry it validated as complete within its wait.
 
 #### Scenario: Interrupted before the outcome
 
@@ -373,14 +373,20 @@ Detail SHALL never drop or change a turn's recorded outcome: the guest SHALL com
 #### Scenario: A probe while the guest completes the entry
 
 - **GIVEN** a guest still completing a turn's entry for the probed command when the probe arrives
-- **WHEN** the guest completes the entry within the probe's wait
+- **WHEN** the probe reads the entry and validates it as complete before its wait ends
 - **THEN** the probe answers with the completed entry, and an entry for a different command is refused at once
 
 #### Scenario: The entry completes after the probe's wait
 
 - **GIVEN** a probe waiting for an entry its guest is still completing, with its connection still open
-- **WHEN** the probe's own wait ends, and the guest completes the entry only afterwards, including while the probe's last read is in flight
+- **WHEN** the probe's own wait ends, and the guest completes the entry only afterwards
 - **THEN** the probe answers nothing from that entry, and the turn awaits reconciliation
+
+#### Scenario: The entry completes in time but is read too late
+
+- **GIVEN** a probe waiting for an entry its guest is still completing, with its connection still open
+- **WHEN** the guest completes the entry before the probe's wait ends, but the probe's next read of it starts or returns only after the wait ends
+- **THEN** the probe answers nothing from that entry, settles when its wait ends even with the read still in flight, and the turn awaits reconciliation
 
 ## MODIFIED Requirements
 

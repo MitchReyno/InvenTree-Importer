@@ -119,8 +119,8 @@ export function watchingEntry(path: string, files: JournalFiles = fs) {
 }
 
 /**
- * Holds the journal probe's poll (`awaitRecordedEnd`'s wait between reads of an incomplete
- * entry) to the test: each poll registers here and resolves only when `fire` runs, or rejects
+ * Holds the journal probe's poll (`entryWait`'s wait between reads of an incomplete entry, in
+ * `awaitRecordedEnd`) to the test: each poll registers here and resolves only when `fire` runs, or rejects
  * when its signal ends, so a test gates on the poll actually being armed, not on event-loop turns.
  * Every other `timers/promises` wait keeps real time, and so does every poll once `scope` is
  * released. Wait with `armedBefore`, which also fails when the reader settles without polling.
@@ -189,7 +189,8 @@ export function pollClock(t: TestContext, scope: Pick<TestScope, 'onRelease'>) {
     value?: unknown,
     options?: { signal?: AbortSignal },
   ) => {
-    if (released || !new Error().stack?.includes('awaitRecordedEnd')) {
+    const stack = new Error().stack ?? ''
+    if (released || !['entryWait', 'awaitRecordedEnd'].some((name) => stack.includes(name))) {
       return original(ms, value, options)
     }
     return new Promise<unknown>((resolve, reject) => {

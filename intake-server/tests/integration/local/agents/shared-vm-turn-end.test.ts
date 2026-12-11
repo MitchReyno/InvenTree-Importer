@@ -969,13 +969,17 @@ test("a probe of an abandoned entry ends with the coordinator's connection, with
   assert.equal(await readFile(path, 'utf8'), commandDigest(command) + '\n')
 })
 
+/** The guest's own entry wait (`PROBE_ENTRY_WAIT_MS` in `guest-turn.ts`). */
+const PROBE_ENTRY_WAIT_MS = 12_000
+
 /**
  * `files` whose reads of the entry at `path` after the first are held until the test releases
- * them, with `started` resolving once one begins.
+ * them. `startedBefore` resolves once one begins, and `closed` once a held read's handle closes.
  */
 function heldEntryReads(path: string, files: JournalFiles, scope: TestScope) {
   const state = { reads: 0 }
   const next = deferred()
+  const closed = deferred()
   const release = scope.gate()
   const held: JournalFiles = {
     ...files,
@@ -984,32 +988,66 @@ function heldEntryReads(path: string, files: JournalFiles, scope: TestScope) {
       if (String(file) !== path || flags !== 'r') {
         return handle
       }
+      let heldRead = false
       return Object.assign(Object.create(handle) as typeof handle, {
         readFile: async (...args: Parameters<typeof handle.readFile>) => {
           state.reads += 1
           if (state.reads > 1) {
+            heldRead = true
             next.resolve()
             await release.held
           }
           return handle.readFile(...args)
         },
+        close: async () => {
+          await handle.close()
+          if (heldRead) {
+            closed.resolve()
+          }
+        },
       })
     },
   }
-  return {
-    files: held,
-    state,
-    /** Resolves when a held read starts. */
-    started: () => next.promise,
-    release: release.release,
+  /** Rejects if `reader` settles first, or after `ms`: a read that never starts fails at once. */
+  const startedBefore = async (reader: Promise<unknown>, ms = 5_000) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        next.promise,
+        reader.then(() => assert.fail('the probe settled before the held read started')),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`no held read started in ${ms} ms`)), ms)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return { files: held, state, startedBefore, closed: closed.promise, release: release.release }
+}
+
+/** `reader`'s value, or a failure if it hasn't settled within `ms`, as a probe held by a read. */
+async function settledWithin<T>(reader: Promise<T>, ms = 5_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      reader,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`the probe hadn't settled in ${ms} ms`)), ms)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 }
 
 /**
- * A probe whose own 12 s wait (PROBE_ENTRY_WAIT_MS) the test ends, with the connection still
- * open, after the guest read the digest-only entry and armed its poll.
+ * A probe on the shared monotonic clock whose own 12 s wait the test can end by its signal or by
+ * advancing the clock, with the connection still open, after the guest read the digest-only
+ * entry and armed its poll.
  */
 async function probeWithLocalWait(t: TestContext, scope: TestScope) {
+  const clock = detailClock(t, scope)
   const polls = pollClock(t, scope)
   const wait = scope.onAbort(new AbortController())
   const timeout = AbortSignal.timeout.bind(AbortSignal)
@@ -1031,32 +1069,60 @@ async function probeWithLocalWait(t: TestContext, scope: TestScope) {
   assert.equal((await probe.coordinator.frame()).ready, protocol)
   probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
   await polls.armedBefore(1, probing)
-  return { polls, wait, path, reads, probing }
+  return { clock, polls, wait, path, reads, probing }
 }
 
 test('a probe whose own wait ends starts no further read, so an entry completed after it is not answered', async (t) => {
   const scope = testScope(t)
   const { wait, path, reads, probing } = await probeWithLocalWait(t, scope)
   wait.abort()
-  // A read started after the wait ended is held; the entry completes, then the read is let go.
-  const late = await Promise.race([reads.started().then(() => 'read'), probing])
+  assert.equal(await settledWithin(probing), 'turn_requires_reconciliation')
+  // The entry completes afterwards; the ended wait reads it no more, given time to try.
   await appendFile(path, 'done\n')
   reads.release()
-  assert.equal(late, 'turn_requires_reconciliation', 'no read starts once the wait has ended')
-  assert.equal(await probing, 'turn_requires_reconciliation')
+  await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(reads.state.reads, 1)
 })
 
-test('a probe read that returns after its wait ended is refused, though the entry completed', async (t) => {
+test('a probe read held across its ended wait settles the probe at once, and closes its handle when it returns', async (t) => {
   const scope = testScope(t)
   const { polls, wait, path, reads, probing } = await probeWithLocalWait(t, scope)
   // The poll's next read starts within the wait and is held across its end.
   polls.fire()
-  await reads.started()
+  await reads.startedBefore(probing)
   wait.abort()
+  // The probe settles while the read is still held.
+  assert.equal(await settledWithin(probing), 'turn_requires_reconciliation')
   await appendFile(path, 'done\n')
   reads.release()
-  assert.equal(await probing, 'turn_requires_reconciliation')
+  await reads.closed
+  assert.equal(reads.state.reads, 2)
+})
+
+test("an entry completed before the probe's deadline but read after it requires reconciliation, by the clock alone", async (t) => {
+  const scope = testScope(t)
+  const { clock, polls, path, probing } = await probeWithLocalWait(t, scope)
+  // The writer completes the entry within the wait, between two polls.
+  await appendFile(path, 'done\n')
+  // The wait's deadline passes on the monotonic clock; its timeout signal and the connection stay
+  // live, so only the deadline the guest passes (`waitBy`) can end it.
+  clock.advance(PROBE_ENTRY_WAIT_MS)
+  // The next poll would read the completed entry.
+  polls.fire()
+  assert.equal(await settledWithin(probing), 'turn_requires_reconciliation')
+})
+
+test("a probe read held past the probe's deadline settles the probe by the clock, and closes its handle when it returns", async (t) => {
+  const scope = testScope(t)
+  const { clock, polls, path, reads, probing } = await probeWithLocalWait(t, scope)
+  polls.fire()
+  await reads.startedBefore(probing)
+  await appendFile(path, 'done\n')
+  clock.advance(PROBE_ENTRY_WAIT_MS)
+  // Settled before the held read is released.
+  assert.equal(await settledWithin(probing), 'turn_requires_reconciliation')
+  reads.release()
+  await reads.closed
   assert.equal(reads.state.reads, 2)
 })
 

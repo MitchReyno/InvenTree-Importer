@@ -76,3 +76,18 @@ test('a pause between sampling the clock and arming the timer never carries the 
   clock.advance(1)
   assert.deepEqual(await waiting, { settled: false })
 })
+
+test('an unbounded wait arms no timer and ends only by its signal', async (t) => {
+  const clock = detailClock(t, testScope(t))
+  const ended = new AbortController()
+  let result: unknown
+  const waiting = settledBy(new Promise<void>(() => {}), Infinity, ended.signal)
+  void waiting.then((value) => (result = value))
+  clock.advance(1_000_000)
+  await ioSettled()
+  assert.equal(result, undefined, 'still waiting')
+  ended.abort()
+  assert.deepEqual(await waiting, { settled: false })
+  assert.deepEqual(clock.delays, [], 'no timer')
+  assert.deepEqual(await settledBy(Promise.resolve(1), Infinity), { settled: true, value: 1 })
+})

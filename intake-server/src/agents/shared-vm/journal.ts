@@ -218,8 +218,11 @@ export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files' 
 
 /**
  * The probe's read: like `recordedEnd`, but an entry this command's guest is still completing is
- * read again until it completes or `signal` ends the wait. Another command's entry, or one still
- * incomplete when the wait ends, requires reconciliation. It never writes.
+ * read again until it completes. The whole wait, every poll and every open, read and close of the
+ * entry, is one task raced against `waitBy` and `signal` (`settledBy`), so the probe settles by
+ * its deadline whatever step stalls. It answers only an entry it validated as complete before
+ * the wait ended; another command's entry, or none validated in time, requires reconciliation.
+ * It never writes.
  */
 export async function awaitRecordedEnd(
   path: string,
@@ -228,24 +231,52 @@ export async function awaitRecordedEnd(
 ): Promise<TurnEnd> {
   const files = options.files ?? fileSystem
   const digest = commandDigest(command)
-  for (;;) {
-    // An ended wait starts no read, and a read that returns after it is refused, checked in the
-    // same synchronous run as its acceptance: no entry completed after the wait is answered.
-    if (overdue(options.waitBy, options.signal)) {
-      throw reconciliationRequired()
+  const deadline = options.waitBy ?? Infinity
+  const waited = await settledBy(
+    entryWait(files, path, digest, deadline, options.signal),
+    deadline,
+    options.signal,
+  )
+  if (!waited.settled) {
+    throw reconciliationRequired()
+  }
+  const found = waited.value
+  if (found.kind === 'failed') {
+    throw found.error
+  }
+  if (found.kind !== 'complete') {
+    throw reconciliationRequired()
+  }
+  return endWithDetail(path, digest, found.outcome, files, options)
+}
+
+/**
+ * Reads the entry until it is complete or another command's, or until the wait ends. It never
+ * rejects, since a wait that lost its race keeps running unobserved: a failed read is returned.
+ * An ended wait starts no further read; a read in flight still closes its handle.
+ */
+async function entryWait(
+  files: JournalFiles,
+  path: string,
+  digest: string,
+  deadline: number,
+  signal: AbortSignal,
+): Promise<
+  | { kind: 'complete'; outcome: TurnOutcome }
+  | { kind: 'conflict' | 'ended' }
+  | { kind: 'failed'; error: unknown }
+> {
+  try {
+    while (!overdue(deadline, signal)) {
+      const entry = entryState(await readText(files, path), digest)
+      if (entry.kind !== 'incomplete') {
+        return entry
+      }
+      await delay(ENTRY_POLL_MS, undefined, { signal }).catch(() => {})
     }
-    const text = await readText(files, path)
-    if (overdue(options.waitBy, options.signal)) {
-      throw reconciliationRequired()
-    }
-    const entry = entryState(text, digest)
-    if (entry.kind === 'complete') {
-      return endWithDetail(path, digest, entry.outcome, files, options)
-    }
-    if (entry.kind === 'conflict') {
-      throw reconciliationRequired()
-    }
-    await delay(ENTRY_POLL_MS, undefined, { signal: options.signal }).catch(() => {})
+    return { kind: 'ended' }
+  } catch (error) {
+    return { kind: 'failed', error }
   }
 }
 
@@ -398,6 +429,12 @@ export async function settledBy<Value>(
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
   const given = new Promise<{ settled: false }>((resolve) => {
+    onAbort = () => resolve({ settled: false })
+    signal?.addEventListener('abort', onAbort, { once: true })
+    // An unbounded deadline arms no timer: only `signal` ends the wait.
+    if (ms === Infinity) {
+      return
+    }
     // A pause between reading the clock and arming the timer must not carry it past the deadline.
     // A spent deadline settles at once. Otherwise a slip of a millisecond or more re-arms the
     // timer for what is left; a smaller slip is left to the live timer, which can then fire up to
@@ -419,8 +456,6 @@ export async function settledBy<Value>(
       armedFor = left
       timer = setTimeout(() => resolve({ settled: false }), armedFor)
     }
-    onAbort = () => resolve({ settled: false })
-    signal?.addEventListener('abort', onAbort, { once: true })
   })
   try {
     const result = await Promise.race([

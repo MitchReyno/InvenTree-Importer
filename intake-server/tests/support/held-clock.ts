@@ -8,7 +8,8 @@ interface DetailTimer {
 }
 
 /**
- * One controlled clock for tests of a turn's optional detail I/O (`journal.ts`, `settledBy`):
+ * One controlled clock for tests of a turn's optional detail I/O and the probe's entry wait
+ * (`journal.ts`, `settledBy`):
  * `performance.now()`, which every detail deadline reads, stands still until the test moves it,
  * and the timers `settledBy` arms run only when `advance` reaches them. Every other timer, the
  * bridge's and the file system's included, keeps real time, and file bytes and framing stay real,
@@ -45,6 +46,8 @@ export function detailClock(
     now: start,
     /** The delay of each detail timer armed, in order. */
     delays,
+    /** The delay of each probe entry wait's timer (`awaitRecordedEnd`), kept apart from `delays`. */
+    entryWaits: [] as number[],
     /**
      * Each trailer timer armed, with `trailerTimers`, by origin: the coordinator's `awaitTrailer`,
      * the guest's `RawOutputSink.take` (called from `serveGuestTurn`), or any other `take`.
@@ -134,6 +137,10 @@ export function detailClock(
       done: false,
     }
     timers.add(timer)
+    if (stack.includes('awaitRecordedEnd') && !stack.includes('endWithDetail')) {
+      clock.entryWaits.push(ms ?? 0)
+      return heldTimer(timer)
+    }
     delays.push(ms ?? 0)
     for (const waiter of waiters.filter(({ count }) => delays.length >= count)) {
       waiters.splice(waiters.indexOf(waiter), 1)

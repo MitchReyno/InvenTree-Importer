@@ -2986,3 +2986,77 @@ These ran on the working tree that became the round's fix commit:
 | `intake-server`'s `test:unit` | 621 of 621 |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | `pnpm test:intake` | left to CI |
+
+## 2026-12-11 — PR-D review round 26 (at a5d9b867)
+
+Round 26 found three blocking findings in the probe's entry wait. This was the second round in a row on that wait's deadline, after round 25's per-step checks, so Mitch chose a structural fix: the wait follows the detail read's rule, one task raced against one deadline, rather than gaining another check.
+
+### Findings and fixes
+
+1. **A stalled entry read could hold the probe past its 12 s wait.** Round 25 checked the deadline only before and after each read, so a read that never returned kept the probe open until the coordinator's 45 s.
+   - `awaitRecordedEnd` now runs the whole wait as one task, `entryWait`: every poll, and every open, read and close of the entry. The task is raced through `settledBy` against `waitBy` and the signal, so the probe settles at its deadline whatever step stalls.
+   - `entryWait` never rejects: a failed read is returned, and `awaitRecordedEnd` rethrows it, so a missing entry still fails the probe as before. A read still in flight when the race is lost finishes unobserved, and `readText`'s `finally` closes its handle.
+   - `settledBy`'s synchronous check at acceptance is unchanged. Round 25's check after each read is gone, since that acceptance check covers it. The loop's own check now only stops polling once the wait has ended.
+   - `settledBy` now takes an unbounded deadline (`Infinity`, when a caller sends no `waitBy`) and arms no timer for it, rather than an overflowing one. A new unit case covers that.
+2. **The spec promised an answer when the writer completed in time.**
+   - The requirement and the positive scenario now say the probe answers only an entry it validated as complete within its wait.
+   - A new scenario, "The entry completes in time but is read too late", pins the hard cutoff: the entry completes before the deadline, but is read only after it, so the turn awaits reconciliation.
+   - The design, `src/agents/ARCHITECTURE.md` and `tooling/deployment/README.md` say the same.
+3. **The guest tests couldn't tell whether the guest passed `waitBy`.** The probe tests in `shared-vm-turn-end` now run on the shared monotonic clock (`detailClock`). Two new guest tests advance it past 12 s while the timeout signal and the connection stay live:
+   - In the first, the entry completes within the wait, between polls. After the clock passes the deadline, the next poll would read it complete, and the probe must require reconciliation. This is the new scenario.
+   - In the second, a read is held across the deadline. The probe must settle before the read is released, and the read must close its handle once released.
+
+   The round-25 test that holds a read across an aborted wait now also requires the probe to settle before release, and checks the handle closes.
+4. **Below bar, fixed.** The held-read notification is now `startedBefore(probe)`. It is raced against the probe's settlement and a 5 s bound. Each probe wait in these tests is bounded too (`settledWithin`), so a regression fails in seconds, not at the 60 s timeout.
+
+**Test clocks.** `detailClock` keeps the entry wait's timer apart from the detail timers (`clock.entryWaits`), so the detail-budget tests' timer lists are unchanged. `pollClock` holds polls from both `entryWait` and `awaitRecordedEnd`.
+
+### Pre-review impact check
+
+- **Readers of the changed code.**
+  - **`awaitRecordedEnd`:** called by the guest, `shared-vm-journal` and `shared-vm-detail-budget`. All of them were run, along with the process files that run a real guest.
+  - **`settledBy`:** I searched `src` and `tests` for `settledBy(`. It is used by the guest's publication wait (`guest-turn.ts`), `endWithDetail` and the unit tests. Their deadlines are finite (`detailDeadline` caps them), so the `Infinity` branch is new to the probe alone. The abort listener is now added before the timer is armed; the early return for an already ended signal is unchanged.
+- **Siblings: per-step deadline logic made redundant.** I searched `journal.ts` for `overdue(`:
+  - the check before each poll read is kept, to stop the task;
+  - the check after each read is removed;
+  - `endWithDetail`'s check after decoding the fields is kept, as it guards a synchronous decode, not I/O;
+  - `settledBy`'s acceptance check is the one rule.
+- **What moved.** The probe's first read now runs inside the race. The detail read starts only after the race is won, as before.
+- **Set and cleared.** `waitBy` is set once by the guest. The race's timer and abort listener are cleared in `settledBy`'s `finally`.
+
+### Adversarial pass
+
+I made this pass myself on the working tree before the checks:
+
+| Case | Result |
+| --- | --- |
+| The deadline passing while the probe is in an open, a read, a close or a poll | The race settles the probe in every case. The tests hold the read; an open or close sits inside the same task. |
+| A deadline already spent when the probe starts | `settledBy` returns at once, and the task's first check starts no read (the journal case asserts no file is opened). |
+| A missing entry | The error comes back through the task and is rethrown. If the deadline passes first, the turn requires reconciliation. |
+| A task left running after losing | It stops at its next check, and never rejects. |
+| No `waitBy` | Only the signal ends the wait, with no timer. The 12 s timeout signal still bounds the guest. |
+| Teardown | A held read's handle is joined from open to close by `scopedFiles`. |
+
+### Mutations
+
+Each was applied to a copy-backed file, the named tests run, then the file restored from the backup and checked with `cmp`.
+
+| Mutation | Result |
+| --- | --- |
+| `serveGuestTurn` doesn't pass `waitBy` | both clock-driven guest tests fail: `the probe hadn't settled in 5000 ms` |
+| `journal.ts` at `a5d9b867` (round 25's per-step checks) | both held-read guest tests fail: the probe stays pending until the read is released |
+| The task's stop check removed | the "starts no further read" guest test fails |
+| `settledBy`'s acceptance check removed | two existing tests fail: the detail-deadline unit test, and the detail-budget pause test |
+| `settledBy` arming a timer for `Infinity` | the new unbounded-wait unit case fails |
+
+### Checks on the fixes
+
+These ran on the working tree that became the round's fix commit:
+
+| Check | Result |
+| --- | --- |
+| Three runs of `shared-vm-detail-budget`, `shared-vm-journal`, `shared-vm-raw-output`, `shared-vm-turn-end`, `shared-vm-guest-claim`, `scoped-fixtures`, and the `shared-vm-detail-deadline`, `shared-vm-turn-end-codec` and `test-scope` unit tests | 142 of 142 each time |
+| `integration/pg/agents/shared-vm-lost-report` and the process files `shared-vm-terminal`, `shared-vm-policy` and `stage-profile-vm`, each under `timeout 900` | 5, 3, 31 and 8, all passing. These ran before the last edit, a type-driven guard that refuses an `ended` result; settledBy's acceptance check already refuses that result, since the wait has ended |
+| `intake-server`'s `test:unit` | 622 of 622, also before that edit |
+| `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
+| `pnpm test:intake` | left to CI |
