@@ -2,7 +2,7 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. Capture work SHALL run after settlement, in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure SHALL only mark the record incomplete.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure SHALL only mark the record incomplete.
 
 #### Scenario: No record without a confirmed start or capture time
 
@@ -180,7 +180,7 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. The worker SHALL store and sweep only through one raw output connection opened at startup, when the role, database and server have room for it. If that connection can't be opened, or is lost for any reason, storage and the sweep SHALL stop until the worker restarts. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
+The runner SHALL store a turn's record in a transaction of its own after that turn's settlement commits, with the state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. The worker SHALL store and sweep only through one raw output connection opened at startup, when the role, database and server have room for it. It SHALL store records only when a startup check on that connection finds that the database can't log a bound value; otherwise it SHALL store none, and still sweep. If that connection can't be opened, or is lost for any reason, storage and the sweep SHALL stop until the worker restarts. Storing the record SHALL NOT delay or change the settlement, and the turn SHALL NOT wait for it; when the store cannot keep up, is behind a lock or the worker is shutting down, the record MAY be lost. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
 
 #### Scenario: Each settled state stores its record
 
@@ -229,6 +229,12 @@ The runner SHALL store a turn's record in a transaction of its own after that tu
 - **GIVEN** a raw output table already holding its cap of 5,000 records
 - **WHEN** another turn settles, and later the sweep deletes expired records and a further turn settles
 - **THEN** the first turn settles as it would have with no record stored and a fixed event saying the cap was reached, and the later turn's record is stored.
+
+#### Scenario: The database could log stored values
+
+- **GIVEN** a worker whose coordinator role still has a parameter-logging limit other than `0`
+- **WHEN** it starts, turns settle and the sweep runs
+- **THEN** it logs `raw_output_logging_unsafe`, stores no record, settles each turn as it would have, and still deletes expired records.
 
 #### Scenario: Sweep backlog
 

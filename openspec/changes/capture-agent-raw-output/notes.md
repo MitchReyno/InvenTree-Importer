@@ -1017,3 +1017,11 @@ Started 2026-12-11, once #532 (#670) and #534 (#601) merged. `RAW_OUTPUT_RETENTI
 - Delta check against PR-E's bounds and accepted limits: the deltas already state capture in bounded units after settlement, one raw output connection opened at startup when there is room, storage and the sweep stopping until restart once it is lost, and records that may be lost when the writer is full, behind a lock or shutting down. "A turn recovered during launch keeps no record" is covered by "decided once, before its CLI starts" with "raw output is off for the worker", as the writer is set only after launch. No delta changed.
 - Sync: all six capabilities, with every main-spec scenario kept. `pnpm openspec:overlap --change capture-agent-raw-output` reports no conflicts, before and after the sync. Its warnings name other active changes that touch the same capabilities but not the same requirements, so sync order doesn't change the result.
 - Open items carried into retention: #664 and #665 (reasoning text that reaches a record on two narrow routes) and #666 (over-withholding), filed when #532 merged by Mitch's decision. With retention on, the two leaks now reach stored records, which only operators can read, for 14 days.
+
+PR-F review round 1 (GPT-6.2 Sol, at `563354112`): three findings, all fixed.
+
+1. P2: the deployment guide still said this build opens no raw output connection. It now gives the rollout for the build that keeps raw output: the role limit of five, and what `raw_output_connection_unavailable` and `raw_output_logging_unsafe` mean.
+2. P2: the storage requirement left out the startup logging check, which leaves the sweep running and storage off (`session-worker-main.ts`). The requirement now says so, with a scenario.
+3. P3: "capture work SHALL run after settlement" held only on the host. The capture requirement now separates the live copy-and-count from finalization, which runs after settlement on the host and after the terminal frame on a VM.
+
+Impact check: the delta and the main spec got the same text. Search `git grep "after settlement\|after the turn's settlement commits"` over docs, ARCHITECTURE files and main specs found two more claims in `agents/ARCHITECTURE.md`, both fixed the same way. No code changed.
