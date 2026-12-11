@@ -8,6 +8,7 @@ import type {
   SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { formedBatch, type Fixture } from '../support/lot-pipeline.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
 import { call, running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
@@ -1370,6 +1371,16 @@ for (const settleBeforeTurnEnds of [true, false]) {
       )
       assert.equal(held.state, 'waiting_for_user')
       assert.equal((await settleClear(fixture)).length, 1)
+      // Match cleared, the continuation not yet woken: still queued, never asking the operator.
+      const read = await headerWork(
+        fixture.db.pool,
+        fixture.config as unknown as HeaderReadConfig,
+        batchId,
+      )
+      const research = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps.research
+      assert.equal(research?.waiting, 0, JSON.stringify(research))
+      const item = read.work.find((entry) => entry.kind === 'processing' && entry.id === lot.job_id)
+      assert.equal(item?.kind === 'processing' && item.parked, true, JSON.stringify(item))
       const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
       await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
     }
@@ -1406,6 +1417,12 @@ test('a parked unfinished member can be cancelled independently of its finished 
     [lot.job_id],
   )
   assert.equal(current.rows[0].state, 'waiting_for_user')
+  // The lot waits for its search, not for the operator: its stage counts it behind Match's hold.
+  const header = (
+    await headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, batchId)
+  ).batch_steps?.find((entry) => entry.batch_id === batchId)
+  assert.equal(header?.steps.research.waiting, 0)
+  assert.ok((header?.steps.research.queued ?? 0) >= 1, JSON.stringify(header?.steps.research))
   const cancelled = await fixture.http(
     `/batches/${batchId}/processing/${lot.job_id}/cancellation`,
     {

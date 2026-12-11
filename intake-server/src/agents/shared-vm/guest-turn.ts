@@ -1,6 +1,6 @@
 // One paired session turn on an established TLS connection: greeting, command validation,
 // the journaled turn and its terminal outcome. The entrypoint owns the transport.
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
@@ -9,7 +9,13 @@ import { sessionManifest } from './session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
-import { commandDigest, journalTurn, recordedOutcome, type TurnOutcome } from './journal.ts'
+import {
+  commandDigest,
+  journalTurn,
+  recordedOutcome,
+  writeNewDurably,
+  type TurnOutcome,
+} from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
@@ -180,8 +186,9 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
 
   const execute = async (): Promise<TurnOutcome> => {
     if (reapProof) {
-      // This directory is visible only to the paired supervisor and the VM-side launcher.
-      await writeFile(
+      // This directory is visible only to the paired supervisor and the VM-side launcher. The
+      // claim is on disk before the worker acts, so a receipt still due survives a guest crash.
+      await writeNewDurably(
         options.reapPath,
         commandDigest(command) +
           ' ' +
@@ -191,7 +198,6 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           '-' +
           identity.turn +
           '\n',
-        { flag: 'wx', mode: 0o600 },
       )
     }
     if (opening) {

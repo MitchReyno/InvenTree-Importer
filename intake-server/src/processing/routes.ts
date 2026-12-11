@@ -101,7 +101,7 @@ export function registerProcessing(
     scope.get(
       '/api/v1/processing-activity',
       { schema: { response: { 200: schemas.ProcessingActivity } } },
-      () => repository.activity(),
+      async (request) => forReadLevel(request.headers, await repository.activity()),
     )
     scope.get(
       '/api/v1/batches/:id/processing',

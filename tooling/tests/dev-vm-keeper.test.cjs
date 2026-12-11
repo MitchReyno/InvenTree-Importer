@@ -1,0 +1,170 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { execFileSync, spawn } = require('node:child_process')
+const { once } = require('node:events')
+const { chmod, mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+const { setTimeout: delay } = require('node:timers/promises')
+
+const KEEPER = resolve(__dirname, '../dev/vm-keeper.cjs')
+const { claimVmLock, hostRelays, keeperConfig, keeperProbe, parseKeeperProbe } = require(KEEPER)
+
+test("relays are found by their VM argument, from any checkout, and other VMs' are not", () => {
+  const ps = () => [
+    { pid: 10, command: 'node /a/tooling/deployment/bridge/relay.mjs bench-agent-m1 14313 /g img' },
+    { pid: 11, command: 'node relay.mjs bench-agent-m1 14313 /g img' },
+    { pid: 12, command: 'node /b/relay.mjs bench-agent-m1-other 14313 /g img' },
+    { pid: 13, command: 'vim relay.mjs.bak bench-agent-m1' },
+    { pid: 14, command: 'node /a/tooling/dev.cjs' },
+  ]
+  assert.deepEqual(hostRelays('bench-agent-m1', { ps }), [10, 11])
+})
+
+async function limaHome(t) {
+  const home = await mkdtemp(join(tmpdir(), 'lima-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  return { LIMA_HOME: home }
+}
+
+test('a VM lock refuses a second claim until released, and is separate per VM', async (t) => {
+  const env = await limaHome(t)
+  const release = await claimVmLock('bench-agent-a', { env })
+  await assert.rejects(claimVmLock('bench-agent-a', { env }), { code: 'vm_refresh_lock_held' })
+  ;(await claimVmLock('bench-agent-b', { env }))()
+  release()
+  await waitFor(async () => {
+    try {
+      ;(await claimVmLock('bench-agent-a', { env }))()
+      return true
+    } catch {
+      return false
+    }
+  })
+})
+
+test('a VM lock is freed when its holder dies, however it dies', async (t) => {
+  const env = await limaHome(t)
+  const holder = spawn(
+    process.execPath,
+    [
+      '-e',
+      `require(${JSON.stringify(KEEPER)}).claimVmLock('bench-agent-a', { env: { LIMA_HOME: ${JSON.stringify(env.LIMA_HOME)} } }).then(() => { console.log('held'); setInterval(() => {}, 1000) })`,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
+  )
+  t.after(() => holder.kill('SIGKILL'))
+  await once(holder.stdout, 'data')
+  await assert.rejects(claimVmLock('bench-agent-a', { env }), { code: 'vm_refresh_lock_held' })
+  holder.kill('SIGKILL')
+  await waitFor(async () => {
+    try {
+      ;(await claimVmLock('bench-agent-a', { env }))()
+      return true
+    } catch {
+      return false
+    }
+  })
+})
+
+test('of many claims racing for a free VM lock, exactly one wins', async (t) => {
+  const env = await limaHome(t)
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 8 }, () => claimVmLock('bench-agent-a', { env })),
+  )
+  const won = outcomes.filter((outcome) => outcome.status === 'fulfilled')
+  assert.equal(won.length, 1)
+  won[0].value()
+})
+
+async function waitFor(check, ms = 5000) {
+  const deadline = Date.now() + ms
+  while (!(await check())) {
+    assert.ok(Date.now() < deadline, 'timed out')
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
+test('the keeper probe reads the files exactly as the installer writes them', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'probe-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const marker = 'a'.repeat(64)
+  const config = keeperConfig({ guestDir: '/guest', image: 'runner:test', digest: 'b'.repeat(64) })
+  // install.sh ends each with a newline.
+  await writeFile(join(dir, 'marker'), `${marker}\n`)
+  await writeFile(join(dir, 'config.json'), `${config}\n`)
+  await writeFile(join(dir, 'bench-turn'), '#!/bin/sh\nexit 0\n')
+  await chmod(join(dir, 'bench-turn'), 0o755)
+  // The guest's `timeout`; macOS has none.
+  await writeFile(join(dir, 'timeout'), '#!/bin/sh\nshift\nexec "$@"\n')
+  await chmod(join(dir, 'timeout'), 0o755)
+  const run = (env) =>
+    execFileSync('sh', ['-c', keeperProbe(join(dir, 'marker'), join(dir, 'config.json')), 'sh'], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    })
+  assert.deepEqual(parseKeeperProbe(run({ PATH: `${dir}:${process.env.PATH}` })), {
+    marker,
+    config,
+    ready: true,
+  })
+  // No keeper client on the path: installed, not ready.
+  assert.equal(parseKeeperProbe(run({ PATH: '/usr/bin:/bin' })).ready, false)
+})
+
+test("a Ctrl-C the refresh survives doesn't free its VM lock", async (t) => {
+  const env = await limaHome(t)
+  // Like vm:setup, it lets an interrupted step finish rather than dying on the first Ctrl-C.
+  const holder = spawn(
+    process.execPath,
+    [
+      '-e',
+      `process.on('SIGINT', () => console.log('interrupted')); require(${JSON.stringify(KEEPER)}).claimVmLock('bench-agent-a', { env: { LIMA_HOME: ${JSON.stringify(env.LIMA_HOME)} } }).then(() => { console.log('held'); setInterval(() => {}, 1000) })`,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'], detached: true },
+  )
+  t.after(() => holder.kill('SIGKILL'))
+  await once(holder.stdout, 'data')
+  // The terminal sends Ctrl-C to the whole foreground process group.
+  process.kill(-holder.pid, 'SIGINT')
+  await once(holder.stdout, 'data')
+  await delay(300)
+  await assert.rejects(claimVmLock('bench-agent-a', { env }), { code: 'vm_refresh_lock_held' })
+  holder.kill('SIGKILL')
+  await waitFor(async () => {
+    try {
+      ;(await claimVmLock('bench-agent-a', { env }))()
+      return true
+    } catch {
+      return false
+    }
+  })
+})
+
+test("a keeper that accepts the probe's call but never answers reads as not ready, at the probe's deadline", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'probe-hang-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const marker = 'a'.repeat(64)
+  await writeFile(join(dir, 'marker'), `${marker}\n`)
+  await writeFile(join(dir, 'config.json'), '{}\n')
+  // A status call that never answers, and a `timeout` with the guest's meaning (macOS has none).
+  await writeFile(join(dir, 'bench-turn'), '#!/bin/sh\nexec sleep 30\n')
+  await writeFile(
+    join(dir, 'timeout'),
+    '#!/bin/sh\nshift\nexec perl -e \'alarm 1; exec @ARGV or die\' "$@"\n',
+  )
+  await chmod(join(dir, 'bench-turn'), 0o755)
+  await chmod(join(dir, 'timeout'), 0o755)
+  const began = Date.now()
+  const output = execFileSync(
+    'sh',
+    ['-c', keeperProbe(join(dir, 'marker'), join(dir, 'config.json')), 'sh'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      timeout: 20_000,
+    },
+  )
+  assert.ok(Date.now() - began < 10_000, 'the probe answered at its deadline')
+  assert.deepEqual(parseKeeperProbe(output), { marker, config: '{}', ready: false })
+})

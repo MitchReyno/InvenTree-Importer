@@ -1,5 +1,5 @@
 import { useDraggable } from '@dnd-kit/react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, opacity, radius, size, space } from '#/theme/generated/tokens'
 import { media } from '#/components/ui'
@@ -8,11 +8,13 @@ type Props = {
   evidenceId: string
   label: string
   disabled: boolean
+  /** The tile's preview ratio, which sets its width in Capture's justified rows. */
+  ratio: number
   /** Renders the tile, given the handle to draw on it. */
   children: (handle: ReactNode) => ReactNode
 }
 
-export function EvidenceDragHandle({ evidenceId, label, disabled, children }: Props) {
+export function EvidenceDragHandle({ evidenceId, label, disabled, ratio, children }: Props) {
   const { ref, handleRef, isDragging } = useDraggable({
     id: `evidence:${evidenceId}`,
     data: { label },
@@ -31,7 +33,13 @@ export function EvidenceDragHandle({ evidenceId, label, disabled, children }: Pr
   )
 
   return (
-    <Card ref={ref} $dragging={isDragging}>
+    <Card
+      ref={ref}
+      $dragging={isDragging}
+      data-evidence-card
+      // React's style type has no custom properties.
+      style={{ '--tile-ratio': ratio } as CSSProperties}
+    >
       {children(handle)}
     </Card>
   )

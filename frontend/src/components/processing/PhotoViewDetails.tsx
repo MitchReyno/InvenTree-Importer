@@ -1,6 +1,7 @@
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
-import { DebugDetails } from '#/components/ui'
+import { DebugDetails, PhotoStage } from '#/components/ui'
 import { photoViewCrop } from '#/media/types'
+import { CropFallback } from './CropFallback'
 import { EntryCrop, Muted } from './history-styles'
 import type { HistoryContext } from './HistoryLink'
 
@@ -18,11 +19,16 @@ export function PhotoViewDetails({
   return (
     <>
       {crop ? (
-        <EntryCrop
-          src={photoViewCrop(context.batchId, context.jobId, crop.attempt_id, crop.seq)}
-          alt="Region sent to the agent, recut from the page"
-          loading="lazy"
-        />
+        <EntryCrop>
+          <PhotoStage
+            image={{
+              src: photoViewCrop(context.batchId, context.jobId, crop.attempt_id, crop.seq),
+            }}
+            alt="Region sent to the agent, recut from the page"
+            fit="contain"
+            fallback={<CropFallback />}
+          />
+        </EntryCrop>
       ) : (
         <Muted>The photo was removed, so the region can’t be recut.</Muted>
       )}

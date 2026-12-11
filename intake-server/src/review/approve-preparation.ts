@@ -27,7 +27,7 @@ import { retainedPreparation } from './runs.ts'
 import { commandScope, warningIssues } from './selection.ts'
 import { requireMatchValidations, requireTargetsAgree, type MatchGateDeps } from './match-gate.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.ts'
-import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 
 /**
  * Removed evidence can't be approved. Checked before the plan is materialized again, which would
@@ -170,7 +170,7 @@ export async function approvePreparation(
           material,
           parts,
           stageFacts,
-          binding.capability === STAGE_EFFECTS_CAPABILITY,
+          stageEffectsAdmitted(binding.capability),
           match.confirmedFills,
         )
         const datasheets = datasheetSubjects(
@@ -187,7 +187,7 @@ export async function approvePreparation(
               capture.source,
               material,
               parts,
-              binding.capability === STAGE_EFFECTS_CAPABILITY,
+              stageEffectsAdmitted(binding.capability),
             )
           : { transfers: [], issue: null }
         if (selected.issue) {

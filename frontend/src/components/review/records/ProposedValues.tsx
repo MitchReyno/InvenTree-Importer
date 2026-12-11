@@ -18,9 +18,16 @@ type Props = {
   disabled: boolean
 }
 
+const stepLabel = (step: string) => STEP_LABELS[step] ?? step
+
+/** Every source of a value, in words: one step, or the several its value combines. */
+function sources(value: RecordProposedValueDto) {
+  return (value.steps ?? [value.step]).map(stepLabel).join(' + ')
+}
+
 /** Who proposed a value and from what, in words. */
 function proposedBy(value: RecordProposedValueDto) {
-  const step = STEP_LABELS[value.step] ?? value.step
+  const step = sources(value)
   const kind = evidenceWords(value).kind
   const via = value.via === 'match' ? ', as Match merged it' : ''
 
@@ -62,8 +69,13 @@ function ProposedValue({
         tone={said.tone}
         field={value.label}
         value={value.value}
-        why={`Proposed by the ${STEP_LABELS[value.step] ?? value.step} step; it is not saved until you confirm it.`}
+        why={
+          value.step === 'context' || value.steps
+            ? `Proposed from ${sources(value)}; it is not saved until you confirm it.`
+            : `Proposed by the ${stepLabel(value.step)} step; it is not saved until you confirm it.`
+        }
       />
+      {value.original && <Small>Mapped from “{value.original}”.</Small>}
       {value.state === 'suggestion' && (
         <Small>Your value stays until you confirm this one instead.</Small>
       )}
@@ -119,7 +131,7 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
       <List>
         {values.map((value) => (
           <ProposedValue
-            key={`${value.field}:${value.template_pk ?? ''}`}
+            key={`${value.field}:${value.template_pk ?? ''}:${value.value}`}
             value={value}
             disabled={disabled}
             busy={busy}

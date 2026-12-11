@@ -2,8 +2,13 @@ import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import type { ImageAttributes } from '#/media/images'
+import { tileFit } from '#/media/photo-frame'
 import { media } from './media'
 import { hoverTransition } from './motion'
+import { PhotoStage } from './PhotoStage'
+
+/** The row's thumbnail box, for callers sizing its crop. Matches Thumb below. */
+export const ITEM_ROW_THUMB = { width: 48, height: 48 }
 
 type ItemRowProps = {
   /** Keys the state element that describes the row. */
@@ -48,7 +53,16 @@ export function ItemRow({
         onClick={onOpen}
       >
         <Thumb data-thumb aria-hidden="true">
-          {thumb ? <img {...thumb} loading="lazy" decoding="async" alt="" /> : <span>▧</span>}
+          {thumb ? (
+            <PhotoStage
+              image={thumb}
+              alt=""
+              fit={tileFit(thumb, ITEM_ROW_THUMB)}
+              fallback={<span>▧</span>}
+            />
+          ) : (
+            <span>▧</span>
+          )}
         </Thumb>
         <Body>
           <Title>{title}</Title>
@@ -102,23 +116,17 @@ const Open = styled.button`
     cursor: default;
   }
 `
+
 const Thumb = styled.span`
   display: grid;
   place-items: center;
-  /* literal-allowed: the canvas's square row thumbnail; no thumbnail size token */
-  width: 48px;
-  height: 48px;
+  width: ${ITEM_ROW_THUMB.width}px;
+  height: ${ITEM_ROW_THUMB.height}px;
   overflow: hidden;
   border: 1px solid ${color.line};
   border-radius: ${radius.thumb};
   background: ${color.photoStage};
   color: ${color.photoFg};
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
 `
 const Body = styled.span`
   display: grid;

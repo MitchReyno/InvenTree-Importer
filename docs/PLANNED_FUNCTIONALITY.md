@@ -114,9 +114,9 @@ Give each processing agent its own job, the context earlier stages found, and an
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
-- Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320) the effects cutover (#328) and the lot group views (#338) have merged. The switch-on is split into the VM stage profile (PR-G2a, in progress), the activity popover's Match row (PR-G2b) and activation with the cutover and the live requalification on the VM (PR-G2c). All-candidate Match pagination is still open.
-- Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, and multi-lot sessions with their caps, and a new profile with a live requalification, in eleven PRs after the plan.
-- Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2 waits for, is satisfied. The live requalification needs Mitch's go-ahead.
+- Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320), the effects cutover (#328), the lot group views (#338), the VM stage profile (PR-G2a, #510) and Match within Examine and Research in the activity popover (PR-G2b, #600) have merged. The switch-on was split on 2026-12-11: PR-G2c1 (the `/3` effects activation), PR-G2c2 (the `/3` drain fence), PR-G2c3 (the upgrade action) and PR-G2c4 (the lead-less transition) come next, then PR-G2c (activation and the live requalification on the VM), the last implementation PR, and finally PR-Z, which syncs the specs and archives the change. All-candidate Match pagination is still open.
+- Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, multi-lot sessions with their caps, and a new profile with its cutover, upgrade action and a live requalification, in nineteen implementation PRs and a sync-and-archive PR after the plan.
+- Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2a (#510) waited for, is satisfied. The live requalification needs Mitch's go-ahead.
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/agent-stage-inputs-outputs/)
 
 #### BI-023 — Exact agent models, effort and step instructions
@@ -129,6 +129,46 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only (satisfied).
 - OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/archive/2026-12-07-agent-model-catalog-and-step-instructions/)
 
+#### BI-048 — Match with Examine
+
+Examine advises on the match questions it owns, marking one option "Examine suggests" with its reasons and the codes it compared; the operator still answers. The app keeps running every search and checks every piece of advice. New `/7` sessions seal a second stage tool profile, which the later Match changes build on, while leads sealed earlier keep working without advice. It is the first of four changes split from one plan on 2026-12-11.
+
+- Change: `match-with-examine`
+- Status: Planned — plan in review; PM-2 and PM-6 await Mitch before delivery.
+- Size: L — an advice tool, a second stage tool profile, a routing helper and inbox item, the "Examine suggests" option and the base sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync.
+- OpenSpec: [match-with-examine](../openspec/changes/match-with-examine/)
+
+#### BI-049 — Match outcome levels
+
+Match settles the manufacturer Part and supplier Part of an existing target from complete reads, pass 3 checks them, and the Part's stock without a batch code shows on the candidate. Review shows a level to be created as not created by this import. Apply creating a missing manufacturer or supplier Part under the existing Part is a planning task in this change, "Plan the level effects after BI-043 merges". The level effects get a new effects plan version after BI-043's `/5` (PM-9, decided by Mitch on 2026-12-11), planned here against the archived BI-042 and BI-043 code. Clear verdicts and operator-chosen Parts plan as today.
+
+- Change: `match-outcome-levels`
+- Status: Planned — plan in review; PM-3 and PM-8 await Mitch before delivery; PM-9 is decided.
+- Size: L — level and uncoded stock reads, outcome levels, pass 3 findings and the not-created display in one delivery PR; then a plan PR for the level effects, which adds their delivery PRs here.
+- Prerequisites: the Match part (PR-A) waits only on [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-G2c. The level effects planning task waits on [BI-043](#bi-043--import-parity-with-the-cli)'s (`import-parity-with-cli`) archive, which follows [BI-042](#bi-042--write-approved-imports-to-a-real-inventree)'s (`write-to-real-inventree`), and this change owns the effect deltas and their delivery PRs. This change's sync waits on BI-022's archive and on the level effects merging. Independent of [BI-048](#bi-048--match-with-examine).
+- OpenSpec: [match-outcome-levels](../openspec/changes/match-outcome-levels/)
+
+#### BI-050 — Match provisional answers
+
+Examine may answer a match question it owns provisionally, only with add stock or add stock and fill what's missing on the one exact candidate, and only when the app's own checks agree. The decision's stage modes apply at once, and the operator can change it at any time. Approval waits until the operator confirms every provisional answer in Review › Ready.
+
+- Change: `match-provisional-answers`
+- Status: Planned — plan in review; PM-4 and PM-7 await Mitch before delivery.
+- Size: L — the provisional check and record, Confirm with an approval gate, a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-049](#bi-049--match-outcome-levels) (`match-outcome-levels`) PR-A merged. BI-048's and BI-022's archives before this change's sync; not BI-049's, which waits on its level effects, which this change doesn't use.
+- OpenSpec: [match-provisional-answers](../openspec/changes/match-provisional-answers/)
+
+#### BI-051 — Match Something else follow-ups
+
+Something else on a question Examine owns goes to the Examine lead instead of only holding the lot. The lead corrects the lot, asks the operator, or replies, which reopens the question for the operator. Something else on a question Research owns stays held as today.
+
+- Change: `match-something-else-follow-ups`
+- Status: Planned — plan in review; PM-1 and PM-5 await Mitch before delivery.
+- Size: M — follow-up state and its end paths, the reply and ask, popover wording and a sequence test, in one delivery PR plus a live VM check.
+- Prerequisites: [BI-048](#bi-048--match-with-examine) (`match-with-examine`) PR-A and [BI-050](#bi-050--match-provisional-answers) (`match-provisional-answers`) PR-A merged. BI-048's, BI-050's and BI-022's archives before this change's sync.
+- OpenSpec: [match-something-else-follow-ups](../openspec/changes/match-something-else-follow-ups/)
+
 #### BI-017 — Simple web access and setup for VM agents
 
 Agents in the shared VM get provider web search (Claude WebSearch, Codex web search), Claude WebFetch, and Glob and Grep. A per-session "Allow public web pages" setting, on by default, is enforced by each turn's egress proxy. Protected hostnames are worked out automatically, so no web settings go in the environment. The `bench-web` command and the separate document reader are removed. A rerunnable `pnpm vm:setup` replaces the README's manual VM steps, and `pnpm dev` rebuilds and reloads a stale runner image. This item takes over BI-015's web research switches.
@@ -138,6 +178,26 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 - Size: L — provider tool admission, the egress proxy policy, a sealed agent setting, launcher setup automation and documentation.
 - Prerequisites: BI-016 (`settings-debug-mode`) for the Settings › Agents structure (#226) and agent-setting sealing (#227), both merged. Read BI-010 before changing the Codex tool surface. Requalifying needs Mitch's fresh go-ahead for a live provider run.
 - OpenSpec: [simplify-vm-agent-web-and-setup](../openspec/changes/archive/2026-11-23-simplify-vm-agent-web-and-setup/)
+
+#### BI-042 — Write approved imports to a real InvenTree
+
+Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
+
+- Change: `write-to-real-inventree`
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) is in review.
+- Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
+- Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation, which switches on the `/3` effects deployment) before PR-E, and BI-022's archive (its PR-Z) before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
+- OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
+
+#### BI-043 — Import parity with the CLI
+
+The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records, each value confirmed in Review first: stock batch, tags, packaging, condition, notes and price; category, parameter template and manufacturer creation (in InvenTree only); datasheets on the Part and ManufacturerPart, with page extracts and fetched copies; provenance attachments; the import archive; and parameter changes on existing Parts, under a new `bench-effects-plan/5`. Purchase orders stay with BI-005, descriptions with BI-015, and automatic IPN numbering is deferred.
+
+- Change: `import-parity-with-cli`
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings for the new write kinds) merged in #611. PR-B (stock details in Capture and Review) is in review.
+- Size: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
+- Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) (`write-to-real-inventree`) PR-D (`/4` and manifest gating) before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E (cutover), PR-F (local media proxy) and PR-G (local qualification) before this change's PR-H; BI-042 PR-C adds the local media proxy to BI-042's plan. This change's Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
+- OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
 
 ## Fixes
 
@@ -239,6 +299,16 @@ Settings › Agents saves each control as it changes and each credential as its 
 
 ### Medium
 
+#### BI-044 — Frame photos by shape
+
+Photos arrive portrait, landscape, as tall document pages and as wide strips, and each image surface sizes itself differently, so Capture's grid goes ragged, large previews waste space or need scrolling, question pictures grow very tall and thin regions are cut to slivers. Every photo is instead framed by where it is shown: tiles that fill a fixed shape, a stage that fits the whole photo over its own blurred copy, region chips whose width follows the region, and Capture in justified rows of whole photos. The evidence viewer fits by the page's shape and places a lot's observations beside portrait pages. Frontend only; padding around region crops and scrolling to a cited line are deferred.
+
+- Change: `frame-photos-by-shape`
+- Status: Done — plan merged in #602; PR-A to PR-D merged in #603, #609, #610 and #612, each with its captures on the PR. Open defects are #614 to #617; chip padding and opening at the cited line moved to BI-045 and BI-046.
+- Size: L — shared frame components and geometry applied across about fifteen image surfaces, in four PRs after the plan.
+- Prerequisites: None.
+- OpenSpec: [frame-photos-by-shape](../openspec/changes/archive/2026-12-11-frame-photos-by-shape/)
+
 #### BI-009 — Local development InvenTree
 
 Developers have no real InvenTree to run Bench Intake or the importer against locally; the only options are the fake inventory or a read-only external server. Add a repository-owned Docker Compose stack, built on the pinned local InvenTree image, that starts in a ready state with generated credentials and API tokens, seeded from the importer config and a small fixture. The intake app's dev databases move onto that stack's own PostgreSQL (`inventree-db`). `pnpm dev` starts the stack when `INTAKE_USE_LOCAL_INVENTREE=true`.
@@ -266,7 +336,7 @@ VM guests used to load their TypeScript through `tsx` on every start, including 
 - Change: `faster-vm-agent-turns`
 - Status: Done — prebuilt guest bundles merged in #549 and the import split in #555, each with real-VM timings in its description. Open defects: #539, #540, #546, #548 and #554.
 - Size: S — a build step, then an import split in the guest: two PRs after the plan.
-- Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2, which changes the same guest files.
+- Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2a (merged, #510), which changed the same guest files.
 - OpenSpec: [faster-vm-agent-turns](../openspec/changes/archive/2026-12-10-faster-vm-agent-turns/)
 
 #### BI-036 — Prepared VM guests
@@ -401,6 +471,36 @@ Today the app throws away what the provider CLI prints, so a failed or surprisin
 - Prerequisites: None.
 - OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
 
+#### BI-045 — Pad region chips with context
+
+Region chips and crops show exactly the region, so a tight region loses the edges that help an operator recognise it. The approved design pads each chip by about 12 % of the region on every side, clamped to the page. This needs a padding parameter on the observation crop route and chips that keep their width rule with the padding included. Deferred from BI-044.
+
+- Change: `pad-region-chips`
+- Status: Proposed
+- Size: M — a padding parameter on the crop route with its contract and cache key, and the chip's frame.
+- Prerequisites: BI-044 (Done, satisfied).
+- OpenSpec: [pad-region-chips](../openspec/changes/pad-region-chips/)
+
+#### BI-046 — Open a document at the cited observation
+
+The evidence viewer opens a tall document page at its top, so an operator inspecting an observation near the bottom has to scroll to find it. The viewer should be told which observation is being inspected and open the page scrolled to it, with the region in view. Deferred from BI-044.
+
+- Change: `open-evidence-at-cited-observation`
+- Status: Proposed
+- Size: S — passing the inspected observation to the viewer and scrolling its stage.
+- Prerequisites: BI-044 (Done, satisfied).
+- OpenSpec: [open-evidence-at-cited-observation](../openspec/changes/open-evidence-at-cited-observation/)
+
+#### BI-047 — Zoom previews with the wheel and pan by dragging
+
+The evidence viewer and the question picture dialog zoom only by their buttons and pan only by scrollbars or arrow keys, which makes inspecting part markings slow. Over either preview, the scroll wheel or a trackpad pinch should zoom around the pointer and a mouse drag should pan, while the buttons, Fit, keyboard panning and image quality rules keep working. Touch gestures are out of scope.
+
+- Change: `zoom-previews-by-wheel-and-drag`
+- Status: Done — plan merged in #620; PR-A merged in #621 with its captures on the PR. Manual checks on a real trackpad, Safari, macOS overlay scrollbars and a pen are listed there.
+- Size: M — a shared zoom helper and hook with wheel, pinch and drag handling, wired into two previews, with a seeded sequence test.
+- Prerequisites: None.
+- OpenSpec: [zoom-previews-by-wheel-and-drag](../openspec/changes/archive/2026-12-11-zoom-previews-by-wheel-and-drag/)
+
 ## Maintenance
 
 ### High
@@ -454,7 +554,7 @@ Separately deployed parts disagree late: a server that seals a manifest field an
 - Change: `catch-version-skew-early`
 - Status: Planned
 - Size: L — a client-level ledger with a CI history check, characterization tests, the greeting map and cumulative manifest revision with a retained-manifest corpus, the claim-time peer selection with a new failure code, outcome classification with one synthetic lead guard, and `/6` proposals stored stale, in six delivery PRs and a final sync-and-archive PR; no migration.
-- Prerequisites: None for the plan, PR-A, PR-B or PR-E. PR-A should land before or with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with BI-029 (`capture-agent-raw-output`) on `raw_output` and should precede BI-022 (`agent-stage-inputs-outputs`) PR-G2, which takes manifest revision 3. PR-C2 coordinates with BI-032 (`name-agent-failure-causes`) and BI-031 (`explicit-agent-turn-state`); PR-D with BI-031. None of these are hard prerequisites; whichever lands second adapts.
+- Prerequisites: None for the plan, PR-A, PR-B or PR-E. PR-A should land before or with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with BI-029 (`capture-agent-raw-output`) on `raw_output` and follows BI-022 (`agent-stage-inputs-outputs`) PR-G2a (merged, #510), which made the guest accept `/7` and `shared-vm-agent/4`; PR-C1 records the manifest revision that guest needs, as its task's risks note says. PR-C2 coordinates with BI-032 (`name-agent-failure-causes`) and BI-031 (`explicit-agent-turn-state`); PR-D with BI-031. None of these are hard prerequisites; whichever lands second adapts.
 - OpenSpec: [catch-version-skew-early](../openspec/changes/catch-version-skew-early/)
 
 #### BI-041 — Test kinds and a shared test kit

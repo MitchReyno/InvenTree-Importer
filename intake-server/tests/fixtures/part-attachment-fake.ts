@@ -5,9 +5,14 @@ export async function initializePartAttachmentFake(pool: Pool) {
   await pool.query(
     `CREATE TABLE IF NOT EXISTS fake_part_attachment(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 13001) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),part text NOT NULL,filename text NOT NULL,comment text NOT NULL,media_type text NOT NULL,bytes bytea NOT NULL)`,
   )
+  // The InvenTree 1.5.0 behaviour also stores stock attachments here; `part` then holds the item.
+  await pool.query(
+    `ALTER TABLE fake_part_attachment ADD COLUMN IF NOT EXISTS model_type text NOT NULL DEFAULT 'part'`,
+  )
 }
 
-function multipart(bytes: Buffer, contentType: string) {
+/** The app's attachment multipart framing, whatever model type it names. */
+export function parseAttachmentMultipart(bytes: Buffer, contentType: string) {
   const boundary = /^multipart\/form-data; boundary=(bench-[a-f0-9-]+)$/.exec(contentType)?.[1]
   if (!boundary || bytes.length > 20979712) {
     throw new Error('invalid_fake_multipart')
@@ -57,19 +62,27 @@ function multipart(bytes: Buffer, contentType: string) {
   if (
     cursor !== bytes.length ||
     [...fields.keys()].sort().join(',') !== 'attachment,comment,model_id,model_type' ||
-    fields.get('model_type')!.toString() !== 'part' ||
     !filename ||
     !mediaType
   ) {
     throw new Error('invalid_fake_multipart')
   }
   return {
-    part: fields.get('model_id')!.toString(),
+    modelType: fields.get('model_type')!.toString(),
+    modelId: fields.get('model_id')!.toString(),
     comment: fields.get('comment')!.toString(),
     filename,
     mediaType,
     bytes: fields.get('attachment')!,
   }
+}
+
+function multipart(bytes: Buffer, contentType: string) {
+  const value = parseAttachmentMultipart(bytes, contentType)
+  if (value.modelType !== 'part') {
+    throw new Error('invalid_fake_multipart')
+  }
+  return { ...value, part: value.modelId }
 }
 
 function metadata(

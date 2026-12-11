@@ -16,6 +16,7 @@ const {
 } = require('../dev/vm-setup.cjs')
 const { GUEST_LOAD } = require('../dev/vm-provision.cjs')
 const { sourceDigest } = require('../dev/runner-digest.cjs')
+const { keeperConfig, keeperMarker } = require('../dev/vm-keeper.cjs')
 
 const REPOSITORY = resolve(__dirname, '../..')
 /** The checkout's digest, read once: other test files add and remove files under its inputs. */
@@ -113,6 +114,12 @@ async function world(t, initial = {}) {
     policyHash: null,
     // The guest memory script's installed copy, written only after it ran.
     memoryHash: null,
+    // The installed turn keeper's code marker and config, as its probe prints them.
+    keeper: { marker: '', config: '' },
+    // Closes and drains of a keeper left as it is.
+    fences: 0,
+    // The keeper's admission, as the installer, the fence and `open` leave it.
+    admission: 'none',
     containers: {},
     reader: false,
     fail: new Set(),
@@ -157,6 +164,28 @@ async function world(t, initial = {}) {
 
   const guest = async (args) => {
     const [first, second] = args
+    if (first === 'sudo' && second === 'sh' && args[3].includes('bench-turn-keeper')) {
+      failIf('keeper probe')
+      const ready = state.keeper.marker && state.keeper.ready !== false ? 'ready' : ''
+      return `${state.keeper.marker}\n${state.keeper.config}\n${ready}\n`
+    }
+    if (first === 'sudo' && second === 'sh' && args[3].startsWith('timeout 30 bench-turn close')) {
+      failIf('fence')
+      state.fences += 1
+      state.admission = 'closed'
+      return ''
+    }
+    if (
+      first === 'sudo' &&
+      second === 'timeout' &&
+      args[3] === 'bench-turn' &&
+      args[4] === 'open'
+    ) {
+      failIf('open turns')
+      assert.equal(args[5], state.keeper.config && JSON.parse(state.keeper.config).digest)
+      state.admission = 'open'
+      return '{"ok":true,"open":true}\n'
+    }
     if (first === 'sh' && args.includes('printf %s "$HOME"')) {
       return '/home/dev'
     }
@@ -464,6 +493,15 @@ async function world(t, initial = {}) {
         state.guestCa = sha256('ca.pem from this pairing')
       } else if (script === 'browser-policy.sh') {
         state.policyHash = policy
+      } else if (script === 'turn-keeper.sh') {
+        const [vm, guestDir, image, digest, marker] = args.slice(1)
+        assert.deepEqual(
+          [vm, guestDir, image, digest],
+          [plan.name, GUEST_DIR, plan.image, await DIGEST],
+        )
+        assert.equal(marker, await keeperMarker(REPOSITORY))
+        state.keeper = { marker, config: keeperConfig({ guestDir, image, digest }) }
+        state.admission = 'closed'
       } else if (script === 'guest-memory.sh') {
         assert.deepEqual(args.slice(1), [plan.name])
         state.memoryHash = memoryScript
@@ -491,6 +529,8 @@ async function world(t, initial = {}) {
       signal: overrides.signal,
       settleMs: 0,
       digestOf,
+      serialise: overrides.serialise ?? (() => () => {}),
+      checkRelays: overrides.checkRelays ?? (() => {}),
     })
   const refresh = (overrides = {}) =>
     refreshRunner({
@@ -505,6 +545,7 @@ async function world(t, initial = {}) {
       signal: overrides.signal,
       localBuild: overrides.localBuild,
       digestOf,
+      checkRelays: overrides.checkRelays ?? (() => {}),
     })
   const fake = { state, actions, output, plan, keyFile, root, exec, setup, refresh, policy }
   return fake
@@ -515,6 +556,7 @@ const FRESH_ORDER = [
   'build app',
   'build guest',
   'build runner',
+  'turn-keeper.sh',
   'load runner',
   'pair.sh',
   'browser-policy.sh',
@@ -528,6 +570,9 @@ test('a fresh setup runs every step in order and stops the VM it started', async
   const fake = await world(t)
   await fake.setup()
   assert.deepEqual(fake.actions, FRESH_ORDER)
+  // Installed closed, then reopened for the loaded image once the services run.
+  assert.equal(fake.state.admission, 'open')
+  assert.match(fake.output.join(''), /Turn admission: done/)
   // No operator key is made on either side.
   assert.equal(await keyFileSnapshot(fake.keyFile), null)
   assert.equal(fake.state.guestKey, null)
@@ -543,12 +588,17 @@ test('a rerun on a prepared VM reports every step done and changes nothing', asy
   fake.output.length = 0
   await fake.setup({ plan: { keepRunning: true } })
   assert.deepEqual(fake.actions, [])
+  // The current keeper is still closed and drained before later steps could change anything, and
+  // reopened at the end.
+  assert.equal(fake.state.fences, 1)
+  assert.equal(fake.state.admission, 'open')
   const lines = fake.output.join('').split('\n')
   for (const name of [
     'VM size',
     'VM',
     'Pairing checks',
     'Images',
+    'Turn keeper',
     'Runner image in the VM',
     'Pairing',
     'Browser policy',
@@ -1055,6 +1105,7 @@ test('a stale guest image is rebuilt, loaded and its services restarted, and say
   fake.state.localLabel = 'old'
   assert.equal(await fake.refresh(), true)
   assert.deepEqual(fake.actions, [
+    'turn-keeper.sh',
     'build app',
     'build guest',
     'build runner',
@@ -1116,6 +1167,7 @@ test('a start cancelled while listing leftover turns removes nothing and is not 
   }
   await assert.rejects(
     refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1155,6 +1207,7 @@ test('a refresh cancelled while it installs the browser policy changes no servic
   }
   await assert.rejects(
     refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1166,7 +1219,7 @@ test('a refresh cancelled while it installs the browser policy changes no servic
     }),
     { message: 'cancelled' },
   )
-  assert.deepEqual(fake.actions, ['browser-policy.sh'])
+  assert.deepEqual(fake.actions, ['turn-keeper.sh', 'browser-policy.sh'])
 })
 
 test('a refresh cancelled during its build loads and reprovisions nothing', async (t) => {
@@ -1184,6 +1237,7 @@ test('a refresh cancelled during its build loads and reprovisions nothing', asyn
   }
   await assert.rejects(
     refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1232,6 +1286,7 @@ test('a failed image reclaim is reported and the refresh goes on', async (t) => 
   const errors = []
   assert.equal(
     await refreshRunner({
+      checkRelays: () => {},
       digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
@@ -1265,7 +1320,7 @@ test('a current local image is loaded without a build', async (t) => {
   const fake = await prepared(t)
   fake.state.guestLabel = 'old'
   await fake.refresh()
-  assert.deepEqual(fake.actions.slice(0, 1), ['load runner'])
+  assert.deepEqual(fake.actions.slice(0, 2), ['turn-keeper.sh', 'load runner'])
 })
 
 test('services left on an old image by an earlier failed refresh are reprovisioned without a build', async (t) => {
@@ -1274,7 +1329,7 @@ test('services left on an old image by an earlier failed refresh are reprovision
   fake.state.containers['bench-codex-management'].image = 'sha256:old'
   assert.equal(await fake.refresh(), true)
   // The earlier run's load is current; the image the services left is removed now.
-  assert.deepEqual(fake.actions, ['personal-codex.sh', 'prune 1 runner images'])
+  assert.deepEqual(fake.actions, ['turn-keeper.sh', 'personal-codex.sh', 'prune 1 runner images'])
   assert.ok(!fake.state.guestImages.has('sha256:old'))
 })
 
@@ -1330,7 +1385,7 @@ test('a missing or changed browser policy is reinstalled when tools are on, and 
   const fake = await prepared(t)
   fake.state.policyHash = 'changed'
   assert.equal(await fake.refresh(), true)
-  assert.deepEqual(fake.actions, ['browser-policy.sh'])
+  assert.deepEqual(fake.actions, ['turn-keeper.sh', 'browser-policy.sh'])
 
   fake.state.policyHash = null
   fake.actions.length = 0
@@ -1351,7 +1406,7 @@ test('a missing or older guest memory setup is reapplied by the refresh, and a f
   const fake = await prepared(t)
   fake.state.memoryHash = 'older script'
   assert.equal(await fake.refresh(), true)
-  assert.deepEqual(fake.actions, ['guest-memory.sh'])
+  assert.deepEqual(fake.actions, ['turn-keeper.sh', 'guest-memory.sh'])
 
   fake.actions.length = 0
   fake.state.memoryHash = null
@@ -1368,7 +1423,7 @@ test('a stopped guest service is started by the refresh', async (t) => {
   const fake = await prepared(t)
   fake.state.containers['bench-codex-egress'].running = false
   assert.equal(await fake.refresh(), true)
-  assert.deepEqual(fake.actions, ['start bench-codex-egress'])
+  assert.deepEqual(fake.actions, ['turn-keeper.sh', 'start bench-codex-egress'])
 })
 
 test('an unmanaged VM with a stale local image gets a warning naming pnpm vm:setup', async (t) => {
@@ -1417,6 +1472,13 @@ function launcherSteps(refresh, { build = async () => ({}) } = {}) {
     confirmChildren: async () => {
       order.push('confirm')
     },
+    serialise: () => {
+      order.push('serialise')
+      return () => {}
+    },
+    openAdmission: async () => {
+      order.push('open')
+    },
   }
   return { order, steps }
 }
@@ -1455,6 +1517,7 @@ test('pnpm dev refreshes the runner before starting any relay', async () => {
   })
   await vm.confirmed
   assert.deepEqual(order, [
+    'serialise',
     'build started',
     'boot',
     'build settled',
@@ -1463,6 +1526,7 @@ test('pnpm dev refreshes the runner before starting any relay', async () => {
     'build cancelled',
     `relays in ${GUEST_DIR}`,
     'confirm',
+    'open',
   ])
   assert.equal(refreshed, true)
 })
@@ -1483,7 +1547,7 @@ test('the local build runs while the VM boots, and the refresh waits for it', as
   const started = startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
   await new Promise((resolve) => setImmediate(resolve))
   // The VM booted while the build is still going.
-  assert.deepEqual(order.slice(0, 2), ['build started', 'boot'])
+  assert.deepEqual(order.slice(0, 3), ['serialise', 'build started', 'boot'])
   assert.ok(!order.includes('build settled'))
   finishBuild({ built: true })
   await (
@@ -1506,7 +1570,7 @@ test('a failed boot stops the local build and waits for it before failing', asyn
   }
   const started = startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
   await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(order, ['build started', 'boot failed', 'build cancelled'])
+  assert.deepEqual(order, ['serialise', 'build started', 'boot failed', 'build cancelled'])
   finishBuild({})
   await assert.rejects(started, { message: 'boot_failed' })
   assert.equal(order.at(-1), 'build settled')
@@ -1522,6 +1586,7 @@ test('a failed refresh starts no relay, and the boot is already recorded for shu
     code: 'vm_runner_image_refresh_failed',
   })
   assert.deepEqual(order, [
+    'serialise',
     'build started',
     'boot',
     'build settled',
@@ -1665,4 +1730,86 @@ test('the guest moves the runner tag only after a load that reported no error, a
       name,
     )
   }
+})
+
+test('a keeper from another checkout or for another image is reinstalled, closed, by the refresh', async (t) => {
+  const fake = await prepared(t)
+  fake.state.keeper = { ...fake.state.keeper, marker: 'f'.repeat(64) }
+  assert.equal(await fake.refresh(), true)
+  assert.deepEqual(fake.actions, ['turn-keeper.sh'])
+  fake.actions.length = 0
+  assert.equal(await fake.refresh(), false)
+  assert.deepEqual(fake.actions, [])
+})
+
+test('a relay started after the first check stops the setup and the refresh before the VM changes', async (t) => {
+  const { VmKeeperError } = require('../dev/vm-keeper.cjs')
+  const checkRelays = () => {
+    throw new VmKeeperError('vm_relays_running', 'bench-agent-test (pids 42)')
+  }
+  const fake = await prepared(t)
+  fake.state.keeper = { ...fake.state.keeper, marker: 'f'.repeat(64) }
+  await assert.rejects(fake.refresh({ checkRelays }), (error) => {
+    assert.match(String(error.cause ?? error), /vm_relays_running/)
+    return true
+  })
+  await assert.rejects(
+    fake.setup({ checkRelays, plan: { keepRunning: true } }),
+    /vm_relays_running/,
+  )
+  assert.deepEqual(fake.actions, [])
+  assert.equal(fake.state.fences, 0)
+})
+
+test('a keeper that is installed but not answering is reinstalled by the refresh', async (t) => {
+  const fake = await prepared(t)
+  fake.state.keeper = { ...fake.state.keeper, ready: false }
+  assert.equal(await fake.refresh(), true)
+  assert.deepEqual(fake.actions, ['turn-keeper.sh'])
+})
+
+test('a failed keeper install fails the refresh by name before the image or services change', async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.fail.add('turn-keeper.sh')
+  await assert.rejects(fake.refresh(), (error) => {
+    assert.equal(failureLine(error), 'vm_setup_step_failed: turn keeper in bench-agent-test')
+    return true
+  })
+  assert.deepEqual(fake.actions, ['turn-keeper.sh'])
+})
+
+test('a setup refused by the VM lock or a running relay runs nothing', async (t) => {
+  const { VmKeeperError } = require('../dev/vm-keeper.cjs')
+  const fake = await world(t)
+  const refusal = new VmKeeperError('vm_relays_running', 'bench-agent-test (pids 42)')
+  await assert.rejects(
+    fake.setup({
+      serialise: () => {
+        throw refusal
+      },
+    }),
+    refusal,
+  )
+  assert.deepEqual(fake.actions, [])
+})
+
+test('the managed launcher takes the VM before anything, and a failed reopen fails its startup', async () => {
+  const { order, steps } = launcherSteps(async () => true)
+  steps.openAdmission = async () => {
+    order.push('open failed')
+    throw new Error('vm_turn_keeper_open_failed')
+  }
+  const vm = await startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
+  await assert.rejects(vm.confirmed, { message: 'vm_turn_keeper_open_failed' })
+  assert.deepEqual([order[0], order.at(-2), order.at(-1)], ['serialise', 'confirm', 'open failed'])
+
+  const refused = launcherSteps(async () => true)
+  refused.steps.serialise = () => {
+    throw new Error('vm_refresh_lock_held')
+  }
+  await assert.rejects(startManagedVm(LAUNCH_PLAN, { steps: refused.steps, onBoot: () => {} }), {
+    message: 'vm_refresh_lock_held',
+  })
+  assert.deepEqual(refused.order, [])
 })
