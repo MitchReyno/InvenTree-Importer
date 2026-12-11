@@ -2927,3 +2927,19 @@ I checked the rest of the code this PR adds for fixtures beyond the contracts:
 - **`synthetic-lead-world.ts` and `stage-outputs.ts`:** these hold moved code, so the PR adds no new values to them.
 - **The fast-check tape:** it draws only choices among existing generator events.
 - **The citation test:** this was the only new hand-built data, and it is now within `EvidenceReadings` and the note-ownership rule.
+
+### PR-F review round 8 (GPT-6.2 Sol, on `aa6a60fa0`)
+
+1. **Blocking: the citation tests passed 150 readings, but a lot holds at most 100 observations.** The shared-note case also put 150 markings of 120 characters on one photo, more than a note's 8,192 characters can hold.
+   - **Fix.** The cap and budget tests use 100 readings. The shared-note comparison uses 60 on both sides.
+   - **Checks.** The three tests pass. `m7`, `m7b` and `m10` each fail exactly their test again.
+
+**Same class as round 7.** This is fixture fidelity in the same unit test. So before round 9 I checked every input it builds against its source:
+
+- marking length, at most 256 (`EvidenceReadings`);
+- readings per lot, at most 100 (`capture/evidence-observations.ts`);
+- one note per photo (`media_context`), at most 8,192 characters (`contracts/src/media.ts`);
+- UUID IDs;
+- the revision `'1'`, a valid `Revision`.
+
+`withinLimits` takes nothing else.

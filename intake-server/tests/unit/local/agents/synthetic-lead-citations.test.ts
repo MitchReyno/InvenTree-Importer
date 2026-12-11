@@ -5,8 +5,10 @@ import { withinLimits } from '#/agents/session/synthetic-lead.ts'
 const idOf = (kind: number, n: number) =>
   `00000000-0000-4000-8${kind}00-${String(n).padStart(12, '0')}`
 
-// A reading's marking is at most 256 characters (EvidenceReadings in @invimport/contracts).
+// A reading's marking is at most 256 characters (EvidenceReadings in @invimport/contracts), and a
+// lot at most 100 observations (capture/evidence-observations.ts).
 const MAX_MARKING = 256
+const MAX_LOT = 100
 
 /** `count` readings with markings `width` characters long, on `photos` photos in turn. */
 const readings = (count: number, width = 8, photos = count) =>
@@ -18,7 +20,7 @@ const readings = (count: number, width = 8, photos = count) =>
   }))
 
 test('an identity cites at most 99 readings, the first ones given', () => {
-  const kept = withinLimits(readings(150), new Map())
+  const kept = withinLimits(readings(MAX_LOT), new Map())
   assert.deepEqual(
     kept.map((reading) => reading.id),
     readings(99).map((reading) => reading.id),
@@ -26,7 +28,7 @@ test('an identity cites at most 99 readings, the first ones given', () => {
 })
 
 test('long markings stop the citations at the byte budget, before the reading cap', () => {
-  const kept = withinLimits(readings(150, MAX_MARKING), new Map())
+  const kept = withinLimits(readings(MAX_LOT, MAX_MARKING), new Map())
   assert.ok(kept.length > 0 && kept.length < 99, `kept ${kept.length}`)
   assert.deepEqual(
     kept.map((reading) => reading.id),
@@ -44,13 +46,14 @@ test('long markings stop the citations at the byte budget, before the reading ca
 })
 
 test('a note shared by several readings is paid for once', () => {
-  // Each photo owns its one note, so readings share a note only when they share a photo.
+  // Each photo owns its one note, so readings share a note only when they share a photo; sixty
+  // 120-character markings still fit in one 8,192-character note.
   const notesOf = (photos: number) =>
     new Map(Array.from({ length: photos }, (_, n) => [idOf(2, n), { id: idOf(3, n) }]))
-  const onePhoto = readings(150, 120, 1)
-  const ownPhotos = readings(150, 120)
+  const onePhoto = readings(60, 120, 1)
+  const ownPhotos = readings(60, 120)
   const withShared = withinLimits(onePhoto, notesOf(1)).length
-  const withOwn = withinLimits(ownPhotos, notesOf(150)).length
+  const withOwn = withinLimits(ownPhotos, notesOf(60)).length
   assert.ok(withShared > withOwn, `shared ${withShared}, own ${withOwn}`)
   const withNone = withinLimits(onePhoto, new Map()).length
   assert.ok(
