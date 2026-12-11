@@ -93,7 +93,6 @@ const AT_FIT: ZoomState = { shown: 1, atStart: true, settled: 1 }
 
 /** The request level of the last source that loaded, for one page and retry (design D6). */
 interface LoadedLevel {
-  key: string
   level: number
   /** The source the browser decoded, which a failed upgrade falls back to. */
   src: string
@@ -151,7 +150,6 @@ export function EvidenceViewer({
     }
     return null
   })
-  const [loaded, setLoaded] = useState<LoadedLevel | null>(null)
   const stageHandle = useRef<PanZoomHandle>(null)
   // The area the image can fill at Fit: the stage's width and the unshortened sizer's height,
   // never the stage a strip shortens. Measured before paint; the image waits for the width so its
@@ -192,6 +190,8 @@ export function EvidenceViewer({
     railPlacement = beside ? 'beside' : 'below'
   }
   const contentKey = page ? `${page.preview_id}:${loadAttempt}` : ''
+  // A new page or retry starts with no level loaded, even on a page that loaded before.
+  const [loadedLevel, setLoaded] = useKeyedState<LoadedLevel | null>(contentKey, null)
   // Each mount of the stage, and of its picture, starts at Fit, so its zoom does too, even on a
   // page it showed before.
   const stageContent = fit && !failed ? { width: fit.width, height: fit.height } : null
@@ -200,7 +200,6 @@ export function EvidenceViewer({
     AT_FIT,
   )
   // The browser picks its source by the settled zoom's step, so a zoom refetches once it ends.
-  const loadedLevel = loaded?.key === contentKey ? loaded : null
   const requested = loadedLevel?.capped
     ? Math.min(requestZoom(zoom.settled), loadedLevel.level)
     : requestZoom(zoom.settled)
@@ -216,18 +215,14 @@ export function EvidenceViewer({
   function handleLoad(event: React.SyntheticEvent<HTMLImageElement>) {
     const image = event.currentTarget
     const src = image.currentSrc || image.src
-    setLoaded((current) =>
-      current?.key === contentKey && current.capped
-        ? current
-        : { key: contentKey, level: requested, src, capped: false },
-    )
+    setLoaded((current) => (current?.capped ? current : { level: requested, src, capped: false }))
   }
 
   function handleError() {
     // An upgrade that fails keeps the image that loaded; only a page that never loaded, or whose
     // kept image fails too, fails.
     if (loadedLevel && !loadedLevel.capped && page) {
-      setLoaded({ ...loadedLevel, capped: true })
+      setLoaded(() => ({ ...loadedLevel, capped: true }))
     } else if (page) {
       setFailedPreview(page.preview_id)
     }

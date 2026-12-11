@@ -328,6 +328,11 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   - *The stub tier* passes whole-pixel boxes already, so its tests are unchanged.
   - *A test that zoomed with no layout*: one viewer test ran with jsdom's 0 × 0 stage and still zoomed, because a box with no area counted as present. It now stubs the stage's size as its neighbours do. The full suite found no other test relying on an empty box.
 
+- **2026-12-11T19:48+11:00, PR-A review round 11 (b045f3ef, Codex GPT-6.2-Sol):** no blocking findings. Codex confirmed round 10's one geometry and found no path that publishes a settle while an activity is open.
+  1. *(Non-blocking, fixed)* A capped load record outlived its page: back on page A before page B loaded, A still kept to the source that loaded. The viewer now keeps the record with `useKeyedState` on the page and retry, so a page shown again starts with none (D6's state row). A regression goes A → B → A and checks the sharper image is tried again.
+  2. *(Non-blocking, not reachable, no change)* An idle watcher could outlive its library. On a remount the library's unmount cancels its animation and settles the dropped promise too (`handleCancelAnimation`, 110–121, from 2675), so the watcher ends through its promise before the next library's first frame. A test written for it passed before the fix as well. After a full unbind a queued poll can run once, finds no library, and ends into a past generation. The fix was reverted.
+- **2026-12-11T19:48+11:00, pre-review impact check for round 12:** the load record's readers are the request (`requested`), `handleLoad`, `handleError` and the image's `src`. All now read the keyed value, so none sees another page's record; `handleLoad` no longer compares keys, since the hook drops a stale one.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.

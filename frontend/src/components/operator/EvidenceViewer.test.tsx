@@ -197,6 +197,33 @@ test('an upgrade that fails after a load keeps the image at the level that loade
   }
 })
 
+test('a page shown again tries the sharper image again after an earlier upgrade failed', async () => {
+  const photo: MediaVersionDto = {
+    ...original,
+    media_type: 'image/jpeg',
+    pages: [
+      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
+      { page: 2, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000009' },
+    ],
+  }
+  const restore = stubLayout(1200, { width: 900, height: 460 })
+  onTestFinished(restore)
+  const user = userEvent.setup()
+  render(<EvidenceViewer batchId="batch" evidence={[{ ...evidence, versions: [photo] }]} />)
+  fireEvent.load(screen.getByRole('img'))
+  await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+  await settleLibrary()
+  fireEvent.error(screen.getByRole('img'))
+  expect(screen.getByRole('img')).not.toHaveAttribute('srcset')
+  // To page 2 and back before page 2 loads.
+  await user.selectOptions(screen.getByLabelText('Document page'), '2')
+  await user.selectOptions(screen.getByLabelText('Document page'), '1')
+  await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+  await settleLibrary()
+  expect(screen.getByRole('img')).toHaveAttribute('srcset')
+  expect(screen.getByRole('img')).toHaveAttribute('sizes', '1350px')
+})
+
 test('a full page that fails after a move to a denser screen keeps the image that loaded', () => {
   const photo: MediaVersionDto = {
     ...original,
