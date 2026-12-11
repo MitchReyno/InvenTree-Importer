@@ -1,4 +1,4 @@
-import { dependencyAttributed, type SupportedState } from './effects-state.ts'
+import { dependencyMet, type SupportedState } from './effects-state.ts'
 
 /** What a `/4` link's recovery depends on, derived from its journal in insert order (design D4). */
 export interface LinkFacts {
@@ -60,8 +60,8 @@ export function linkRecovery(state: LinkState, states: readonly LinkState[]): Li
   const otherUnknown = states.some(
     (item) => item.certainty === 'unknown' && item.operationKey !== state.operationKey,
   )
-  // Apply resends only what this offers: one unused resend on an attributed stock line. A stock
-  // line inspected as changed or unreadable still resends; the resend's item read decides.
-  const resendable = !facts.resent && dependencyAttributed(stock) && !otherUnknown
+  // Apply resends only what this offers: one unused resend on a line its link may be sent on
+  // (`dependencyMet`, attribution alone); the resend's item read decides the rest.
+  const resendable = !facts.resent && dependencyMet(state.kind, stock) && !otherUnknown
   return resendable ? 'resend_link' : 'settle_without_link'
 }

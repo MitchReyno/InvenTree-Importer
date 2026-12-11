@@ -14026,7 +14026,7 @@ export interface components {
             supplier: boolean;
         };
         SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill" | "link_stock_barcode" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -14062,7 +14062,7 @@ export interface components {
             recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
             /** @constant */
             rejected?: true;
-            conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing";
+            conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
             /** @constant */
             manual_inspection?: true;
             /** Format: int64 */
@@ -14548,7 +14548,7 @@ export interface components {
                 recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
                 /** @constant */
                 rejected?: true;
-                conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing";
+                conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
                 /** @constant */
                 manual_inspection?: true;
                 /** Format: int64 */
@@ -14682,7 +14682,7 @@ export interface components {
                     recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link";
                     /** @constant */
                     rejected?: true;
-                    conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing";
+                    conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing";
                     /** @constant */
                     manual_inspection?: true;
                     /** Format: int64 */

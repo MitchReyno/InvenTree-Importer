@@ -257,8 +257,7 @@ export async function supportedStates(
 
 /**
  * A `/4` link needs its line's create, and a stock attachment its line's create and link. Until
- * those are confirmed, and pass any inspection, the step is never sent, so resuming it would do
- * nothing.
+ * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing.
  */
 function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
   if (plan.version !== 'bench-effects-plan/4') {
@@ -270,18 +269,34 @@ function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]
     }
     const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
     const unconfirmed = (effect?.dependencies ?? []).some(
-      (key) => !dependencyReady(states.find((item) => item.operationKey === key)),
+      (key) =>
+        !dependencyMet(
+          state.kind,
+          states.find((item) => item.operationKey === key),
+        ),
     )
     return unconfirmed ? { ...state, dependencyUnconfirmed: true } : state
   })
 }
 
 /**
- * Whether a `/4` link or stock attachment may be sent on this dependency: confirmed with one PK
- * and not inspected as missing, changed or unreadable. Apply's gates and `dependencyUnconfirmed`
- * share it, so an offered resume always sends.
+ * Whether a `/4` step of this kind may be sent on this dependency. Apply's gates, `linkRecovery`
+ * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link's
+ * own item read sees what the item holds now, so it needs only an attributed line; a stock
+ * attachment also waits for a matching inspection.
  */
-export function dependencyReady(
+export function dependencyMet(
+  kind: string,
+  dependency: Pick<SupportedState, 'certainty' | 'remotePks' | 'verification'> | undefined,
+) {
+  if (kind === 'link_stock_barcode') {
+    return dependencyAttributed(dependency)
+  }
+  return dependencyReady(dependency)
+}
+
+/** Confirmed with one PK and not inspected as missing, changed or unreadable. */
+function dependencyReady(
   dependency: Pick<SupportedState, 'certainty' | 'remotePks' | 'verification'> | undefined,
 ) {
   const inspectedBad =
@@ -289,11 +304,8 @@ export function dependencyReady(
   return dependencyAttributed(dependency) && !inspectedBad
 }
 
-/**
- * Whether a dependency is confirmed as one record, whatever an inspection found since. A `/4`
- * link's resend gates on this alone (`linkRecovery`): its own item read sees what the item holds.
- */
-export function dependencyAttributed(
+/** Confirmed as one record, whatever an inspection found since. */
+function dependencyAttributed(
   dependency: Pick<SupportedState, 'certainty' | 'remotePks'> | undefined,
 ) {
   return dependency?.certainty === 'confirmed' && dependency.remotePks.length === 1

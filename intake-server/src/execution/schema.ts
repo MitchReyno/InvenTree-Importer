@@ -142,8 +142,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 
 // Migration 0053: one recorded conflict per `/3` existing-Part write, bound to its re-read.
 // Migration 0072 adds a `/4` stock line's key owned before its create, or a link's conflict;
-// 0073 adds the run's own key found on an item it never linked, a link settled unlinked, and an
-// unknown `/4` attachment whose record InvenTree no longer has.
+// 0073 adds the run's own key found on an item it never linked, a link settled unlinked, a link
+// never sent whose item is gone, and an unknown `/4` attachment whose record is gone.
 export type SupportedConflictReason =
   | 'image_present'
   | 'datasheet_present'
@@ -155,6 +155,7 @@ export type SupportedConflictReason =
   | 'attribution_key_unlinked'
   | 'link_not_attributed'
   | 'attachment_parent_missing'
+  | 'link_item_missing'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

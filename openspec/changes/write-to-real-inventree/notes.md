@@ -347,3 +347,44 @@ Impact check:
 
 Checks: PG 216/216 across the twelve files; fast suite 1380/1380; frontend 3045/3045; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
 
+### Round 5 (PR-D, reviewed head `973cb0ee`), 2026-12-11T12:59+11:00
+
+Clean against the bar, with one minor finding. It belongs to the same offer/apply class as rounds 2 to 4: a rule kept for one send of a link and not for another.
+
+**Finding:** a link whose first send never ran could stay unlinked for good:
+
+1. the run stops between the create and the link;
+2. someone takes stock from the lot;
+3. the stock line is verified as `missing_or_changed`.
+
+`dependencyReady` then held the link's resume, and the changed quantity keeps returning `missing_or_changed`. Round 4's D4 claim that waiting "costs only an operator's fresh verification" was false.
+
+**Fix:**
+
+- `effects-state.ts` now has one rule per step kind, `dependencyMet`. A link needs only an attributed stock line for every send. A stock attachment keeps the stricter rule.
+- `linkRecovery`, apply's link and attachment gates and `dependencyUnconfirmed` all call it. `dependencyReady` and `dependencyAttributed` are now private to it.
+- The decision to keep attachments strict is recorded in D4: a file describes the item as approved, and a lot found changed waits for the operator's look rather than gaining a photo unseen.
+
+**No first-send loop:**
+
+- A link never sent whose item read says the item is gone records the new `link_item_missing` (migration 0073, contracts, the Added view), which settles it.
+- "Gone" is `recordGone`, now shared from `response.ts`: a 404 whose `detail` isn't the unknown-route one. An unknown-route or unreadable read leaves the resume offered, and each try is a new read.
+- A sent link whose item is gone already settles through `resendBlocked`, a read-back and `settle_without_link`.
+
+**Regressions:**
+
+- "a link never sent still links after the lot’s quantity changes and is verified";
+- "a link never sent whose item was deleted settles instead of resuming forever";
+- "a link never sent whose item read names an unknown route stays resumable".
+
+The first two fail on `973cb0ee`'s executor files. The third guards the new check and passes on both. The earlier test "a link behind a stock line whose inspection was unreadable offers no resume" encoded the old rule. It is now "...still resumes and links".
+
+**Impact check:**
+
+- `dependencyReady(`, `dependencyAttributed(` and `dependencyMet(` (searched): the only callers are `withUnconfirmedDependencies`, `linkRecovery`, `applyStockLink` and `applyStockAttachmentEffect`, all now on `dependencyMet`.
+- `recordGone(` callers: `settleMissingParent` and the link's first send.
+- A conflict on a link with no link sent already counts as settled in `supportedStates` (`!sentLink`). Recovery selection refuses it, Review shows it with no action, and the run settles incomplete.
+- The cutover reads `dependencyUnconfirmed`. A never-sent link on a changed lot now counts as a pending write, which it is.
+
+Checks: PG 219/219 across the twelve files (fourth-effects reran 39/39 after its old-rule test was updated); fast suite 1380/1380; frontend 3046/3046; typecheck, lint:readability, format:check, contracts:check, check:generated, build, known-issues 19/19, remark and openspec validate --strict clean; 150/150 seeds in mixed and lost_links.
+

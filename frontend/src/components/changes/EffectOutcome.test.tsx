@@ -197,6 +197,28 @@ test('the run’s own key on an item it never linked has its own sentence', () =
   ).toBeVisible()
 })
 
+test('a link whose item was deleted before it was sent says so', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        certainty: 'none',
+        remote_pks: [],
+        verification: null,
+        recovery_action: null,
+        conflict: 'link_item_missing',
+        stock_item: '7101',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not linked: stock item #7101 was deleted in InvenTree before this line’s intake barcode could be linked. It isn’t sent again.',
+    ),
+  ).toBeVisible()
+})
+
 test('an upload whose record was deleted says the file wasn’t attached', () => {
   render(
     <EffectOutcome

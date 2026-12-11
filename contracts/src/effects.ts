@@ -89,8 +89,8 @@ export const MAX_SUPPORTED_EFFECTS = 200
 /**
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
  * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
- * link the operator settled without the intake barcode, or a `/4` attachment left unknown whose
- * stock item or Part InvenTree has since deleted.
+ * link the operator settled without the intake barcode, a `/4` link never sent whose item was
+ * deleted, or a `/4` attachment left unknown whose stock item or Part InvenTree has since deleted.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -105,6 +105,7 @@ export const SupportedEffectConflict = Type.Union(
       'attribution_key_unlinked',
       'link_not_attributed',
       'attachment_parent_missing',
+      'link_item_missing',
     ] as const
   ).map((value) => Type.Literal(value)),
 )

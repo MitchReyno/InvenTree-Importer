@@ -12,7 +12,8 @@ import {
 } from './effects-journal.ts'
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.ts'
-import { dependencyReady, supportedStates, type SupportedState } from './effects-state.ts'
+import { dependencyMet, supportedStates, type SupportedState } from './effects-state.ts'
+import { recordGone } from '#/execution/response.ts'
 import { linkRecovery } from './link-recovery.ts'
 import { classifyScan, itemBarcodeHash, keyHash, type ScanSpecification } from './stock-scan.ts'
 
@@ -99,9 +100,8 @@ export async function applyStockLink(
   if (otherUnknown || (current.certainty === 'unknown' && !resend)) {
     return 'stop'
   }
-  // A resend passed `linkRecovery` above, which needs only an attributed line. A first send or
-  // resume also waits for a matching inspection, as Review's `dependencyUnconfirmed` does.
-  if (!resend && !dependencyReady(stock)) {
+  // The rule `linkRecovery` and Review's `dependencyUnconfirmed` use, for every send of a link.
+  if (!dependencyMet(step.kind, stock)) {
     return 'continue'
   }
   const pk = stock.remotePks[0]
@@ -118,12 +118,23 @@ export async function applyStockLink(
   if (!read) {
     return 'stop'
   }
+  const linkSent = current.createIntentId !== null
+  // A deleted item can never be linked, so a link never sent settles rather than resuming forever.
+  if (!linkSent && recordGone(read.status, read.bytes)) {
+    await recordSupportedConflict(
+      context.pool,
+      context.runId,
+      step.operationKey,
+      read.intentId,
+      'link_item_missing',
+    )
+    return 'continue'
+  }
   const hash = itemBarcodeHash(read.status, read.bytes, pk)
   if (hash === null) {
     return 'continue'
   }
   const own = hash === keyHash(barcode)
-  const linkSent = current.createIntentId !== null
   const foreign = hash !== '' && !own
   // An earlier link of this run may still commit and replace that barcode, so the link stays
   // unknown for a read-back rather than settling as a conflict.

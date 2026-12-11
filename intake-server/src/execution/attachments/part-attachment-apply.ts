@@ -24,7 +24,7 @@ import { lockRun } from '#/execution/authority.ts'
 import { sha256 } from '#/db/authority.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { supportedAssessments } from '#/execution/schema.ts'
-import { responseObject, responsePk } from '#/execution/response.ts'
+import { recordGone, responseObject, responsePk } from '#/execution/response.ts'
 import { supportedStates } from '#/execution/effects/effects-state.ts'
 
 export interface PartAttachmentRequest {
@@ -148,23 +148,6 @@ export interface AttachmentParent {
   read: () => Promise<Response>
 }
 
-/** InvenTree's 404 for a route it doesn't know (`legacy_stock_attachment_route.json`). */
-const UNKNOWN_ROUTE_DETAIL = 'API endpoint not found'
-
-/**
- * Whether a 404 says the record is gone: a JSON `detail` other than the unknown-route one. The
- * deleted-record body is unrecorded until `write-to-real-inventree` task 7 records it.
- */
-function recordGone(bytes: Buffer) {
-  let detail: unknown
-  try {
-    detail = responseObject(bytes).detail
-  } catch {
-    return false
-  }
-  return typeof detail === 'string' && detail !== UNKNOWN_ROUTE_DETAIL
-}
-
 /**
  * A `/4` attachment left unknown that its verification didn't find reads its record. A 404 that
  * says the record is gone means InvenTree deleted it, and its attachments with it, so the upload
@@ -186,7 +169,7 @@ export async function settleMissingParent(
     parent.read,
     recovery,
   )
-  if (read?.status !== 404 || !recordGone(read.bytes)) {
+  if (!read || !recordGone(read.status, read.bytes)) {
     return
   }
   await recordSupportedConflict(

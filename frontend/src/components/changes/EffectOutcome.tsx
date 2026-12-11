@@ -26,6 +26,7 @@ const CONFLICTS: Record<Conflict, string> = {
     'this line’s intake barcode was already on the stock item it created, though this run never linked it',
   link_not_attributed: 'the stock item was kept without this line’s intake barcode',
   attachment_parent_missing: 'the record was deleted in InvenTree, with any copy of this file',
+  link_item_missing: 'the stock item was deleted in InvenTree before it could be linked',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
@@ -77,6 +78,9 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
     return `Not linked: ${inspectionTarget(effect)} was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.`
   }
   // An upload may have reached InvenTree before the record went, so "nothing was changed" is not said.
+  if (conflict === 'link_item_missing') {
+    return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked. It isn’t sent again.`
+  }
   if (conflict === 'attachment_parent_missing') {
     return `Not attached: ${inspectionTarget(effect)} was deleted in InvenTree, with any copy of this file. It isn’t sent again.`
   }

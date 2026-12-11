@@ -46779,6 +46779,10 @@
           {
             "const": "attachment_parent_missing",
             "type": "string"
+          },
+          {
+            "const": "link_item_missing",
+            "type": "string"
           }
         ]
       },
@@ -47179,6 +47183,10 @@
               },
               {
                 "const": "attachment_parent_missing",
+                "type": "string"
+              },
+              {
+                "const": "link_item_missing",
                 "type": "string"
               }
             ]
@@ -50555,6 +50563,10 @@
                     {
                       "const": "attachment_parent_missing",
                       "type": "string"
+                    },
+                    {
+                      "const": "link_item_missing",
+                      "type": "string"
                     }
                   ]
                 },
@@ -51637,6 +51649,10 @@
                           },
                           {
                             "const": "attachment_parent_missing",
+                            "type": "string"
+                          },
+                          {
+                            "const": "link_item_missing",
                             "type": "string"
                           }
                         ]
