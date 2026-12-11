@@ -346,3 +346,9 @@ Clean against the bar, with one minor finding, fixed in a new commit:
 
 **Pre-review impact check.** `grep -rn "map_template" contracts/src frontend/src intake-server/src`: `contracts/src/records.ts` (schema and apply), `TemplateEditor.tsx` (the only sender); no server or agent sender. The new refusal reaches only a Part whose parameter names a draft, which no edit before this PR could make.
 
+### PR-C demo follow-up (2026-12-11T15:00+11:00)
+
+Recording the demo showed that Batch settings, when it refused a supplier draft named like a manufacturer draft (`company_draft_name_taken`), said only "the server refused these values". It now names the draft and what to do, as Review does for the reverse clash: "<name> is already a new manufacturer in Review, and InvenTree keeps one company per name. Use one company for both, or rename this supplier." `supplierClash` in `records/catalogue-drafts.ts` finds the clash by `companyDraftKey`, as the server's `refuseManufacturerTwins` does. Test: `BatchSettingsPanel.test.tsx` (the named message, gone after a rename; confirmed by mutation).
+
+**Pre-review impact check.** `grep -rn "company_draft_name_taken" frontend/src intake-server/src contracts/src`: the server's settings refusal and `checkCatalogueDrafts` send it; `command-failure.ts` holds Review's message for a refused draft, unchanged. The settings message changes only while the settings lane is `rejected` with that code, so other refusals keep the generic text.
+

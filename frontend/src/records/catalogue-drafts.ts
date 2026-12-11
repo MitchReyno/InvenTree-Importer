@@ -9,6 +9,7 @@ import {
   specReferenceLabel,
   type CaptureCatalogueDraftRecordDto,
   type CaptureEditDto,
+  type CaptureReferenceDraftDto,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
   type CatalogueDraftDto,
@@ -461,6 +462,24 @@ export function manufacturerClash(batch: CaptureSnapshotDto, name: string) {
   )
   return supplier
     ? `${name} is already a new supplier in Batch settings, and InvenTree keeps one company per name. Use one company for both, or rename one.`
+    : undefined
+}
+
+/** Why Batch settings refused a supplier draft: a manufacturer draft of the batch has its name. */
+export function supplierClash(
+  batch: CaptureSnapshotDto,
+  drafts: readonly CaptureReferenceDraftDto[],
+) {
+  const manufacturers = new Set(
+    (batch.catalogue_drafts ?? []).flatMap((draft) =>
+      draft.kind === 'manufacturer' ? [companyDraftKey(draft.value.name)] : [],
+    ),
+  )
+  const clash = drafts.find(
+    (draft) => draft.kind === 'company' && manufacturers.has(companyDraftKey(draft.value.name)),
+  )
+  return clash
+    ? `${clash.value.name} is already a new manufacturer in Review, and InvenTree keeps one company per name. Use one company for both, or rename this supplier.`
     : undefined
 }
 
