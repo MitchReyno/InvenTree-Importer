@@ -975,7 +975,7 @@ A provider session's attempt (`bench-intake-input/6` or later) SHALL seal its st
 - **THEN** the saved effort is sent as saved, and the provider's answer, accepting or refusing it, is the session's outcome.
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record: at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL only mark the record incomplete; a turn whose finalization fails or misses its wait SHALL have no record.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record: at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL only mark the record incomplete; a turn whose finalization fails or misses its wait SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
 
 #### Scenario: No record without a confirmed start or capture time
 
@@ -993,7 +993,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 - **GIVEN** a host turn under the default limits whose CLI prints a line over the frame limit or passes the output limit partway through a chunk, and a Claude VM tool turn whose consumer falls behind until the queued-byte limit is passed
 - **WHEN** the child refuses the output and the turn fails
-- **THEN** the record ends with a marker saying what was refused, its totals count the refused bytes and the rest of that chunk as refused, and output read after the failure is counted, not kept.
+- **THEN** the record holds a marker saying what was refused, its totals count the refused bytes and the rest of that chunk as refused, and output read after the failure is counted, not kept.
 
 #### Scenario: Stderr over its limit and a partial line at refusal
 
@@ -1005,7 +1005,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 - **GIVEN** a turn whose CLI exits after printing a last line with no newline
 - **WHEN** the turn ends however `AgentChild` reports it
-- **THEN** the record ends with a marker giving the unterminated line's size, and the turn's outcome is the same as without capture.
+- **THEN** the record holds a marker giving the unterminated line's size, and the turn's outcome is the same as without capture.
 
 #### Scenario: Capture fails
 

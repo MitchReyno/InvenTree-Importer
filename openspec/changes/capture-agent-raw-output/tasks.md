@@ -278,7 +278,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - **The #533 regression (7.1):** a test-only cutoff and deadline relationship, on a controlled clock, so capture is active at the near-deadline success. A separate test checks that production timing stops capture at its configured cutoff.
 
 - [x] 7.6 (PR-F) Switch `RAW_OUTPUT_RETENTION` to `true`, check the delta specs against this plan's bounds and accepted limits (amended for round 3), sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
-- [ ] 7.7 (PR-F) After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog and searched for the guest-local capability. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
+- [ ] 7.7 (PR-F) After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog. A row that keeps text (Claude VM subscription, or an API key) is searched for the guest-local capability; a Codex subscription row is checked to be withheld, with totals and no text. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
 
 ## Delivery evidence and lifecycle follow-up
 
