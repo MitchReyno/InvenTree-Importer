@@ -67,3 +67,16 @@ Five blocking findings and one non-blocking one:
 6. (non-blocking) PR-B repeats the timing measurement on its final head (task 2.6).
 
 **Pre-review impact check.** Keeping the walk restores every reader rounds 1 and 2 changed (`printedForms`, `leakPieces`, `cutStart` and `leaks` stay as merged). What PR-B deletes in `toolText`: the cut-JSON check, the residue checks and the `uncovered` text that only they read; `jsonSpans`, `embedded`, the attempt and level limits and the `uninspected` withholding stay. The provider-context gate reads `Context`, which `toolOutputKey` sets and embedded JSON never resets to `plain`. Searched with `grep -n "withheldToolText\|hasReasoningResidue\|hasCutReasoningJson\|fragmentField" raw-output-frames.ts`: each match is in the deletion list or gated by the context.
+
+### Round 4 (2026-12-11, gpt-6.2-sol on ad9a2d09)
+
+Five blocking findings and one non-blocking one, all plan precision:
+
+1. The `plain` context also covers a Claude tool call's `input`, so the opaque and fragment rules now apply only at the protocol positions that carry reasoning, passed down as a position flag; tests add a lookalike in a tool call's input.
+2. The embedded-JSON sentence now says deeper JSON is redacted as text, the size-only case is parse attempts or work budget, and stderr isn't walked.
+3. "A first line larger than the head" now needs text lines that fill the tail once rendered, not lines that shrink.
+4. Only the live head counts bytes as captured; the working-limits clause is dropped.
+5. PR-A's RED compatibility case is a 512 KiB plain record (today's limit rejects it); the control-character worst case is a control.
+6. (non-blocking) The rollout section names `contracts:generate`.
+
+**Pre-review impact check.** The position flag is new state in `FrameWalk.value`/`object`, set only on the named children of a recognized frame and never inside `toolOutputKey` subtrees or `EmbeddedScrub`; every reader of `REASONING_FIELDS` (`reasoningKeys`) and `fragmentField` now takes the flag. Searched with `grep -n "reasoningKeys(\|fragmentField(" raw-output-frames.ts`: `object` (gated) and `EmbeddedScrub.value` (its reasoning branch is deleted).

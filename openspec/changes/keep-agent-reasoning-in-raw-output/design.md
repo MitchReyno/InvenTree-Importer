@@ -37,14 +37,14 @@ The registry of reasoning fields becomes a registry of opaque fields only:
 | Claude `signature_delta` | `signature` |
 | Codex `reasoning` | `encrypted_content` |
 
-An opaque field's string becomes `[encrypted reasoning: N bytes]`. A `null` or absent value stays as it is. Every other reasoning field (`thinking`, `summary`, `content`, `text`, `summary_text`, `raw_content`, rollout `agent_reasoning*`) is a string like any other and goes through the redactor. Claude `thinking_delta` and the Codex reasoning notification deltas (`item/reasoning/summaryTextDelta`, `item/reasoning/textDelta`) join the other streamed fragments and keep only their size, as `[reasoning: N bytes]`. The completed item carries the whole text, and a fragment can split a known secret across two frames, where per-fragment matching would miss it. The opaque registry and the fragment rule (Claude's fragment fields, `thinking_delta` included) apply only where the walker's context is the provider's own (`plain`), not inside a tool result (`tool`) or embedded JSON, so a structured tool result that happens to have a reasoning item's or a delta's shape is tool output. Today the Claude fragment rule also applies inside tool results; that narrows too. Strings, including tool output, are not searched for it.
+An opaque field's string becomes `[encrypted reasoning: N bytes]`. A `null` or absent value stays as it is. Every other reasoning field (`thinking`, `summary`, `content`, `text`, `summary_text`, `raw_content`, rollout `agent_reasoning*`) is a string like any other and goes through the redactor. Claude `thinking_delta` and the Codex reasoning notification deltas (`item/reasoning/summaryTextDelta`, `item/reasoning/textDelta`) join the other streamed fragments and keep only their size, as `[reasoning: N bytes]`. The completed item carries the whole text, and a fragment can split a known secret across two frames, where per-fragment matching would miss it. The opaque registry and the fragment rule (Claude's fragment fields, `thinking_delta` included) apply only at the protocol positions that carry reasoning: a Claude message's `content` blocks, a stream event's `content_block` and `delta`, and a Codex notification's `params.item` or response item. The walker's `plain`/`tool` context is not enough, because a tool call's `input` is walked as `plain`. The walk passes a position flag down from the frame's root to those children only; an object with the same shape anywhere else (a tool result, a tool call's input, embedded JSON) is ordinary text. Today both rules match by shape anywhere; that narrows. Strings, including tool output, are not searched for it.
 
 Deleted, with the tests that pin them:
 
 - `REASONING_RESIDUE`, `readings` and `hasReasoningResidue`;
 - `REASONING_FIELD_KEY`, `hasCutReasoningJson` and `leavesBracketUnclosed`;
 - in `toolText`, the cut-JSON and residue checks and the `uncovered` text they read, and in `EmbeddedScrub`, its reasoning branches; the rest of the embedded-JSON walk stays (below);
-- the `reasoning not separable` reason of `withheldToolText`, keeping `too much embedded JSON to inspect`;
+- the `reasoning not separable` reason of `withheldToolText`, keeping `too much embedded JSON to inspect`. At the four-level depth limit, `toolText` today returns the text after a residue check; with the check gone it returns the text, which the redactor then reads as text;
 - the reasoning test in `key()` and the held-notification branch of `object`;
 - the array and object paths of `reasoningValue` and `measured`.
 
@@ -141,7 +141,7 @@ Failure behaviour is unchanged: a record that fails its check is dropped, and th
 | Audit wording corrections describe current behaviour | the audit's reproductions and code references (table above); no new test, except where a scenario is new and not yet pinned ("A first line larger than the head", "A CLI that starts but prints nothing"), which PR-A adds | the recorder |
 | Redaction inside nested JSON unchanged | the existing embedded-JSON redaction tests stay and pass unchanged; one added case per round-3 probe (a known value spelled only at an intermediate layer, and a `Bearer` value with a sibling field that must be kept) | the embedded walk |
 | Head selection | unit tests both ways: an opening image echo over the head that would fit as a placeholder, a quote-heavy opening frame that fits printed but not stored, and an opening frame over the step limit admitted as its marker | the recorder |
-| Provider-only opaque and fragment rules | unit tests: the same reasoning-shaped object, and the same `thinking_delta` object, in a provider frame and inside a structured tool result | the recorder |
+| Protocol-position opaque and fragment rules | unit tests: the same reasoning-shaped object, and the same `thinking_delta` object, at its protocol position, inside a structured tool result and inside a Claude tool call's input | the recorder |
 | Mixed versions | process and integration tests: an older-limit guest record to a new coordinator; a new record to a coordinator checking the old limits, either side of them, with the terminal outcome intact; a stored row the old writer could persist (within 768 KiB serialized) heavy in newlines and control characters, read through the real read path | trailer, contract, reads |
 | End to end | the API-key capture test and the VM process tests, flipped from "canary reasoning absent" to "kept, with the canary secret redacted" | host and VM routes, with fake CLIs |
 
@@ -149,7 +149,7 @@ Real provider turns are not part of this plan's verification. `capture-agent-raw
 
 ## Migration, rollout and recovery
 
-No migration. The new limits ship in one build. A guest and coordinator from different builds behave as the compatibility table says. Rolling back restores the old limits: records stored meanwhile that exceed the old limits then read as unavailable, and nothing else changes. `contracts:check` regenerates the published schema for the new `maxLength` values.
+No migration. The new limits ship in one build. A guest and coordinator from different builds behave as the compatibility table says. Rolling back restores the old limits: records stored meanwhile that exceed the old limits then read as unavailable, and nothing else changes. `contracts:generate` regenerates the published schema for the new `maxLength` values, and `contracts:check` confirms it.
 
 ## Risks and open decisions
 
