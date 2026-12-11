@@ -32,9 +32,11 @@ None yet.
 
 - **2026-12-11T14:05+11:00, behaviour neutrality (decision by Mitch):** option B. Behaviour neutrality rests on test preservation on the exact base and head, a moved-diff reading and a recorded adversarial pass, not a machine proof. The ownership check is a best-effort guard with documented gaps. A PostgreSQL-tier SQL trace is optional evidence, not a gate. Rejected: option A, a hardened runtime trace built as its own first PR, because it is a tooling project larger than the refactor's first PR, and rounds 2–3 showed it would need several more rounds to be trustworthy.
 
+- **2026-12-11, strict services rule (Mitch delegated the decision):** kept. Other modules call only the owner's services, with the design's listed exceptions. It is enforceable by import path, which the read-only-repository alternative is not, and the design and tasks were already written for it. The cost is some thin pass-through service functions.
+
 ## Open items
 
-- Mitch to confirm the strict services rule (proposal, "Open decisions and assumptions").
+- None.
 
 ## Review rounds
 

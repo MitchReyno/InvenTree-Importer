@@ -347,7 +347,7 @@ There are no runtime effects, migrations or deployment steps.
 
 ## Risks and open decisions
 
-- **Open (Mitch): the strict services rule.** The design follows the strict rule: other modules use the owner's services, and the exceptions are joined reads and `db`. The alternative and its cost are under [other modules use the owner's services](#other-modules-use-the-owners-services).
+- **Decided: the strict services rule.** Other modules use the owner's services; the exceptions are joined statements, fragment edges, carry-overs and `db`. Mitch left the choice to the plan's author on 2026-12-11, who kept the strict rule because it can be enforced by import path. The alternative and its cost are under [other modules use the owner's services](#other-modules-use-the-owners-services).
 - **Conflict load.** About 180 files move, and most active changes touch `processing` or `agents`. Mitigations:
   - owner-sized PRs;
   - a merge on the day each is green;
