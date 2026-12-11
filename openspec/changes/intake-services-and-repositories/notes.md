@@ -169,3 +169,16 @@ Three blocking findings and one minor one, all fixed:
 Impact check before round 8:
 - The fragment import rule's readers: the design's services and ESLint sections, and Task 1.7. ESLint already leaves foreign imports allowed by legacy statements to the policy test, so the legacy consumer case needs no ESLint change.
 - Siblings of the lock-function fix: a search for "lock" in the task scopes found the capture and media cases fixed here. The other owner tasks keep the standard move's rule that use cases go into services.
+
+### Round 8 (2026-12-11, GPT-6.2 Sol, reviewed `b73e60bf`, option B bar)
+
+Three blocking findings and one minor one, all fixed:
+
+1. Fragment edges themselves let a consumer's file import its producer until the consumer's PR, which covers `replacedNoteSql()`'s caller, a consumer with no legacy entry of its own.
+2. Task 2 applies the standard move to `operations` as well as `execution`, including its joined read `priorDesignation()`; both modules join `migratedModules` in PR-B.
+3. Repositories take the caller's existing query port, pool or client, as the statement did before; a move never adds a checkout or a transaction.
+4. `lockCaptureSubjectHeads` is a repository primitive; the proposal describes `media/commands.ts` as mixed; Review's media revision lock keeps a thin service.
+
+Impact check before round 9:
+- The "caller's client" wording had readers in the layer table, the invariant table and the guidelines task. The invariant row now says callers pass their connection.
+- Other modules with no later PR: `operations` was the only owner without one. `db` and `research` are in PR-I, and the table-less consumers are listed there too. Checked against the PR map.

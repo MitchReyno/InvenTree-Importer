@@ -113,10 +113,10 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 2. `execution` and `operations`
 
 - PR delivery: PR-B.
-- Outcome: `execution`'s 37 tables are reached only through its repositories and services, `operations/designate.ts` writes deployment tables through an execution service, and `history_identity` has an `operations` repository.
-- Scope and approach: the [standard owner move](#standard-owner-move) for `execution`. Consumers: `review` (5 files), `operations` (2), and one file each in `processing`, `media` and `dev`.
+- Outcome: `execution`'s 37 tables, and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services. `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
+- Scope and approach: the [standard owner move](#standard-owner-move) for both `execution` and `operations`, which has no later PR of its own. Both join `migratedModules` in this PR. Consumers of execution tables: `review` (5 files), `operations` (2), and one file each in `processing`, `media` and `dev`.
 - Prerequisites: task 1.
-- Acceptance: the owner PR gates, which include the legacy conditions for `execution`.
+- Acceptance: the owner PR gates, which include the legacy conditions for `execution` and `operations`.
 - TDD approach: a behaviour-preserving move. The existing PG and process tests are the characterization; the test preservation comparison, the moved-diff reading and the adversarial pass replace RED and GREEN.
 - Verification: the owner PR gates.
 - Risks and decisions:
@@ -126,8 +126,8 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 2.1 Inventory `execution`'s legacy entries and SQL, and group its tables into aggregates (deployments, runs and operations, approvals, target claims, sources and history).
 - [ ] 2.2 Move the statements into repositories and the use cases into services.
 - [ ] 2.3 Switch `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
-- [ ] 2.4 Add `operations` repositories for `history_identity` and the migration runner's `schema_migration`.
-- [ ] 2.5 Update tests, the map's `migratedModules`, `src/execution/ARCHITECTURE.md` and cited paths.
+- [ ] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign statements on later owners' tables as carry-overs.
+- [ ] 2.5 Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
 - [ ] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 3. `review` and `operator-review`
@@ -152,7 +152,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-D.
 - Outcome: `capture/repository.ts` (1,994 lines, 33 functions) is replaced by capture services and repositories, and the capture SQL in `processing` (16 files), `agents` (15), `media` (6), `review` (2), `records` (1) and `live` (1) is reached through capture services.
-- Scope and approach: the standard owner move for `capture`. Likely aggregates are batches, subjects and Parts, lots, observations, selections, and revisions and publications. The caller-facing lock functions (`lockCaptureForEdit`, `lockCaptureForInputs`, `lockCaptureForInputSettlement`, `lockCaptureForAgentWrite`, `lockCaptureForOperatorCommand`, `lockCaptureSubjectHeads`) keep their names and become **service** functions, because they do more than lock: `lockCaptureForEdit` checks revisions, validates the edit and returns a scope that calls `appendEvent`. Only their SQL and row-lock primitives move into repositories. Review compares each one's call, refusal and publication order with the old code.
+- Scope and approach: the standard owner move for `capture`. Likely aggregates are batches, subjects and Parts, lots, observations, selections, and revisions and publications. The caller-facing lock functions (`lockCaptureForEdit`, `lockCaptureForInputs`, `lockCaptureForInputSettlement`, `lockCaptureForAgentWrite`, `lockCaptureForOperatorCommand`) keep their names and become **service** functions, because they do more than lock: `lockCaptureForEdit` checks revisions, validates the edit and returns a scope that calls `appendEvent`. Only their SQL and row-lock primitives move into repositories; the private `lockCaptureSubjectHeads` row-lock query is one of those primitives. Review compares each one's call, refusal and publication order with the old code.
 - Prerequisites: task 3; BI-041 PR-F merged.
 - Acceptance: the owner PR gates, which include the legacy conditions for `capture`; `capture/repository.ts` is gone.
 - TDD approach: as task 2.
@@ -171,7 +171,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 5. `media`
 
 - PR delivery: PR-E.
-- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached through media repositories and services. `media/commands.ts` is split: its caller-facing functions stay services, because `lockMediaBatch` checks capture authority and refuses archived batches and revision conflicts, while their SQL and lock primitives (the revision lock and advance, and the advisory lock) move into repositories. `media/repository.ts` is replaced.
+- Outcome: `media`'s 25 tables, plus `processing_figure_*` if task 1 moved them, are reached through media repositories and services. `media/commands.ts` is split: its caller-facing functions stay services, because `lockMediaBatch` checks capture authority and refuses archived batches and revision conflicts, while their SQL and lock primitives (the revision lock and advance, and the advisory lock) move into repositories. The revision lock that Review takes (`review/approve-preparation.ts`) keeps a thin service entry point. `media/repository.ts` is replaced.
 - Scope and approach: the standard owner move for `media`. Consumers: `processing` (8 files), `agents` (7), `review` (5), `capture` (2) and `operations` (1).
 - Prerequisites: task 4.
 - Acceptance: the owner PR gates, which include the legacy conditions for `media`.
