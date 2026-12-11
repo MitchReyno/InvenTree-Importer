@@ -329,6 +329,7 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
 
   const nextInt = (max: number) => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    // TODO(#728): the low bits repeat every few calls, so `nextInt(4)` follows the call's position.
     return state % max
   }
 

@@ -337,8 +337,19 @@ The plan merged in #676. PR-A is in progress on `feat/zoom-previews-with-pan-zoo
   1. *(Non-blocking, fixed)* A ctrl+scroll the stage owned could reach the browser's zoom if the picture's first load failed mid-gesture: the disabled stage returned before the spent check. A continuation of an owned spent gesture is now handled first, and the later spent branch, which nothing could reach any more, is gone. A regression checks both the continuation (prevented) and a new gesture on the failed picture (the page's). The seeded generator gains "picture lost, ctrl-wheel, and back"; 300 seeds pass.
 - **2026-12-11T19:56+11:00, impact check for this fix:** `wheelKind` is set to `spent` only by `forgetActivities`. It is read by `handleWheel` (now one branch) and by `handleOutsideWheel`, which already treated spent before any disabled check. A new gesture always picks a fresh owner, and a continuation the stage doesn't own returns before the owner branches, so no other path could see `spent`.
 
+- **2026-12-11T20:08+11:00, PR-A review round 13 (ec52cf1d, Codex GPT-6.2-Sol):** no blocking findings, the third round in a row. Codex found no D3 lifetime defect.
+  1. *(Non-blocking, fixed)* A spent ctrl+scroll could still zoom the browser once it left the stage: the in-stage spent branch didn't refresh the window holder, which lapsed 200 ms after the last live event while the gesture went on. The branch now refreshes it for a ctrl event, as the off-stage handler already did.
+  2. *(Non-blocking, fixed)* D2's "Disabled" bullet and the failure-behaviour line said every event on a failed image is the page's; they now name the spent exception.
+  - **Same class twice (rounds 12 and 13), so the rule is now tested directly.** The rule: while the stage owns a ctrl gesture, every later event of it is kept from the page, on the stage or off it, whether its content is live, replaced or failed, until the gesture ends. The seeded generator now models the window's gesture grouping (`sendWheel`) and checks the rule on every ctrl-wheel it sends, skipping only events near a Safari pinch, whose twins it doesn't follow. A new step, "ctrl-wheel across new content or a lost picture", sends a burst of continuations at random gaps on and off the stage. Before the fix, 156 of 300 seeds failed, each on round 13's sequence; after it, all 300 pass.
+  - **Two generator faults found on the way, both fixed:**
+    - `wait()` advanced the timers but not the events' time stamps, so time could pass for the holder and not for the gesture tracker. It now advances both.
+    - `nextInt` took `state % max`, whose low bits repeat every few calls: no ctrl-wheel off the stage was ever sent. Both seeded tests now take the high bits.
+  - The write gate's sequence test has the same low-bit draw: filed as #728 (Low), with `TODO(#728)` at the site.
+- **2026-12-11T20:08+11:00, impact check for these fixes:** `hold()` is called by every owned ctrl event on the stage (live and now spent), by the off-stage handler and by the Safari events. Only `expireHolder` and `release` (unbind) clear it. A spent gesture's holder lapses 200 ms after its last event, as a live one's does. The generator changes alter every seed's sequence. Both tiers pass 300 seeds.
+
 ## Open items
 
 - #700: Whole photo's "page preview isn't available" notice sits under the zoom toolbar. The same layout shows on `main`; found by the browser matrix and left for follow-up.
 - #708: in WebKit, the arrow keys on the focused viewer don't scroll the page while the pointer rests on the picture. The same on `main`; found by the browser matrix.
 - Pen input follows the library's mouse handling; manual check only (design risks).
+- #728: the write gate's seeded sequence test draws from its generator's low bits. Found in review round 13; outside this change.

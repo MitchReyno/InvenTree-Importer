@@ -141,6 +141,8 @@ async function nextFrame() {
 }
 
 async function wait(ms: number) {
+  // Event time stamps follow the clock, as they do in a browser.
+  clock += ms
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
   })
@@ -387,6 +389,21 @@ describe('the wheel (design D2)', async () => {
     setup({ disabled: true })
     expect(wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 }).defaultPrevented).toBe(false)
     expect(latestLibrary().reached).toEqual([])
+  })
+
+  test('a ctrl+scroll spent by new content stays off the page after leaving the stage', () => {
+    const { rerenderWith } = setup()
+    expect(wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 1000 }).defaultPrevented).toBe(true)
+    rerenderWith({ contentKey: 'b' })
+    expect(wheel(picture(), { deltaY: -50, ctrlKey: true, gap: 150 }).defaultPrevented).toBe(true)
+    // Past the first event's gap, but still within the gesture.
+    expect(wheel(document.body, { deltaY: -50, ctrlKey: true, gap: 70 }).defaultPrevented).toBe(
+      true,
+    )
+    // The first new gesture after it is the page's.
+    expect(wheel(document.body, { deltaY: -50, ctrlKey: true, gap: 1000 }).defaultPrevented).toBe(
+      false,
+    )
   })
 
   test('a ctrl+scroll the stage owns stays off the page when its picture fails mid-gesture', () => {
@@ -1110,7 +1127,8 @@ describe('seeded random sequences', () => {
 
       function nextInt(max: number) {
         state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-        return state % max
+        // The high bits: the low bits of this generator repeat every few calls.
+        return Math.floor((state / 2 ** 32) * max)
       }
 
       const { handle, onSettle, rerenderWith } = setup()
@@ -1128,6 +1146,38 @@ describe('seeded random sequences', () => {
       let key = 0
       // Settles before this index belong to content that has gone.
       let settledFrom = 0
+      // The window's wheel gesture as `media/wheel-gesture.ts` groups it, and whether the stage owns
+      // it: null near a Safari pinch, whose twins the model doesn't follow.
+      let lastWheelAt = Number.NEGATIVE_INFINITY
+      let lastWheelCtrl = false
+      let ownsCtrl: boolean | null = false
+      let safariAt = Number.NEGATIVE_INFINITY
+      // Clear of the last test's gesture, which the window's tracker still remembers.
+      clock += 1000
+
+      /**
+       * Sends a wheel and checks D2's ownership rule: every later event of a ctrl gesture the stage
+       * owns is kept from the page, on the stage or off it, while its content is live, gone or failed.
+       */
+      function sendWheel(target: Element, options: WheelOptions, stageLive = true) {
+        const at = clock + (options.gap ?? 16)
+        const ctrl = options.ctrlKey === true
+        const isNew = at - lastWheelAt >= GAP || ctrl !== lastWheelCtrl
+        const nearSafari = safariOpen || at - safariAt < 2 * GAP
+        const event = wheel(target, options)
+        lastWheelAt = at
+        lastWheelCtrl = ctrl
+        if (!ctrl) {
+          return
+        }
+        if (nearSafari) {
+          ownsCtrl = null
+        } else if (isNew) {
+          ownsCtrl = stageLive && target !== document.body
+        } else if (ownsCtrl === true) {
+          expect(event.defaultPrevented).toBe(true)
+        }
+      }
 
       function libraryZoomTo(scale: number) {
         const from = transformOf(latestLibrary())
@@ -1148,6 +1198,7 @@ describe('seeded random sequences', () => {
         if (safariOpen) {
           safariOpen = false
           gesture('gestureend', 1)
+          safariAt = clock
         }
         if (pinching) {
           pinching = false
@@ -1164,13 +1215,29 @@ describe('seeded random sequences', () => {
         }
       }
 
+      /** Shows the stage's content again at its start: new content when `fresh`, else the same. */
+      function showContent(fresh: boolean) {
+        if (fresh) {
+          key += 1
+        }
+        pinching = false
+        panning = false
+        safariOpen = false
+        rerenderWith({ contentKey: `content-${key}` })
+        act(() => {
+          latestLibrary().start = asStub(startPlacement(STAGE, LANDSCAPE, false))
+          latestLibrary().move(latestLibrary().start)
+        })
+        settledFrom = onSettle.mock.calls.length
+      }
+
       const steps: (() => Promise<void> | void)[] = [
         () => {
           const deltaY = [-120, -40, 40, 120][nextInt(4)]
-          const gap = [0, 16, 100, 250][nextInt(4)]
+          const gap = [0, 16, 100, 150, 250][nextInt(5)]
           const off = nextInt(4) === 0
           log.push(`ctrl-wheel ${deltaY} after ${gap}${off ? ' off the stage' : ''}`)
-          wheel(off ? document.body : picture(), {
+          sendWheel(off ? document.body : picture(), {
             deltaY,
             ctrlKey: true,
             gap,
@@ -1181,13 +1248,14 @@ describe('seeded random sequences', () => {
         () => {
           const gap = [16, 250][nextInt(2)]
           log.push(`wheel after ${gap}`)
-          wheel(nextInt(4) === 0 ? document.body : picture(), {
+          sendWheel(nextInt(4) === 0 ? document.body : picture(), {
             deltaY: nextInt(2) ? 60 : -60,
             gap,
           })
         },
         () => {
           log.push('safari pinch')
+          safariAt = clock
           gesture('gesturestart', 1)
           gesture('gesturechange', [0.6, 1.4, 2.2][nextInt(3)])
           if (nextInt(2)) {
@@ -1202,6 +1270,7 @@ describe('seeded random sequences', () => {
         () => {
           log.push('safari end')
           gesture('gestureend', 1)
+          safariAt = clock
           safariOpen = false
         },
         () => {
@@ -1319,16 +1388,7 @@ describe('seeded random sequences', () => {
         },
         () => {
           log.push('new content')
-          key += 1
-          pinching = false
-          panning = false
-          safariOpen = false
-          rerenderWith({ contentKey: `content-${key}` })
-          act(() => {
-            latestLibrary().start = asStub(startPlacement(STAGE, LANDSCAPE, false))
-            latestLibrary().move(latestLibrary().start)
-          })
-          settledFrom = onSettle.mock.calls.length
+          showContent(true)
         },
         () => {
           const gap = [0, 16, 250][nextInt(3)]
@@ -1337,13 +1397,31 @@ describe('seeded random sequences', () => {
           panning = false
           safariOpen = false
           rerenderWith({ contentKey: `content-${key}`, content: null, disabled: true })
-          wheel(picture(), { deltaY: -40, ctrlKey: true, gap })
-          rerenderWith({ contentKey: `content-${key}` })
-          act(() => {
-            latestLibrary().start = asStub(startPlacement(STAGE, LANDSCAPE, false))
-            latestLibrary().move(latestLibrary().start)
-          })
-          settledFrom = onSettle.mock.calls.length
+          sendWheel(picture(), { deltaY: -40, ctrlKey: true, gap }, false)
+          showContent(false)
+        },
+        () => {
+          // A ctrl+scroll that carries on while the picture changes or fails, the pointer drifting.
+          const lost = nextInt(2) === 0
+          log.push(`ctrl-wheel across ${lost ? 'a lost picture' : 'new content'}`)
+          sendWheel(picture(), { deltaY: -40, ctrlKey: true, gap: [16, 250][nextInt(2)] })
+          if (lost) {
+            pinching = false
+            panning = false
+            safariOpen = false
+            rerenderWith({ contentKey: `content-${key}`, content: null, disabled: true })
+          } else {
+            showContent(true)
+          }
+          for (let count = 1 + nextInt(3); count > 0; count -= 1) {
+            const off = nextInt(2) === 0
+            const gap = [16, 100, 150, 199][nextInt(4)]
+            log.push(`then after ${gap}${off ? ' off the stage' : ''}`)
+            sendWheel(off ? document.body : picture(), { deltaY: -40, ctrlKey: true, gap }, !lost)
+          }
+          if (lost) {
+            showContent(false)
+          }
         },
       ]
 

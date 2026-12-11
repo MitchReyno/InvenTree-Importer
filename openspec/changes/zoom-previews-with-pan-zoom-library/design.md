@@ -117,7 +117,7 @@ At the start of each gesture over the stage, `wheelOwner` in `media/zoom.ts` cho
 - **Our zoom:** `wheelZoom` turns `deltaY` into a factor: `exp(−deltaY × k)`, with `deltaY` first converted to pixels by `deltaMode` (line × 16, page × the stage height). So a trackpad and a mouse wheel zoom alike in proportion to their movement. The new transform keeps the point under the pointer and is clamped to the range by `boundedTransform`.
 - **Pending zoom:** each event composes onto a **pending target**, which starts from the shown transform and is kept until applied, so events between frames add up instead of replacing each other. One animation frame applies the pending target with a 1 ms animated `setTransform`, which cancels any running animation (O9, O10). A button, key or Fit pressed before that frame discards the pending target and starts from the shown transform. Safari scale changes use the same pending target.
 - **Safari pinch:** `gesturestart`, `gesturechange` and `gestureend` on the stage are prevented. Each `gesturechange` zooms by the change in `scale` through the pending target. From `gesturestart` until a 200 ms gap after `gestureend`, ctrl-wheel events are prevented and ignored, over the stage and, through the zoom holder bound at `gesturestart`, outside it, so a pinch never zooms twice and never zooms the browser. A ctrl-wheel twin that arrives before `gesturestart` has already zoomed; the gesture then continues from the transform it left. The real order of Safari's events isn't observable headless. PR-A tests both orders with synthetic events, and the Safari check on real hardware is in the PR's manual list.
-- **Disabled** (a failed image): every event is `native`, and the Safari events aren't prevented.
+- **Disabled** (a failed image): every new gesture is `native`, and the Safari events aren't prevented. A ctrl gesture the stage already owned when the image failed is spent (the wheel-gesture state row): its later events are prevented and applied to nothing, on the stage or off it, until it ends.
 
 ### D3. A zoom settles when every zoom activity has ended
 
@@ -198,7 +198,7 @@ No server, contract or stored state changes. Client state:
 
 **Failure behavior:**
 
-- **A missing or failed image:** the viewer disables `PanZoomStage`; wheels pass to the page, the library's panning is disabled and the placeholder shows.
+- **A missing or failed image:** the viewer disables `PanZoomStage`; new wheel gestures pass to the page, the library's panning is disabled and the placeholder shows.
 - **Unmount mid-animation:** the library resolves the promise; the settle callback ignores it once unmounted.
 - **A failed sharper image:** falls back to the last loaded level (D6).
 

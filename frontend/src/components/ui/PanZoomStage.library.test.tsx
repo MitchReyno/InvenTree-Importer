@@ -296,7 +296,8 @@ describe('seeded random sequences against the real library', () => {
 
       function nextInt(max: number) {
         state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-        return state % max
+        // The high bits: the low bits of this generator repeat every few calls.
+        return Math.floor((state / 2 ** 32) * max)
       }
 
       const { handle, published } = setup()

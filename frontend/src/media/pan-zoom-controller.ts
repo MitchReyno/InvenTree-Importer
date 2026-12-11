@@ -468,11 +468,14 @@ export function createPanZoomController(
     const isNew = startsGesture(event)
     if (!isNew && wheelKind === 'spent' && ownsGesture(token)) {
       // Begun on content that has gone, even when nothing replaced it: kept from the page, applied
-      // to nothing.
+      // to nothing, and off the stage too until the gesture ends.
       if (event.cancelable) {
         event.preventDefault()
       }
       event.stopPropagation()
+      if (event.ctrlKey) {
+        hold()
+      }
       return
     }
     const { disabled, content } = options()
