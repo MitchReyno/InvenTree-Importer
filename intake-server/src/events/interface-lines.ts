@@ -18,6 +18,7 @@ export function writeMarker(stream: InterfaceStream, text: string) {
 /**
  * A command's JSON result, read by a script or test. Its `event` and keys are fixed; every other
  * string value is dynamic, so it is redacted.
+ * @planned task 4.4 command results move here with identical bytes
  */
 export function writeResult(
   stream: InterfaceStream,

@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { focusManager, type QueryClient } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { HISTORY_HEADER } from '@invimport/contracts'
+import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
 import { createServerQueryClient } from '#/queries/client'
 import { render } from '#/test/render'
 import { deferred } from '#/test/deferred'
@@ -1012,282 +1013,293 @@ type InFlight = {
 }
 
 it('preserves the unconfirmed lock across seeded sequences of reopening, boundaries and late answers', async () => {
-  const seeds = [
-    0x13579bdf, 0x31415926, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface, 0x12345678, 0x87654321,
-    0xdeadbeef, 0xcafebabe,
-  ]
+  const seeds = seedsFrom(
+    'frontend/chatgpt-sign-in',
+    [
+      0x13579bdf, 0x31415926, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface, 0x12345678,
+      0x87654321, 0xdeadbeef, 0xcafebabe,
+    ],
+  )
+  const executed = executedTuples('frontend/chatgpt-sign-in', 'default')
   let sawPending = false
   let sawCancel = false
   let sawConnected = false
   let sawNoIdCleanup = false
   let sawPendingRefusal = false
   let sawReopen = false
+  try {
+    for (const seed of seeds) {
+      executed.add(seed, 32)
+      let rng = seed
 
-  for (const seed of seeds) {
-    let rng = seed
-
-    const nextInt = (max: number) => {
-      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
-      return (rng >>> 16) % max
-    }
-
-    const sequence: string[] = []
-    clearUnsavedDrafts()
-    resetCodexQueue()
-    send.mockReset()
-    onConfirmed.mockReset()
-    onChanged.mockReset()
-
-    const gate = historyGate()
-    // The guest's account, as intake-server/src/agents/shared-vm/codex-login.ts `perform` keeps it.
-    let vmState: 'disconnected' | 'pending' | 'connected' =
-      seed % 2 === 0 ? 'connected' : 'disconnected'
-    let pendingLoginId: string | undefined
-    let lastStatusLogin: string | undefined
-    const inflight: InFlight[] = []
-    let boundaryReached = false
-    let clientHasUnresolved = false
-
-    send.mockImplementation(async (input, init) => {
-      const path = new URL(String(input), location.origin).pathname
-      const body = JSON.parse(String(init?.body)) as { action?: ModelAction; login_id?: string }
-      const action: ModelAction = path === STATUS ? 'status' : (body.action ?? 'status')
-      // A plain status read with no pending login changes nothing (codex-login.ts `action`).
-      if (action === 'status' && body.login_id === undefined && vmState !== 'pending') {
-        return codexState(vmState)
-      }
-      const reply = deferred<Response>()
-      inflight.push({ action, loginId: body.login_id, reply })
-      return reply.promise
-    })
-
-    /**
-     * Answers one call as the intake API would. The guest's `perform` (codex-login.ts) throws for
-     * a call that doesn't match its state; `codexCommandRunner` (credential-command.ts) reports
-     * that as `unavailable`, which `refusedAnswer` (credential-commands.ts) sends as
-     * `credential_unavailable`. A start on a signed-in account is `codex_already_signed_in`
-     * (`codexAcknowledgement`). The dialog can't tell that answer from a failure after a change
-     * applied, so for a start, cancel or disconnect it holds the change as unconfirmed.
-     */
-    const answer = async (item: InFlight, blocked: boolean) => {
-      const refuse = () => {
-        sawPendingRefusal = true
-        if (item.action !== 'status' && !blocked) {
-          clientHasUnresolved = true
-        }
-        item.reply.resolve(apiError('credential_unavailable', 503))
+      const nextInt = (max: number) => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
+        return (rng >>> 16) % max
       }
 
-      await act(async () => {
-        if (item.action === 'start') {
-          if (vmState === 'disconnected') {
-            vmState = 'pending'
-            pendingLoginId = loginId(1)
-            sawPending = true
-            clientHasUnresolved = true
-            item.reply.resolve(codexStarted(1))
-          } else if (vmState === 'connected') {
-            item.reply.resolve(apiError('codex_already_signed_in', 409))
-          } else {
-            refuse()
-          }
-        } else if (item.action === 'cancel') {
-          if (vmState === 'pending' && item.loginId === pendingLoginId) {
-            vmState = 'disconnected'
-            pendingLoginId = undefined
-            sawCancel = true
-            if (!blocked) {
-              clientHasUnresolved = false
-            }
-            item.reply.resolve(apiEnded(item.loginId))
-          } else {
-            refuse()
-          }
-        } else if (item.action === 'disconnect') {
-          if (vmState === 'pending') {
-            refuse()
-          } else {
-            vmState = 'disconnected'
-            pendingLoginId = undefined
-            if (!blocked) {
-              clientHasUnresolved = false
-            }
-            item.reply.resolve(codexEnded())
-          }
-        } else if (vmState === 'pending') {
-          if (item.loginId !== undefined && item.loginId !== pendingLoginId) {
-            refuse()
-          } else {
-            if (item.loginId === undefined) {
-              sawNoIdCleanup = true
-            }
-            // Either status form can stay pending or promote the approved login (`perform`).
-            if (nextInt(2) === 0) {
-              vmState = 'connected'
-              lastStatusLogin = pendingLoginId
-              pendingLoginId = undefined
-              sawConnected = true
-              if (!blocked) {
-                clientHasUnresolved = false
-              }
-              item.reply.resolve(codexState('connected'))
-            } else {
-              item.reply.resolve(codexPending(pendingLoginIndex(pendingLoginId)))
-            }
-          }
-        } else if (item.loginId !== undefined && item.loginId !== lastStatusLogin) {
-          refuse()
-        } else {
-          if (!blocked) {
-            clientHasUnresolved = false
-          }
-          item.reply.resolve(codexState(vmState))
-        }
-      })
-    }
+      const sequence: string[] = []
+      clearUnsavedDrafts()
+      resetCodexQueue()
+      send.mockReset()
+      onConfirmed.mockReset()
+      onChanged.mockReset()
 
-    const opened = openDialog({ gate })
-    try {
-      await screen.findByRole('button', {
-        name: vmState === 'connected' ? 'Disconnect ChatGPT' : 'Sign in with ChatGPT',
+      const gate = historyGate()
+      // The guest's account, as intake-server/src/agents/shared-vm/codex-login.ts `perform` keeps it.
+      let vmState: 'disconnected' | 'pending' | 'connected' =
+        seed % 2 === 0 ? 'connected' : 'disconnected'
+      let pendingLoginId: string | undefined
+      let lastStatusLogin: string | undefined
+      const inflight: InFlight[] = []
+      let boundaryReached = false
+      let clientHasUnresolved = false
+
+      send.mockImplementation(async (input, init) => {
+        const path = new URL(String(input), location.origin).pathname
+        const body = JSON.parse(String(init?.body)) as { action?: ModelAction; login_id?: string }
+        const action: ModelAction = path === STATUS ? 'status' : (body.action ?? 'status')
+        // A plain status read with no pending login changes nothing (codex-login.ts `action`).
+        if (action === 'status' && body.login_id === undefined && vmState !== 'pending') {
+          return codexState(vmState)
+        }
+        const reply = deferred<Response>()
+        inflight.push({ action, loginId: body.login_id, reply })
+        return reply.promise
       })
 
-      for (let step = 0; step < 32; step++) {
-        const blockNow = gate.blocked()
-        const isBlocked = blockNow === 'history_changed' || blockNow === 'update_required'
-
-        const enabled = (name: string) => {
-          const button = screen.queryByRole('button', { name })
-          return button !== null && !button.hasAttribute('disabled')
-        }
-
-        const choices: string[] = []
-        if (enabled('Close')) {
-          choices.push('reopen')
-        }
-        if (enabled('Disconnect ChatGPT')) {
-          choices.push('disconnect')
-        }
-        if (enabled('Sign in with ChatGPT')) {
-          choices.push('start')
-        }
-        if (enabled('Cancel sign-in')) {
-          choices.push('cancel')
-        }
-        if (screen.queryByText('TEST-CODE')) {
-          choices.push('poll')
-        }
-        if (blockNow === null && step >= 12) {
-          choices.push('latch_update', 'mark_boundary')
-        } else if (blockNow === 'update_required') {
-          choices.push('mark_boundary')
-        }
-        if (inflight.length > 0) {
-          choices.push('resolve_late', 'reject_late')
-          const head = inflight[0]
-          if (
-            (head.action === 'disconnect' && vmState === 'connected') ||
-            (head.action === 'status' && head.loginId !== undefined && vmState === 'pending')
-          ) {
-            choices.push('vm_state_shift')
-          }
-        }
-        if (choices.length === 0) {
-          choices.push('wait')
-        }
-        const action = choices[nextInt(choices.length)]
-        sequence.push(`${action}@${blockNow ?? 'clear'}`)
-
-        if (action === 'reopen') {
-          // The closed dialog's final poll and cancel run first; the new dialog holds none of it.
-          sawReopen = true
-          close()
-          for (let drained = 0; drained < 8 && inflight.length > 0; drained++) {
-            await answer(inflight.shift()!, isBlocked)
-            await wait(0)
-          }
-          reopen()
-          await wait(0)
-          boundaryReached = false
-          clientHasUnresolved = false
-        } else if (action === 'disconnect' || action === 'start' || action === 'cancel') {
-          const name = COMMAND_BUTTONS[action]
-          const before = inflight.length
-          fireEvent.click(screen.getByRole('button', { name }))
-          await wait(0)
-          if (inflight.length > before && isBlocked) {
-            boundaryReached = true
-          }
-        } else if (action === 'poll') {
-          const before = inflight.length
-          await wait(POLL_MS)
-          if (inflight.length > before && isBlocked) {
-            boundaryReached = true
-          }
-        } else if (action === 'latch_update') {
-          act(() => gate.latch('update_required'))
-          if (inflight.length > 0 || screen.queryByText('TEST-CODE') || clientHasUnresolved) {
-            boundaryReached = true
-          }
-        } else if (action === 'mark_boundary') {
-          act(() => gate.markBoundary())
-          if (inflight.length > 0 || screen.queryByText('TEST-CODE') || clientHasUnresolved) {
-            boundaryReached = true
-          }
-        } else if (action === 'resolve_late') {
-          await answer(inflight.shift()!, isBlocked)
-        } else if (action === 'vm_state_shift') {
-          if (vmState === 'connected') {
-            vmState = 'pending'
-            pendingLoginId = loginId(2)
-          } else if (vmState === 'pending') {
-            vmState = 'disconnected'
-            pendingLoginId = undefined
-          }
-        } else if (action === 'reject_late') {
-          const item = inflight.shift()!
-          if (!isBlocked) {
+      /**
+       * Answers one call as the intake API would. The guest's `perform` (codex-login.ts) throws for
+       * a call that doesn't match its state; `codexCommandRunner` (credential-command.ts) reports
+       * that as `unavailable`, which `refusedAnswer` (credential-commands.ts) sends as
+       * `credential_unavailable`. A start on a signed-in account is `codex_already_signed_in`
+       * (`codexAcknowledgement`). The dialog can't tell that answer from a failure after a change
+       * applied, so for a start, cancel or disconnect it holds the change as unconfirmed.
+       */
+      const answer = async (item: InFlight, blocked: boolean) => {
+        const refuse = () => {
+          sawPendingRefusal = true
+          if (item.action !== 'status' && !blocked) {
             clientHasUnresolved = true
-            if (item.action === 'start' && pendingLoginId === undefined) {
-              // The guest made the login just before the answer was lost.
+          }
+          item.reply.resolve(apiError('credential_unavailable', 503))
+        }
+
+        await act(async () => {
+          if (item.action === 'start') {
+            if (vmState === 'disconnected') {
               vmState = 'pending'
               pendingLoginId = loginId(1)
               sawPending = true
+              clientHasUnresolved = true
+              item.reply.resolve(codexStarted(1))
+            } else if (vmState === 'connected') {
+              item.reply.resolve(apiError('codex_already_signed_in', 409))
+            } else {
+              refuse()
+            }
+          } else if (item.action === 'cancel') {
+            if (vmState === 'pending' && item.loginId === pendingLoginId) {
+              vmState = 'disconnected'
+              pendingLoginId = undefined
+              sawCancel = true
+              if (!blocked) {
+                clientHasUnresolved = false
+              }
+              item.reply.resolve(apiEnded(item.loginId))
+            } else {
+              refuse()
+            }
+          } else if (item.action === 'disconnect') {
+            if (vmState === 'pending') {
+              refuse()
+            } else {
+              vmState = 'disconnected'
+              pendingLoginId = undefined
+              if (!blocked) {
+                clientHasUnresolved = false
+              }
+              item.reply.resolve(codexEnded())
+            }
+          } else if (vmState === 'pending') {
+            if (item.loginId !== undefined && item.loginId !== pendingLoginId) {
+              refuse()
+            } else {
+              if (item.loginId === undefined) {
+                sawNoIdCleanup = true
+              }
+              // Either status form can stay pending or promote the approved login (`perform`).
+              if (nextInt(2) === 0) {
+                vmState = 'connected'
+                lastStatusLogin = pendingLoginId
+                pendingLoginId = undefined
+                sawConnected = true
+                if (!blocked) {
+                  clientHasUnresolved = false
+                }
+                item.reply.resolve(codexState('connected'))
+              } else {
+                item.reply.resolve(codexPending(pendingLoginIndex(pendingLoginId)))
+              }
+            }
+          } else if (item.loginId !== undefined && item.loginId !== lastStatusLogin) {
+            refuse()
+          } else {
+            if (!blocked) {
+              clientHasUnresolved = false
+            }
+            item.reply.resolve(codexState(vmState))
+          }
+        })
+      }
+
+      const opened = openDialog({ gate })
+      try {
+        await screen.findByRole('button', {
+          name: vmState === 'connected' ? 'Disconnect ChatGPT' : 'Sign in with ChatGPT',
+        })
+
+        for (let step = 0; step < 32; step++) {
+          const blockNow = gate.blocked()
+          const isBlocked = blockNow === 'history_changed' || blockNow === 'update_required'
+
+          const enabled = (name: string) => {
+            const button = screen.queryByRole('button', { name })
+            return button !== null && !button.hasAttribute('disabled')
+          }
+
+          const choices: string[] = []
+          if (enabled('Close')) {
+            choices.push('reopen')
+          }
+          if (enabled('Disconnect ChatGPT')) {
+            choices.push('disconnect')
+          }
+          if (enabled('Sign in with ChatGPT')) {
+            choices.push('start')
+          }
+          if (enabled('Cancel sign-in')) {
+            choices.push('cancel')
+          }
+          if (screen.queryByText('TEST-CODE')) {
+            choices.push('poll')
+          }
+          if (blockNow === null && step >= 12) {
+            choices.push('latch_update', 'mark_boundary')
+          } else if (blockNow === 'update_required') {
+            choices.push('mark_boundary')
+          }
+          if (inflight.length > 0) {
+            choices.push('resolve_late', 'reject_late')
+            const head = inflight[0]
+            if (
+              (head.action === 'disconnect' && vmState === 'connected') ||
+              (head.action === 'status' && head.loginId !== undefined && vmState === 'pending')
+            ) {
+              choices.push('vm_state_shift')
             }
           }
-          await act(async () => {
-            item.reply.reject(new TypeError('network_failed'))
-          })
-        } else {
-          await wait(0)
-        }
+          if (choices.length === 0) {
+            choices.push('wait')
+          }
+          const action = choices[nextInt(choices.length)]
+          sequence.push(`${action}@${blockNow ?? 'clear'}`)
 
-        const afterBlock = gate.blocked()
-        const blockedAfter = afterBlock === 'history_changed' || afterBlock === 'update_required'
-        if (blockedAfter && boundaryReached) {
-          try {
-            expect(hasUnsavedDrafts()).toBe(true)
-            expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
-          } catch (error) {
-            throw new Error(
-              `Seed ${seed} failed at step ${step} [${sequence.join(', ')}]: ${String(error)}`,
-              { cause: error },
-            )
+          if (action === 'reopen') {
+            // The closed dialog's final poll and cancel run first; the new dialog holds none of it.
+            sawReopen = true
+            close()
+            for (let drained = 0; drained < 8 && inflight.length > 0; drained++) {
+              await answer(inflight.shift()!, isBlocked)
+              await wait(0)
+            }
+            reopen()
+            await wait(0)
+            boundaryReached = false
+            clientHasUnresolved = false
+          } else if (action === 'disconnect' || action === 'start' || action === 'cancel') {
+            const name = COMMAND_BUTTONS[action]
+            const before = inflight.length
+            fireEvent.click(screen.getByRole('button', { name }))
+            await wait(0)
+            if (inflight.length > before && isBlocked) {
+              boundaryReached = true
+            }
+          } else if (action === 'poll') {
+            const before = inflight.length
+            await wait(POLL_MS)
+            if (inflight.length > before && isBlocked) {
+              boundaryReached = true
+            }
+          } else if (action === 'latch_update') {
+            act(() => gate.latch('update_required'))
+            if (inflight.length > 0 || screen.queryByText('TEST-CODE') || clientHasUnresolved) {
+              boundaryReached = true
+            }
+          } else if (action === 'mark_boundary') {
+            act(() => gate.markBoundary())
+            if (inflight.length > 0 || screen.queryByText('TEST-CODE') || clientHasUnresolved) {
+              boundaryReached = true
+            }
+          } else if (action === 'resolve_late') {
+            await answer(inflight.shift()!, isBlocked)
+          } else if (action === 'vm_state_shift') {
+            if (vmState === 'connected') {
+              vmState = 'pending'
+              pendingLoginId = loginId(2)
+            } else if (vmState === 'pending') {
+              vmState = 'disconnected'
+              pendingLoginId = undefined
+            }
+          } else if (action === 'reject_late') {
+            const item = inflight.shift()!
+            if (!isBlocked) {
+              clientHasUnresolved = true
+              if (item.action === 'start' && pendingLoginId === undefined) {
+                // The guest made the login just before the answer was lost.
+                vmState = 'pending'
+                pendingLoginId = loginId(1)
+                sawPending = true
+              }
+            }
+            await act(async () => {
+              item.reply.reject(new TypeError('network_failed'))
+            })
+          } else {
+            await wait(0)
+          }
+
+          const afterBlock = gate.blocked()
+          const blockedAfter = afterBlock === 'history_changed' || afterBlock === 'update_required'
+          if (blockedAfter && boundaryReached) {
+            try {
+              expect(hasUnsavedDrafts()).toBe(true)
+              expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+            } catch (error) {
+              throw new Error(
+                `Seed ${seed} failed at step ${step} [${sequence.join(', ')}]: ${String(error)}`,
+                { cause: error },
+              )
+            }
+          }
+          if (!screen.queryByRole('dialog', { name: 'Sign in to ChatGPT' })) {
+            reopen()
           }
         }
-        if (!screen.queryByRole('dialog', { name: 'Sign in to ChatGPT' })) {
-          reopen()
+      } finally {
+        for (const pending of inflight) {
+          pending.reply.resolve(codexState('disconnected'))
         }
+        opened.view.unmount()
+        clearUnsavedDrafts()
       }
-    } finally {
-      for (const pending of inflight) {
-        pending.reply.resolve(codexState('disconnected'))
-      }
-      opened.view.unmount()
-      clearUnsavedDrafts()
     }
+  } finally {
+    executed.report()
   }
-
+  // The quick profile runs too few seeds to reach every case.
+  if (!fullCorpus()) {
+    return
+  }
   expect({
     sawPending,
     sawCancel,

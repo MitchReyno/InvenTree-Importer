@@ -7,22 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { canonical } from '@invimport/contracts/json'
+import { until } from '@invimport/test-kit/io'
 import { sha256 } from '#/db/authority.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
 
-async function until<T>(
-  read: () => Promise<T>,
-  predicate: (value: T) => boolean,
-  milliseconds = 20000,
-): Promise<T> {
-  const deadline = Date.now() + milliseconds
-  for (;;) {
-    const value = await read()
-    if (predicate(value)) return value
-    if (Date.now() > deadline) throw new Error('qualification_wait_timeout')
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-}
 async function stop(child: ChildProcess, signal: NodeJS.Signals) {
   if (child.exitCode !== null || child.signalCode !== null) return
   const exited = once(child, 'exit')
@@ -54,6 +42,7 @@ async function worker(url: string, version: string): Promise<ChildProcess> {
   child.stderr!.resume()
   try {
     await until(
+      'worker READY output',
       async () => output,
       (value) => value.includes('READY'),
     )
@@ -176,6 +165,7 @@ test(
       child = await worker(db.url, 'qualification-v1')
       await scheduler.send(first.workflowId, 'finish', 'finish', 'qualification-finish')
       const result = await until(
+        'workflow succeeded',
         () => scheduler.getWorkflow(first.workflowId),
         (value) => value?.status === 'SUCCESS',
       )

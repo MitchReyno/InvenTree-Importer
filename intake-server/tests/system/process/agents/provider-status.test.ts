@@ -1,4 +1,4 @@
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -10,8 +10,9 @@ import { connect as connectNet } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ProviderStatusDto } from '@invimport/contracts'
+import { freePort } from '@invimport/test-kit/io'
+import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '../../../support/processing.ts'
-import { freePort } from '../../../support/free-port.ts'
 import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { declaredString } from '../../../support/declared-constant.ts'
 import { lotSession } from '../../../support/sessions.ts'
@@ -51,7 +52,7 @@ exec sleep 600
 
 /** Starts a real relay for one provider and kills its whole process group afterwards. */
 function startRelay(
-  t: TestContext,
+  own: Own,
   bin: string,
   sockets: string,
   port: number,
@@ -74,13 +75,7 @@ function startRelay(
       env: { PATH: bin + ':' + process.env.PATH, STATUS_SOCKETS: sockets, [flag]: '1' },
     },
   )
-  t.after(() => {
-    try {
-      process.kill(-child.pid!, 'SIGKILL')
-    } catch {
-      /* Already gone. */
-    }
-  })
+  own(killedGroup(child))
   return child
 }
 
@@ -88,9 +83,10 @@ test(
   'the deployed two-provider topology reads both statuses before any turn',
   { timeout: 120000 },
   async (t) => {
+    const own = ownedResources(t)
     // Short: a Unix socket path is limited to about 100 bytes.
     const root = await mkdtemp('/tmp/status-topology-')
-    t.after(() => rm(root, { recursive: true, force: true }))
+    own(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const bin = join(root, 'bin')
     const sockets = join(root, 'sockets')
@@ -124,7 +120,9 @@ test(
     }))
     await account.action('start')
     // Ends the pending login and its expiry timer.
-    t.after(() => account.action('cancel', 'be8d5568-670e-4618-a98a-557c7c7862d0'))
+    own(async () => {
+      await account.action('cancel', 'be8d5568-670e-4618-a98a-557c7c7862d0')
+    })
     const guestPair = join(root, 'bench-guest')
     for (const [provider, read] of [
       ['claude', claudeStatusReader(tokens)],
@@ -137,23 +135,27 @@ test(
         join(sockets, `bench-${provider}-management.sock`),
       )
       assert.ok(server)
-      t.after(() => server.close())
+      own(async () => {
+        server.close()
+      })
     }
 
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-    t.after(() => bridge.close())
+    own(async () => {
+      bridge.close()
+    })
     const worker = serveProviderStatusRequests(
       fixture.runner.pool,
       fixture.config,
       bridge.providerStatus,
     )
-    // Before the fixture's own cleanup, which waits for the worker's connection.
-    await using _worker = { [Symbol.asyncDispose]: () => worker.close() }
-    startRelay(t, bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
-    startRelay(t, bin, sockets, port, 'INTAKE_VM_CODEX_SUBSCRIPTION')
+    // Released before the fixture, whose cleanup waits for the worker's connection.
+    own(() => worker.close())
+    startRelay(own, bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
+    startRelay(own, bin, sockets, port, 'INTAKE_VM_CODEX_SUBSCRIPTION')
 
     let status: ProviderStatusDto | undefined
     for (let i = 0; i < 60; i++) {
@@ -216,7 +218,7 @@ test(
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
     t.after(() => bridge.close())
-    startRelay(t, bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
+    startRelay((release) => t.after(release), bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
 
     let read: Awaited<ReturnType<typeof bridge.credentialCommand>> | undefined
     for (let i = 0; i < 60; i++) {
@@ -244,14 +246,17 @@ test(
   'a VM turn the provider refused sign-in for, through the real session runner, is the last-session line',
   { timeout: 60000 },
   async (t) => {
+    const own = ownedResources(t)
     const root = await mkdtemp(join(tmpdir(), 'status-refusal-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    own(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-    t.after(() => bridge.close())
+    own(async () => {
+      bridge.close()
+    })
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, {
       state: 'queued',
@@ -261,16 +266,23 @@ test(
         settingsRevision: '1',
       },
     })
-    const session = runSessionTurn(
-      {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-        toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/1': bridge.driver },
-      },
-      attempt,
-      AbortSignal.timeout(30000),
+    const session = ownedTask(own, (signal) =>
+      runSessionTurn(
+        {
+          pool: fixture.runner.pool,
+          config: fixture.config,
+          host: {
+            stateRoot: root,
+            env: {},
+            claudeExecutable: '/unused',
+            codexExecutable: '/unused',
+          },
+          toolUrl: 'http://127.0.0.1:1',
+          drivers: { 'shared-vm-agent/1': bridge.driver },
+        },
+        attempt,
+        AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      ),
     )
     const socket = connect({
       ...(await pairing(join(root, 'bench-guest'))),
@@ -278,7 +290,9 @@ test(
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    own(async () => {
+      socket.destroy()
+    })
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
     await frames.send({ ready: protocol, claudeSubscription: true, providerStatus: true })
@@ -344,7 +358,13 @@ test(
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
     t.after(() => bridge.close())
-    const relayed = startRelay(t, bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
+    const relayed = startRelay(
+      (release) => t.after(release),
+      bin,
+      sockets,
+      port,
+      'INTAKE_VM_CLAUDE_SUBSCRIPTION',
+    )
     let exited = false
     relayed.once('exit', () => {
       exited = true
@@ -392,7 +412,14 @@ test(
     )
     assert.ok(server)
     t.after(() => server.close())
-    startRelay(t, bin, sockets, await freePort(), 'INTAKE_VM_CLAUDE_SUBSCRIPTION', 'coordinator')
+    startRelay(
+      (release) => t.after(release),
+      bin,
+      sockets,
+      await freePort(),
+      'INTAKE_VM_CLAUDE_SUBSCRIPTION',
+      'coordinator',
+    )
 
     const pumps = async () => {
       const { readdir } = await import('node:fs/promises')

@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { processingFixture } from './processing.ts'
-import { ownedResources } from './owned-resources.ts'
+import { ownedResources } from '@invimport/test-kit/owned'
+import { freePort } from '@invimport/test-kit/io'
 import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
 import { relayLaunches, type Launch } from './relay-launches.ts'
 import { lotSession } from './sessions.ts'
@@ -56,16 +57,6 @@ export interface SmokeWorldOptions {
 
 /** The route of the smoke sessions' lane offers: Claude subscription, tool worker. */
 export const SMOKE_ROUTE = 'claude tools'
-
-async function freePort() {
-  const probe = createServer()
-  probe.listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  const { port } = probe.address() as { port: number }
-  probe.close()
-  await once(probe, 'close')
-  return port
-}
 
 /**
  * Stands between the relays and the bridge on `INTAKE_VM_PORT`, passing bytes on unchanged, and

@@ -12,8 +12,9 @@ import {
   type LiveFrameDto,
   type ManualRunDto,
 } from '@invimport/contracts'
+import { until } from '@invimport/test-kit/io'
 import { clientLevel } from '../../../support/client-level.ts'
-import { manualProcess, until } from '../../../support/manual-process.ts'
+import { manualProcess } from '../../../support/manual-process.ts'
 import { isolatedDatabase } from '../../../support/database.ts'
 import { ownedPgTools } from '../../../support/pg-tools.ts'
 import { backupArchive, restoreArchive } from '#/operations/archive.ts'
@@ -83,6 +84,7 @@ test(
         }),
       )
       await until(
+        'live ready frame',
         async () => frames,
         (value) => value.some((frame) => frame.type === 'ready'),
       )
@@ -95,10 +97,12 @@ test(
         200,
       )
       const completed = await until(
+        'run settled complete',
         async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
         (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
       )
       await until(
+        'changed frame for the completed run',
         async () => frames,
         (value) =>
           value.some(

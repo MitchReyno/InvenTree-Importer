@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
+import { fakePool } from '@invimport/test-kit/fake-pool'
 import {
   COMMAND_REPLY_CHANNEL,
   COMMAND_REQUEST_CHANNEL,
@@ -44,31 +45,19 @@ function header(overrides: Partial<CommandHeader> = {}): CommandHeader {
   }
 }
 
-/** A pool whose clients record each `pg_notify` and answer every other query at once. */
+/** A pool whose clients record each `pg_notify` and answer `LISTEN` and `UNLISTEN` at once. */
 function notifyingPool() {
   const sent: { channel: string; payload: string }[] = []
-  const clients: EventEmitter[] = []
-  const pool = {
-    connect: async () => {
-      const client = Object.assign(new EventEmitter(), {
-        query: async (sql: string, values?: string[]) => {
-          if (sql.includes('pg_notify') && values) {
-            sent.push({ channel: values[0], payload: values[1] })
-          }
-          return { rows: [] }
-        },
-        release: () => {},
-      })
-      clients.push(client)
-      return client
+  const { pool, clients } = fakePool([
+    {
+      match: 'pg_notify',
+      reply: ([channel, payload]) => {
+        sent.push({ channel: channel as string, payload: payload as string })
+        return []
+      },
     },
-    query: async (sql: string, values?: string[]) => {
-      if (sql.includes('pg_notify') && values) {
-        sent.push({ channel: values[0], payload: values[1] })
-      }
-      return { rows: [] }
-    },
-  } as unknown as Pool
+    { match: /^(UN)?LISTEN /, reply: () => [] },
+  ])
   return { pool, sent, clients }
 }
 
@@ -269,18 +258,8 @@ test('a request past its deadline, or too far ahead, is not run', async () => {
 
 /** A reply listener's pool: its one client lets a test deliver notifications. */
 function listeningPool() {
-  const listeners: EventEmitter[] = []
-  const pool = {
-    connect: async () => {
-      const client = Object.assign(new EventEmitter(), {
-        query: async () => ({ rows: [] }),
-        release: () => {},
-      })
-      listeners.push(client)
-      return client
-    },
-  } as unknown as Pool
-  return { pool, listeners }
+  const { pool, clients } = fakePool([{ match: /^LISTEN /, reply: () => [] }])
+  return { pool, listeners: clients }
 }
 
 test('the API takes the reply to its own request, and drops one after its deadline', async () => {
@@ -352,26 +331,25 @@ test('a reply arriving at or after the deadline is no answer, whatever settles f
   t.mock.method(performance, 'now', () => realNow() + late)
   // The notification query delivers the reply, but only once the deadline has passed; the query
   // then completes at once, before the API's own expiry timer has fired.
-  const sendPool = {
-    connect: async () =>
-      Object.assign(new EventEmitter(), {
-        query: async (_sql: string, values: string[]) => {
-          const request = openMessage(binding, 'request', values[1])!
-          const reply = sealMessage(
-            binding,
-            { ...request.header, kind: 'reply' },
-            { answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault } },
-          )
-          late = 1000
-          listen.listeners[0].emit('notification', {
-            channel: COMMAND_REPLY_CHANNEL,
-            payload: reply,
-          })
-          return { rows: [] }
-        },
-        release: () => {},
-      }),
-  } as unknown as Pool
+  const { pool: sendPool } = fakePool([
+    {
+      match: 'pg_notify',
+      reply: (values) => {
+        const request = openMessage(binding, 'request', values[1] as string)!
+        const reply = sealMessage(
+          binding,
+          { ...request.header, kind: 'reply' },
+          { answer: { provider: 'claude', outcome: 'saved', revision, default: noDefault } },
+        )
+        late = 1000
+        listen.listeners[0].emit('notification', {
+          channel: COMMAND_REPLY_CHANNEL,
+          payload: reply,
+        })
+        return []
+      },
+    },
+  ])
   const client = credentialCommandClient(listen.pool, sendPool, binding)
   try {
     assert.equal(await client.send(save, randomUUID(), 300), undefined)

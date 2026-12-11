@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { until } from '@invimport/test-kit/io'
 import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
-import { manualProcess, until } from '../../../support/manual-process.ts'
+import { manualProcess } from '../../../support/manual-process.ts'
 import {
   approved,
   cutoverFixture,
@@ -32,9 +33,10 @@ async function drainSwitchAndVerify(options: { retainedIpv6?: boolean }) {
     await cutover.fence()
     await start(fixture, runId)
     const settled = await until(
+      'run settled complete',
       () => run(fixture, runId),
       (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
-      60000,
+      { timeoutMs: 60_000 },
     )
     const stock = settled.supported_effects!.find((effect) => effect.kind === 'create_stock')!
     assert.equal(stock.recovery_action, 'verify_effect')
@@ -59,13 +61,14 @@ async function drainSwitchAndVerify(options: { retainedIpv6?: boolean }) {
       const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
       assert.equal(selected.status, 200, JSON.stringify(selected.value))
       const verified = await until(
+        'stock effect verified as matching',
         () => run(fixture, runId),
         (value) =>
           value.dispatch_state === 'finished' &&
           value.supported_effects!.some(
             (effect) => effect.kind === 'create_stock' && effect.verification === 'matches',
           ),
-        60000,
+        { timeoutMs: 60_000 },
       )
       assert.equal(verified.state, 'settled_complete')
       assert.equal(

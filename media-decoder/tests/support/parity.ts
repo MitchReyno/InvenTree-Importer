@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import type { MediaLitViewRecipeDto, MediaViewLightDto } from '@invimport/contracts/media'
@@ -68,8 +67,6 @@ export async function parityFixtures(): Promise<ParityFixtures> {
 export function fixtureBytes(name: string) {
   return readFile(new URL(name, FIXTURES))
 }
-
-export const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 export interface Raster {
   width: number

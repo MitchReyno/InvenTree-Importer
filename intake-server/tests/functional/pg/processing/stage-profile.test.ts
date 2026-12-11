@@ -5,6 +5,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { validate } from '@invimport/contracts'
 import type { BriefEntryDto, ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { sha256Hex } from '@invimport/test-kit'
 import { formedBatch, photoWithNote, type Fixture } from '../../../support/lot-pipeline.ts'
 import { processingFixture } from '../../../support/processing.ts'
 import { transaction } from '#/db/database.ts'
@@ -71,10 +72,6 @@ const IMAGES_GUIDE = [
 ]
 /** About 1.8 KB, as Mitch asked; the guard leaves room for a few characters of drift. */
 const GUIDE_SECTION_MAX_BYTES = 1900
-
-function hex(bytes: Buffer) {
-  return createHash('sha256').update(bytes).digest('hex')
-}
 
 async function sealedInput(fixture: Fixture, attemptId: string) {
   const rows = await fixture.db.pool.query<{
@@ -247,7 +244,7 @@ test('the /4 profile row, its stage packs and guides match the policy and are im
   assert.equal(policy.instructionVersion, 'shared-vm-agent/4')
   assert.equal(policy.toolProfileVersion, 'native-session-stage-tools/1')
   assert.equal(row.instruction_digest.toString('hex'), policy.instructionDigest)
-  assert.equal(hex(row.instruction_bytes), policy.instructionDigest)
+  assert.equal(sha256Hex(row.instruction_bytes), policy.instructionDigest)
   const base = row.instruction_bytes.toString('utf8')
   assert.match(base, /Weigh facts in this order/)
   assert.match(base, /Attach pictures in figures only when seeing the item helps/)

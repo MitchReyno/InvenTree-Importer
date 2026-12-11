@@ -60,7 +60,10 @@ function decodedComponent(text: string) {
   }
 }
 
-/** Registers a database URL's passwords for redaction, and returns the URL unchanged. */
+/**
+ * Registers a database URL's passwords for redaction, and returns the URL unchanged.
+ * @planned task 4.3 the dev state file's worker URLs are registered through it
+ */
 export function secretFromUrl(url: string): Secret {
   for (const password of urlPasswords(url)) {
     registerSecret(password, 'database password')
@@ -71,17 +74,26 @@ export function secretFromUrl(url: string): Secret {
 /** Bytes of randomness in a generated role password. */
 const GENERATED_PASSWORD_BYTES = 24
 
-/** A new random password, registered before it is returned. */
+/**
+ * A new random password, registered before it is returned.
+ * @planned task 4.3 first-run setup's role passwords move onto it
+ */
 export function generatePassword(): Secret {
   return registerSecret(randomBytes(GENERATED_PASSWORD_BYTES).toString('hex'), 'database password')
 }
 
-/** A mounted secret file's trimmed contents, registered before they are returned. */
+/**
+ * A mounted secret file's trimmed contents, registered before they are returned.
+ * @planned task 4.3 the deployment API password is read through it
+ */
 export async function readSecretFile(path: string, kind = 'secret'): Promise<Secret> {
   return registerSecret((await readFile(path, 'utf8')).trim(), kind)
 }
 
-/** SQL that sets a role's password. A guard test refuses any other site outside its allowlist. */
+/**
+ * SQL that sets a role's password. A guard test refuses any other site outside its allowlist.
+ * @planned task 4.3 the pending role-password sites move onto it
+ */
 export function rolePasswordSql(role: string, password: Secret) {
   if (!/^[a-z_][a-z0-9_]*$/.test(role)) {
     throw new Error('invalid_role_name')

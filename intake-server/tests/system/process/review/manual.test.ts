@@ -6,7 +6,8 @@ import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import type { ManualRunDto, ManualPreviewDto } from '@invimport/contracts'
-import { manualProcess, until } from '../../../support/manual-process.ts'
+import { until } from '@invimport/test-kit/io'
+import { manualProcess } from '../../../support/manual-process.ts'
 import { manualFixture } from '../../../support/manual.ts'
 import { commitAckProxy } from '../../../fixtures/commit-ack-proxy.ts'
 import { database } from '#/db/database.ts'
@@ -80,6 +81,7 @@ test(
       )
       await fixture.startRunner()
       run = await until(
+        'run awaiting recovery',
         async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
         (value) => value.state === 'recovery_required' && value.dispatch_state === 'finished',
       )
@@ -107,6 +109,7 @@ test(
         200,
       )
       run = await until(
+        'attachment effect confirmed',
         async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
         (value) =>
           value.dispatch_state === 'finished' &&
@@ -128,6 +131,7 @@ test(
         200,
       )
       run = await until(
+        'run settled complete',
         async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
         (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
       )
@@ -151,6 +155,7 @@ test(
         200,
       )
       await until(
+        'next run settled complete',
         async () => (await fixture.http(`/runs/${nextRun.run_id}`)).value as ManualRunDto,
         (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
       )
@@ -217,6 +222,7 @@ test(
       )
       await fixture.startRunner()
       run = await until(
+        'run settled complete',
         async () => (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto,
         (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
       )
@@ -272,6 +278,7 @@ test(
         200,
       )
       await until(
+        'run before B settled',
         async () => (await fixture.http(`/runs/${beforeB.run_id}`)).value as ManualRunDto,
         (value) => value.state === 'settled_complete',
       )
@@ -392,6 +399,7 @@ test(
         pauseKind: 'create_stock',
       })
       await until(
+        'writer paused',
         async () => messages,
         (value) => value.some((message) => message.kind === 'paused'),
       )

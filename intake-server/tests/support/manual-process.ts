@@ -1,29 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
+import { freePort, until } from '@invimport/test-kit/io'
 import { grantProcessing } from '#/processing/grants.ts'
 import { manualFixture } from './manual.ts'
 
-export async function until<T>(
-  read: () => Promise<T>,
-  predicate: (value: T) => boolean,
-  timeout = 20000,
-) {
-  const deadline = Date.now() + timeout
-  for (;;) {
-    const value = await read()
-    if (predicate(value)) {
-      return value
-    }
-    if (Date.now() > deadline) {
-      throw new Error('manual_checkpoint_timeout')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 30))
-  }
-}
-import { freePort } from './free-port.ts'
-
-export { freePort }
 export async function manualProcess(
   port?: number,
   options: { media?: boolean; effects?: boolean; records?: boolean; retainedIpv6?: boolean } = {},
@@ -75,6 +56,7 @@ export async function manualProcess(
       webStderr += bytes.toString()
     })
     await until(
+      'web health',
       async () => {
         if (web!.exitCode !== null) {
           throw new Error('manual_web_failed')
@@ -106,6 +88,7 @@ export async function manualProcess(
       diagnostic += bytes.toString()
     })
     await until(
+      'runner ready',
       async () => {
         if (runner!.exitCode !== null) {
           // Retain synthetic-only diagnostics locally for a failing qualification, never config content.

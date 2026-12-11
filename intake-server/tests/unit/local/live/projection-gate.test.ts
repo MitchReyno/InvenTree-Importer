@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { Pool, PoolClient } from 'pg'
+import { deferred } from '@invimport/test-kit'
 import { CANCEL_SETTLE_MS, ProjectionAborted, projectionGate } from '#/live/projection-gate.ts'
 
 /** A pool of fake clients that records statements and releases; `hold` stalls a statement. */
@@ -41,14 +42,6 @@ function fakePool(max: number) {
       hold = stall
     },
   }
-}
-
-function deferred() {
-  let resolve!: () => void
-  const promise = new Promise<void>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
 }
 
 test('passes beyond the pool size wait in the gate, and one whose socket closes leaves the queue', async () => {

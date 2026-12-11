@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { conforms, validationIssues, type SessionInputDto } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
 import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
 
 /**
@@ -87,8 +87,6 @@ export const REFERENCE = [
   photo(1, `LED 0603 red ×5; ${OVERLONG_MARKING}`),
   photo(2, 'LED 0603 red ×5'),
 ]
-
-export const digestOf = (text: string) => createHash('sha256').update(text).digest('hex')
 
 export function leadInput(photos: readonly Photo[], version: 6 | 7): SessionInputDto {
   const media = scopeMediaInputs(
@@ -350,7 +348,7 @@ export function leadBatch(
           evidence_id: each.evidenceId,
           group_id: null,
           text: each.note,
-          text_sha256: digestOf(each.note),
+          text_sha256: sha256Hex(each.note),
           actor_id: ACTOR_ID,
           created_at: CREATED_AT,
         })),
@@ -372,7 +370,7 @@ export function leadBatch(
       stage: 'examine',
       lot_id: null,
       revision: String(revision),
-      sha256: digestOf(JSON.stringify(entries)),
+      sha256: sha256Hex(JSON.stringify(entries)),
       sections: [
         { name: 'human', count: count('note') },
         { name: 'observations', count: count('observation') },

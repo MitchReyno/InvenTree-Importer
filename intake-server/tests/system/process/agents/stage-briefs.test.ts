@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../../../support/processing.ts'
 import { seedPhoto } from '../../../support/sessions.ts'
-import { ownedResources, stoppable } from '../../../support/owned-resources.ts'
+import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>

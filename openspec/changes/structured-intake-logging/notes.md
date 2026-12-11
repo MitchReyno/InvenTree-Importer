@@ -716,3 +716,7 @@ The moved tests run under their tiers, and their paths resolve. Four Low finding
 2. `integration/pg/events/log-error-record` has one HTTP case (functional), and `integration/local/events/event-log` holds two source-text guards (policy). Filed as #740.
 3. The process test's migration-refusal check looks for the fixture owner's database URL, not the web child's API URL. Filed as #741.
 4. The design said the guard exempts four sites; it now names the pending list without a count. Fixed.
+
+## 2026-12-11 — Second merge of `main`; CI's unused-export check
+
+CI's new `lint:unused` check (from `main`) flagged five exports that this change adds for task 4 to use: `writeResult`, `secretFromUrl`, `generatePassword`, `readSecretFile` and `rolePasswordSql`. Each now carries `@planned task 4.3` or `task 4.4`. PR-B removes those tags as it starts calling the functions. A second merge of `main` brought #733's test kit, and the operations process test now imports `until` from `@invimport/test-kit/io`. Checked at this merge: every lint step of CI's TypeScript job, typecheck, the fast suite (2,172 pass) and the operations process file (3/3).
