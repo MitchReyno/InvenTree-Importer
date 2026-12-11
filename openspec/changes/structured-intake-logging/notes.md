@@ -342,3 +342,75 @@ A Node detail found while testing: a child that exits while its paused stdio str
 `log-format.cjs` uses a record's `time`, hides `role` on envelope records, and renders an error record as `Type code: message` on the line. Under it go the error's context and detail, each cause one step deeper, and the stack of the deepest error that has one. Only envelope error records span lines; every legacy shape renders as before (the 10 existing cases pass unchanged).
 
 `pnpm test:dev`: 441 passed, 1 failed. The failure was `turn-keeper-install`'s "first install fences through Docker" with exit 142, an alarm-clock timeout under load; the file passes alone (8 of 8), and this change does not touch the keeper.
+
+## 2026-12-11 — PR-A, task 3: the web process
+
+Departures and findings:
+
+- **The baseline (3.1) was not run before the changes.** The web API's HTTP tests and `startup.test.ts` were run only on the changed code, in the fast suite, so 3.1 stays unticked.
+- **The tests were written alongside the code, not all RED first.** The Rule 2 sequence test was RED, and found the defect below. Negative controls stand in elsewhere. Without the Settings candidate's registration, the probe-quote test fails. Recovering the settle run after any pass fails the sweep test.
+- **A client that left an upgrade before handoff was recorded as a refused handshake.** Node leaves an upgrade socket unread until a reader takes it, so the client's FIN surfaced only after `ws` read the socket. While a request is an upgrade candidate, the recorder now keeps a `readable` listener on the socket. It buffers without consuming, so `ws` still reads every byte. An empty buffer at end of stream writes `request_aborted` and destroys the socket, since Node's HTTP server allows half-open sockets. The listener is removed at handoff.
+- **The drain 503 needs a request on a busy connection.** Node parses pipelined requests at once and queues only their responses, so the drain test sends its second request from a `preClose` hook. Fastify marks itself closing just before those hooks run.
+- **The sweep gained `matchSweepRuns`**, a single-pass factory that `startMatchSweep` drives on its timer, so the run tests step one pass at a time. `settlePendingSearches` reports each request's outcome to `onOutcome` with its `{lotId, generation}`. A failed backoff save throws `MatchDeferFailed`, whose cause is an `AggregateError` of the settle failure and the save failure. The sweep also reads `departedRequests`, so a failed request another sweep settled clears the run.
+- **Target health's scope-read failure** is a failure run (`target_health_scope_failed` / `target_health_scope_recovered`), since the poll runs every few seconds. The poll's `report` callback gained the error as a third argument.
+- **Converted refusals have no request ID.** `catalogue_read_failed`, `inventory_read_failed`, `prepare_target_read_failed`, `credential_store_failed` and `credential_probe_failed` are written where the refusal is made, which has no request in hand. The design rejected `AsyncLocalStorage`, so these records join their request only by time. The request's own record carries the refusal's status.
+- **Foreign errors are wrapped where a module's routes rethrow them.** Capture, Review and the records read model wrap an error that is not ours in `CaptureFailed`, `ReviewFailed` or `RecordsReadFailed`, after their own code decisions. Capture and Review add `batch_id` context from the route's `:id`. `wrapForeign` passes our errors and any 4xx Fastify error through unchanged, so a validation error still answers 400. The inventory transport and the live projection stay raw. Their callers decide on the raw error (`header/connection.ts:79` checks for timeouts and aborts), and each failure is now recorded with its full error where it is converted or absorbed.
+- **Fixture changes.** `manualFixture` takes a `log` option. The process fixture's `startWeb` takes extra environment and keeps all of stderr (`webStderr`). The inventory fake's `close()` can be called twice.
+
+### Catch audit (3.4)
+
+Search, from `intake-server/`:
+
+```
+rg -n "\.catch\(|catch \(|catch \{|settled\(|on\('error'" src/main.ts src/config.ts src/api src/attention src/capture src/header src/inbox src/inventory src/live src/operator-review src/records src/review src/processing/match --glob '!src/review/runner-main.ts'
+```
+
+86 matches; 84 are catch sites (`review/match-gate.ts:293` and `:452` are a method named `settled` and a call to it).
+
+| Class | Sites | What changed |
+| --- | --- | --- |
+| Absorbed work | `live/routes.ts` projection catch, `header/binding.ts` scope read, `operator-review/routes.ts` delivery, `processing/match/sweep.ts` | Each writes a `warn` record with the error (the scope read and the sweep as failure runs). |
+| Converted to a public refusal | `inventory/credential-routes.ts` `storing`, probe throw and `answersPartList`; `capture/catalogue.ts` `bounded`; `capture/read.ts`; `review/prepare-selection.ts` | Each writes a `warn` record naming the refusal or issue code, with the error. |
+| Propagated | `main.ts` startup catch and last-resort handler; `config.ts:125`; `review/runner.ts:229`; `inventory/credential-store.ts` (13 sites); `inventory/transport.ts:443`, `:449`; `processing/match/settle.ts` loop and backoff; `processing/match/identity-work.ts:773` | The startup catch keeps its error as `WebStartupRefused`'s cause; `config.ts:125` and `runner.ts:229` now keep theirs. |
+| Converted to a typed result | `records/existing.ts:117`, `header/connection.ts:79`, `capture/catalogue.ts:265`, `inventory/match-reads.ts:398`, `:406`, `:454`, `:501`, `:525`, `review/part-attachments.ts:264`, `processing/match/search.ts:291`, `:669` | None. They run on every read, and their callers report the outcome. See the open item below. |
+| Deliberate refusal | `api/server.ts:63`, `:74`; `live/routes.ts:225`; `records/reader.ts:152`; `header/connection.ts:50`, `:121`; `inventory/credential-store.ts` (9 sites); `inventory/transport.ts:1029`; `capture/repository.ts:492`, `:1050`, `:1059`, `:1372`; `capture/stock-details.ts:94`; `capture/operator-commands.ts:302`; `review/part-attachments.ts:76`; `review/media-material.ts:142`; `review/model.ts:514`; `processing/match/settle.ts:397`, `:454` | None. |
+| Cleanup | `main.ts` teardown pair; `live/projection-gate.ts:125`; `live/routes.ts:240`; `header/connection.ts:65`; `inventory/credential-store.ts:634`, `:640`, `:664`; `inventory/credential-routes.ts` two body cancels; `inventory/match-reads.ts:376`; `records/existing.ts:60`; `review/match-gate.ts:241` | A one-line comment where one was missing. |
+
+Open items from the audit, left for follow-up:
+
+- The typed "unavailable" results drop their original error. A record per read would be noisy, and a failure run per reader is a design question for the follow-up.
+- `inventory/match-reads.ts:501` and `:525` count any unexpected error, a programming fault included, as `transport`.
+- `capture/repository.ts:1372` decides on the error message `invalid_contract`.
+- `inventory/credential-store.ts:162` treats any `lstat` error, not only `ENOENT`, as an ancestor not yet made.
+- `processing/match/identity-work.ts:773` rethrows only the first failure. Its only caller, `agents/session/session-worker-main.ts:491`, swallows the rejection. That caller is in PR-C's catch audit (task 5), which owns it.
+
+### Checks
+
+| Check | Result |
+| --- | --- |
+| `tests/web-logging.test.ts` (3.2.1–3.2.5, 3.2.7, 3.2.8) | 7 passed |
+| `tests/request-recorder-sequence.test.ts` (3.2.6, 25 seeds, plus the drain 503) | Passed. Before the upgrade fix, seed 2 failed on `leavesBeforeHandoff`. |
+| `tests/web-process-logging.test.ts` (3.2.9, 3.2.11's web child, startup cause, URL redaction) | 4 passed |
+| `tooling/tests/dev-environment.test.cjs`, `dev-stack.test.cjs` (3.2.11 launcher) | 29 passed |
+| `tests/inventory-credential.test.ts` (3.3 probe-quote redaction) | 46 passed; fails without the candidate's registration |
+| `tests/pg/match.test.ts`, the five sweep tests (3.2.10) and the restart test | Passed against the test server. Recovering after any pass fails the first. |
+| `tests/pg/log-error-record.test.ts` (3.4 capture boundary) | 2 passed |
+| `tests/process/operations.test.ts`, the new secret-scan test (3.5) | Passed |
+| `pnpm openspec:overlap --change structured-intake-logging` (3.7) | No sync conflicts |
+| `openspec validate --specs` after syncing `operations-backup-restore` | 38 passed |
+
+### Adversarial pass before review round 1
+
+What PR-A does: one envelope logger with redaction and record caps (task 1); the launcher renders envelope records (task 2); the web process writes one record per request, a `request_failed` for each attempted 500, Fastify's own lines as `framework_*`, and failure runs for the Match sweep and target health; it logs every converted refusal with its cause; it registers credentials where they enter (task 3).
+
+What was tried and found:
+
+- **Upgrade endings, through the sequence test's generator.** Found a client leaving before handoff recorded as `upgrade_refused`; fixed (above). A client leaving between handoff and `ws` taking the socket is accepted by `ws`, so the record reads 101. That is the server's view, and is kept.
+- **The watcher's `destroy` while a later hook still answers.** The answer goes to a dead socket, and the once-only guard keeps the first record.
+- **Keep-alive `close` after `finish`.** The once-only guard holds.
+- **Converted refusals.** Found `captureRead` turning its own non-OK `fail(...)` into the logged cause: the record named our `CaptureError` and lost the HTTP status. A non-OK answer now throws `InventoryAnswerUnusable` with `{status}` as context. The catch still answers `inventory_read_unavailable`.
+- **The sweep pass's three calls** (drift scan, `departedRequests`, settlement). A failed request that another sweep settles between `departedRequests` and settlement is seen one pass later, so recovery is late by a pass, never missed. Found a failed backoff save dropped: it is thrown after an outcome, so the pass counted the scan as working. `MatchDeferFailed` now goes to the scan run, as the database failure it is; the test asserts both runs fail and recover.
+- **Wrapping at route boundaries.** A Fastify validation error passes through with its 400. A 5xx library error is wrapped, and still answers 500, as before.
+- **Framework records.** The adapter drops `req` and `res`, so no header reaches a record. Request IDs are UUIDs, so `reqId` bindings survive.
+
+Fast suites on the task 3 tree: `pnpm test:intake` 2084 tests, 2083 passed. The one failure, `tests/agent-child.test.ts` "a reader that falls behind…", is a timing test in code PR-A does not touch; it passed alone three times (16 of 16). `pnpm test:frontend` (run first by `pnpm test`) had load timeouts in 10 tests while lint ran alongside; the failing files passed alone, and this branch changes no frontend file.

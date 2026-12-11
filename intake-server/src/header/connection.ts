@@ -62,6 +62,7 @@ export async function probeResult(
   })
   try {
     const response = await Promise.race([probe(), timeout])
+    // Only the status is read; a failed cancel cannot change the outcome.
     void response.body?.cancel().catch(() => undefined)
     if (response.status >= 300 && response.status < 400) {
       return { state: 'unavailable', failure_code: 'redirect_refused' }

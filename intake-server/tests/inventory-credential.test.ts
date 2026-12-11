@@ -24,6 +24,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
+import { recordingLog } from '#/events/log.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
 import { bootstrap, devConfig } from '#/config.ts'
 import { connectionStatus } from '#/header/connection.ts'
@@ -112,6 +113,7 @@ async function credentialServer(overrides: Overrides = {}) {
     changed: () => {
       changes += 1
     },
+    log: overrides.log,
   })
   // Reading bootstrap boots the server, so it comes after every route is registered.
   const csrf = (
@@ -710,6 +712,30 @@ test('Check and save fences the target, probes the candidate, then saves only an
   assert.equal(server.fences(), 2, 'before the probe and before the write')
   assert.equal(await storedToken(directory), PLANTED)
   assert.ok(!response.body.includes(PLANTED))
+})
+
+test('a candidate token its probe error quotes is redacted from the probe failure record', async (t) => {
+  const candidate = 'candidate-quoted-by-probe-0123456789'
+  const log = recordingLog()
+  const server = await credentialServer({
+    secretsDir: await secretsDir(t),
+    log,
+    probeWith: async (token) => {
+      throw new Error(`connect ECONNREFUSED while checking ${token}`)
+    },
+  })
+
+  const response = await server.replace(candidate)
+
+  assert.equal(response.statusCode, 503)
+  assert.equal((response.json() as { code: string }).code, 'target_unavailable')
+  const failed = log.records.filter((record) => record.event === 'credential_probe_failed')
+  assert.equal(failed.length, 1)
+  assert.equal(failed[0]!.level, 'warn')
+  assert.equal(failed[0]!.refusal_code, 'target_unavailable')
+  const line = log.lines.find((text) => text.includes('credential_probe_failed'))!
+  assert.equal(line.includes(candidate), false)
+  assert.match(line, /connect ECONNREFUSED while checking \[redacted: /)
 })
 
 test('a refused token, an unreachable InvenTree or a rotated context writes nothing', async (t) => {

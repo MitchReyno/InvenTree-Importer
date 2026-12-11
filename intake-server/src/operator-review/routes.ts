@@ -14,6 +14,7 @@ import { CaptureError, fail } from '#/capture/model.ts'
 import type { ManualConfig } from '#/review/authority.ts'
 import { operatorRepository } from './repository.ts'
 import { deliverInstructions } from '#/agents/instructions.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 
 function safeError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
   if (error instanceof CommandPayloadConflict) {
@@ -39,7 +40,12 @@ function safeError(error: unknown, request: FastifyRequest, reply: FastifyReply)
 }
 
 /** Operator review routes share the manual scope's setup guard; no target writes happen here. */
-export function registerOperatorReview(app: FastifyInstance, pool: Pool, config: ManualConfig) {
+export function registerOperatorReview(
+  app: FastifyInstance,
+  pool: Pool,
+  config: ManualConfig,
+  log: EventLog = discardLog(),
+) {
   const repository = operatorRepository(pool, config)
   const configured = bootstrap(config).status === 'configured'
   app.register(async (scope) => {
@@ -82,7 +88,9 @@ export function registerOperatorReview(app: FastifyInstance, pool: Pool, config:
         const review = await repository.instruct(id, commandKey(request), request.body)
         // Best effort once saved, so Capture's autosave reaches the agents too; Processing
         // sends again through the delivery route to report it and retry.
-        await deliverInstructions(pool, config, id).catch(() => undefined)
+        await deliverInstructions(pool, config, id).catch((error: unknown) => {
+          log.write('operator_review_delivery_failed', { error })
+        })
         return review
       },
     )

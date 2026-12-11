@@ -1,3 +1,4 @@
+import { failOnWarnings } from '../support/logs.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -172,7 +173,7 @@ test(
     fixture.config.stageInputs = 'local'
     await fixture.stop()
     await fixture.start({
-      matchSweep: { reader: undefined, report: (event) => assert.fail(event) },
+      matchSweep: { reader: undefined, log: failOnWarnings() },
     })
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id

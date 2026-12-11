@@ -174,6 +174,20 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
   assert.equal(resolved.vm, null)
 })
 
+test("the services' log level loads from the file; an undocumented variable does not", async () => {
+  const repository = await mkdtemp(join(tmpdir(), 'intake-dev-env-'))
+  await writeFile(join(repository, '.env'), 'INTAKE_LOG_LEVEL=debug\nUNRELATED_SETTING=never\n')
+  const env = await developmentEnvironment(repository, { PATH: '/bin' }, repository)
+  assert.equal(env.INTAKE_LOG_LEVEL, 'debug')
+  assert.equal(env.UNRELATED_SETTING, undefined)
+})
+
+test('the standalone API child receives the log level', () => {
+  const env = apiEnvironment({ PATH: '/bin', INTAKE_LOG_LEVEL: 'warn', UNRELATED_SETTING: 'x' })
+  assert.equal(env.INTAKE_LOG_LEVEL, 'warn')
+  assert.equal(env.UNRELATED_SETTING, undefined)
+})
+
 test('standalone API child receives runtime settings but no setup/provider or unrelated shell secrets', () => {
   const inherited = {
     PATH: '/controlled/bin',

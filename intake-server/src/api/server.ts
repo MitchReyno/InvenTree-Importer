@@ -1,8 +1,12 @@
 import Fastify, { type FastifyInstance } from 'fastify'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
+import { fastifyLogger } from '#/events/fastify-logger.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { installRequestRecorder } from '#/events/request-recorder.ts'
+import { SilentLogController } from './log-controller.ts'
 import {
   hasMismatchedHistory,
   markOutdatedWrite,
@@ -82,13 +86,28 @@ export function installContracts(app: FastifyInstance) {
   })
 }
 
+/** Fastify's listen line, without the address it would otherwise print. */
+export const LISTEN_TEXT = { listenTextResolver: () => 'listening' }
+
+/** Requests logged at `debug`: health, readiness and static assets, which a browser makes often. */
+const QUIET_ROUTES: ReadonlySet<string> = new Set([
+  '/api/v1/health',
+  '/api/v1/readiness',
+  '/',
+  '/*',
+])
+
 /** No DB connections, workers or target requests are started by constructing the web API. */
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
+  log: EventLog = discardLog(),
 ) {
   const app = Fastify({
-    logger: false,
+    loggerInstance: fastifyLogger(log),
+    logController: new SilentLogController(),
+    // Random, so a `correlation_id` names one request across restarts; a client's ID is ignored.
+    genReqId: () => randomUUID(),
     bodyLimit: 262144,
     requestTimeout: 10000,
     connectionTimeout: 10000,
@@ -104,6 +123,8 @@ export function createServer(
       timingSafeEqual(Buffer.from(token), Buffer.from(csrfToken)),
   )
   installContracts(app)
+  // First, so a request the guards below refuse is still recorded.
+  installRequestRecorder(app, log, { quietRoutes: QUIET_ROUTES })
   app.addHook('onRequest', async (req, reply) => {
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
     if (
@@ -161,6 +182,14 @@ export function createServer(
     const candidate = error instanceof Error && 'statusCode' in error ? error.statusCode : 500
     const status =
       typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500
+    if (status === 500) {
+      log.write('request_failed', {
+        request_id: req.id,
+        method: req.method,
+        route: req.routeOptions.url ?? null,
+        error,
+      })
+    }
     reply.code(status).send({
       code: status === 500 ? 'internal_error' : 'invalid_request',
       message: status === 500 ? 'Request could not be completed.' : 'Request was rejected.',

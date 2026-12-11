@@ -226,7 +226,7 @@ export async function executeManualDispatch(
       }
     })
     return result
-  } catch {
+  } catch (error) {
     await transaction(pool, async (client) => {
       const changed = await executeDatabaseQuery(
         queryDatabase(client)
@@ -243,7 +243,7 @@ export async function executeManualDispatch(
         await publishManualRun(client, retained.runId)
       }
     })
-    throw new Error('apply_interrupted_inspect_original_run')
+    throw new Error('apply_interrupted_inspect_original_run', { cause: error })
   }
 }
 

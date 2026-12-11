@@ -1,11 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFile, writeFile, mkdtemp, realpath } from 'node:fs/promises'
+import { readFile, writeFile, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import WebSocket from 'ws'
-import { LIVE_PROTOCOL, type LiveFrameDto, type ManualRunDto } from '@invimport/contracts'
+import {
+  HISTORY_HEADER,
+  LIVE_PROTOCOL,
+  type LiveFrameDto,
+  type ManualRunDto,
+} from '@invimport/contracts'
+import { clientLevel } from '../support/client-level.ts'
 import { manualProcess, until } from '../support/manual-process.ts'
 import { isolatedDatabase } from '../support/database.ts'
 import { ownedPgTools } from '../support/pg-tools.ts'
@@ -188,6 +195,78 @@ test(
     } finally {
       socket?.terminate()
       await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'the web process logs a saved token, a target read failure and a 500 without echoing a secret',
+  { timeout: 60000 },
+  async () => {
+    const fixture = await manualProcess()
+    const parent = await realpath(await mkdtemp(join(tmpdir(), 'intake-ops-secrets-')))
+    const token = 'saved-replacement-ops-0123456789abcdef'
+    try {
+      await fixture.startWeb({ INTAKE_SECRETS_DIR: join(parent, 'secrets') })
+      const bootstrap = await fetch(`${fixture.config.origin}/api/v1/bootstrap`)
+      const csrf = ((await bootstrap.json()) as { csrf_token: string }).csrf_token
+      const saved = await fetch(`${fixture.config.origin}/api/v1/inventory-credential`, {
+        method: 'PUT',
+        headers: {
+          origin: fixture.config.origin,
+          ...clientLevel,
+          [HISTORY_HEADER]: bootstrap.headers.get(HISTORY_HEADER)!,
+          'x-intake-csrf': csrf,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ token }),
+      })
+      assert.equal(saved.status, 200, await saved.text())
+
+      // A forced 500: the next edit's revision is already taken.
+      const created = await fixture.http('/batches', { title: 'Logged failures', note: 'ops' })
+      const batch = created.value as { id: string; revision: string }
+      const bytes = Buffer.from('{}')
+      await fixture.db.pool.query(
+        `INSERT INTO public.capture_revision (batch_id, revision, actor_id, command_bytes, command_digest)
+         SELECT id, $2, actor_id, $3, $4 FROM public.capture_batch WHERE id=$1`,
+        [
+          batch.id,
+          (BigInt(batch.revision) + 1n).toString(),
+          bytes,
+          createHash('sha256').update(bytes).digest(),
+        ],
+      )
+      const failed = await fixture.http(`/batches/${batch.id}/edits`, {
+        expected_revision: batch.revision,
+        change: { kind: 'add_part', label: 'Collides' },
+      })
+      assert.equal(failed.status, 500)
+
+      // A target read that fails in transport: InvenTree has gone away.
+      await fixture.fake.close()
+      const observed = await fixture.http(`/batches/${batch.id}/observations`, {
+        model: 'part',
+        pk: '29',
+      })
+      assert.equal(observed.status, 503)
+      await fixture.stopWeb()
+
+      const stderr = fixture.webStderr
+      const events = stderr
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => (JSON.parse(line) as { event: string }).event)
+      assert.ok(events.includes('request_failed'), stderr)
+      assert.ok(events.includes('inventory_read_failed'), stderr)
+      const password = new URL(fixture.api.url).password
+      for (const secret of [token, 'owned-fake-token', fixture.api.url, password]) {
+        assert.equal(stderr.includes(secret), false, 'a secret reached stderr')
+        assert.equal(stderr.includes(JSON.stringify(secret).slice(1, -1)), false)
+      }
+    } finally {
+      await fixture.dispose()
+      await rm(parent, { recursive: true, force: true })
     }
   },
 )

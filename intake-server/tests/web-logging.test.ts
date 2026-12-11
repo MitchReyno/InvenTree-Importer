@@ -1,0 +1,211 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { connect } from 'node:net'
+import { once } from 'node:events'
+import pg from 'pg'
+import WebSocket from 'ws'
+import type { Pool } from 'pg'
+import { LIVE_PROTOCOL } from '@invimport/contracts'
+import { fail } from '#/capture/model.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
+import { registerLive } from '#/live/routes.ts'
+import { loggedServer, until } from './support/web-logging.ts'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+function databaseError() {
+  const error = new pg.DatabaseError('duplicate key value violates unique constraint', 0, 'error')
+  error.code = '23505'
+  error.detail = 'Key (id)=(1) already exists.'
+  return error
+}
+
+test('a route throwing a database error answers 500 with one request_failed under its correlation ID', async (t) => {
+  const server = await loggedServer((app) => {
+    app.get('/api/v1/test/broken', async () => {
+      throw databaseError()
+    })
+  })
+  t.after(() => server.app.close())
+  const response = await server.send({ path: '/api/v1/test/broken' })
+  assert.equal(response.status, 500)
+  const id = response.json().correlation_id
+  await until(() => server.log.records.some((record) => record.event === 'request_completed'))
+  const failed = server.log.records.filter((record) => record.event === 'request_failed')
+  assert.equal(failed.length, 1)
+  assert.equal(failed[0]!.request_id, id)
+  assert.equal(failed[0]!.route, '/api/v1/test/broken')
+  const error = failed[0]!.error as ErrorRecord
+  assert.equal(error.code, 'unexpected_error')
+  assert.equal(error.cause!.code, '23505')
+  const completed = server.log.records.filter((record) => record.request_id === id)
+  assert.deepEqual(
+    completed.map((record) => [record.event, record.status]),
+    [
+      ['request_failed', undefined],
+      ['request_completed', 500],
+    ],
+  )
+})
+
+test('a 409 refusal writes only its request_completed', async (t) => {
+  const server = await loggedServer((app) => {
+    app.get('/api/v1/test/conflict', async () => fail('revision_conflict', 409))
+  })
+  t.after(() => server.app.close())
+  const before = server.log.records.length
+  const response = await server.send({ path: '/api/v1/test/conflict' })
+  assert.equal(response.status, 409)
+  await until(() => server.log.records.length > before)
+  assert.deepEqual(
+    server.log.records.slice(before).map((record) => [record.event, record.status]),
+    [['request_completed', 409]],
+  )
+})
+
+test('request IDs are random UUIDs and a client x-request-id is ignored', async (t) => {
+  const server = await loggedServer(() => undefined)
+  t.after(() => server.app.close())
+  const before = server.log.records.length
+  await server.send({ path: '/api/v1/bootstrap', headers: { 'x-request-id': 'client-chosen' } })
+  await server.send({ path: '/api/v1/bootstrap', headers: { 'x-request-id': 'client-chosen' } })
+  await until(() => server.log.records.length >= before + 2)
+  const ids = server.log.records.slice(before).map((record) => record.request_id as string)
+  assert.equal(ids.length, 2)
+  for (const id of ids) {
+    assert.match(id, UUID)
+  }
+  assert.notEqual(ids[0], ids[1])
+})
+
+test('health requests log at debug, and records carry the route pattern, not the path', async (t) => {
+  const server = await loggedServer((app) => {
+    app.get('/api/v1/test/items/:id', async () => ({ ok: true }))
+  })
+  t.after(() => server.app.close())
+  const before = server.log.records.length
+  await server.send({ path: '/api/v1/health' })
+  await server.send({ path: '/api/v1/test/items/secret-path-id?query=hidden' })
+  await until(() => server.log.records.length >= before + 2)
+  const [health, item] = server.log.records.slice(before)
+  assert.deepEqual([health!.level, health!.route], ['debug', '/api/v1/health'])
+  assert.deepEqual([item!.level, item!.route], ['info', '/api/v1/test/items/:id'])
+  assert.equal(JSON.stringify(server.log.records).includes('secret-path-id'), false)
+  assert.equal(JSON.stringify(server.log.records).includes('hidden'), false)
+})
+
+test('Fastify writes one listen record without an address, a client error at debug and no record for a bad body', async (t) => {
+  const server = await loggedServer((app) => {
+    app.post('/api/v1/test/echo', async (request) => request.body)
+  })
+  t.after(() => server.app.close())
+  const listening = server.log.records.filter((record) => record.event === 'framework_info')
+  assert.deepEqual(
+    listening.map((record) => record.message),
+    ['listening'],
+  )
+  assert.equal(JSON.stringify(listening).includes('127.0.0.1'), false)
+
+  const before = server.log.records.length
+  const socket = connect(server.port, '127.0.0.1')
+  await once(socket, 'connect')
+  // Read Fastify's 400, so the socket can close.
+  socket.resume()
+  socket.end('NOT HTTP\r\n\r\n')
+  await once(socket, 'close')
+  await until(() => server.log.records.length > before)
+  assert.deepEqual(
+    server.log.records.slice(before).map((record) => [record.event, record.level]),
+    [['framework_debug', 'debug']],
+  )
+
+  const afterClientError = server.log.records.length
+  const response = await server.send({
+    path: '/api/v1/test/echo',
+    method: 'POST',
+    headers: server.commandHeaders,
+    body: '{"unterminated',
+  })
+  assert.equal(response.status, 400)
+  await until(() => server.log.records.length > afterClientError)
+  assert.deepEqual(
+    server.log.records.slice(afterClientError).map((record) => [record.event, record.status]),
+    [['request_completed', 400]],
+  )
+})
+
+test('a live socket closed on a projection fault writes its warning with the error, and one request record', async (t) => {
+  const pool = {
+    options: { max: 1 },
+    connect: async () => {
+      throw new Error('projection database unreachable')
+    },
+  } as unknown as Pool
+  const server = await loggedServer((app, log, config) => {
+    registerLive(app, pool, config, undefined, log)
+  })
+  t.after(() => server.app.close())
+  const socket = new WebSocket(`ws://127.0.0.1:${server.port}/api/v1/live`, {
+    headers: { host: server.host },
+    origin: server.origin,
+  })
+  await once(socket, 'open')
+  socket.send(
+    JSON.stringify({
+      type: 'subscribe',
+      protocol: LIVE_PROTOCOL,
+      csrf_token: server.commandHeaders['x-intake-csrf'],
+      cursors: [],
+    }),
+  )
+  const [code] = (await once(socket, 'close')) as [number]
+  assert.equal(code, 1012)
+  await until(() => server.log.records.some((record) => record.event === 'live_socket_closed'))
+  const closed = server.log.records.find((record) => record.event === 'live_socket_closed')!
+  assert.equal(closed.level, 'warn')
+  assert.equal(closed.reason, 'projection_unavailable')
+  assert.equal((closed.error as ErrorRecord).cause!.message, 'projection database unreachable')
+  const live = server.log.records.filter(
+    (record) => record.event === 'request_completed' && record.route === '/api/v1/live',
+  )
+  assert.deepEqual(
+    live.map((record) => record.status),
+    [101],
+  )
+})
+
+test('a client leaving while the handler works, then the handler throwing, gives request_failed and request_aborted', async (t) => {
+  let entered!: () => void
+  const handlerEntered = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  let release!: () => void
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const server = await loggedServer((app) => {
+    app.get('/api/v1/test/slow', async () => {
+      entered()
+      await released
+      throw databaseError()
+    })
+  })
+  t.after(() => server.app.close())
+  const before = server.log.records.length
+  const socket = connect(server.port, '127.0.0.1')
+  await once(socket, 'connect')
+  socket.write(`GET /api/v1/test/slow HTTP/1.1\r\nHost: ${server.host}\r\n\r\n`)
+  await handlerEntered
+  socket.destroy()
+  await until(() => server.log.records.some((record) => record.event === 'request_aborted'))
+  release()
+  await until(() => server.log.records.some((record) => record.event === 'request_failed'))
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.deepEqual(
+    server.log.records
+      .slice(before)
+      .map((record) => record.event)
+      .sort(),
+    ['request_aborted', 'request_failed'],
+  )
+})

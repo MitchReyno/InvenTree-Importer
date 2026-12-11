@@ -1,3 +1,4 @@
+import type { EventLog } from '#/events/log.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import { registerAttention } from '#/attention/routes.ts'
@@ -113,6 +114,8 @@ export async function manualFixture(
     sessions?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
+    /** The web server's logger, so a test can read its records. */
+    log?: EventLog
     retainedRoot?: string
     /**
      * The earlier deployment as one retained from before migration 0065: provisioned at
@@ -298,7 +301,7 @@ export async function manualFixture(
   async function start() {
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
-    app = createServer(config, { mediaEnabled: Boolean(store), historyId })
+    app = createServer(config, { mediaEnabled: Boolean(store), historyId }, options.log)
     registerLive(app, api.pool, config, historyId)
     registerCapture(
       app,

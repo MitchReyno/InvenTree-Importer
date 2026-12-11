@@ -381,6 +381,17 @@ export function processLogFromEnvironment(role: string, env: NodeJS.ProcessEnv):
   return processLog({ role, level: parseLogLevel(env.INTAKE_LOG_LEVEL) })
 }
 
+/** A logger that writes nothing, for servers built where no record matters. */
+export function discardLog(): EventLog {
+  const formatter: Formatter = {
+    role: 'discard',
+    level: 'error',
+    redactor: processRedactor(),
+    now: () => new Date(),
+  }
+  return logger(formatter, {}, () => undefined)
+}
+
 export interface RecordingLog extends EventLog {
   /** Each record written, parsed back from its line. */
   readonly records: LogRecord[]

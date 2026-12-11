@@ -12,6 +12,8 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { requestRecorder } from '#/events/request-recorder.ts'
 import { projectHeads } from './projection.ts'
 import { PROJECTION_DEADLINE_MS, ProjectionAborted, projectionGate } from './projection-gate.ts'
 import { sendLiveFrame } from './frames.ts'
@@ -30,12 +32,19 @@ export function registerLive(
   pool: Pool,
   config: DevConfig,
   historyId?: string,
+  log: EventLog = discardLog(),
 ) {
   const configured = bootstrap(config).status === 'configured'
   const gate = projectionGate(pool)
   const sockets = new Set<WebSocket>()
   app.register(async (scope) => {
     await scope.register(websocket, { options: { maxPayload: 16384, perMessageDeflate: false } })
+    // The plugin marks upgrades in its own `onRequest` hook, which runs before this one.
+    scope.addHook('onRequest', async (request) => {
+      if (request.ws) {
+        requestRecorder(request)?.markUpgradeCandidate()
+      }
+    })
     scope.get(
       '/api/v1/live',
       {
@@ -54,8 +63,15 @@ export function registerLive(
             })
           }
         },
+        // The plugin's handler takes the socket next, so the response stops deciding the record.
+        preHandler: async (request) => {
+          if (request.ws) {
+            requestRecorder(request)?.handedOff()
+          }
+        },
       },
-      (socket) => {
+      (socket, request) => {
+        requestRecorder(request)?.accepted()
         if (sockets.size >= MAX_CONNECTIONS) {
           socket.terminate()
           return
@@ -158,6 +174,10 @@ export function registerLive(
               error instanceof ProjectionAborted && error.reason === 'deadline'
                 ? 'projection_deadline'
                 : 'projection_unavailable'
+            // A pass the closing socket aborted is not a fault; anything else is absorbed here.
+            if (!(error instanceof ProjectionAborted && error.reason === 'closed')) {
+              log.write('live_socket_closed', { reason, error })
+            }
             socket.close(1012, reason)
           } finally {
             clearTimeout(deadline)
@@ -217,6 +237,7 @@ export function registerLive(
         }
 
         socket.on('close', cleanup)
+        // A socket error ends only this subscriber; the close it causes is the record.
         socket.on('error', () => {
           socket.terminate()
           cleanup()

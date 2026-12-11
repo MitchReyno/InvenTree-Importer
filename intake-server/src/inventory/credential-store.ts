@@ -18,6 +18,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import { InventoryCredentialReplace, MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import type { SavedCredential } from './credential.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 
 /** The saved read token with the target it was checked against, alone in its file. */
 export const CREDENTIAL_FILE = 'inventory-read-token'
@@ -531,6 +532,7 @@ function parseSaved(text: string, savedAt: string) {
   if (!wellFormed) {
     throw new SecretStoreError('secret_file_invalid')
   }
+  registerSecret(token, 'inventory token')
   return { saved: { token, savedAt }, binding: { origin, targetContextId } }
 }
 
@@ -629,6 +631,7 @@ export async function saveCredential(
     }
     await rename(temporary, target)
   } catch (error) {
+    // The save already failed with its own cause; a leftover temporary file is harmless.
     await rm(temporary, { force: true }).catch(() => undefined)
     if (error instanceof SecretStoreError) {
       throw error

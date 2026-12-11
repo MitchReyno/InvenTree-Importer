@@ -38,6 +38,8 @@ const SETTINGS = new Set([
   'INTAKE_TARGET_PROFILE',
   'INTAKE_READ_ORIGIN',
   'INTAKE_DEV_API_KEY',
+  // The services' minimum log level, forwarded to each one.
+  'INTAKE_LOG_LEVEL',
   'INTAKE_PERSONAL_MANAGEMENT',
   'INTAKE_CODEX_EXECUTABLE',
   'INTAKE_CLAUDE_EXECUTABLE',
@@ -80,6 +82,7 @@ const API_SETTINGS = new Set([
   'INTAKE_RESEARCH_SOURCE_URLS',
   'INTAKE_RESEARCH_PROTECTED_ORIGINS',
   'INTAKE_SECRETS_DIR',
+  'INTAKE_LOG_LEVEL',
 ])
 
 /** Setup/provider secrets belong to their owners, never the standalone HTTP child. */

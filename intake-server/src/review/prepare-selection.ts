@@ -1,3 +1,4 @@
+import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   catalogueEffects,
   effectsCapable,
@@ -154,6 +155,7 @@ async function observePreparation(
   read: CaptureRead | undefined,
   context: PreparationContext,
   deadline: number,
+  log: EventLog,
 ) {
   const requests = new Map<
     string,
@@ -276,7 +278,12 @@ async function observePreparation(
               ),
             )
           }
-        } catch {
+        } catch (error) {
+          // The issue carries none of this, so the cause is logged here.
+          log.write('prepare_target_read_failed', {
+            issue_code: 'inventory_read_unavailable',
+            error,
+          })
           issues.push(
             issue(
               'inventory_read_unavailable',
@@ -400,6 +407,7 @@ export async function prepareSelection(
   input: ManualScopeDto,
   attachmentRead?: ManualAttachmentRead,
   match: MatchGateDeps = {},
+  log: EventLog = discardLog(),
 ): Promise<ManualPreparationResultDto> {
   let context: PreparationContext | undefined
   const started = (await transaction(pool, (client) =>
@@ -517,7 +525,7 @@ export async function prepareSelection(
   }
   const retained = context
   const deadline = Date.now() + 30000
-  const readIssues = await observePreparation(pool, read, retained, deadline)
+  const readIssues = await observePreparation(pool, read, retained, deadline, log)
   readIssues.push(
     ...(await observePartTransfers(
       pool,

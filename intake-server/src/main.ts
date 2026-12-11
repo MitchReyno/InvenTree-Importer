@@ -8,7 +8,7 @@ import {
 } from './agents/credential-command-channel.ts'
 import { commandLocks, type CommandLocks } from './agents/credential-commands.ts'
 import { devListenPort } from './dev/listen.ts'
-import { createServer } from './api/server.ts'
+import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
 import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
 import { compatibleSchema } from './operations/compatibility.ts'
@@ -53,6 +53,15 @@ import {
 import { registerFrontendAssets } from './api/frontend-assets.ts'
 import { configureReadTarget, readTargetBinding } from './inventory/read-target.ts'
 import { registerInventoryCredential } from './inventory/credential-routes.ts'
+import { IntakeError } from './errors/intake-error.ts'
+import { failureRun } from './events/failure-run.ts'
+import { writeResult } from './events/interface-lines.ts'
+import {
+  InvalidLogLevel,
+  processLog,
+  processLogFromEnvironment,
+  type EventLog,
+} from './events/log.ts'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -77,7 +86,20 @@ async function configuredMediaStore(env: NodeJS.ProcessEnv, pool?: Pool) {
   return BlobStore.initialize(root, storeId)
 }
 
+/** Startup refused with a fixed code; the error that refused it is its cause. */
+class WebStartupRefused extends IntakeError {
+  readonly code: string
+
+  constructor(code: string, cause: unknown) {
+    super(code, { cause })
+    this.code = code
+  }
+}
+
 function startupFailureCode(error: unknown) {
+  if (error instanceof WebStartupRefused || error instanceof InvalidLogLevel) {
+    return error.code
+  }
   const safe = [
     'media_database_required',
     'media_root_required',
@@ -114,7 +136,7 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main() {
+async function main(log: EventLog) {
   const config = devConfig(process.env)
   // The web role's six connections, its whole limit: two for HTTP, one for live projections and,
   // below, one for status fences, so neither a stalled projection nor a fence waits behind the
@@ -165,11 +187,15 @@ async function main() {
     }
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined
-    server = createServer(config, {
-      mediaEnabled: mediaStore !== undefined,
-      noDatabase: db === undefined,
-      historyId,
-    })
+    server = createServer(
+      config,
+      {
+        mediaEnabled: mediaStore !== undefined,
+        noDatabase: db === undefined,
+        historyId,
+      },
+      log,
+    )
     server.addHook('onClose', releaseStore)
     registerReadiness(
       server,
@@ -179,7 +205,7 @@ async function main() {
       process.env.INTAKE_PROCESSING_PROFILE,
     )
     if (db) {
-      registerLive(server, projectionDb!.pool, config, historyId)
+      registerLive(server, projectionDb!.pool, config, historyId, log)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -190,12 +216,13 @@ async function main() {
             contextId: config.targetContextId,
           })
         : undefined
-      const read = targetReads ? captureRead(targetReads.read) : undefined
+      const read = targetReads ? captureRead(targetReads.read, log) : undefined
       const catalogue = targetReads
         ? catalogueReader({
             list: targetReads.list,
             read: targetReads.read,
             targetContextId: config.targetContextId,
+            log,
           })
         : undefined
       const processing = processingConfig(config, process.env)
@@ -216,9 +243,7 @@ async function main() {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, db.pool, processing, reader, (event) => {
-        process.stdout.write(JSON.stringify({ event }) + '\n')
-      })
+      registerMatchSweep(server, db.pool, processing, reader, log)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
@@ -227,6 +252,10 @@ async function main() {
       }
       registerAgents(server, db.pool, processing, undefined, credentials)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)
+      const scopeRead = failureRun(log, {
+        failed: 'target_health_scope_failed',
+        recovered: 'target_health_scope_recovered',
+      })
       const connection = scopedConnectionStatus(
         healthDb.pool,
         config,
@@ -234,10 +263,13 @@ async function main() {
         targetReads?.probe,
         targetReads?.serverVersion,
         readTarget?.holder,
-        (outcome, elapsedMs) => {
-          process.stdout.write(
-            JSON.stringify({ event: 'target_health', outcome, elapsedMs }) + '\n',
-          )
+        (outcome, elapsedMs, scopeError) => {
+          if (scopeError === undefined) {
+            scopeRead.succeeded()
+          } else {
+            scopeRead.failed({ error: scopeError })
+          }
+          log.write('target_health', { outcome, elapsedMs })
         },
       )
       server.addHook('onReady', async () => connection.start())
@@ -250,6 +282,7 @@ async function main() {
         target: readTarget,
         fence: () => requireCurrentTargetContext(db.pool, config),
         changed: () => connection.reset(),
+        log,
       })
       if (mediaStore) {
         // Region crops are cached privately beside, never inside, the blob store.
@@ -281,38 +314,64 @@ async function main() {
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
       )
-      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing, {
-        reader,
-      })
+      registerManual(
+        server,
+        db.pool,
+        manualConfig,
+        read,
+        targetReads?.attachments,
+        processing,
+        { reader },
+        log,
+      )
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)
     }
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
-        process.stdout.write(JSON.stringify({ event: 'web_draining' }) + '\n')
+        log.write('web_draining')
         void server!.close()
       })
     }
-    await server.listen({ host: '127.0.0.1', port: devListenPort(config.origin, process.env) })
-    process.stdout.write(
-      JSON.stringify({
-        event: 'web_ready',
-        mode: 'restricted_local',
-        web: webAccess(process.env.INTAKE_PROCESSING_PROFILE),
-      }) + '\n',
-    )
+    await server.listen({
+      host: '127.0.0.1',
+      port: devListenPort(config.origin, process.env),
+      ...LISTEN_TEXT,
+    })
+    // The launcher waits for this exact line on stdout.
+    writeResult('stdout', {
+      event: 'web_ready',
+      mode: 'restricted_local',
+      web: webAccess(process.env.INTAKE_PROCESSING_PROFILE),
+    })
   } catch (error) {
+    // Best-effort teardown of a start that already failed; that failure is the one reported.
     await server?.close().catch(() => undefined)
     await releaseStore().catch(() => undefined)
     await closeDatabase()
-    const code = startupFailureCode(error)
-    throw new Error(code)
+    throw new WebStartupRefused(startupFailureCode(error), error)
   }
 }
 
-main().catch((error: unknown) => {
-  const code = startupFailureCode(error)
-  process.stderr.write(JSON.stringify({ event: 'web_startup_refused', code }) + '\n')
-  process.exitCode = 1
-})
+/** The root logger, or a refusal already written when `INTAKE_LOG_LEVEL` names no level. */
+function rootLog(): EventLog | undefined {
+  try {
+    return processLogFromEnvironment('web', process.env)
+  } catch (error) {
+    // No minimum level exists yet; lifecycle records are written at any level.
+    processLog({ role: 'web', level: 'error' }).write('web_startup_refused', {
+      code: startupFailureCode(error),
+    })
+    process.exitCode = 1
+    return undefined
+  }
+}
+
+const log = rootLog()
+if (log) {
+  main(log).catch((error: unknown) => {
+    log.write('web_startup_refused', { code: startupFailureCode(error), error })
+    process.exitCode = 1
+  })
+}

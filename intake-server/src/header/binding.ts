@@ -42,7 +42,8 @@ export function scopedConnectionStatus(
   version?: TargetProbe,
   /** The read token the probes use; only its source is reported, never the token. */
   credential?: { state: () => InventoryCredentialDto; current: () => string },
-  report?: (outcome: string, elapsedMs: number) => void,
+  /** Each poll's outcome; `scopeError` is set when the scope read itself failed. */
+  report?: (outcome: string, elapsedMs: number, scopeError?: unknown) => void,
 ) {
   const scope = statusBinding(binding)
   const status = connectionStatus(scope, origin, probe, Date.now, version, undefined, credential)
@@ -76,17 +77,19 @@ export function scopedConnectionStatus(
     const start = performance.now()
     let outcome = 'scope_unavailable'
     let next = 4000 + Math.random() * 500
+    let scopeError: unknown
     try {
       const result = await refresh()
       outcome = result.target.failure_code ?? result.target.state
       if (result.target.state === 'reachable' || result.target.failure_code === 'unauthorized') {
         next = 30_000
       }
-    } catch {
-      // A failed scope read cannot establish a target failure.
+    } catch (error) {
+      // A failed scope read cannot establish a target failure; the caller logs its cause.
+      scopeError = error ?? new Error('scope_read_failed')
     } finally {
       if (started === epoch) {
-        report?.(outcome, Math.round(performance.now() - start))
+        report?.(outcome, Math.round(performance.now() - start), scopeError)
         schedule(next)
       }
     }

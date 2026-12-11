@@ -1,3 +1,5 @@
+import { IntakeError } from '#/errors/intake-error.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   PositivePk,
   validate,
@@ -14,8 +16,16 @@ import { readBoundedBody } from './bounded-body.ts'
 const READ_BODY_MAX_BYTES = 64 * 1024
 const READ_BODY_DEADLINE_MS = 5000
 
+/** InvenTree answered a read with a failure status or no body. */
+class InventoryAnswerUnusable extends IntakeError {
+  readonly code = 'inventory_answer_unusable'
+}
+
 /** Receives only a semantically constrained read closure, never a stock-send capability. */
-export function captureRead(read: (operation: ReadOperation) => Promise<Response>): CaptureRead {
+export function captureRead(
+  read: (operation: ReadOperation) => Promise<Response>,
+  log: EventLog = discardLog(),
+): CaptureRead {
   return async (operation) => {
     try {
       const response = await read({
@@ -27,11 +37,15 @@ export function captureRead(read: (operation: ReadOperation) => Promise<Response
       })
       if (!response.ok || !response.body) {
         await response.body?.cancel()
-        return fail('inventory_read_unavailable', 503)
+        throw new InventoryAnswerUnusable('inventory_answer_unusable', {
+          context: { status: response.status },
+        })
       }
       const bytes = await readBoundedBody(response.body, READ_BODY_MAX_BYTES, READ_BODY_DEADLINE_MS)
       return decodeInventoryObservation(operation, bytes)
-    } catch {
+    } catch (error) {
+      // The refusal carries none of this, so the cause is logged here.
+      log.write('inventory_read_failed', { refusal_code: 'inventory_read_unavailable', error })
       return fail('inventory_read_unavailable', 503)
     }
   }

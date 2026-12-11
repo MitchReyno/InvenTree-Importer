@@ -1,3 +1,4 @@
+import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_QUERY_MAX_CHARACTERS,
@@ -36,6 +37,7 @@ interface CatalogueTarget {
   targetContextId: string
   /** Injectable monotonic clock in milliseconds; defaults to performance.now. */
   now?: () => number
+  log?: EventLog
 }
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024
@@ -204,6 +206,7 @@ function numericId(query: string) {
 export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   let inFlight = 0
   const now = target.now ?? (() => performance.now())
+  const log = target.log ?? discardLog()
 
   async function bounded<T>(work: () => Promise<T>): Promise<T> {
     if (inFlight >= MAX_CONCURRENT_READS) {
@@ -212,9 +215,10 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
     inFlight += 1
     try {
       return await work()
-    } catch {
+    } catch (error) {
       // Invalid shapes and transport, body or decoder failures are all unavailability,
-      // never an empty catalogue.
+      // never an empty catalogue. The refusal carries none of this, so the cause is logged.
+      log.write('catalogue_read_failed', { refusal_code: 'catalogue_unavailable', error })
       return fail('catalogue_unavailable', 503)
     } finally {
       inFlight -= 1

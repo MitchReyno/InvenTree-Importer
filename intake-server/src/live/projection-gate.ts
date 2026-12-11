@@ -122,6 +122,7 @@ async function inTransaction<T>(
     cancelled = cancel(pool, client)
   }
 
+  // Only marks the connection for discard; the failed query carries the error.
   client.on('error', onError)
   signal.addEventListener('abort', onAbort, { once: true })
   try {

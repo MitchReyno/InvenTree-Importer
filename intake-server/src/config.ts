@@ -122,8 +122,8 @@ function researchProtectedOrigins(env: NodeJS.ProcessEnv): readonly string[] {
     let url: URL
     try {
       url = new URL(value)
-    } catch {
-      throw new Error('invalid_research_configuration')
+    } catch (error) {
+      throw new Error('invalid_research_configuration', { cause: error })
     }
     const valid =
       ['http:', 'https:'].includes(url.protocol) &&

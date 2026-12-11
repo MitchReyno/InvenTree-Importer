@@ -8,6 +8,8 @@ import {
 import { readModelError } from '#/api/errors.ts'
 import { fail } from '#/capture/model.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 import { deleteCredential, saveCredential, SecretStoreError } from './credential-store.ts'
 import type { ReadTarget } from './read-target.ts'
 
@@ -25,14 +27,17 @@ export interface InventoryCredentialRoutes {
   fence: () => Promise<void>
   /** Runs after the token in use changes, so no observation of the old one survives. */
   changed: () => void
+  log?: EventLog
 }
 
 /** Turns a store failure into its response; anything else stays an internal error. */
-async function storing<T>(run: () => Promise<T>): Promise<T> {
+async function storing<T>(log: EventLog, run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
     if (error instanceof SecretStoreError) {
+      // The refusal carries only the code, so the store's own cause is logged here.
+      log.write('credential_store_failed', { refusal_code: error.code, error })
       fail(error.code, 503)
     }
     throw error
@@ -51,18 +56,21 @@ const CHECK_BODY_DEADLINE_MS = 3000
  * and deadline that is a paginated `{results: [...]}` or a plain list. Anything else, including
  * a body that fails part-way or echoes the token, proves nothing.
  */
-async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string) {
+async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string, log: EventLog) {
   let response
   try {
     response = await probeWith(token)
-  } catch {
+  } catch (error) {
+    // The refusal carries none of this, so the cause is logged here.
+    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
     fail('target_unavailable', 503)
   }
   if (response.status === 401 || response.status === 403) {
+    // The refusal is decided; a failed cancel cannot change it.
     await response.body?.cancel().catch(() => undefined)
     fail('token_refused', 422)
   }
-  if (!(await answersPartList(response))) {
+  if (!(await answersPartList(response, log))) {
     fail('target_unavailable', 503)
   }
 }
@@ -76,10 +84,11 @@ function isPart(entry: unknown) {
   return typeof pk === 'number' && Number.isSafeInteger(pk) && pk > 0
 }
 
-async function answersPartList(response: Response) {
+async function answersPartList(response: Response, log: EventLog) {
   const json = /^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')
   // Exactly 200: a 206 or other 2xx is not a whole answer.
   if (response.status !== 200 || !json || !response.body) {
+    // The answer is already unusable; a failed cancel cannot change that.
     await response.body?.cancel().catch(() => undefined)
     return false
   }
@@ -88,7 +97,8 @@ async function answersPartList(response: Response) {
     const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
     const results = Array.isArray(body) ? body : (body as { results?: unknown } | null)?.results
     return Array.isArray(results) && results.every(isPart)
-  } catch {
+  } catch (error) {
+    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
     return false
   }
 }
@@ -98,6 +108,7 @@ export function registerInventoryCredential(
   app: FastifyInstance,
   routes: InventoryCredentialRoutes,
 ) {
+  const log = routes.log ?? discardLog()
   // One change at a time; another arriving meanwhile is refused rather than queued past its
   // caller's deadline.
   let changing = false
@@ -127,10 +138,10 @@ export function registerInventoryCredential(
       fail('secret_store_unavailable', 503)
     }
     await routes.fence()
-    await requireAccepted(probeWith, token)
+    await requireAccepted(probeWith, token, log)
     // The context may have rotated while InvenTree answered.
     await routes.fence()
-    const saved = await storing(() => saveCredential(routes.secretsDir, token, binding))
+    const saved = await storing(log, () => saveCredential(routes.secretsDir, token, binding))
     holder.replace(saved)
     routes.changed()
     return holder.state()
@@ -139,7 +150,7 @@ export function registerInventoryCredential(
   async function revert(): Promise<InventoryCredentialDto> {
     const { holder } = requireTarget()
     await routes.fence()
-    await storing(() => deleteCredential(routes.secretsDir))
+    await storing(log, () => deleteCredential(routes.secretsDir))
     holder.revert()
     routes.changed()
     return holder.state()
@@ -156,7 +167,8 @@ export function registerInventoryCredential(
           response: { 200: schemas.InventoryCredential },
         },
       },
-      (request) => exclusive(() => replace(request.body.token)),
+      // Registered before anything can fail with it, so no record can quote it.
+      (request) => exclusive(() => replace(registerSecret(request.body.token, 'inventory token'))),
     )
     scope.delete(
       '/api/v1/inventory-credential',
