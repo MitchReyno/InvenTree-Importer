@@ -5,11 +5,11 @@
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Spec: [processing-match](specs/processing-match/spec.md).
 - Reuse recommendation: extend Match's own search, covered fingerprint and outcomes, and BI-022's honest display of what a deployment can't apply, with no new dependency (proposal, "Reuse and dependency assessment").
 - Change name: `match-outcome-levels`. Index: BI-049.
-- Before PR-A, resolve PM-3 and PM-8 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations. PM-9 is decided when task 3 starts.
+- Before PR-A, resolve PM-3 and PM-8 ([design, Risks and open decisions](design.md#risks-and-open-decisions)) with Mitch. The tasks are written to the recommendations. PM-9 is decided (Mitch, 2026-12-11): a new effects plan version after BI-043's `/5`.
 - Prerequisites:
   - BI-022 (`agent-stage-inputs-outputs`) through PR-G2c, which gives the `/7` pipeline and Processing › Match, before PR-A. PR-A waits on nothing else.
-  - Task 3 depends on PM-9 (design, "Apply is planned after BI-043 merges"). For a new version after `/5`: BI-043 (`import-parity-with-cli`) archived, which follows BI-042 (`write-to-real-inventree`) archived, before task 3 starts. For a fold into `/5`: BI-043 PR-E merged and its PR-H (cutover) not yet merged; BI-043's plan then owns the effect deltas, delivery and cutover gates, and this change only records the dependency.
-  - BI-022's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta, and this change's modified blocks copy its text. Also, before the sync, the level effects merged: every delivery task task 3 adds here (new version), or the BI-043 tasks it names (fold into `/5`).
+  - BI-043 (`import-parity-with-cli`) archived, which follows BI-042 (`write-to-real-inventree`) archived, before task 3 starts (design, "Apply is planned after BI-043 merges"). BI-049 then owns the effect deltas, delivery and cutover.
+  - BI-022's sync and archive before this change's sync: `processing-match` exists only as BI-022's delta, and this change's modified blocks copy its text. Also, before the sync, the level effects merged: every delivery task task 3 adds here.
   - Independent of BI-048 (`match-with-examine`).
 - Dependents: BI-050 (`match-provisional-answers`) needs PR-A merged. It doesn't use the level effects.
 
@@ -23,20 +23,20 @@ Complete and verify a checkbox action, then check it before committing the work 
 | --- | --- | --- | --- |
 | 1. Level reads on the outcome and stock without a code | Behaviour | BI-022 PR-G2c | processing-match: "The match question", "Match settles the manufacturer and supplier Part", "Each level settles one company and one code", "One rule for equal MPNs and SKUs" |
 | 2. Validation and display for levels | Behaviour | 1 | processing-match: "Validation compares the resolved target", "Fillable gaps", "Match settles the manufacturer and supplier Part" (a level to be created shown as not created), "A preparation shows the levels it validated", "One rule for equal MPNs and SKUs" |
-| 3. Plan the level effects after BI-043 merges | Planning | 2; PM-9 decided; then BI-043 archived (new version), or BI-043 PR-E merged and PR-H not merged (fold into `/5`) | Design constraints C1–C6. New version: the addendum, spec deltas and delivery tasks here, reviewed and merged. Fold into `/5`: the same content reviewed and merged in BI-043's plan, and the dependency recorded here |
-| Tasks added by 3 (new version only) | Behaviour | As task 3 plans them | As task 3 plans them |
-| 4. Sync specs and archive | Docs | 1–3; the level effects merged (the tasks task 3 adds, or the BI-043 tasks it names); BI-022 archived | All |
+| 3. Plan the level effects after BI-043 merges | Planning | 2; BI-043 archived | Design constraints C1–C6: the addendum, spec deltas and delivery tasks here, reviewed and merged |
+| Tasks added by 3 | Behaviour | As task 3 plans them | As task 3 plans them |
+| 4. Sync specs and archive | Docs | 1–3; the level effects merged (the tasks task 3 adds); BI-022 archived | All |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work | Tasks | Why this boundary | Prerequisites and order | Branch and subject | Gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A Levels | Match settles the manufacturer and supplier Part, pass 3 checks them, and Review shows a level to be created as not created by this import | 1, 2 | Outcome levels and their validation and display ship together, so a level never shows without pass 3 checking it. Apply is unchanged. | BI-022 PR-G2c merged; independent of BI-048. Base `main`. Migration: only if the outcome contract moves to `/2` and its storage needs one. | `feat/match-outcome-levels`; `feat(match-outcome-levels): settle the manufacturer and supplier Part` | `pnpm contracts:check`; `pnpm test:intake` (fast, including `tests/match-rules.test.ts`, `tests/inventory-match-reads.test.ts`, `tests/preparation-tree.test.ts`); the PG files `tests/pg/match.test.ts`, `tests/pg/match-validation.test.ts`, `tests/pg/match-validation-identity.test.ts`, `tests/pg/preparation-tree.test.ts`, `tests/pg/stage-preparation.test.ts` and `tests/pg/manual.test.ts`, each run alone with `pnpm --filter @invimport/intake-server exec tsx --test --test-global-setup=tests/support/global-setup.ts <file>` (the full tier runs in CI); `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`; a demo recording. Independent review, CI green. |
-| PR-P Level effects plan | New version: the design addendum, spec deltas, delivery tasks and PR map for the level effects. Fold into `/5`: the dependency on the BI-043 tasks that deliver them, recorded in this design, `tasks.md` and the index, with no apply-capability delta here | 3 | A plan reviewed against merged code before anything is built | PR-A merged; PM-9 decided; BI-043 archived (new version), or BI-043 PR-E merged, PR-H not merged and BI-043's plan PR carrying the level effects merged (fold into `/5`). | `docs/match-outcome-levels-effects-plan`; `docs(match-outcome-levels): plan the level effects` | `pnpm exec openspec validate match-outcome-levels --strict`, for a new version `pnpm openspec:overlap --change match-outcome-levels`; for a fold, a pairwise ownership check that no requirement has a pending operation in both BI-049 and BI-043 (not the full overlap check for BI-043, which still rejects BI-022's and BI-042's pending shared requirements then; each change runs the full check at its own sync), `pnpm lint:markdown`, plan review rounds until clean against C1–C6, CI green. |
-| Delivery PRs added by PR-P (new version only) | As PR-P plans them | Tasks added by 3 | As PR-P plans them | PR-P merged | As PR-P plans them | As PR-P plans them |
-| PR-Z Sync and archive | Sync the delta specs and archive the change | 4 | Closes the change | Every other bundle merged; BI-022 archived. New version: the delivery PRs PR-P adds merged. Fold into `/5`: the BI-043 delivery PRs that PR-P names for the level effects merged (PR-P only records them). | `docs/match-outcome-levels-archive`; `docs(match-outcome-levels): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
+| PR-P Level effects plan | The design addendum, spec deltas, delivery tasks and PR map for the level effects, in a new effects plan version after `/5` | 3 | A plan reviewed against merged code before anything is built | PR-A merged; BI-043 archived. | `docs/match-outcome-levels-effects-plan`; `docs(match-outcome-levels): plan the level effects` | `pnpm exec openspec validate match-outcome-levels --strict`, `pnpm openspec:overlap --change match-outcome-levels`, `pnpm lint:markdown`, plan review rounds until clean against C1–C6, CI green. |
+| Delivery PRs added by PR-P | As PR-P plans them | Tasks added by 3 | As PR-P plans them | PR-P merged | As PR-P plans them | As PR-P plans them |
+| PR-Z Sync and archive | Sync the delta specs and archive the change | 4 | Closes the change | Every other bundle merged, including the delivery PRs PR-P adds; BI-022 archived. | `docs/match-outcome-levels-archive`; `docs(match-outcome-levels): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green. |
 
-Each migration takes the next free number when its PR is cut. For a new version, task 3 inserts its delivery tasks before task 4 and renumbers task 4 in the same plan PR. For a fold into `/5`, it adds no task here.
+Each migration takes the next free number when its PR is cut. Task 3 inserts its delivery tasks before task 4 and renumbers task 4 in the same plan PR.
 
 ## 1. Level reads on the outcome and stock without a code
 
@@ -82,16 +82,14 @@ Each migration takes the next free number when its PR is cut. For a new version,
 ## 3. Plan the level effects after BI-043 merges
 
 - PR delivery: PR-P.
-- Outcome: a reviewed plan for apply creating a missing manufacturer or supplier Part under an existing Part and linking new stock to its supplier Part, written against the merged BI-042 and BI-043 code, in the change PM-9 makes its owner.
+- Outcome: a reviewed plan for apply creating a missing manufacturer or supplier Part under an existing Part and linking new stock to its supplier Part, written against the merged BI-042 and BI-043 code, in a new effects plan version after `/5` (PM-9).
 - Scope:
-  - Decide PM-9 with Mitch first. The rest of the scope depends on it.
-  - **New version after `/5` (BI-049 owns the deltas).** After BI-043 archives: a design addendum here covering the design's "What the addendum must cover" and stating how it meets each of constraints C1–C6; spec deltas against the then-current main specs, including the modified capability gates C2 names; delivery tasks, inserted before task 4, with their PR map; the index entry's prerequisites (C1); and a state table for every persisted field the effects add.
-  - **Fold into `/5` (BI-043 owns the deltas).** Before BI-043's PR-H merges: the same addendum content, deltas, tasks and state table go into BI-043's plan through a plan PR of BI-043's own (its change name and branch), under C1–C6 where they apply, and BI-043's cutover gates cover the level effects. Here, PR-P records the dependency on those BI-043 tasks and PRs in this design, these tasks and the BI-049 index entry, writes no apply-capability delta and adds no delivery task.
+  - After BI-043 archives, BI-049 owns the effect deltas: a design addendum here covering the design's "What the addendum must cover" and stating how it meets each of constraints C1–C6; spec deltas against the then-current main specs, including the modified capability gates C2 names; delivery tasks, inserted before task 4, with their PR map; the index entry's prerequisites (C1); and a state table for every persisted field the effects add.
 - Approach: read the merged effects plan, capability, cutover and recovery code first, then write the addendum. Record what changed from the earlier `/6` design in `notes.md`.
-- Verification: strict validation of each change the plan touches; for a new version, this change's overlap check; for a fold, a pairwise BI-049/BI-043 ownership check that no requirement is pending in both, with the full overlap check left to each change's sync (plan review round 4, finding 5); and plan review rounds until a round finds nothing blocking within C1–C6 and the change's bar.
+- Verification: strict validation of each change the plan touches; this change's overlap check; and plan review rounds until a round finds nothing blocking within C1–C6 and the change's bar.
 
-- [ ] 3.1 Decide PM-9 with Mitch.
-- [ ] 3.2 New version: write the addendum, deltas and tasks here against the merged code. Fold into `/5`: check that BI-043's merged plan PR carries them under C1–C6, and record the dependency here.
+- [x] 3.1 Decide PM-9 with Mitch (2026-12-11: a new version after `/5`).
+- [ ] 3.2 Write the addendum, deltas and tasks here against the merged code.
 - [ ] 3.3 Review rounds until clean; merge PR-P.
 
 ## 4. Sync specs and archive
