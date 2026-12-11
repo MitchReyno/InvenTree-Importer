@@ -20,7 +20,7 @@ export { batchRecords } from './records.ts'
 export { liveChanged, liveReady, type StreamRead } from './live.ts'
 export { bootstrapProblem, bootstrapReply, errorReply, healthReply } from './server.ts'
 export { continued, sessionAttempt } from './session.ts'
-export { clientOperation, clientRoutes } from './operations.ts'
+export { clientOperation, clientRoutes, successStatus } from './operations.ts'
 export {
   CONTINUATION_VECTORS,
   continuationFor,

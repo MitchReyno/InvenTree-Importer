@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { LIVE_PROTOCOL, projectRecords, validate } from '../../../src/index.ts'
 import {
   batchRecords,
@@ -7,6 +8,7 @@ import {
   captureLot,
   captureNote,
   captureSnapshot,
+  clientRoutes,
   continuationFor,
   continued,
   healthReply,
@@ -17,6 +19,7 @@ import {
   processingJob,
   processingSnapshot,
   sessionAttempt,
+  successStatus,
   TEST_IDS,
   testId,
 } from '../../../src/testing/index.ts'
@@ -90,6 +93,21 @@ test('a Part edit raises the batch and the Part under one event, and the step ow
     () => nextCapture(withPart, { events: 1, parts: { [lotA]: 1 } }),
     /capture_step_unknown_part/,
   )
+})
+
+test('a note a step writes is dated with the step, as one transaction writes both', () => {
+  const add = (created_at: string) =>
+    nextCapture(captureSnapshot(), { events: 1, batch: 1 }, (read) => ({
+      ...read,
+      updated_at: '2026-11-02T00:05:00.000Z',
+      lots: [captureLot()],
+      notes: [
+        ...read.notes,
+        captureNote({ id: testId('e', 1), subject_id: TEST_IDS.lot, created_at }),
+      ],
+    }))
+  assert.equal(add('2026-11-02T00:05:00.000Z').notes.length, 2)
+  assert.throws(() => add('2026-11-02T00:00:00.000Z'), /capture_step_note_time/)
 })
 
 test('a snapshot refuses a note another actor wrote, as the repository writes the batch actor', () => {
@@ -257,4 +275,15 @@ test('a view the vectors do not list throws, naming the table to extend', () => 
     () => continuationFor({ session_state: 'queued', attempt_state: 'queued', current: false }),
     /no continuation vector for .*"session_state":"queued".*vectors\/continuation\.ts/,
   )
+})
+
+test('successStatus gives each client route the success status the OpenAPI document declares', () => {
+  const document = JSON.parse(
+    readFileSync(new URL('../../../generated/openapi.json', import.meta.url), 'utf8'),
+  ) as { paths: Record<string, Record<string, { responses?: Record<string, unknown> }>> }
+  for (const { method, template } of clientRoutes()) {
+    const responses = document.paths[template]?.[method.toLowerCase()]?.responses ?? {}
+    const declared = Object.keys(responses).filter((status) => status.startsWith('2'))
+    assert.deepEqual(declared, [String(successStatus(method, template))], `${method} ${template}`)
+  }
 })

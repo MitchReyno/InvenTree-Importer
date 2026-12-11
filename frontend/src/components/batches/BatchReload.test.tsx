@@ -12,6 +12,7 @@ import {
 import {
   batchRecords,
   captureLot,
+  captureNote,
   captureSnapshot,
   nextCapture,
 } from '@invimport/contracts/testing'
@@ -41,6 +42,15 @@ const saved = captureSnapshot({
   revision: '8',
   actor_id: fixtureScope.actorId,
   target_context_id: fixtureScope.targetContextId,
+  // The batch's creation note and the lot's `add_lot` note (`note` in `capture/repository.ts`).
+  notes: [
+    captureNote({ actor_id: fixtureScope.actorId }),
+    captureNote({
+      id: '60000000-0000-4000-8000-000000000006',
+      subject_id: lotId,
+      actor_id: fixtureScope.actorId,
+    }),
+  ],
   lots: [
     captureLot({
       id: lotId,

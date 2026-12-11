@@ -109,12 +109,19 @@ const refused = {
 
 /**
  * The job's history metadata: attempts 1 and 2 failed before the current one. Start fresh
- * supersedes only live attempts (`processing/supersede.ts`), so failed ones stay failed.
+ * supersedes only live attempts (`processing/supersede.ts`), so failed ones stay failed. Each
+ * failed at admission, before the provider started, so none recorded a model or its event.
  */
 function threeAttempts() {
   return history([], {
     attempts: [
-      attemptHeader({ id: H.attempt, number: 3, state: 'failed', session_state: 'failed' }),
+      attemptHeader({
+        id: H.attempt,
+        number: 3,
+        state: 'failed',
+        session_state: 'failed',
+        actual_model: null,
+      }),
       attemptHeader({
         id: H.attempt2,
         number: 2,
@@ -122,6 +129,7 @@ function threeAttempts() {
         session_state: 'failed',
         ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
         failure: refused,
+        actual_model: null,
       }),
       attemptHeader({
         id: 'ac000000-0000-4000-8000-00000000000c',
@@ -130,6 +138,7 @@ function threeAttempts() {
         session_state: 'failed',
         ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
         failure: refused,
+        actual_model: null,
       }),
     ],
   })
@@ -705,7 +714,14 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
     const replacementSnapshot = startedFresh(attempt4Id)
     const fourAttempts = history([], {
       attempts: [
-        attemptHeader({ id: attempt4Id, number: 4, state: 'running', session_state: 'running' }),
+        // Claimed, before the provider reports a model (`onStarted` records it with an event).
+        attemptHeader({
+          id: attempt4Id,
+          number: 4,
+          state: 'running',
+          session_state: 'running',
+          actual_model: null,
+        }),
         attemptHeader({
           id: H.attempt,
           number: 3,
@@ -713,6 +729,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
           session_state: 'failed',
           ended: { at: '2026-11-24T03:30:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
         attemptHeader({
           id: H.attempt2,
@@ -721,6 +738,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
           session_state: 'failed',
           ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
         attemptHeader({
           id: 'ac000000-0000-4000-8000-00000000000c',
@@ -729,8 +747,11 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
           session_state: 'failed',
           ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
       ],
+      // The same eligibility Processing serves for the running attempt (`startedFresh`).
+      startFresh: { allowed: false, reason: 'session_not_replaceable' },
     })
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     render(

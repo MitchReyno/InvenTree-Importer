@@ -2,12 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
-import {
-  captureNote,
-  captureSnapshot,
-  nextCapture,
-  type CaptureStep,
-} from '@invimport/contracts/testing'
+import { captureSnapshot, nextCapture, type CaptureStep } from '@invimport/contracts/testing'
 import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
 import { captureRepository } from '#/capture/repository.ts'
 
@@ -47,26 +42,27 @@ test('the Capture builders raise revisions and the stream head as the repository
   }
   const repo = captureRepository(db.pool, config)
   try {
-    let read = await checked(repo.create(randomUUID(), { title: 'Packets', note: '' }))
-    // The builder's default read is a new batch's, apart from the identities and time it names.
+    let read = await checked(repo.create(randomUUID(), { title: 'Test batch', note: '' }))
+    // The builder's default is a new batch's read once the server's random identities and times
+    // are swapped for the builder's; its revision, cursor, notes and defaults are compared as built.
+    const built = captureSnapshot()
     assert.deepEqual(
-      read,
-      captureSnapshot({
-        id: read.id,
-        source_id: read.source_id,
-        title: 'Packets',
-        updated_at: read.updated_at,
-        actor_id: read.actor_id,
-        target_context_id: read.target_context_id,
-        notes: [
-          captureNote({
-            id: read.notes[0]?.id,
-            actor_id: read.actor_id,
-            created_at: read.notes[0]?.created_at,
-          }),
-        ],
-        cursor: { ...read.cursor, sequence: '1' },
-      }),
+      {
+        ...read,
+        id: built.id,
+        source_id: built.source_id,
+        updated_at: built.updated_at,
+        actor_id: built.actor_id,
+        target_context_id: built.target_context_id,
+        cursor: { ...read.cursor, stream_id: built.cursor.stream_id },
+        notes: read.notes.map((each, index) => ({
+          ...each,
+          id: built.notes[index]?.id ?? each.id,
+          actor_id: built.actor_id,
+          created_at: built.notes[index]?.created_at ?? each.created_at,
+        })),
+      },
+      built,
     )
     const edit = (change: object) =>
       checked(

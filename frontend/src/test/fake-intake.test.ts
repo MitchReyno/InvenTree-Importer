@@ -150,6 +150,44 @@ test('a request body its contract refuses fails the check', async () => {
   expect(() => intake.check()).toThrow(/invalid request: POST .*CaptureEdit/)
 })
 
+test('a command that arrives without its body fails the check', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches/{id}/edits', () => captureSnapshot())
+
+  await intake
+    .fetch(`${origin}/api/v1/batches/${TEST_IDS.batch}/edits`, { method: 'POST' })
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(/invalid request: POST .*CaptureEdit body missing/)
+})
+
+test('a checked reply goes out under the success status its route declares, and no other', async () => {
+  const intake = fakeIntake({ check: 'manual' })
+  intake.on('POST /api/v1/batches', () => captureSnapshot())
+  const created = await intake.fetch(`${origin}/api/v1/batches`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Packets', note: '' }),
+  })
+  // `POST /api/v1/batches` answers 201 on creation and on replay (`capture/routes.ts`).
+  expect(created.status).toBe(201)
+  expect(() => intake.check()).not.toThrow()
+
+  intake.on('POST /api/v1/batches', () => ({
+    kind: 'reply' as const,
+    status: 200,
+    body: captureSnapshot(),
+    raw: false as const,
+  }))
+  await intake
+    .fetch(`${origin}/api/v1/batches`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Packets', note: '' }),
+    })
+    .catch(() => undefined)
+  expect(() => intake.check()).toThrow(/status 200, not the route's 201/)
+})
+
 test('a route the client never calls cannot be registered', () => {
   const intake = fakeIntake()
   expect(() => intake.on('GET /api/v1/nowhere', () => ({}))).toThrow(/fake_intake_unknown_route/)

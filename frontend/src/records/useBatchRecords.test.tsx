@@ -611,7 +611,12 @@ test('useBatchRecords polls at the retained interval when a truncated live chann
       lots: [lot],
       notes: [
         ...read.notes,
-        captureNote({ id: testId('e', 1), subject_id: lot.id, actor_id: read.actor_id }),
+        captureNote({
+          id: testId('e', 1),
+          subject_id: lot.id,
+          actor_id: read.actor_id,
+          created_at: '2026-11-03T00:05:00.000Z',
+        }),
       ],
     })),
   )

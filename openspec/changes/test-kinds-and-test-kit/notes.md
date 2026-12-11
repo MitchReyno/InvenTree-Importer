@@ -1705,3 +1705,47 @@ Its first run found a gap the review had missed: `create` always writes a note, 
 - **`captureSnapshot` default notes and defaults.** Its callers are `fake-intake.test.ts`, `BatchReload` and `useBatchRecords`; each passes, and BatchReload's note follows its overridden actor.
 - **`bootstrapProblem`.** It is new; its callers are `bootstrapReply` and `fake-intake.ts`.
 - **`CaptureStep.parts`.** It is optional, so existing steps are unchanged.
+
+### PR-E round 5 (2026-12-11, GPT-6.2 Sol, reviewed `766889793`)
+
+Five blocking findings and one non-blocking; all are fixed here.
+
+- **#2, a command missing its body.** The fake records a missing body when the route declares a request schema. Removing the check failed its test.
+- **#3, success statuses.** The fake sends each route's declared success status (`successStatus`, such as 201 for creating a batch) and refuses a checked success under any other status. A unit test checks the table against `generated/openapi.json`. Sending 200 by default failed the 201 test.
+- **#4, the parity test's own inputs.** The parity test now compares `captureSnapshot()` with no overrides against a new batch's read, swapping only the server's random identities and times. The reviewer's mutation (a default cursor of 0) now fails it.
+- **#5, note times.** `nextCapture` refuses a note the step adds unless it carries the step's `updated_at`, because one transaction writes both. The Records lot note now has its step's time.
+- **#1, the native session events in the #522 fixture.**
+  - The three failures are admission failures, which happen before the provider starts. Their history rows now have no model, so no `onStarted` event is owed.
+  - Attempt 4 is just claimed, with no model yet.
+  - The open-fold history serves the same `start_fresh` refusal as Processing.
+- **Low, BatchReload's lot note.** Its baseline now holds its lot's `add_lot` note.
+
+**The loop is capped here.** Rounds 2 to 5 each found more fixture-fidelity cases. Each round, the rule behind them has moved into the builders or the fake as a refusal or a parity check, so later fixtures inherit it:
+- the event count per step;
+- the creation read;
+- note authorship and time;
+- bootstrap invariants;
+- success statuses.
+
+From round 6 the bar is:
+- **Blocking:** defects in the builders, the fake or the parity test.
+- **Not blocking:** further unreachable details of hand-written fixtures. They are filed as known issues.
+
+### PR-E adversarial pass before round 6
+
+- **A raw reply under any status.** `raw(...)` skips the success-status check, as intended.
+- **`fail(...)` under a status of 400 or more.** It stays an `ErrorDto` check.
+- **A route with no request schema** (the octet-stream upload) skips the missing-body check.
+- **A step that adds no note.** It is unaffected by the dating rule. A step that edits an existing note's text keeps that note's original time, as the server does.
+- **The parity normalisation.** It swaps only fields the server randomises (identities and times). Revision, cursor sequence, note count and text, defaults and subjects are compared as built.
+
+### PR-E impact check before round 6
+
+- **`successStatus`.** It is new; its callers are `fake-intake.ts` and the builder test.
+- **The fake's status and body checks.** The only consumer is `fake-intake.test.ts`.
+- **The `nextCapture` note rule.** A search for `nextCapture(` finds these callers, all passing:
+  - BatchReload (no notes added);
+  - useBatchRecords (a dated note);
+  - ProcessingSessionRows (none);
+  - the builder tests (`twoLots` keeps the default time on both sides);
+  - the PG parity test (the server's own times).

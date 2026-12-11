@@ -6,6 +6,7 @@ import {
   clientRoutes,
   errorReply,
   healthReply,
+  successStatus,
   TEST_IDS,
   type ContractName,
 } from '@invimport/contracts/testing'
@@ -212,6 +213,14 @@ export function fakeIntake(
   const routeOf = (method: string, path: string) =>
     routes.find((each) => each.method === method && each.pattern.test(path))
 
+  // A handler's plain body goes out under the route's success status (`generated/openapi.json`).
+  const checkedReply = (request: FakeRequest, body: unknown): Reply => ({
+    kind: 'reply',
+    status: request.template ? successStatus(request.method, request.template) : 200,
+    body,
+    raw: false,
+  })
+
   const answer = async (request: FakeRequest, route: Route | undefined): Promise<Reply> => {
     const label = `${request.method} ${request.template ?? request.path}`
 
@@ -249,7 +258,7 @@ export function fakeIntake(
           return given
         }
         if (request.path === '/api/v1/bootstrap') {
-          return isReply(given) ? given : { kind: 'reply', status: 200, body: given, raw: false }
+          return isReply(given) ? given : checkedReply(request, given)
         }
       }
       return noDatabaseReply(request.method, request.path)
@@ -257,7 +266,7 @@ export function fakeIntake(
     if (route) {
       const given = await handle(route.handler)
       transport(given)
-      return isReply(given) ? given : { kind: 'reply', status: 200, body: given, raw: false }
+      return isReply(given) ? given : checkedReply(request, given)
     }
     if (request.method === 'GET' && request.path === '/api/v1/health') {
       return { kind: 'reply', status: 200, body: healthReply(), raw: false }
@@ -299,7 +308,11 @@ export function fakeIntake(
     requests.push(request)
 
     const operation = template ? clientOperation(method, template) : undefined
-    if (operation?.requestSchema && request.body !== undefined) {
+    if (operation?.requestSchema && request.body === undefined) {
+      problems.push(
+        `invalid request: ${method} ${template} ${operation.requestSchema} body missing`,
+      )
+    } else if (operation?.requestSchema) {
       const refused = contractProblem(operation.requestSchema, request.body)
       if (refused) {
         problems.push(
@@ -330,6 +343,10 @@ export function fakeIntake(
       const refused = contractProblem(operation.responseSchema, reply.body)
       if (refused) {
         refuse(`${operation.responseSchema} ${refused}`)
+      }
+      const declared = successStatus(method, template!)
+      if (reply.status !== declared) {
+        refuse(`status ${reply.status}, not the route's ${declared}`)
       }
       // One server sends one history in its bootstrap body and header (`api/server.ts`).
       const named = (reply.body as { history_id?: string }).history_id

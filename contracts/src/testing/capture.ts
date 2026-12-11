@@ -188,5 +188,14 @@ export function nextCapture(
   if (!owned) {
     throw new Error('capture_step_owns_revisions: set revisions and the cursor through the step')
   }
+  // A note written by the step shares its transaction's `now()` with `updated_at` (`note` and the
+  // revision update in `capture/repository.ts`).
+  const earlier = new Set(before.notes.map((each) => each.id))
+  const misdated = after.notes.find(
+    (each) => !earlier.has(each.id) && each.created_at !== after.updated_at,
+  )
+  if (misdated) {
+    throw new Error(`capture_step_note_time: note ${misdated.id} is not dated at updated_at`)
+  }
   return checkedCapture(after)
 }
