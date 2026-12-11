@@ -230,7 +230,7 @@ The columns in that example are illustrative; BI-029 fixes them. The rules:
 
   Their grants stay with the fixtures' own code. A PG test asserts no migration creates a `fake_*` object, so the exception cannot hide a real table.
 
-A new table therefore lands as one row in its area file. Sets stay the unit of composition because about ten tests deliberately use a narrower role than any production kind (for example `tests/integration/pg/capture/capture.test.ts:27-28` with `foundation` and `capture` only) to prove a refusal, and the two development scripts keep their narrow authority the same way.
+A new table therefore lands as one row in its area file. Sets stay the unit of composition because about ten tests deliberately use a narrower role than any production kind (for example `tests/functional/pg/capture/capture.test.ts:27-28` with `foundation` and `capture` only) to prove a refusal, and the two development scripts keep their narrow authority the same way.
 
 ### One provisioning function
 

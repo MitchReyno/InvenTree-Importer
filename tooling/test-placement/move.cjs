@@ -148,6 +148,16 @@ const OVERRIDES = new Map([
   ['intake-server/tests/synthetic-lead.test.ts', { kind: 'integration' }],
   // Tests the test-support helper itself, which no `src` area owns.
   ['intake-server/tests/owned-resources.test.ts', { area: 'support' }],
+  // Each builds the HTTP app with its real routes, or starts `src/main.ts`: a public entry point.
+  ['intake-server/tests/startup.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/inventory-credential.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/media-startup.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/pg/batch-defaults.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/pg/capture-catalogue.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/pg/capture.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/pg/media-renditions.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/pg/media.test.ts', { kind: 'functional' }],
+  ['intake-server/tests/pg/operator-media-retirement.test.ts', { kind: 'functional' }],
 ])
 
 function classify() {

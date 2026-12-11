@@ -33,8 +33,8 @@ async function tierFiles(tier) {
 }
 
 const SUITES = {
-  retention: 'tests/integration/pg/media/media.test.ts',
-  renditions: 'tests/integration/pg/media/media-renditions.test.ts',
+  retention: 'tests/functional/pg/media/media.test.ts',
+  renditions: 'tests/functional/pg/media/media-renditions.test.ts',
   backfill: 'tests/integration/pg/media/media-backfill.test.ts',
   inputs: 'tests/integration/pg/media/media-input-scopes.test.ts',
   research: 'tests/integration/pg/research/research.test.ts',

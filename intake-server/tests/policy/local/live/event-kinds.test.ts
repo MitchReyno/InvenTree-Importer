@@ -107,7 +107,10 @@ test('no read a `sessions` hint skips depends on a table that a `sessions` write
   const symbolPattern = new RegExp(`\\b(${SESSIONS_WRITER_SYMBOLS.join('|')})\\b`)
   const overlaps: string[] = []
   for (const family of SKIPPED_FAMILIES) {
-    for (const file of await sourceFiles(join(SOURCE, family))) {
+    const files = await sourceFiles(join(SOURCE, family))
+    // A scan that finds nothing would pass without checking the family.
+    assert.ok(files.length > 0, `no source files in ${family}`)
+    for (const file of files) {
       const path = relative(SOURCE, file)
       if (ALLOWED.has(path)) {
         continue

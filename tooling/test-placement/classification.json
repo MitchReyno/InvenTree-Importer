@@ -554,7 +554,7 @@
   },
   {
     "from": "intake-server/tests/inventory-credential.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "inventory"
   },
@@ -608,7 +608,7 @@
   },
   {
     "from": "intake-server/tests/media-startup.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "media"
   },
@@ -722,7 +722,7 @@
   },
   {
     "from": "intake-server/tests/pg/batch-defaults.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "capture"
   },
@@ -734,7 +734,7 @@
   },
   {
     "from": "intake-server/tests/pg/capture-catalogue.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "capture"
   },
@@ -776,7 +776,7 @@
   },
   {
     "from": "intake-server/tests/pg/capture.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "capture"
   },
@@ -1064,7 +1064,7 @@
   },
   {
     "from": "intake-server/tests/pg/media-renditions.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "media"
   },
@@ -1076,7 +1076,7 @@
   },
   {
     "from": "intake-server/tests/pg/media.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "media"
   },
@@ -1094,7 +1094,7 @@
   },
   {
     "from": "intake-server/tests/pg/operator-media-retirement.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "pg",
     "area": "media"
   },
@@ -2018,7 +2018,7 @@
   },
   {
     "from": "intake-server/tests/startup.test.ts",
-    "kind": "integration",
+    "kind": "functional",
     "tier": "local",
     "area": "app"
   },

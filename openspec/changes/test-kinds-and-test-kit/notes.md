@@ -815,3 +815,16 @@ Departures from the plan, and decisions made while moving the intake-server, con
   - The static-only policy step runs `test:policy`, whose glob holds all three audits; its tests assert that.
   - Every path in the deployment smoke scripts exists.
   - Relative paths in the moved files: 766 literals resolved, and each unresolved one checked.
+
+### PR-B round 1 (2026-12-11, GPT-6.2 Sol, reviewed `bcc6bce7`)
+
+1. **The move commit was not rename-only** (blocking). It rewrote relative paths in the same commit, so Git saw delete and add pairs. Fixed: the branch was rebuilt with a pure rename commit followed by the path rewrites; the resulting tree is identical to the reviewed one.
+2. **`event-kinds.test.ts` could scan an empty family and pass** (blocking). Fixed: it asserts each family holds source files before scanning. The other two audits already assert their scans found something.
+3. **Tests of a public entry point were classified as integration** (blocking, a class). The generator matched only `inject` and fixture names. Fixed for the class: every test that builds the HTTP app with its real routes or starts `src/main.ts` is functional. That moves nine files (three fast, six PG) within their tiers, recorded in `move.cjs`'s `OVERRIDES`.
+4. **Three active documents named the old or wrong file** (blocking). The contracts README now names the deep equivalence file, and `push-agent-activity-live` and this change's design name the moved paths. A brace-form search found no others.
+
+Impact check:
+
+- Readers of the nine moved files: the table, `run-media-pg.cjs` (two suites), `intake-server/TESTING.md` and two other changes' docs. All were rewritten; a search for the old paths finds none. None of the nine is in `allow.json`.
+- The rename-only rebuild changes no tree, so the earlier checks still apply.
+- Checks run: placement check, `run-media-pg --list`, intake typecheck, the script-collection tests, and the three moved fast files with `event-kinds` (51 pass).
