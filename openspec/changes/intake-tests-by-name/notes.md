@@ -378,3 +378,17 @@ One blocking finding and one minor, both accepted. Round 19 confirmed round 18's
 
 - **Other suites in `run-media-pg.cjs`** name single files, which the move rewrites. Only the two `all-` suites are derived.
 - **Later files:** a new functional file joins `all-process`, and a new integration file joins `all-pg`. The named list holds only files moved by this change.
+
+### Round 20 (2026-12-13, GPT-6.2 Sol, reviewed `0d31ffc6`)
+
+One blocking finding and one minor, both accepted.
+
+1. **`all-process` would gain `child-differential`, which the equality check forbids.** This was round 19's class again, two rounds in a row, so I changed the rule instead of the formula.
+   - The helper suites follow the kinds. The check guards only against what would hurt: a file dropped from both suites, or a file in both.
+   - A file joining a suite or moving between them is intended. The test checks that the two suites together cover the mapped pre-move union, and that they share no file.
+2. **Minor:** the rehearsal is called the selected move checks, and the design and task 3.4 say which CI checks remain for PR-B's CI.
+
+### Impact check before round 21 (on the round 20 fixes)
+
+- **What the coverage check allows:** a pre-move `pg` file that becomes unit would leave both suites. It would fail the check, and the fix is to add it to the named list. A process file that becomes integration moves to `all-pg`, which is allowed.
+- **Order:** `all-process` keeps serial files last, as `suiteFiles()` does today.
