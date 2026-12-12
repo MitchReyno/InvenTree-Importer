@@ -28,6 +28,10 @@
     "issue": 643
   },
   {
+    "file": "intake-server/tests/unit/local/redaction/log-redaction-property.test.ts",
+    "issue": 643
+  },
+  {
     "file": "media-decoder/tests/unit/local/lit-view.test.ts",
     "issue": 643
   },
@@ -56,11 +60,11 @@
     "issue": 671
   },
   {
-    "file": "frontend/src/components/review/records/RecordsStage.test.tsx",
+    "file": "frontend/src/components/processing/fixtures/ProcessingProof.dom.test.ts",
     "issue": 671
   },
   {
-    "file": "frontend/src/components/processing/fixtures/ProcessingProof.dom.test.ts",
-    "issue": 671
+    "file": "frontend/src/ProcessingShell.feature.test.tsx",
+    "issue": 774
   }
 ]

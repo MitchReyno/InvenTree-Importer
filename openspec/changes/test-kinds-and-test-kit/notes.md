@@ -2993,3 +2993,231 @@ So 6.3 stays ticked, as a rule check added at the lowest level whose inputs are 
 ### PR-F review round 12 (GPT-6.2 Sol, on `5d39d01b7`)
 
 No new blocking findings, so the review is clean. The commit that ticks 6.4 changes only `tasks.md` and `notes.md`.
+
+## PR-G: split the frontend outliers (task 7)
+
+### The component splits (7.2)
+
+`ProcessingWorkspace.test.tsx` (2,835 lines) and `RecordsStage.test.tsx` (2,786 lines) are now seven component files, each next to its component, with shared support in `frontend/src/test/processing-workspace.tsx` and `frontend/src/test/records-stage.ts`.
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `components/processing/ProcessingWorkspace.commands` | 15 | command authority, paused and failed reads, the cached return visit, Pause and Resume |
+| `components/processing/ProcessingWorkspace.pages` | 13 | recent activity, the steps overview, focused step pages and their help |
+| `components/processing/ProcessingWorkspace.drawer` | 33 | Inventory drawer drafts, closing, focus and session links |
+| `components/processing/ProcessingWorkspace.sessions` | 14 | listed sessions and their routes, stepped questions and groups |
+| `components/review/records/RecordsStage.editing` | 37 | the `RecordsStage` describe |
+| `components/review/records/RecordsStage.descriptions` | 20 | descriptions on records |
+| `components/review/records/RecordsStage.reads` | 18 | live reads, saves that move the revision, `CompanyDecision` |
+
+- **Departure: the ProcessingWorkspace files moved.** The original sat in `frontend/src/`; the design puts a component test next to its component, so the splits are in `components/processing/`.
+- **Verbatim.** Every non-import top-level statement of both originals appears unchanged in the new files. A helper used by one file stayed in it; a helper used by two or more went to the support module. One misplaced JSDoc now sits on the helper it describes.
+- **Evidence.** Both originals at `a97449774` and the splits after: 150 tests each, all passing, with identical multisets of full names. One mutation per file, each in production source, failed a test in that file.
+- **`RecordsStage.test.tsx` leaves `allow.json`.** Its #671 entry named a file that no longer exists; the slowest split takes 7.3 s locally against the 15.9 s component budget. #671 stays open for its four other files.
+- **Push-down candidates, not done.** Four ProcessingWorkspace tests (the batch's own paused state, which listed session opens a page or a drawer, the Research page's step count) and four RecordsStage tests (description counting, a new location's path, padded SKU and parameter values) each look like one pure rule a unit test could own. The split kept them as they were.
+
+### The App split (7.1, first half)
+
+`App.feature.test.tsx` (4,746 lines, 75 tests) is now seven feature files by area, with shared support in `frontend/src/test/app-feature.tsx`: `capture-review` (10), `navigation` (13), `settings` (7), `live-updates` (6), `bootstrap` (9), `restore-boundary` (15) and `restore-handoff` (15).
+
+- **No media area.** The design's area list named media, but no test in the file was about media; `App.media.feature.test.tsx` already existed.
+- **Evidence.** 75 tests before and after, identical names, all passing. One mutation per file failed a test in that file.
+- **Mutations no test caught**, at the base too: removing `writeGate.latch('no_database')` at `App.tsx:324`, `writeGate.observeNoDatabase()` at `App.tsx:220` or the first `latch('no_database')` in `lifecycle/write-gate.ts:200`; dropping `value.status === 'configured' ||` at `App.tsx:236`; and removing `!batch.archived` in `BatchSettingsPanel.tsx:128` and `CaptureWorkspace.tsx:108`. The no-database ones are #456's subject and are checked again after its rebuild.
+- **Inventory for the migration.** 13 `fetch` spies, about 30 `vi.mocked(fetch)` re-wraps, inline transports passed to `captureClient` and `manualClient`, one socket fake (`HandSocket`, not the two the plan counted) and 13 real sleeps of 0 to 1,500 ms.
+
+### The App files on the fake transport (7.1, second half)
+
+All seven App feature files run on `fakeIntake()`. `src/test/app-feature.tsx` holds `appServer()`, which serves the shared batch from the builders, refuses a save naming another history and has a `legacy` mode for builds from before database histories, and `FakeSocket`, the one socket fake.
+
+- **#557.** The shared batch is built through the Capture step builders, so its revision and its cursor advance together, to 2^53 + 1. That is a pair the server can produce: one event per committed edit.
+- **#418.** Bootstrap, 404 and the other bodies come from the contracts builders.
+- **#456.** Both histories are separate tests. The dirty handoff makes its draft online; the cold boot starts with no database, its live upgrade is refused (error, then close 1006, as the server registers its live route only with a database), and it asserts a socket opened after adoption, a same-history CSRF rotation and no write. RED: on the old fixture the dirty test already showed the no-database banner when the draft was made, and the cold boot showed the batch title offline, because the old stub served a Capture read with no database. The three no-database mutations no test caught before (`App.tsx:324`, `App.tsx:221`, `write-gate.ts:201`) are each caught now.
+- **#419.** No real sleeps, `30_000` test timeouts or long `findBy` timeouts remain. The seven files' summed time fell from 71.8 s to 39.4 s locally; the slowest test is 2.06 s, against 3.60 s before.
+- **`raw(...)`, five uses**, each a reply the contract forbids on purpose: a legacy build's bootstrap without a history, a bootstrap whose history is not a UUID, the superseded malformed bootstrap (which asserts the malformed body reached the app's decoder), a health body still streaming, and a proxy's 503 carrying the restored history header.
+- **Departures, kept.**
+  - The attention test uses a real attention client. Its old manual transport threw on any call, but nothing asserted the throw. The test now routes the manual read to a handler that throws, which the fake records as a problem that fails the test.
+  - The coalescing test still wraps the fake's `fetch` to count aborts. Every call passes through to the fake.
+  - `batchWithSockets`, `refocus`, `restore` and some client builders are still defined in more than one file.
+- **Evidence.** 75 names before and after, all passing. One spot mutation per file, each failing a test in that file. `fake-intake.ts` is unchanged.
+- **A load flake outside the change.** In one loaded run `child-differential.test.ts`'s `cancelledAtExit` case saw `group EPERM`, the outcome #513's TODO names. It passed alone, and #513 now records it.
+
+### The feature budget (7.3)
+
+- **The measurement.** Task 1's CI artifact on `7068cff9` has 80 feature test times: median 0.51 s, 95th percentile 2.44 s, slowest 5.22 s. The budget is twice the 95th percentile, 4.9 s, enforced and not scaled by the run's speed. `main`'s CI at `e6e3c45ed` had the same spread (95th percentile 2.35 s, slowest 4.46 s).
+- **The first test paid the first mount.** The slowest tests outside the App split were each the first in their file: `App.media.feature.test.tsx`'s first case (3.67 s on CI, 1.9 s locally, 74 ms for the same test's next case) and `ProcessingShell.feature.test.tsx`'s deep-link test (4.46 to 5.22 s on CI). Both now mount the App once in a warm-up, as the App files do. Locally the media case takes 0.13 s and the deep-link test 2.15 s instead of 2.5 s.
+- **The deep-link test stays the closest to the budget.** Profiling found no timer: its time is the whole App's rendering across about 16 reads and two navigations. If CI puts it near the budget it goes in `allow.json` under a Performance known issue rather than raising the budget.
+
+### PR-G scope and bar
+
+- **Scope:** the three splits keep every test and what it checks; the App files run on `fakeIntake()` and its builders; the #418, #419, #456 and #557 fixes; the enforced per-test feature budget and its report tests; the warm-ups; the docs.
+- **Non-goals:** pushing tests down a tier, deduplicating helpers across the App files, and the gaps #772 records.
+- **Blocking bar (test code, lower stakes):** a test that no longer checks what its name says, or checks less than the original did; a fake or support module that models a server behaviour the server lacks, or contradicts the server code it cites; a budget figure or report change that is wrong or lets a slow feature test pass; a doc claim the code contradicts. Wording, style and speed findings are not blocking; speed findings become known issues.
+
+### PR-G adversarial pass before round 1
+
+What the change does: the splits in 7.1 and 7.2, the move to the fake server, the per-test budget and the two warm-ups, and the docs.
+
+- **The #456 tests against the design.** The dirty test makes its draft online, keeps it through the boundary, asserts a Capture read under the restored history after adoption and a socket opened after it. The cold boot asserts that every offline socket was refused and sent nothing, that a distinct socket opened after the adopted bootstrap, a `b` to `c` token rotation within one history, and no write. Both match the design.
+- **The fakes' citations.** `FakeSocket`'s refusal cites `registerLive` in `intake-server/src/main.ts`, which runs only inside `if (db)`. `namesHistory` cites `onRequest` in `api/server.ts`, which refuses a write naming another history unless it replays a receipt. A refused upgrade fires `error`, then `close` with 1006, as a browser does when the route is missing.
+- **Lost checks.** The attention test's original manual transport threw but asserted nothing, and the move to a real client lost even that. It now routes the manual read to a handler that throws. The fake records that as a problem (its own test covers it), so a stray read fails the test.
+- **The three mutations reported as uncaught.** They were run against the App feature files only, so they were also run against the capture and App-named tests. Nothing caught them, and no CaptureWorkspace or BatchSettingsPanel test uses an archived batch. The code is right, so this is a weak-test gap: #772 (Low, Testing).
+- **The budget.** The per-test budget does not scale with the run's speed, so a slow runner raises every test's time while the line stays put. Before the warm-up, the deep-link test was 4.46 s on `main`'s CI. Under local load it took 6.8 s. Its time on this PR's CI decides whether it goes in `allow.json` under a Performance known issue.
+- **The warm-ups.** Each warm-up restores its `fetch` spy, unmounts, clears `sessionStorage` and resets the hash. Every render gets a fresh query client, so no read crosses into a test.
+- **The loaded runs.** Runs 3 to 5 overlapped load averages of 42 to 52 on 10 cores, from other work, and both suites failed with timeouts. They are rerun when the machine is quiet.
+
+### PR-G review round 1 (GPT-6.2 Sol, on `46893f0db`)
+
+Five findings, all fixed:
+
+1. The #456 cold boot dropped the subscribed token-B socket with 1008 after the restart. The real server terminates its sockets at shutdown (`preClose` in `live/routes.ts`) and refuses a stale token only when a new connection subscribes with it (`authorizeLive`). Now `FakeSocket.send` refuses a subscription that names a token other than the server's with 1008, the test terminates the old socket with 1006, and the test opens each new socket until one subscribes with the new token. In practice the page subscribes with the new token on its first new socket (token sequence `b|c`).
+2. The hard-reload test lost the original's exact URLs. Every route in that test now refuses a request for another batch's ID, so a stray read fails the test as a handler error.
+3. The shared edits handler accepted another batch's ID. `appServer`'s `on` wrapper now answers 404 `not_found` for any `/batches/{id}` route whose ID is not the served batch, because each batch route looks the batch up first (`batch` in `capture/repository.ts`). This replaces the one-off check on `GET /batches/{id}`.
+4. Creating a batch returned the existing batch with a new title. The create route now returns a fresh batch with new batch, source and stream IDs and the submitted title and note (`create` in `capture/repository.ts`), and the test asserts the hash names the new ID.
+5. The shared fixture raised the lot revision by 2 for one quantity edit. It is now 1 (the repository's `lot` case).
+
+Also fixed: CI's closing-references check refused `Fixes #456` because `push-agent-activity-live/notes.md` still quoted the old TODO marker for that issue. The line now reads "a TODO for it".
+
+Impact check of the fixes:
+
+- Readers of `FakeSocket.send`: every App feature file that opens a socket. I searched for `drop(1008)` and only the cold boot injected one. Tests that subscribe with the server's own token are unaffected. A token change while a socket is already subscribed is not refused, matching the server, which checks the token only on the subscription frame.
+- Readers of the `on` wrapper: every `appServer` route and every per-test `server.on` override. I searched for `.on('… /api/v1/batches/{id}` in the App feature files. Every override serves `server.batch`, so the rule applies to each of them unchanged. The restore-handoff inbox POST registers through `server.intake.on` and skips the rule; it posts only to the one batch the test opens.
+- The create test sets `server.batch` to the new batch, so later batch routes serve it through the same rule.
+- No test asserts the lot's revision; the change shifts only the derived revisions in the shared fixture.
+
+Adversarial pass on the fixes:
+
+- I printed the token of every subscription after the restart (`b|c`), to check that the cold boot reaches the new token rather than passing on the injected close.
+- I checked that a handler error in `forThisBatch` fails the test (`fake-intake.test.ts`'s `handler threw` case).
+- The legacy path passes a `fail(...)` reply through with its status, so the 404 also holds on a legacy build.
+- Results: the four socket-using files passed (45/45). The whole feature project ran under a load average of 26–35, and four files' warm-up hooks timed out at 10 s. Rerun separately, those four files passed (46/46) and the other five passed (34/34). The ProcessingShell deep link took 5.0–5.7 s under that load; CI's time decides the budget.
+
+### PR-G CI on `46893f0db`
+
+- Frontend speed report: the ProcessingShell deep link took 4.94 s, over the 4.9 s feature per-test budget. Profiling found no real-time wait; the time is the App's render across its reads. Filed #774 (Performance, Low) rather than raise the budget. The file is exempt in `allow.json`, with `TODO(#774)` at the test.
+- Intake speed report: `log-redaction-property.test.ts` took 2.79 s against the 2.6 s unit budget. This PR does not touch it and main passed it, so it is CI variance. It joins #643's files in `allow.json`, with a comment on #643.
+- Closing references: fixed in `6ece49f75` (see round 1).
+
+### PR-G review round 2 (GPT-6.2 Sol, on `6ece49f75`)
+
+Five findings, all fixed. Two rounds in a row found the same class: the App fake answering a request with a reply the server would not give. Rather than patch more cases one by one, the fake follows one rule:
+
+> The fake answers only what it models, each with the server code it follows. A request it does not model fails the test, rather than getting a plausible reply. Replies about the same state derive from one helper.
+
+1. The cold boot passed on any sent frame with the new token. `FakeSocket` now runs the live route's checks in the server's order (one frame, protocol 1002, `LiveSubscribe` contract, token and unique streams 1008) and records only an accepted `subscription`. The cold boot asserts on that. A new component test, `src/test/app-feature.test.tsx`, covers each refusal; a mutation that drops the token check fails it.
+2. The batch-ID wrapper replaced route-specific refusals. For another batch's ID, a write naming another history is now refused with update-required first (`api/server.ts`). Only `GET /batches/{id}` and `POST /batches/{id}/edits`, which look the batch up first, answer 404 `not_found`; any other route throws, which fails the test.
+3. Creating a batch dropped the original from the lists. The three list replies now hold both batches, newest first (`listCaptureBatches`), and the created batch has its own inbox counts.
+4. The inbox, manual workspace and operator review disagreed on the lot's blocker. `lotIssues` gives the materialization issue for an unchosen Part (`review/model.ts`); the manual workspace carries it, the operator review marks it blocking, and `inboxWorkflowOf` counts it as blocked (`inbox/projection.ts`). This predates PR-G only in part: main's file had no shared operator review.
+5. The lot had no `formed_at` (already so on main). The fixture now stamps it (`0027_lot_formed_at.sql`).
+
+Impact check:
+
+- `subscribedWith` is used only in the cold boot. `.sent` is still read by the live-updates test, which checks the frame's content, not its acceptance.
+- The wrapper's throw for another batch: I searched for `.on('… /api/v1/batches/{id}` overrides. All serve `server.batch`, and all 80 feature tests pass, so no test reads another batch.
+- `inboxWorkflow` is now derived as `blocked: 1`. Its only other user is the create test, and the "Review 1 lot" link it asserts still holds.
+
+Adversarial pass:
+
+- Each socket refusal is tested with the token-check mutation above.
+- The created batch's GET is served, because `server.batch` is the new batch.
+- The ordering cases: a legacy build's write for another batch gets update-required only when its history differs, the same as the edits route.
+
+Results: every feature file passed when run alone (80 tests), plus the 7 socket tests. Typecheck, ESLint, Prettier and `lint:tests` passed.
+
+Loaded runs 3 and 4 (on a mid-edit tree, at a load average of 40–56) failed across the whole suite, including files PR-G does not touch. Run 5 was stopped. The runs are to be redone on a quiet machine.
+
+### PR-G review round 3 (GPT-6.2 Sol, on `106425c34`)
+
+This is the third round in a row to find cases of one class: a fake reply the server would not give. Every round of a large hand-written fake can find another gap, so the loop was not converging under the original bar. The bar for this class is now narrower. A fixture gap blocks only if:
+
+- it lets a test pass while the behaviour that test names is broken; or
+- it loses a check the original test made.
+
+Other gaps go into one Testing known issue. The rule from round 2 still guides fixes.
+
+Fixed:
+
+1. The session history and held-chat overrides ignored the job and batch IDs; the original matched both. Both now answer 404 `session_not_found` outside the test's session (`agents/tools/history.ts`, `agents/tools/inbox.ts`), after the chat's history guard.
+2. A socket authenticated against whichever server was current when it sent. Each socket now keeps the token and restart count of the server that took its upgrade, and a restart retires it: `open()` throws, and `send()` is ignored (`preClose` in `live/routes.ts`).
+3. The shared edits handler acknowledged any change. It now models only batch-level title saves (`batch`, `settings` and `batch_settings` carrying a title), and any other change, such as a lot edit, fails the test. The App's title field sends `batch_settings` with the form's other settings as they stand.
+5. The uncertain-save retry test lost the original's comparison of the serialized body. `clients()` now records each body as sent, and the test compares the text along with the parsed body and the key. It also checks that the text parses to the body.
+6. The feature-budget docs now say an `allow.json` entry exempts every test in its file, and task 7's outcome names the ProcessingShell exemption under #774.
+
+Recorded:
+
+- 4 (the header and activity replies list a queued run, but the manual workspace and attention count none) and the out-of-scope stock-conflict recovery value are filed as #776 (Testing, Low). Both were already on main. No test asserts on them.
+
+Impact check:
+
+- `isThisSession` is used by the history, chat and rollback-history overrides; all three now answer `session_not_found`.
+- Socket retirement affects tests that open a socket after a `setPhase`. All of them construct a new socket after the restart, and all 80 feature tests pass.
+- The edits rule: a first version that allowed only `batch` and `settings` failed three navigation tests, because they send `batch_settings`. That kind is now allowed.
+
+Results: all 80 feature tests and the 7 socket tests pass, run file by file. Typecheck, ESLint, Prettier and `lint:tests` pass.
+
+### PR-G review round 4 (GPT-6.2 Sol, on `cedaccf1f`)
+
+Three findings blocked under the round 3 bar, all fixed:
+
+1. The rollback test's latch resolved for any job in the batch. The original waited for the mounted session's own URL. The latch now resolves only for the test's batch and job, and any other job still gets `session_not_found`.
+2. The #456 dirty handoff did not check that the socket opened after adoption was accepted. The restored process now issues its own token, and the test waits until the post-adoption socket's subscription is accepted with it. A mutation that makes `LiveUpdates.tsx` send the first token it ever saw fails this test; the file was restored and checked with `cmp`.
+3. Task 7's outcome called all three splits feature files, and named one test as the budget exception. It now says `ProcessingWorkspace` and `RecordsStage` are split into component files, and that the whole `ProcessingShell.feature.test.tsx` file is exempt.
+
+Two non-blocking fixture gaps go to #776:
+
+- the title-save guard drops other fields sent beside the title;
+- `receive()` can inject frames on a retired socket.
+
+Adversarial pass on the fixes:
+
+- **The rollback latch.** It resolves only on the session's own read. A poll that switched job would leave the test waiting, so it would time out as the original did.
+- **The token rotation.** It is set before the restart, so only sockets built after it capture the new token. The socket from before the restart is retired anyway. No other test in the file changes the token. The dirty test still asserts no write.
+- **The format.** The new token `'d'.repeat(64)` passes the `LiveSubscribe` contract, as the accepted subscription shows.
+
+**The loaded runs and #419.** Runs 3 to 5 were rerun on `cedaccf1f`, with the tree clean. Load averages were 36 to 47 on 10 cores, from the paired suites and other work:
+
+| Run | Frontend | Intake |
+| --- | --- | --- |
+| 3 | 3,253 passed, 1 timed out | passed |
+| 4 | 3,250 passed, 4 timed out | 4 raw-output failures |
+| 5 | 3,252 passed, 2 timed out | passed |
+
+- Each run timed out the test #419 names, "app-wide activity navigation preserves the dirty editor instance", at 5 s. Runs 4 and 5 also timed out full-App tests in the restore-handoff and settings files.
+- The intake failures were four raw-output cases. They passed 151 of 151 three times alone, and are filed as #777 (Low).
+- **Departure from the plan.** #419's acceptance (five loaded runs with no timeout) is not met. The split halves the App tests' time, but a full-App mount still passes 5 s at this load. The PR says `Related: #419`, not `Fixes`, and #419 gets these measurements. Making full-App mounts cheaper is outside PR-G.
+
+### PR-G review round 5 (GPT-6.2 Sol, on `e8534b7bb`)
+
+Two findings, both fixed:
+
+1. The PR body on GitHub still said `Fixes #419`; only the local draft had changed. The body is now pushed with `Related: #419` and the rerun results.
+2. `FakeSocket` ignored the upgrade URL, so both #456 histories would pass if the App opened its socket at the wrong path. The fake now refuses an upgrade to anything but the page's own origin, over `ws:` or `wss:` to match the page, at `/api/v1/live` (`live/routes.ts` registers only that path). The refusal is an error, then a close with 1006, as for a missing route. Two new socket tests cover another path and another host.
+   - A mutation that moves `LiveUpdates.tsx` to `/api/v1/events` fails five bootstrap tests, both #456 histories among them. The file was restored and checked with `cmp`.
+
+Impact check:
+
+- `FakeSocket` is constructed by the stubbed `WebSocket` global and by its own tests. Every file that uses sockets passed run alone: bootstrap 9, live-updates 6, restore-boundary 15, restore-handoff 15, app-feature 9.
+- The other App feature files install no socket.
+
+### PR-G review round 6 (GPT-6.2 Sol, on `a578607c3`)
+
+Two blocking findings, both fixed, plus one non-blocking finding fixed with the first:
+
+1. `FakeSocket` accepted a live URL that a browser rejects, one with a fragment. The constructor now follows the WebSocket URL steps:
+   - it resolves the URL against the page;
+   - it maps `http(s):` to `ws(s):`, which also fixes the non-blocking finding about relative and `http:` URLs;
+   - it throws a `SyntaxError` for any other scheme or any fragment, empty ones included;
+   - only then does it apply the live-route check.
+
+   New socket tests cover each case. A mutation that builds the URL from `location.href`, keeping the route's fragment, fails five bootstrap tests, both #456 histories among them. The file was restored and checked with `cmp`.
+2. The hard-reload test still served a copied bootstrap literal, against #418. It now uses `bootstrapFor` with the test's identity and token, and the health reply uses `healthReply()`. A search of the feature files for copied bootstrap or health bodies found no others. The connection status has no builder, so that body stays a validated literal.
+
+Impact check: every file that uses sockets passed alone: bootstrap 9, live-updates 6, restore-boundary 15, restore-handoff 15, and the socket tests 14.
+
+### PR-G review round 7 (GPT-6.2 Sol, on `774a44077`)
+
+No blocking findings, so the loop has converged on `774a44077`. Two non-blocking findings are recorded:
+
+- **#778 (new, Low, Testing).** The media and ProcessingShell warm-ups leave jsdom's real `WebSocket` in place, so the App tries `ws://localhost:3000/api/v1/live`. This was already so on main for every App-mounting test with no socket stub. The original stubbed `WebSocket` only inside `batchWithSockets`, and six files are affected. The runtime guard blocks sockets only in unit and policy files.
+- **#776.** `FakeSocket` gives a `TypeError` rather than a `SyntaxError` for an unparseable URL, and resolves a relative URL against `location.href` rather than the document's base URL.
+
+Tasks 7.1 to 7.5 are ticked. This commit changes only `notes.md` and `tasks.md` after the reviewed SHA.

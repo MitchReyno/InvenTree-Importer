@@ -388,7 +388,7 @@ For `App.feature.test.tsx` specifically:
       - the CSRF token rotates within the same history;
       - no write is sent while the write latch stays closed;
 - the real-time waits become fake timers;
-- the full-`App` tests that time out under load (#419) are split so every feature test meets the feature budget. The tests named in #419 are repeated five times under load with no timeout.
+- the full-`App` tests that time out under load (#419) are split so every feature test meets the feature budget. The tests named in #419 are repeated five times under load with no timeout. PR-G did not meet this, so #419 stays open.
 
 ### End-to-end layer
 

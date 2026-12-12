@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md).
 - Specs: none. The change declares `skip_specs: true` because it reorganises tests, test infrastructure, CI and documentation and changes no product behaviour.
 - Change name: `test-kinds-and-test-kit`. Linked item: BI-041.
-- Known issues fixed: #418, #419, #425, #456, #484, #497, #522, #523, #557.
+- Known issues fixed: #418, #425, #456, #484, #497, #522, #523, #557. #419 is reduced but stays open (task 7).
 - Recommendations carried from the proposal:
   - Paths and Vitest projects by kind, with each file kept in its current CI tier, enforced by a capability check.
   - fast-check for sequence tests, subject to the proof of fit in task 4.
@@ -26,7 +26,7 @@ Check off an action only after it is done and verified, and stage that `tasks.md
 | 4. Test-kit core and run profiles | Test infrastructure | Task 2 | Design: shared test kit; run profiles; fast-check proof. Verification rows 4, 5 and 8. Fixes #425 and #484 |
 | 5. Contract builders, parity vectors and the fake transport | Test infrastructure | Tasks 3 and 4 | Design: shared test kit (the contracts and frontend parts). Verification rows 6 and 7. Fixes #522 and #523 |
 | 6. Split the intake-server outliers | Test-only | Task 4 | Design: splitting the outliers. Verification row 9 |
-| 7. Split the frontend outliers | Test-only | Task 5 | Design: splitting the outliers; feature budget. Verification row 9. Fixes #418, #419, #456 and #557 |
+| 7. Split the frontend outliers | Test-only | Task 5 | Design: splitting the outliers; feature budget. Verification row 9. Fixes #418, #456 and #557; related to #419 |
 | 8. End-to-end layer and request targets | Test infrastructure | Tasks 3 and 4 | Design: end-to-end layer. Verification row 10. Fixes #497 |
 | 9. Sync specs and archive | Lifecycle | Tasks 1–8 merged | Final task |
 
@@ -410,13 +410,13 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 6.4 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 6.5 CI green; merge.
+- [x] 6.5 CI green; merge.
 
 ## 7. Split the frontend outliers
 
 - PR delivery: PR-G.
 
-- Outcome: `App.feature.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` are split into feature files on the fake transport and builders. Every feature test meets the feature budget, which is enforced from this PR.
+- Outcome: `App.feature.test.tsx` is split into feature files on the fake transport and builders, and `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` are split by section into component files. Every feature test meets the feature budget, which is enforced from this PR, except the tests in `ProcessingShell.feature.test.tsx`: that file is exempt under #774.
 
 - Scope and approach:
   - `App.feature.test.tsx`:
@@ -436,7 +436,7 @@ Verification rows are numbered in the order of the design's verification table.
 - TDD approach:
   - As task 6.
   - #456: both histories from the design keep separate tests: the dirty handoff and the clean cold boot. In the cold boot, the attempted live upgrade is refused, as the configured no-database server does, and the test asserts that no offline subscription succeeded. The new assertions are written first against the old fixture and must fail there. For the dirty handoff: a draft made online, and a socket opened after adoption. For the cold boot: a fresh socket, token rotation and zero writes.
-  - #419: the tests it names are run five times under load (`pnpm test:frontend` with the intake fast suite running alongside) with no timeout, and each split file meets the feature budget in CI.
+  - #419: the tests it names are run five times under load (`pnpm test:frontend` with the intake fast suite running alongside) with no timeout, and each split file meets the feature budget in CI. Not met: runs 3 to 5 timed out the named test at load averages of 36 to 47 on 10 cores, so #419 stays open with the measurements (notes.md, "PR-G review round 4").
 
 - Verification:
   - `pnpm test:frontend`
@@ -445,15 +445,15 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: none beyond keeping every case.
 
-- [ ] 7.1 Split `App.feature.test.tsx` onto the fake transport, with the #418, #456 and #557 fixes and the name-multiset and mutation evidence.
+- [x] 7.1 Split `App.feature.test.tsx` onto the fake transport, with the #418, #456 and #557 fixes and the name-multiset and mutation evidence.
 
-- [ ] 7.2 Split `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx`, with the same evidence.
+- [x] 7.2 Split `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx`, with the same evidence.
 
-- [ ] 7.3 Enforce the feature budget. Record the per-file durations and the five loaded runs for #419. `Fixes #418`, `Fixes #419`, `Fixes #456` and `Fixes #557` go in the PR body.
+- [x] 7.3 Enforce the feature budget. Record the per-file durations and the five loaded runs for #419. `Fixes #418`, `Fixes #456` and `Fixes #557` go in the PR body, with `Related: #419`.
 
-- [ ] 7.4 Update `frontend/TESTING.md` with the split layout and the feature budget.
+- [x] 7.4 Update `frontend/TESTING.md` with the split layout and the feature budget.
 
-- [ ] 7.5 Independent exact-head review; fix and re-review until clean.
+- [x] 7.5 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 7.6 CI green; merge.
 

@@ -4,7 +4,7 @@
     "component": 15.9
   },
   "perTestSeconds": {
-    "feature": null
+    "feature": 4.9
   },
   "runSpeed": {
     "minimumFileSeconds": 0.05,
@@ -31,6 +31,7 @@
     "file:test-kit:unit",
     "file:frontend:unit",
     "file:frontend:component",
+    "test:feature",
     "elapsed:contracts test:unit",
     "elapsed:media-decoder test:unit",
     "elapsed:test-kit test:unit",
