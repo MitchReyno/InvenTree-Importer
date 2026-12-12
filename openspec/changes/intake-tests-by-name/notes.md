@@ -267,3 +267,17 @@ One blocking finding, accepted. Round 12 confirmed round 11's two fixes with pro
 
 - **Moving the rewrite from PR-C to PR-B** puts it beside the path rewrites, which already touch those lines. PR-C's task 5.1.2 now only checks the test.
 - **What the form can still match wrongly:** a suite whose name ends with the case's name. The selector test would catch that, because it asserts exactly one match on the wrapped copy.
+
+### Round 13 (2026-12-13, GPT-6.2 Sol, reviewed `1627104e`)
+
+One blocking finding and one minor, both accepted. Round 13 confirmed round 12's selector form against all six target names.
+
+1. **The placement directive could waive the integration limits.** No intake test uses it today.
+   - Fixed: intake test files may not use the directive. The guard ignores it there, and the check reports it.
+   - Other packages keep it. A fixture proves a well-formed directive cannot let an integration file spawn (task 1.2.8).
+2. **Minor:** the selector test checks which case each selector picks, against the name the caller's pass check reads, not only that it picks one.
+
+### Impact check before round 14 (on the round 13 fixes)
+
+- **Users of the directive:** `git grep test-placement-allow` found only the tooling and its tests (`allow.cjs`, `guard.mjs`, `test-placement.test.mjs`). The existing directive fixtures in `test-placement.test.mjs` model the intake tree, so task 1.2.8 moves them to a non-intake fixture tree. The `header()` parser cases are unaffected.
+- **The guard's early return** for an allowed capability stays for other packages. For intake files it is skipped before the kind check.
