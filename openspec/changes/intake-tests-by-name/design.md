@@ -205,7 +205,7 @@ A file's kind is what it did when it ran, not what a search suggests. Reading th
    - otherwise it is unit, or policy where it is policy today or is split out as policy.
 3. **Flag for review:**
    - any file with skipped cases, since a skipped case records nothing. Its kind is set from the code. A VM smoke file whose enabled branch needs a guest or relay started outside the test process is functional. The smoke scripts run it without the guard, and CI, where its cases skip, passes it under the functional rule. Its enabled branch is not run by this change, and PR-B's body says so;
-   - any would-be unit file that writes outside the temporary directory, which is changed to write under it in PR-B;
+   - any would-be unit file that writes outside the temporary directory, which is changed in PR-A to write under it, before the fit run;
    - any connection to something other than the test database;
    - every file whose kind changes.
 
