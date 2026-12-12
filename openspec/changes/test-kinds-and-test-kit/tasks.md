@@ -455,7 +455,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 7.5 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 7.6 CI green; merge.
+- [x] 7.6 CI green; merge.
 
 ## 8. End-to-end layer and request targets
 
