@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import {
@@ -9,10 +9,6 @@ import {
 } from '@invimport/contracts'
 import App from './App'
 import { fixtureHistory, fixtureScope, render } from './test/render'
-
-beforeAll(async () => {
-  await import('./components/batches/Batch')
-})
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',
@@ -138,6 +134,22 @@ function retainedApi(activityAvailable: boolean) {
     return json(batch)
   })
 }
+
+// The file's first App mount compiles contract validators and injects component styles; paying
+// that here keeps it out of the first test's time.
+beforeAll(async () => {
+  location.hash = `${batch.id}/processing/examine`
+  const transport = retainedApi(true)
+  try {
+    render(<App />)
+    await screen.findByText('Examine working', undefined, { timeout: 15_000 })
+  } finally {
+    cleanup()
+    transport.mockRestore()
+    sessionStorage.clear()
+    history.replaceState(null, '', location.pathname)
+  }
+}, 30_000)
 
 afterEach(() => {
   vi.restoreAllMocks()

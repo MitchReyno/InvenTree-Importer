@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import {
   HISTORY_HEADER,
@@ -7,10 +7,6 @@ import {
 } from '@invimport/contracts'
 import App from './App'
 import { fixtureHistory, render } from './test/render'
-
-beforeAll(async () => {
-  await import('./components/batches/Batch')
-})
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',
@@ -43,6 +39,51 @@ function json(value: unknown) {
   })
 }
 
+function mediaServer(enabled: boolean | undefined, mediaReads: () => void) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('/bootstrap')) {
+      return json({
+        mode: 'development-key',
+        banner: 'Single-operator development mode — not a verified human session',
+        status: 'configured',
+        actor_id: batch.actor_id,
+        target_id: '60000000-0000-4000-8000-000000000006',
+        target_context_id: batch.target_context_id,
+        mutation_enabled: false,
+        media_enabled: enabled,
+        permission_gate: 'deferred_T11',
+        csrf_token: 'a'.repeat(64),
+        history_id: fixtureHistory,
+      })
+    }
+    if (path.endsWith('/activity')) {
+      return json({ runs: [], truncated: false })
+    }
+    if (path.endsWith('/media')) {
+      mediaReads()
+      return json(media)
+    }
+    return json(batch)
+  })
+}
+
+// The file's first App mount compiles contract validators and injects component styles; paying
+// that here keeps it out of the first test's time.
+beforeAll(async () => {
+  location.hash = batch.id
+  const transport = mediaServer(true, () => {})
+  try {
+    render(<App />)
+    await screen.findByLabelText('Choose photos', undefined, { timeout: 15_000 })
+  } finally {
+    cleanup()
+    transport.mockRestore()
+    sessionStorage.clear()
+    history.replaceState(null, '', location.pathname)
+  }
+}, 30_000)
+
 afterEach(() => {
   vi.restoreAllMocks()
   history.replaceState(null, '', location.pathname)
@@ -53,32 +94,7 @@ test.each([true, false, undefined])(
   async (enabled) => {
     location.hash = batch.id
     const mediaReads = vi.fn()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const path = new URL(String(input)).pathname
-      if (path.endsWith('/bootstrap')) {
-        return json({
-          mode: 'development-key',
-          banner: 'Single-operator development mode — not a verified human session',
-          status: 'configured',
-          actor_id: batch.actor_id,
-          target_id: '60000000-0000-4000-8000-000000000006',
-          target_context_id: batch.target_context_id,
-          mutation_enabled: false,
-          media_enabled: enabled,
-          permission_gate: 'deferred_T11',
-          csrf_token: 'a'.repeat(64),
-          history_id: fixtureHistory,
-        })
-      }
-      if (path.endsWith('/activity')) {
-        return json({ runs: [], truncated: false })
-      }
-      if (path.endsWith('/media')) {
-        mediaReads()
-        return json(media)
-      }
-      return json(batch)
-    })
+    mediaServer(enabled, mediaReads)
     render(<App />)
     await screen.findByRole('heading', { name: batch.title }, { timeout: 5000 })
     if (enabled) {
