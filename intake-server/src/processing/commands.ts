@@ -1,5 +1,6 @@
 import { isSessionProfile } from './session-policy.ts'
-import { batchInputVersion } from './stage-policy.ts'
+import { awaitingFirstExamine } from './examine-evidence.ts'
+import { leadInputVersion, configuredInputVersion } from './stage-policy.ts'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, sql } from 'drizzle-orm'
 import {
@@ -87,7 +88,8 @@ export async function startProcessing(
         const sessions = config.profileId !== undefined && isSessionProfile(config.profileId)
         // The batch follows its lead's sealed version, or the configuration's without a lead. A
         // profile without sessions can't run a `/7` lead's pipeline.
-        const inputVersion = await batchInputVersion(client, config, batchId)
+        const leadVersion = await leadInputVersion(client, batchId)
+        const inputVersion = leadVersion ?? configuredInputVersion(config)
         if (!sessions && inputVersion === 'bench-intake-input/7') {
           fail('unsupported_processing_profile', 422)
         }
@@ -110,6 +112,9 @@ export async function startProcessing(
         // Under `/7` Match decides what may start: each lot's stage runs in the mode its outcome
         // sets, pinned to the identity Match searched, and a stage Match holds isn't started.
         if (sessions && inputVersion === 'bench-intake-input/7') {
+          if (!leadVersion && (await awaitingFirstExamine(client, batchId))) {
+            fail('match_waiting', 409)
+          }
           const started = await startMatchedStages(
             client,
             config,

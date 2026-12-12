@@ -7,7 +7,7 @@ import { captureBatches } from '#/capture/schema.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockBatchMediaInputs } from '#/media/locked-inputs.ts'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { readyUnobservedOriginals } from './examine-evidence.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
@@ -65,11 +65,7 @@ async function candidates(
          AS signature
      FROM public.capture_batch b
      WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
-       AND EXISTS (SELECT 1 FROM public.media_version v
-         JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
-         JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-         WHERE v.batch_id=b.id AND v.kind='original' AND NOT ${versionRemovedSql('v')}
-           AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)
+       AND EXISTS (SELECT 1 ${readyUnobservedOriginals} AND v.batch_id=b.id
            AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox i
              JOIN public.processing_job lj ON lj.id=i.session_lineage_id AND lj.stage='examine'
              WHERE lj.batch_id=b.id AND i.kind='evidence' AND i.payload->>'version_id'=v.id::text)
@@ -97,11 +93,7 @@ async function uncoveredVersions(
   leadJobId: string,
 ) {
   const rows = await pool.query<{ evidence_id: string; version_id: string }>(
-    `SELECT v.evidence_id, v.id AS version_id FROM public.media_version v
-     JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
-     JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-     WHERE v.batch_id=$1 AND v.kind='original' AND NOT ${versionRemovedSql('v')}
-       AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)
+    `SELECT v.evidence_id, v.id AS version_id ${readyUnobservedOriginals} AND v.batch_id=$1
        AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox i
          WHERE i.session_lineage_id=$2 AND i.kind='evidence' AND i.payload->>'version_id'=v.id::text)
        -- Evidence pinned for any of the lead job's attempts was in its opening manifest.

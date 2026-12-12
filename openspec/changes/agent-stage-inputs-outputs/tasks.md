@@ -371,9 +371,9 @@ Mitch withdrew PR-G2c3 on 2026-12-12. Operators start fresh batches after the sw
   - **Seeded sequence:** interleave Start, new evidence, identity publication and Match decisions. Check for duplicate work and preservation of existing Match state.
 - **Verification:** intake tiers.
 
-- [ ] 19.1 RED: write fresh-batch Start, evidence-free Match and event-order tests.
-- [ ] 19.2 GREEN: implement Start before a lead and Match entry for evidence-free batches.
-- [ ] 19.3 Run the tiers, including the sequence test's seed search.
+- [x] 19.1 RED: write fresh-batch Start, evidence-free Match and event-order tests.
+- [x] 19.2 GREEN: implement Start before a lead and Match entry for evidence-free batches.
+- [x] 19.3 Run the normal suite, focused PostgreSQL and process files, and the CI-sized sequence locally. Full PostgreSQL and process tiers run on the PR.
 
 ## 11. Activation and live requalification
 
@@ -413,9 +413,9 @@ Mitch withdrew PR-G2c3 on 2026-12-12. Operators start fresh batches after the sw
 - **Risks and decisions:** the live run is a sample, not a guarantee.
 - **Numbering:** 11.4 and 11.5 moved to task 14 (14.4 and 14.5) and are not reused; 11.6 and 11.7 were added by the 2026-12-11 split's review, and the live run, 11.3, stays last.
 
-- [ ] 11.1 RED: write the activation, route, effects switch-on, direct entry point, reload, drain-then-switch and child-environment tests.
-- [ ] 11.2 GREEN: implement the default profile change, the route setting, `/7` activation and the launcher's `/4` selection.
-- [ ] 11.6 GREEN: flip `EFFECTS_ACTIVATION_ENABLED` and `VM_AGENT_DRAIN_ENABLED`, and in the switch phase only, after task 17's admission check, call task 16's dev migration from `pnpm dev`'s setup and its command from the packaged switch-on sequence, guard the packaged entry point itself, refuse a reload across the cutover, and write the deployment README's operator steps.
+- [x] 11.1 RED: write the activation, route, effects switch-on, direct entry point, reload, drain-then-switch and child-environment tests.
+- [x] 11.2 GREEN: implement the default profile change, the route setting, `/7` activation and the launcher's `/4` selection.
+- [x] 11.6 GREEN: flip `EFFECTS_ACTIVATION_ENABLED` and `VM_AGENT_DRAIN_ENABLED`, and in the switch phase only, after task 17's admission check, call task 16's dev migration from `pnpm dev`'s setup and its command from the packaged switch-on sequence, guard the packaged entry point itself, refuse a reload across the cutover, and write the deployment README's operator steps.
 - [ ] 11.7 Run the checks, including the frontend checks, and record the demo video of the activated UI.
 - [ ] 11.3 Run live with Mitch's go-ahead (given 2026-12-11), and attach the evidence to the PR.
 

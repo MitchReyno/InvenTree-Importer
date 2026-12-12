@@ -11,6 +11,7 @@ export type Profile = (typeof PROFILES)[number]
 export const CI_COUNTS = {
   'intake/raw-output-property': 400,
   'intake/raw-output-property-fc': 400,
+  'intake/fresh-batch-start': 16,
   'intake/turn-error': 3000,
   'intake/child-lifecycle': 2000,
   'intake/child-differential': 600,
@@ -22,7 +23,7 @@ export const CI_COUNTS = {
   'intake/raw-output-storage': 1,
   'frontend/write-gate': 120,
   'frontend/personal-claude-credential': 6,
-  'frontend/chatgpt-sign-in': 10,
+  'frontend/chatgpt-sign-in': 11,
   'frontend/media-upload': 160,
   'frontend/retained-command': 8,
 } as const satisfies Record<string, number>
