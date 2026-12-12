@@ -21,7 +21,7 @@ The outcome sought is a suite where each test's kind is visible from its path an
   | --- | --- |
   | #425 fixtures disposed before their users | the kit's owned-resource disposal |
   | #484 sequence-test timeout under load | the sequence test split into top-level chunk tests that keep every seed |
-  | #418, #419, #456, #557 | the `App.feature.test.tsx` split onto the fake transport |
+  | #418, #456, #557 (#419 reduced, still open) | the `App.feature.test.tsx` split onto the fake transport |
   | #522, #523 | contract-validated builders that advance revisions and cursors as the server does |
   | #497 request-target check never loads Settings or Agents | a synthetic bootstrap in the existing check, plus an end-to-end route journey against the real server |
 

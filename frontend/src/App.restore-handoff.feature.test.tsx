@@ -536,8 +536,10 @@ test('an unmarked rollback 404 arriving before legacy bootstrap resolves keeps a
 
     // Roll back to a build before histories: the socket closes, and the session read's unmarked
     // 404 arrives before the legacy bootstrap resolves.
-    server.on('GET /api/v1/batches/{id}/processing/{jobId}/history', () => {
-      sawHistory404.resolve()
+    server.on('GET /api/v1/batches/{id}/processing/{jobId}/history', (request) => {
+      if (isThisSession(request)) {
+        sawHistory404.resolve()
+      }
       return sessionNotFound()
     })
     server.legacy = true

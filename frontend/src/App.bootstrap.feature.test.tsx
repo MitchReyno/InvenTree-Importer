@@ -66,6 +66,10 @@ function refocus() {
 
 const setupRequired = { status: 'setup_required', csrf_token: null } as const
 
+// Accepted by the server, not only sent.
+const subscribedWith = (socket: FakeSocket, token: string) =>
+  socket.subscription?.csrf_token === token
+
 test('until bootstrap is read the app shows a page skeleton, not a loading line', async () => {
   const server = appServer()
   server.on('GET /api/v1/bootstrap', () => new Promise(() => undefined))
@@ -262,6 +266,9 @@ test('bringing the database online under a no-database dirty draft holds the bou
     })
     await waitFor(() => expect(load).toBeEnabled())
     server.batch = retitled(fixture, 'Restored title')
+    // The restored process issues its own token, so only a socket subscribed after adoption has it.
+    const restoredToken = 'd'.repeat(64)
+    server.csrf = restoredToken
     server.setPhase('online', { history: restoredHistory })
     const adoptedAt = server.intake.requests.length
     await user.click(load)
@@ -276,7 +283,9 @@ test('bringing the database online under a no-database dirty draft holds the bou
     )
     // The socket in use was opened after adoption.
     await waitFor(() => expect(FakeSocket.opened.at(-1)!.afterRequests).toBeGreaterThan(adoptedAt))
-    FakeSocket.opened.at(-1)!.open()
+    const adopted = FakeSocket.opened.at(-1)!
+    adopted.open()
+    await waitFor(() => expect(subscribedWith(adopted, restoredToken)).toBe(true))
 
     expect(screen.getByText(/running without its database/)).toBeVisible()
     await waitFor(() => expect(restored.closest('[inert]')).toBeNull())
@@ -332,10 +341,6 @@ test('bringing the database online under no-database allows same-history CSRF re
     }
     return healthReply()
   })
-
-  // Accepted by the server, not only sent.
-  const subscribedWith = (socket: FakeSocket, token: string) =>
-    socket.subscription?.csrf_token === token
 
   const view = render(<App />)
   try {

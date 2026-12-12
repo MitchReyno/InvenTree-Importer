@@ -3153,3 +3153,34 @@ Impact check:
 - The edits rule: a first version that allowed only `batch` and `settings` failed three navigation tests, because they send `batch_settings`. That kind is now allowed.
 
 Results: all 80 feature tests and the 7 socket tests pass, run file by file. Typecheck, ESLint, Prettier and `lint:tests` pass.
+
+### PR-G review round 4 (GPT-6.2 Sol, on `cedaccf1f`)
+
+Three findings blocked under the round 3 bar, all fixed:
+
+1. The rollback test's latch resolved for any job in the batch. The original waited for the mounted session's own URL. The latch now resolves only for the test's batch and job, and any other job still gets `session_not_found`.
+2. The #456 dirty handoff did not check that the socket opened after adoption was accepted. The restored process now issues its own token, and the test waits until the post-adoption socket's subscription is accepted with it. A mutation that makes `LiveUpdates.tsx` send the first token it ever saw fails this test; the file was restored and checked with `cmp`.
+3. Task 7's outcome called all three splits feature files, and named one test as the budget exception. It now says `ProcessingWorkspace` and `RecordsStage` are split into component files, and that the whole `ProcessingShell.feature.test.tsx` file is exempt.
+
+Two non-blocking fixture gaps go to #776:
+
+- the title-save guard drops other fields sent beside the title;
+- `receive()` can inject frames on a retired socket.
+
+Adversarial pass on the fixes:
+
+- **The rollback latch.** It resolves only on the session's own read. A poll that switched job would leave the test waiting, so it would time out as the original did.
+- **The token rotation.** It is set before the restart, so only sockets built after it capture the new token. The socket from before the restart is retired anyway. No other test in the file changes the token. The dirty test still asserts no write.
+- **The format.** The new token `'d'.repeat(64)` passes the `LiveSubscribe` contract, as the accepted subscription shows.
+
+**The loaded runs and #419.** Runs 3 to 5 were rerun on `cedaccf1f`, with the tree clean. Load averages were 36 to 47 on 10 cores, from the paired suites and other work:
+
+| Run | Frontend | Intake |
+| --- | --- | --- |
+| 3 | 3,253 passed, 1 timed out | passed |
+| 4 | 3,250 passed, 4 timed out | 4 raw-output failures |
+| 5 | 3,252 passed, 2 timed out | passed |
+
+- Each run timed out the test #419 names, "app-wide activity navigation preserves the dirty editor instance", at 5 s. Runs 4 and 5 also timed out full-App tests in the restore-handoff and settings files.
+- The intake failures were four raw-output cases. They passed 151 of 151 three times alone, and are filed as #777 (Low).
+- **Departure from the plan.** #419's acceptance (five loaded runs with no timeout) is not met. The split halves the App tests' time, but a full-App mount still passes 5 s at this load. The PR says `Related: #419`, not `Fixes`, and #419 gets these measurements. Making full-App mounts cheaper is outside PR-G.
