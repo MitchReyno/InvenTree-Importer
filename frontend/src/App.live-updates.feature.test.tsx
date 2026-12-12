@@ -129,6 +129,10 @@ test('a failed attention refresh withholds the old running counts and says so', 
   server.on('GET /api/v1/batches/{id}/attention', () =>
     failing ? networkFailure('attention_unavailable') : counted,
   )
+  // Attention counts come from their own read; the page needs no manual workspace for them.
+  server.on('GET /api/v1/batches/{id}/manual', () => {
+    throw new Error('unexpected manual workspace read')
+  })
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (

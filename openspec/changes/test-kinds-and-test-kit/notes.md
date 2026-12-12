@@ -3035,7 +3035,7 @@ All seven App feature files run on `fakeIntake()`. `src/test/app-feature.tsx` ho
 - **#419.** No real sleeps, `30_000` test timeouts or long `findBy` timeouts remain. The seven files' summed time fell from 71.8 s to 39.4 s locally; the slowest test is 2.06 s, against 3.60 s before.
 - **`raw(...)`, five uses**, each a reply the contract forbids on purpose: a legacy build's bootstrap without a history, a bootstrap whose history is not a UUID, the superseded malformed bootstrap (which asserts the malformed body reached the app's decoder), a health body still streaming, and a proxy's 503 carrying the restored history header.
 - **Departures, kept.**
-  - The attention test uses a real attention client, so it no longer notices a stray manual-workspace read; the fake refuses any unrouted request, which covers the same failure.
+  - The attention test uses a real attention client. Its old manual transport threw on any call, but nothing asserted the throw. The test now routes the manual read to a handler that throws, which the fake records as a problem that fails the test.
   - The coalescing test still wraps the fake's `fetch` to count aborts. Every call passes through to the fake.
   - `batchWithSockets`, `refocus`, `restore` and some client builders are still defined in more than one file.
 - **Evidence.** 75 names before and after, all passing. One spot mutation per file, each failing a test in that file. `fake-intake.ts` is unchanged.
@@ -3046,3 +3046,21 @@ All seven App feature files run on `fakeIntake()`. `src/test/app-feature.tsx` ho
 - **The measurement.** Task 1's CI artifact on `7068cff9` has 80 feature test times: median 0.51 s, 95th percentile 2.44 s, slowest 5.22 s. The budget is twice the 95th percentile, 4.9 s, enforced and not scaled by the run's speed. `main`'s CI at `e6e3c45ed` had the same spread (95th percentile 2.35 s, slowest 4.46 s).
 - **The first test paid the first mount.** The slowest tests outside the App split were each the first in their file: `App.media.feature.test.tsx`'s first case (3.67 s on CI, 1.9 s locally, 74 ms for the same test's next case) and `ProcessingShell.feature.test.tsx`'s deep-link test (4.46 to 5.22 s on CI). Both now mount the App once in a warm-up, as the App files do. Locally the media case takes 0.13 s and the deep-link test 2.15 s instead of 2.5 s.
 - **The deep-link test stays the closest to the budget.** Profiling found no timer: its time is the whole App's rendering across about 16 reads and two navigations. If CI puts it near the budget it goes in `allow.json` under a Performance known issue rather than raising the budget.
+
+### PR-G scope and bar
+
+- **Scope:** the three splits keep every test and what it checks; the App files run on `fakeIntake()` and its builders; the #418, #419, #456 and #557 fixes; the enforced per-test feature budget and its report tests; the warm-ups; the docs.
+- **Non-goals:** pushing tests down a tier, deduplicating helpers across the App files, and the gaps #772 records.
+- **Blocking bar (test code, lower stakes):** a test that no longer checks what its name says, or checks less than the original did; a fake or support module that models a server behaviour the server lacks, or contradicts the server code it cites; a budget figure or report change that is wrong or lets a slow feature test pass; a doc claim the code contradicts. Wording, style and speed findings are not blocking; speed findings become known issues.
+
+### PR-G adversarial pass before round 1
+
+What the change does: the splits in 7.1 and 7.2, the move to the fake server, the per-test budget and the two warm-ups, and the docs.
+
+- **The #456 tests against the design.** The dirty test makes its draft online, keeps it through the boundary, asserts a Capture read under the restored history after adoption and a socket opened after it. The cold boot asserts that every offline socket was refused and sent nothing, that a distinct socket opened after the adopted bootstrap, a `b` to `c` token rotation within one history, and no write. Both match the design.
+- **The fakes' citations.** `FakeSocket`'s refusal cites `registerLive` in `intake-server/src/main.ts`, which runs only inside `if (db)`. `namesHistory` cites `onRequest` in `api/server.ts`, which refuses a write naming another history unless it replays a receipt. A refused upgrade fires `error`, then `close` with 1006, as a browser does when the route is missing.
+- **Lost checks.** The attention test's original manual transport threw but asserted nothing, and the move to a real client lost even that. It now routes the manual read to a handler that throws. The fake records that as a problem (its own test covers it), so a stray read fails the test.
+- **The three mutations reported as uncaught.** They were run against the App feature files only, so they were also run against the capture and App-named tests. Nothing caught them, and no CaptureWorkspace or BatchSettingsPanel test uses an archived batch. The code is right, so this is a weak-test gap: #772 (Low, Testing).
+- **The budget.** The per-test budget does not scale with the run's speed, so a slow runner raises every test's time while the line stays put. Before the warm-up, the deep-link test was 4.46 s on `main`'s CI. Under local load it took 6.8 s. Its time on this PR's CI decides whether it goes in `allow.json` under a Performance known issue.
+- **The warm-ups.** Each warm-up restores its `fetch` spy, unmounts, clears `sessionStorage` and resets the hash. Every render gets a fresh query client, so no read crosses into a test.
+- **The loaded runs.** Runs 3 to 5 overlapped load averages of 42 to 52 on 10 cores, from other work, and both suites failed with timeouts. They are rerun when the machine is quiet.
