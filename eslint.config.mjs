@@ -61,7 +61,17 @@ export default [
   {
     files: ['intake-server/src/**/*.ts'],
     ignores: [...intakeTests, 'intake-server/src/dev/fake-main.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: '^#test/' }] }] },
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ regex: '^#test/' }] }],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'ImportExpression[source.value=/^#test\\u002f/], ImportExpression[source.quasis.0.value.cooked=/^#test\\u002f/]',
+          message: 'The app image excludes test support and fixtures.',
+        },
+      ],
+    },
   },
   {
     files: packageSources,

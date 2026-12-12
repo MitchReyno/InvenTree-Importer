@@ -150,8 +150,11 @@ function block(state, capability, call, args, receiver) {
   if (!state.active || state.allowed.has(capability)) {
     return
   }
-  if (fromToolchain() || state.policy?.permits(capability, call, args, receiver)) {
+  if (fromToolchain()) {
     return
+  }
+  if (state.policy?.permits(capability, call, args, receiver)) {
+    return state.policy
   }
   const message = `test_placement_guard: ${capability} in ${state.file} (${call})`
   state.violations.push(message)
@@ -173,8 +176,9 @@ function wrap(target, name, capability, label, shouldBlock = () => true) {
   }
   const state = guardState()
   const guarded = function (...args) {
-    if (shouldBlock(args)) {
-      block(state, capability, label, args, this)
+    const policy = shouldBlock(args) && block(state, capability, label, args, this)
+    if (policy && capability === 'process') {
+      return policy.launch(label, this, () => Reflect.apply(original, this, args))
     }
     if (state.policy && label === 'fs.open' && typeof args.at(-1) === 'function') {
       const callback = args.at(-1)
@@ -216,11 +220,7 @@ function wrapClass(target, name, capability, label, shouldBlock = () => true) {
     return
   }
   const state = guardState()
-  const check = (args) => {
-    if (shouldBlock(args)) {
-      block(state, capability, label, args, this)
-    }
-  }
+  const check = (args) => shouldBlock(args) && block(state, capability, label, args, this)
   // A proxy keeps everything else about the original: calls without `new` (`fs.ReadStream(path)`),
   // subclassing, statics, `instanceof` and its name.
   const Guarded = new Proxy(Original, {
@@ -229,8 +229,13 @@ function wrapClass(target, name, capability, label, shouldBlock = () => true) {
       return Reflect.apply(original, thisArg, args)
     },
     construct(original, args, newTarget) {
-      check(args)
-      return Reflect.construct(original, args, newTarget === Guarded ? original : newTarget)
+      const policy = check(args)
+      const construct = () =>
+        Reflect.construct(original, args, newTarget === Guarded ? original : newTarget)
+      if (policy && capability === 'process') {
+        return policy.launch(label, null, construct)
+      }
+      return construct()
     },
     get(original, property, receiver) {
       return property === GUARDED ? true : Reflect.get(original, property, receiver)

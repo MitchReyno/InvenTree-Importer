@@ -25,6 +25,12 @@ Block on a reachable placement error, an omitted or duplicated test, an unintend
 - Tried duplicate destinations, missing assignments, unresolved paths, skipped cases, workers without children, a failing parent after a passing child, late socket cleanup, scratch links and stale descriptors. Checked the three seeded case deadlines against both the default and Deep counts. No persistent application state changes. Capability and inventory output belongs to one invocation and is never reused on retry.
 - Rehearsed active and archived references, relative assets, the smoke import exception and the two top-level awaits. Checked the old and new file sets for collisions. The two directory readers identified above remain PR-B work.
 
+### Implementation review 1, 2026-12-13T10:31+11:00, on `82d508a2d`
+
+- Dynamic fixture imports could pass source lint. Check literal and template prefixes under the same exclusions as static imports.
+- A failed launch counted towards functional placement. Check permission before invocation, then record a child only with a PID or a successful synchronous exec and a worker only after construction. Store whether the file started one, without counting the same child through multiple API layers.
+- Pre-review impact check for round 2. Searched `rg 'block\(state|launch\(|wrapClass\(' tooling/test-placement`. The function wrapper and class constructor enforce before calling, and observe the outcome afterwards. Promisified and ordinary asynchronous child calls share the prototype observation. FileHandle and SQLite wrappers still check before use. The workflow and assigned guard consume the kind, with no dependency on evidence counts. Searched `rg 'no-restricted-imports|no-restricted-syntax' eslint.config.mjs tooling/test-placement`. Only the production intake source block needs a dynamic fixture ban. The existing unit ban and other packages keep their scope. Tried missing executables, nonzero exits, invalid worker construction and dynamic fixture imports beside permitted source, test and fake entry-point imports. Recording state lives for one file and is discarded at exit.
+
 ## Review rounds
 
 Scope: the plan's artifacts (proposal, design, tasks) and the BI-060 and BI-052 index entries. A blocking finding is one where following the plan would fail, break a check or a run that exists today, or deliver something other than what Mitch agreed: kinds by need, the kind in the name, the three location rules, every test in a `describe()`. Wording and doc drift do not block, and nor do speed findings.

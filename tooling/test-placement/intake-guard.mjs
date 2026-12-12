@@ -225,9 +225,31 @@ export function intakePolicy(file) {
         descriptors.set(handle.fd, fs.fstatSync(handle.fd))
       }
     },
+    launch(call, receiver, invoke) {
+      // All asynchronous child APIs reach ChildProcess.spawn, including promisified exec.
+      // Count there once. A missing executable has no PID. A nonzero exit still had one.
+      const execSync = call === 'child_process.execSync' || call === 'child_process.execFileSync'
+      let result
+      try {
+        result = invoke()
+      } catch (error) {
+        if (execSync && error?.pid > 0) {
+          record.processes.push(call)
+        }
+        throw error
+      }
+      if (
+        execSync ||
+        (call === 'child_process.spawnSync' && result.pid > 0) ||
+        (call === 'ChildProcess.spawn' && receiver.pid > 0) ||
+        (call === 'worker_threads.Worker' && result.threadId > 0)
+      ) {
+        record.processes.push(call)
+      }
+      return result
+    },
     permits(capability, call, args, receiver) {
       if (capability === 'process') {
-        record.processes.push(call)
         return Boolean(log) || functional
       }
       if (!log && (functional || kind === 'integration')) {

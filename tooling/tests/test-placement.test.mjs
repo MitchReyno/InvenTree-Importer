@@ -1242,10 +1242,20 @@ test('intake unit and policy files allow pg stubs and refuse child imports by na
 
 test('intake source rules exclude colocated tests and reserve the fixture alias', async () => {
   const config = join(root, 'eslint.config.mjs')
-  const lint = (file) => lintAt(root, config, join(intake, file), "import '#test/fixtures/x.ts'")
+  const lint = (file, source = "import '#test/fixtures/x.ts'") =>
+    lintAt(root, config, join(intake, file), source)
   assert.deepEqual(await lint('src/a/x.integration.test.ts'), [])
   assert.ok((await lint('src/main.ts')).includes('no-restricted-imports'))
   assert.deepEqual(await lint('src/dev/fake-main.ts'), [])
+  for (const source of [
+    "void import('#test/support/paths.ts')",
+    'void import(`#test/fixtures/${name}`)',
+  ]) {
+    assert.ok((await lint('src/main.ts', source)).includes('no-restricted-syntax'))
+    assert.deepEqual(await lint('src/a/x.integration.test.ts', source), [])
+    assert.deepEqual(await lint('src/dev/fake-main.ts', source), [])
+  }
+  assert.deepEqual(await lint('src/main.ts', "void import('#/config.ts')"), [])
 })
 
 // Typed linting needs a file on disk in the frontend project, so each probe writes its own.

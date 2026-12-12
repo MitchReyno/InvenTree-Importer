@@ -208,6 +208,37 @@ test('functional needs a child or worker unless skipped', (t) => {
   passes(run(t, functional, 't.skip()'))
   refuses(run(t, functional, ''), 'functional file started no process')
 })
+test('functional counts real starts, including a nonzero exit, but not a missing executable', (t) => {
+  const missing = 'cp.spawnSync(scratch)'
+  refuses(run(t, functional, missing), 'functional file started no process')
+  refuses(
+    run(t, functional, "await once(cp.spawn(scratch),'error')"),
+    'functional file started no process',
+  )
+  passes(run(t, functional, "await once(cp.spawn(process.execPath,['-e','']),'exit')"))
+  passes(
+    run(
+      t,
+      functional,
+      "try { cp.execFileSync(process.execPath,['-e','process.exit(2)']) } catch {}",
+    ),
+  )
+  passes(
+    run(
+      t,
+      functional,
+      "await (await import('node:util')).promisify(cp.execFile)(process.execPath,['-e',''])",
+    ),
+  )
+  refuses(
+    run(t, functional, "try { new Worker('invalid') } catch {}"),
+    'functional file started no process',
+  )
+  const result = run(t, functional, missing, { record: true })
+  passes(result)
+  const [file] = readdirSync(join(result.root, 'log'))
+  assert.deepEqual(JSON.parse(readFileSync(join(result.root, 'log', file))).processes, [])
+})
 test('global setup and old process files can still spawn', (t) => {
   const result = run(t, 'tests/system/process/a/x.test.ts', spawn, {
     script: 'test:process:parallel',
