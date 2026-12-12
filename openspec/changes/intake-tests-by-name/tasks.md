@@ -6,7 +6,10 @@
 - No delta specs: the change declares `skip_specs: true`, because it changes test layout and tooling, not product behaviour.
 - Change name: `intake-tests-by-name`. Every branch and commit or PR subject includes it.
 - Linked item: BI-060 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
-- Fixes #674, #657, #740, #658 and #798.
+- Fixes #674, #657, #740, #658 and #798. Each PR closes only the issues it finishes, because CI refuses a closing reference while that issue's `TODO` remains:
+  - PR-A says `Fixes #740` and `Fixes #658`, and `Related: #674, #657, #798`.
+  - PR-B says `Fixes #674`, `Fixes #657` and `Fixes #798`.
+  - PR-C and PR-Z use `Related:` only.
 
 ## Completion and commit ordering
 
@@ -126,7 +129,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
   - [ ] 3.2.2 Each PostgreSQL test the recording shows starting the host decoder only as setup is left functional, or noted to switch to pre-decoded fixtures. The `inbox` and `media-executor` cases that `host-decoder-contention` runs keep their real decodes, because that command needs both to reach the decoder.
   - [ ] 3.2.3 Every file `smoke.sh` and `live-tools.sh` name (the `shared-vm-*` files and `session-worker`) stays under `tests/agents/`.
   - [ ] 3.2.4 Rule 1 subjects and rule 2 areas are recorded.
-- [ ] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged.
+- [ ] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged. Remove `TODO(#658)` from `logo-match.test.ts` with the split, and reword the archived BI-041 notes' prose quote of that marker (it counts as a marker in both known-issue checks).
 - [ ] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree. The dry run is a rehearsal of PR-B: the script also switches the package scripts, as it will there. On the result, run every check CI runs short of the database and process tiers: `pnpm test`, `pnpm test:tooling`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. Each reader that fails is added to the design's reader table and fixed in PR-B's scope.
 - [ ] 3.5 Write `intake-wrap.cjs` with tests on a scratch tree, and dry-run it after the dry-run move. It lists the files it refuses, and each of those is wrapped by hand in the dry run. It also rewrites default `node:test` imports to unrenamed named imports.
 - [ ] 3.6 Record the table's summary (counts per old and new kind, files whose kind changed) in the PR body.
@@ -163,6 +166,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 4.6 Compare name multisets across the four owning scripts, all on Ubuntu (`test` from the fast job that `tier-baseline.yml` dispatches for each exact SHA, never the pull request's own run, which checks out a merge ref; `test:pg` and both process scripts through `tier-baseline.yml`), at the exact base and head, keyed through the rename and split map under one `TEST_PROFILE`. Cases whose outcome depends on the platform, such as the macOS ACL cases in `inventory-credential`, are compared again by running their files on macOS at both SHAs. Check `test:policy` and `test:unit` collect the policy-named and the `test` file sets. Record both in the PR body.
 - [ ] 4.7 Search for old intake test paths outside archives and record that none remain.
 - [ ] 4.8 Fix #798: `smoke.sh` also mounts the checkout's `test-kit` package read-only where Node resolves it from `/app/intake-server`. Then mount this branch's `intake-server/tests` and `test-kit` as `smoke.sh` does, over an app image built from this branch and over one built from `main` before PR-A. Run the three in-container smoke files with `--test-name-pattern='^$'` in each, so every import resolves and no case runs. Record the result.
+- [ ] 4.13 Remove `TODO(#657)` from the raw output deadline test as it moves to unit, and reword the archived BI-041 notes' prose quote of that marker, and check no `TODO(#674)`, `TODO(#657)` or `TODO(#798)` remains.
 - [ ] 4.9 Widen root `lint:tests` to the intake server's new test roots, and show that it lints a test file in `src/` and one in `tests/<area>/`.
 - [ ] 4.10 Add every seeded harness that leaves the fast suite to `deep.yml`'s named list, and show from one dispatched Deep run that each still runs under `TEST_PROFILE=deep` with its tuples reported.
 - [ ] 4.11 Widen BI-052's standard owner move step to every colocated kind.

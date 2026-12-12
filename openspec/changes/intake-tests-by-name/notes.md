@@ -209,3 +209,17 @@ Two blocking findings and one minor, all accepted.
 
 - **The head-run check** uses the same dispatch and SHA manifest as task 4.6, so it needs no new workflow input.
 - **Readers of `INTAKE_TEST_DECODER_RENDEZVOUS`:** I searched `intake-server` and `tooling`. It matched four files: the contention command, its README, `tests/support/host-decoder.ts`, which holds the rendezvous, and `host-decoder.test.ts`, which tests it. Any case that decodes through that support takes part when the variable is set, and the command selects only the two pinned cases, which keep real decodes.
+
+### Round 9 (2026-12-13, GPT-6.2 Sol, reviewed `080cf2b3`)
+
+One blocking finding and one minor, both accepted. Round 9 confirmed round 8's fixes.
+
+1. **Closing references would fail CI.** PR-B would close #657 while PR-A's tree still held its `TODO`, or PR-A would close it before the test moved.
+   - Fixed: each PR closes only what it finishes. PR-A closes #740 and #658 and removes `TODO(#658)` with the split. PR-B closes #674, #657 and #798, and removes `TODO(#657)` (task 4.13).
+   - This was a new class, so it got a direct fix.
+2. **Minor:** the design says only the parallel process script has global setup.
+
+### Impact check before round 10 (on the round 9 fixes)
+
+- I searched the tree for the `TODO`s of all five issues. Only #657 and #658 have one, and both are now removed in the PR that closes the issue.
+- The archived BI-041 notes quote both markers in prose (`notes.md` lines 1031 and 1041). The closing-references check and the known-issue check scan every tracked file for the literal marker, so those quotes would block closing. The PR that closes each issue rewords its quote (tasks 3.3 and 4.13).

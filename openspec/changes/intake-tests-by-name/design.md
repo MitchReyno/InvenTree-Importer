@@ -60,7 +60,7 @@ Complexity: moderate. It is mechanical across many files, with a few real decisi
   - The limits keep a unit test from changing the checkout or the host, or reaching the network.
 - **Integration tests start no child processes**, so the PostgreSQL tier keeps its four-at-a-time concurrency without the process tier's real deadlines.
   - A PostgreSQL test that uses the host test decoder only as setup becomes functional, or switches to pre-decoded fixtures. Each case is decided in the classification table. The `inbox` and `media-executor` cases that `host-decoder-contention` runs keep their real decodes, because that command waits for both to reach the decoder.
-- **The process-tier scripts keep their global setup.** A functional test with no database pays only the setup's sweep.
+- **`test:process:parallel` keeps its global setup,** and `test:process:serial` keeps running without one, as today. A functional test with no database pays only the setup's sweep.
 - **Rejected: a separate "local integration" kind** for tests with temporary files and sockets. It keeps the two-axis problem the change removes.
 - **Rejected: unit tests strictly mocked.** Those 71 files would move to the PostgreSQL tier, slowing it and the inner loop, for no gain in what they check.
 - **Accepted trade-off:**
