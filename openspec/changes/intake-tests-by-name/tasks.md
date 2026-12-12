@@ -101,7 +101,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - PR delivery: PR-A.
 - Outcome: A reviewed table gives every intake test file its new kind, taken from what the file did when it ran, and its new path. A script can apply it, and a codemod can wrap every file in a `describe()`. The two classification splits are done in place.
 - Scope and approach:
-  - `.github/workflows/tier-baseline.yml` and `intake-database.yml`: an input on the first, passed through the second's `workflow_call` inputs, that sets `INTAKE_TEST_CAPABILITY_LOG` (or `INTAKE_TEST_KIND_TABLE`) for each shard, with each shard's records in its artifact; and an option that also runs the intake fast job on Ubuntu, for SHAs where CI skipped it.
+  - `.github/workflows/tier-baseline.yml` and `intake-database.yml`: an input on the first, passed through the second's `workflow_call` inputs, that sets `INTAKE_TEST_CAPABILITY_LOG` (or `INTAKE_TEST_KIND_TABLE`) for each shard, with each shard's records in its artifact; and an option that also runs the intake fast job on Ubuntu, for SHAs where CI skipped it. The fast job takes the same `ref` input as the database workflow, checks it out, and uploads a manifest of `git rev-parse HEAD` beside its JUnit. `tier_baseline.py` checks that manifest with the shard manifests, with a case where the workflow ref and the measured SHA differ.
   - `tooling/test-placement/intake-classification.json`: the kind derived from the recording as the design sets out, the location from each file's `#/` imports and name, then the location corrected by hand. Each row: old path, kind, new path, rule (1, 2 or 3), subject file for rule 1, the recorded evidence for its kind, and any review flag.
   - `tooling/test-placement/intake-move.cjs`: `git mv`; relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files; every other path a file computes from its own location (`new URL('…', import.meta.url)`, `import.meta.dirname`, `__dirname`) recomputed to the same target from the new place, and any it cannot resolve statically listed for a hand fix; the package scripts switched to name patterns; every reference to a moved path in non-archived files rewritten.
   - `tooling/test-placement/intake-wrap.cjs`: wraps each file's statements after its imports in `describe('<subject>', () => { … })`, using the TypeScript compiler API. It lists the files it cannot wrap safely: those with a top-level `await`, an `export` or a local `describe`.
@@ -155,7 +155,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Risks and decisions: open PRs #793 and #576 touch intake tests; the PR body's mapping table tells their authors where files went. Merge on the day it is green.
 
 - [ ] 4.1 Run the move script on the current `main`. Regenerate the table first if `main` gained or lost test files since PR-A, and review the difference.
-- [ ] 4.2 Switch the scripts and every reader in the design's table, including `test-scripts.test.mjs`'s real-tree `all-pg` and `all-process` assertions (enumerated by suffix in both roots, serial last) and `test_ci_paths.py`'s required audits.
+- [ ] 4.2 Switch the scripts and every reader in the design's table, including `test-scripts.test.mjs`'s real-tree `all-pg` and `all-process` assertions (enumerated by suffix in both roots, serial last) and `test_ci_paths.py`'s required audits. `run-media-pg.cjs`'s `all-pg` keeps its members: integration files plus the generated list of files that moved from the PostgreSQL tier to functional, with a test that the suite equals the pre-move `pg` list mapped through the move.
 - [ ] 4.3 Rewrite the testing guides for the new layout and kinds.
 - [ ] 4.4 Remeasure the unit file budget and the `intake-server test:unit` elapsed gate, and update `budgets.json`; add `allow.json` entries for files over it, each with a known issue filed under the speed rule.
 - [ ] 4.5 Make the check refuse the intake server's old layout.
@@ -185,12 +185,14 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Risks and decisions: open branches merge `main` with `-Xignore-all-space`; the PR body says so.
 
 - [ ] 5.1 Run the wrap codemod, and wrap the files it lists by hand.
+- [ ] 5.1.1 RED then GREEN: the suite reporter on every intake script, with fixture files for a top-level `test()`, a dynamic import and a support helper called at top level (each failing) and a wrapped file (passing).
 - [ ] 5.2 RED then GREEN: the ESLint rule with fixture cases, then on the real tree. The cases are:
   - a top-level `test()` refused;
   - a top-level `test.test()`, `const check = test` and `test` passed as an argument refused;
   - a `test()` in a loop inside a `describe()` accepted;
   - `t.test()` accepted;
   - a renamed, default or namespace `node:test` import refused;
+  - a dynamic `import('node:test')` and a `require('node:test')` refused;
   - a local `describe` refused.
 - [ ] 5.3 Delete the one-off table and scripts, and remove old-layout support for the intake server from the guard, check, budgets and script tests.
 - [ ] 5.4 Compare name multisets as in 4.6, keyed without the outer `describe()`; record both in the PR body.

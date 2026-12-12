@@ -136,3 +136,27 @@ Two blocking findings and one minor, all accepted.
 
 - **The smoke mount** adds a read-only test-kit path. It changes only the container run, not the image, so the shipping image stays free of test code.
 - **The Ubuntu comparison** reads the intake fast job's existing `test-speed-intake` JUnit artifact. CI's path selection can skip that job on a `main` push that changes no intake file. So the base's fast run is dispatched through `tier-baseline.yml`, which task 3 already extends with an input.
+
+### Round 5 (2026-12-13, GPT-6.2 Sol, reviewed `041ad89e`)
+
+Three blocking findings and one minor, all accepted.
+
+1. **The fast baseline could measure the wrong commit.** The fast job had no `ref` input and no SHA manifest.
+   - Fixed: the job takes a `ref` input and uploads a manifest.
+   - The baseline verifier refuses a report for another SHA, with a case where the workflow ref and the measured SHA differ.
+2. **`all-pg` would lose files that move from the PostgreSQL tier to functional**, such as `operations`. This is class 2.
+   - Fixed: `all-pg` keeps its members through a generated list.
+   - A test checks the suite equals the mapped pre-move list.
+3. **The `describe()` lint rule missed dynamic imports.**
+   - This is the third round in a row to find a form the rule misses, so the loop was not converging on that class. I stopped extending the rule.
+   - A reporter on every intake script now fails a run when a case sits at nesting 0, whatever registered it. The lint rule stays for editor feedback, and also refuses dynamic imports and `require()`.
+4. **Minor:** the probe text now says which suffixes the probe excluded, and that task 1.1 checks the `test` pattern including policy.
+
+### Impact check before round 6 (on the round 5 fixes)
+
+- **The reporter:**
+  - Naming a reporter replaces Node's default, and today the scripts name reporters only when `INTAKE_TEST_JUNIT` is set. So the scripts now always name `spec` and the suite check, and add JUnit when the variable is set. Local output stays the same.
+  - The budget tooling reads the JUnit reporter only, so it is unaffected.
+  - Interactive `node --test` runs without the script lose only this check. CI and the scripts keep it.
+- **`all-pg`'s list** is written by the move script from the table, and its equality test runs in `test:tooling`, which the dry-run gate includes.
+- **The fast manifest** follows the shard manifest format already in `tier_baseline.py`.
