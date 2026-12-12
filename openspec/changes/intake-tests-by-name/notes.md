@@ -160,3 +160,23 @@ Three blocking findings and one minor, all accepted.
   - Interactive `node --test` runs without the script lose only this check. CI and the scripts keep it.
 - **`all-pg`'s list** is written by the move script from the table, and its equality test runs in `test:tooling`, which the dry-run gate includes.
 - **The fast manifest** follows the shard manifest format already in `tier_baseline.py`.
+
+### Round 6 (2026-12-13, GPT-6.2 Sol, reviewed `d9039ffc`)
+
+Two blocking findings and one minor, all accepted.
+
+1. **The fast comparison had no SHA-checked report for the head.** A pull request's own fast run checks out a merge ref. Fixed: the baseline dispatch runs the fast job at both exact SHAs, every time, and the comparison uses only those runs.
+2. **The always-on reporters broke the guard's test harness.** `runControl()` appends TAP to the script's arguments, so the counts of reporters and destinations would differ, and the suite check would fail controls with top-level cases.
+   - Fixed: `scriptRunnerArguments()` replaces the reporter flags as a group, so controls run with TAP alone.
+   - The suite reporter is tested separately through the real script.
+3. **Minor:** PR-C's delivery row and outcome name the runtime reporter as the gate.
+
+### Impact check before round 7 (on the round 6 fixes)
+
+- **Other readers of the script's reporter flags:**
+  - I searched `tooling`, `.github` and `intake-server/scripts` for `test-reporter` and `scriptRunnerArguments`. There were four matches:
+    - `check.cjs` holds the parser.
+    - `runControl()` in `test-placement.test.mjs` and `collected()` in `test-scripts.test.mjs` both append TAP. Both now replace the reporter group. `collected()`'s `scriptGlobs()` also read only `tests/` tokens, and now reads both roots. Both are added to the reader table.
+    - `test_shard_rollups.py` counts four JUnit flags. That still holds, because JUnit stays conditional on the same four scripts.
+  - The budget tooling reads JUnit files, not flags.
+- **The fast dispatch at both SHAs** replaces the conditional one, so PR-B's and PR-C's comparisons each take four dispatched inputs per SHA.
