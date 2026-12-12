@@ -2421,3 +2421,13 @@ The packaged command also accepted a different operator from the same database w
 The earlier verifier and stage writer share credentials. Their scheduler pools and the session worker need fourteen pooled connections plus room for SDK listeners and startup probes. Development raises lower role limits for both runners when publishing or loading switched state. The packaged process test keeps the stage writer running as the earlier runner verifies a settled stock effect. The impact pass covers fresh setup, restart, recovery, both command paths, alternate operators, unrelated targets and the concurrent runner configurations.
 
 Activation CI found a Capture-only startup test still expecting the shipping build to reject a retained drain fence. The test now starts the current build on the fenced actor, then uses the earlier-build preload and checks that it refuses with its restricted Capture grants.
+
+### Final open items and archive review, 2026-12-13
+
+Mitch accepted the live evidence on #799, including the additional Codex house-number case. The earlier GE bag did not establish the grade. Claude's two failed Research attempts reported a provider protocol error. The evidence identifies no underlying application defect. The PR retains the assisted and unresolved cases.
+
+The decoder recipe follow-up above shipped with #304. The retained-batch upgrade was dropped in #792. Match questions keep the five-candidate limit, with all-candidate pagination outside this delivery. The open findings recorded under the implementation rounds retain their issue links, including #553, #558, #579 and #588 through #591 for activity. The later fixes in #795, #796 and #797 addressed #735, #722 and #721 respectively.
+
+Mitch confirmed BI-022 syncs first. BI-042 and BI-043 inherit the Apply scope and target protection rules. BI-043 also inherits the Records rule. When save-agent-settings-together syncs Agent settings, it must retain web access for both VM profiles. The other active changes keep their pending deltas.
+
+The pre-review impact check compared the modified blocks with the current specs, including the plural questions and backdrop dismissal from BI-019. It checked the Match drawer exception, quantity assumption and VM web switches against the live contracts. The move adds one directory level to the links back to project documents. The index and effects cutover note now link to this archive.
