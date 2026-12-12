@@ -504,9 +504,9 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 8.5 Write `e2e/README.md`, and update the root `TESTING.md`, `frontend/TESTING.md` and `frontend/README.md`. `Fixes #497` goes in the PR body.
 
-- [ ] 8.6 Independent exact-head review; fix and re-review until clean.
+- [x] 8.6 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 8.7 CI green; merge.
+- [x] 8.7 CI green; merge.
 
 ## 9. Sync specs and archive
 
