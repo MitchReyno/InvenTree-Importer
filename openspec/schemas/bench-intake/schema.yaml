@@ -119,10 +119,11 @@ artifacts:
       behavior, compatibility, security, observability and operational limits. Define
       tests at the boundaries that establish the claimed guarantees. Address migration,
       rollout, rollback and retained effects when applicable; mark exclusions with reasons.
-      Until real batches exist, a change that cannot read pre-change database rows
-      drops that local development data. AGENTS.md (Database contents) states the
-      rule. Do not design a backfill, dual-read or rollback that keeps those rows
-      readable.
+      Until real batches exist, a change that cannot read some pre-change rows
+      drops those affected rows, usually the batches and related data, and leaves
+      configuration and other unaffected rows in place. AGENTS.md (Database
+      contents) states the rule. Do not design a backfill, dual-read or rollback
+      that keeps the affected rows readable.
       Resolve conflicts with the proposal/specs rather than silently weakening either.
       Keep meaningful tables and diagrams, consolidate repetition, and write for a
       reviewer rather than preserving the discovery transcript verbatim.

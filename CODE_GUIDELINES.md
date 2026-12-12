@@ -21,7 +21,7 @@ No package is required for trivial logic. Do not substitute a library list for r
 
 ## Database contents
 
-Until real batches exist, rows written before a change need not stay readable. [AGENTS.md](AGENTS.md#database-contents) states the rule. When the change stores a new shape, it adds a migration for that shape only, and it adds no backfill, dual-read or stored-shape shim. Applied migration files, the schema compatibility gate and external-effect rules stay.
+Until real batches exist, rows written before a change need not stay readable. [AGENTS.md](AGENTS.md#database-contents) states the rule. When the change cannot read some of those rows, the plan names them and they are removed: usually the batches and related data. Configuration and unaffected rows stay. When the change stores a new shape, it adds a migration for that shape only, and it adds no backfill, dual-read or stored-shape shim. Applied migration files, the schema compatibility gate and external-effect rules stay.
 
 ## Readability and responsibility
 

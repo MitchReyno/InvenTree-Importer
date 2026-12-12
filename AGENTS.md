@@ -72,7 +72,7 @@ Root `.env`, `.local_imports`, `.cache`, `.temp` and backups are not moved. Omit
 
 Until the app is used for real batches, every running instance holds only test data, and a change need not keep rows written before it readable.
 
-When the new code cannot load those rows, the plan and the pull request say that the local development data has to be dropped before the app will run. That data is the intake development database, and the local development InvenTree when this checkout started one, as [development](docs/development.md) describes them. A remote inventory server is not one of them. Add a migration that creates the new shape, and leave every migration that has already been applied byte-for-byte as it is.
+When the new code cannot load some rows written before it, the plan and the pull request name those rows and say they are removed before the app will run. Remove only the affected rows. In most cases that is the batches and related data. Configuration and any other unaffected rows stay. A remote inventory server is outside this rule. Add a migration that creates the new shape, and leave every migration that has already been applied byte-for-byte as it is.
 
 Leave all of this out of the change:
 
@@ -85,7 +85,7 @@ The rule stands until real batches exist. From then on, existing rows are migrat
 
 These stay in force:
 
-- Startup still refuses a database whose applied migrations do not match the build. Dropping the local development database is how that instance catches up.
+- Startup still refuses a database whose applied migrations do not match the build. A new migration is applied to the existing database. Rows the new code cannot read are removed, and the rest of the database stays.
 - A row that records a write already sent outside the app, including an inventory witness or an idempotency record, still follows the external-effect rules. Dropping the local row does not undo the remote write.
 - A client and server shipped in one change still agree on the contract they share.
 - Layout and tooling work still leaves local data in place. That work is not a stored-shape change.
