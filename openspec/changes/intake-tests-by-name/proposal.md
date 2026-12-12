@@ -26,6 +26,7 @@ No product behaviour changes. Every test keeps its cases and assertions; files c
   - #657: the raw output deadline test imports `pg` only to stub it, and the unit lint refuses that import. The unit lint drops its `pg` ban, because the guard now refuses a real connect, so the test becomes unit.
   - #740: two structured-logging files hold cases of another kind. The source-text guards in `event-log` move to a policy file; the HTTP case in `log-error-record` needs no move once functional means "starts processes".
   - #658: the media-decoder logo matcher unit test also audits shipped assets. That case moves to a policy file in media-decoder's existing `tests/policy/local/` layout, the one piece of this change outside the intake server.
+  - #798: the app-image smoke run cannot load the two smoke files that import the test kit, because the image has no dev dependencies. The move PR touches the smoke run's mounts anyway and needs that run to load every smoke file, so it also mounts the test kit read-only.
 - Related issues this change does not close:
   - #643 (unit files near the unit budget). The budget is remeasured here, but slow files stay slow.
   - #634 and #635 (forms the placement guard and check miss). The guard and check change here, but those gaps are their own.

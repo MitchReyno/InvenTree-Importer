@@ -6,7 +6,7 @@
 - No delta specs: the change declares `skip_specs: true`, because it changes test layout and tooling, not product behaviour.
 - Change name: `intake-tests-by-name`. Every branch and commit or PR subject includes it.
 - Linked item: BI-060 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
-- Fixes #674, #657, #740 and #658.
+- Fixes #674, #657, #740, #658 and #798.
 
 ## Completion and commit ordering
 
@@ -101,7 +101,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - PR delivery: PR-A.
 - Outcome: A reviewed table gives every intake test file its new kind, taken from what the file did when it ran, and its new path. A script can apply it, and a codemod can wrap every file in a `describe()`. The two classification splits are done in place.
 - Scope and approach:
-  - `.github/workflows/tier-baseline.yml` and `intake-database.yml`: an input on the first, passed through the second's `workflow_call` inputs, that sets `INTAKE_TEST_CAPABILITY_LOG` (or `INTAKE_TEST_KIND_TABLE`) for each shard, with each shard's records in its artifact.
+  - `.github/workflows/tier-baseline.yml` and `intake-database.yml`: an input on the first, passed through the second's `workflow_call` inputs, that sets `INTAKE_TEST_CAPABILITY_LOG` (or `INTAKE_TEST_KIND_TABLE`) for each shard, with each shard's records in its artifact; and an option that also runs the intake fast job on Ubuntu, for SHAs where CI skipped it.
   - `tooling/test-placement/intake-classification.json`: the kind derived from the recording as the design sets out, the location from each file's `#/` imports and name, then the location corrected by hand. Each row: old path, kind, new path, rule (1, 2 or 3), subject file for rule 1, the recorded evidence for its kind, and any review flag.
   - `tooling/test-placement/intake-move.cjs`: `git mv`; relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files; every other path a file computes from its own location (`new URL('…', import.meta.url)`, `import.meta.dirname`, `__dirname`) recomputed to the same target from the new place, and any it cannot resolve statically listed for a hand fix; the package scripts switched to name patterns; every reference to a moved path in non-archived files rewritten.
   - `tooling/test-placement/intake-wrap.cjs`: wraps each file's statements after its imports in `describe('<subject>', () => { … })`, using the TypeScript compiler API. It lists the files it cannot wrap safely: those with a top-level `await`, an `export` or a local `describe`.
@@ -159,9 +159,9 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 4.3 Rewrite the testing guides for the new layout and kinds.
 - [ ] 4.4 Remeasure the unit file budget and the `intake-server test:unit` elapsed gate, and update `budgets.json`; add `allow.json` entries for files over it, each with a known issue filed under the speed rule.
 - [ ] 4.5 Make the check refuse the intake server's old layout.
-- [ ] 4.6 Compare name multisets across the four owning scripts (`test` locally; `test:pg` and both process scripts through `tier-baseline.yml` at the exact base and head), keyed through the rename and split map under one `TEST_PROFILE`. Check `test:policy` and `test:unit` collect the policy-named and the `test` file sets. Record both in the PR body.
+- [ ] 4.6 Compare name multisets across the four owning scripts, all on Ubuntu (`test` from the intake fast job's `test-speed-intake` JUnit artifact, with the base's job dispatched by `tier-baseline.yml` when path selection skipped it on `main`; `test:pg` and both process scripts through `tier-baseline.yml`), at the exact base and head, keyed through the rename and split map under one `TEST_PROFILE`. Cases whose outcome depends on the platform, such as the macOS ACL cases in `inventory-credential`, are compared again by running their files on macOS at both SHAs. Check `test:policy` and `test:unit` collect the policy-named and the `test` file sets. Record both in the PR body.
 - [ ] 4.7 Search for old intake test paths outside archives and record that none remain.
-- [ ] 4.8 Mount this branch's `intake-server/tests` as `smoke.sh` does, over an app image built from this branch and over one built from `main` before PR-A. Run the three in-container smoke files with `--test-name-pattern='^$'` in each, so every import resolves and no case runs. Record the result.
+- [ ] 4.8 Fix #798: `smoke.sh` also mounts the checkout's `test-kit` package read-only where Node resolves it from `/app/intake-server`. Then mount this branch's `intake-server/tests` and `test-kit` as `smoke.sh` does, over an app image built from this branch and over one built from `main` before PR-A. Run the three in-container smoke files with `--test-name-pattern='^$'` in each, so every import resolves and no case runs. Record the result.
 - [ ] 4.9 Widen root `lint:tests` to the intake server's new test roots, and show that it lints a test file in `src/` and one in `tests/<area>/`.
 - [ ] 4.10 Add every seeded harness that leaves the fast suite to `deep.yml`'s named list, and show from one dispatched Deep run that each still runs under `TEST_PROFILE=deep` with its tuples reported.
 - [ ] 4.11 Widen BI-052's standard owner move step to every colocated kind.
@@ -173,7 +173,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Outcome: Every intake test file holds its tests inside one outer `describe()`, and ESLint refuses a test outside one. The one-off tooling is gone.
 - Scope and approach:
   - Run `intake-wrap.cjs`, and wrap its listed files by hand.
-  - Add the ESLint `no-restricted-syntax` rule for intake test files.
+  - Add the binding-aware local ESLint rule from the design for intake test files, registered beside the other test-placement rules in the root ESLint config.
   - Delete `intake-classification.json`, `intake-move.cjs` and `intake-wrap.cjs`, the guard's recording and assigned-kind modes, and the workflow inputs that set them.
   - Remove the old intake layout from the guard, check, budgets and `test-scripts.test.mjs`.
 - Prerequisites: PR-B merged.

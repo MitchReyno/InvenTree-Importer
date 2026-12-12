@@ -119,3 +119,20 @@ Four blocking findings and one minor, all accepted. They are gaps in round 2's g
 - **Path recomputation** keeps each target, so a file's behaviour is the same at its new place. Its readers are the files themselves, run by the dry run's fast checks and by PR-B's full tiers.
 - **The script switch moved into the move script.** Task 4.2 still owns every other reader, and PR-B's diff shows the switch.
 - **The binding-aware rule's siblings:** hooks (`before`, `after`) are not case functions and stay unrestricted, and `t.test()` is a context call. Support files are not test files, so the rule does not apply to them.
+
+### Round 4 (2026-12-13, GPT-6.2 Sol, reviewed `da477f58`)
+
+Two blocking findings and one minor, all accepted.
+
+1. **The smoke image cannot load the smoke files that import the test kit.**
+   - This is a defect on `main` since #733: the app image has no dev dependencies and the smoke run mounts only the tests. Filed as #798 (Medium).
+   - PR-B fixes it (task 4.8), because PR-B's smoke load check needs it, and adds `Fixes #798` to the change.
+2. **The case comparison mixed a macOS fast run with Ubuntu shards.** `inventory-credential` becomes functional, so its macOS ACL cases would run on Linux, where they skip.
+   - Fixed: every owning script is compared on Ubuntu at both SHAs.
+   - Cases whose outcome depends on the platform are compared again on macOS.
+3. **Minor:** task 5 and the verification table now name the binding-aware rule.
+
+### Impact check before round 5 (on the round 4 fixes)
+
+- **The smoke mount** adds a read-only test-kit path. It changes only the container run, not the image, so the shipping image stays free of test code.
+- **The Ubuntu comparison** reads the intake fast job's existing `test-speed-intake` JUnit artifact. CI's path selection can skip that job on a `main` push that changes no intake file. So the base's fast run is dispatched through `tier-baseline.yml`, which task 3 already extends with an input.
