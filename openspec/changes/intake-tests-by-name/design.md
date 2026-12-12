@@ -185,7 +185,10 @@ The static check (`check.cjs`):
   - a local `describe` (`fourth-effects-sequence.integration.test.ts:418` today, renamed first).
 - **Names in reports.**
   - JUnit's `classname` becomes the suite name, so `shard_report.py` prints `suite / name`.
-  - `--test-name-pattern` still matches the leaf name; this was checked on Node 24.22.2.
+  - `--test-name-pattern` matches a case's name chain and every ancestor's, so after the wrap a pattern that matches the outer `describe()` name selects every case in the file. On Node 24.22.2, `^outer a$` selected only case `a` inside `describe('outer')`.
+  - Every fixed selector in the repository therefore becomes an anchored, escaped full name chain (`^<outer> <case>$`) in PR-C. They are the six in `smoke.sh` and the two in `host-decoder-contention`, found by searching for `test-name-pattern` outside archived plans.
+  - A tooling test, which needs no VM, reads each selector and its target file, takes the case names from the file's syntax tree as the codemod does, and asserts the selector matches exactly one case. PR-B adds it for the unwrapped names, and PR-C keeps it for the wrapped ones.
+  - `run-media-pg.cjs` passes a pattern the caller types. Its usage text says the pattern matches the whole name chain.
   - `allow.json` keys on files, not names, so nothing that matches names breaks.
 - **The wrap is its own PR, after the moves merge.** The wrap reindents every file. Combined with the rename in one squash-merged commit, Git's rename detection could fail on files whose content changed that much, and an open branch's edit would conflict as modify/delete. Kept apart, the move PR is a clean rename. The wrap PR is then a same-path change, which `git merge -Xignore-all-space` resolves for open branches.
   - Mitch agreed to wrapping "as part of these changes". Doing it in the following PR, rather than the move PR itself, is this design's choice for the reason above.

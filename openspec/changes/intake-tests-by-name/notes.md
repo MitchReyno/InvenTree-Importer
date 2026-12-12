@@ -237,3 +237,19 @@ One blocking finding and one minor, both accepted. Round 10 confirmed round 9's 
 
 - I searched this change's files and the index for the literal marker form. None remain.
 - The rule against quoting a marker literally binds this change's files, and they are the only active files that name these issues' markers.
+
+### Round 11 (2026-12-13, GPT-6.2 Sol, reviewed `e966edc0`)
+
+Two blocking findings, both accepted. Round 11 confirmed round 10's fixes.
+
+1. **The smoke load check ran case bodies.** `^$` matches the root's empty name chain, so it selects every case.
+   - Fixed: the check uses `(?!)`. I checked it on Node 24.22.2: the module loaded and no case ran.
+   - A fixture confirms the module body runs while the case does not.
+2. **Wrapping would widen fixed name filters,** because Node matches ancestors' names too. This is class 2, readers of test names.
+   - Fixed at the class: every fixed selector in the repository becomes an anchored full name chain, and a VM-free test asserts each matches exactly one case. I checked on Node 24.22.2 that `^outer a$` selects one case.
+   - The search was `git grep test-name-pattern` outside archived plans and Markdown. It found six selectors in `smoke.sh`, two in `host-decoder-contention` and the caller-typed pattern in `run-media-pg.cjs`.
+
+### Impact check before round 12 (on the round 11 fixes)
+
+- **The selector test** reads names statically, so it needs no VM and runs in `test:tooling`. A selector built at run time, such as `host-decoder-contention`'s `run.name`, is read from its literal in the `runs` table.
+- **The order between PRs.** PR-B adds the selector test for today's selectors, which each select one case today, since the smoke runs rely on it. PR-C rewrites them to anchored full chains in the same commit as the wrap, so the test passes at every commit.
