@@ -83,6 +83,16 @@ Earlier issues where PR-D added a new case or symptom:
 
 PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
 
+Known issues PR-H leaves open. Filed by PR-H:
+
+- #783 (Medium): the media PG runner loads the development `.env`.
+- #784 (Low): a CI cancel kills the e2e fixture without its shutdown.
+- #785 (Low): a Ctrl-C during e2e teardown can kill the fixture before its database drop.
+- #786 (Low, Testing): the request-target fake answers queries the server refuses (a session cursor it cannot decode, an unchecked provider-status query).
+- #787 (Low, Testing): the Review journey cannot run twice in one end-to-end run.
+
+Each carries a `TODO(#n)` at its code site.
+
 ## Review rounds
 
 ### Round 1 (2026-12-11, GPT-6.2 Sol, reviewed `4a37134b`)
@@ -3672,3 +3682,25 @@ Adversarial pass:
 - A state-file write that fails after registration: the listener is released at shutdown.
 - A registration refused after the drain: the listener is released at once by `own()`, and `held` is still recorded.
 - Checks run: teardown suite 13 passed; intake typecheck, eslint, format, readability, markdown and `test:known-issues` clean.
+
+### PR-H review round 11 (GPT-6.2 Sol, delta `785cbc04d..1067ad9c5`)
+
+Two blocking findings and one non-blocking, all fixed:
+
+1. **The reorder had no regression test.**
+   - New test-only fault `held-write`: `record()` throws for the `held` entry, as a failed state-file write would.
+   - New case: the fixture exits 1 by itself (no forced kill) with `e2e_fault_held_write`, allocates nothing, and leaves the readiness port bindable.
+   - With the old order (record, then register), only that case fails, after its forced kill.
+2. **The open items did not list PR-H's known issues.** They now list #783 to #787, each with its `TODO`.
+3. **The round 10 impact check left out three state-file readers (non-blocking).** The full list:
+   - `leftovers()`, which now reads only `fixture` and `child`;
+   - the early-orphan case, which expects only the fixture's own record;
+   - the app-port-squatter case, which reads `squatted`;
+   - the parent-killed and driver-killed cases, which read `fixture`.
+   None of them reads `held` or depends on where it is written. Only the early-orphan case would notice it, and on that path it is never written.
+
+Adversarial pass:
+
+- The fault fires only for the `held` entry: the `fixture`, `child` and `squatted` records still write.
+- With the fault, the listener is already registered, so the startup failure releases it.
+- Checks run: teardown suite 14 passed; e2e typecheck passes; the static checks are listed in the commit's impact record.

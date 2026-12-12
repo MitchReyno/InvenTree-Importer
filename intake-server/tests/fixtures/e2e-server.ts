@@ -70,6 +70,10 @@ function requiredPort(name: string) {
 }
 
 function record(entry: Record<string, unknown>) {
+  // Test-only: the readiness record's write failing after its listener is registered.
+  if (fault === 'held-write' && 'held' in entry) {
+    throw new Error('e2e_fault_held_write')
+  }
   if (stateFile) {
     appendFileSync(stateFile, `${JSON.stringify(entry)}\n`)
   }

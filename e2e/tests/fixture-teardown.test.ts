@@ -289,6 +289,16 @@ test('a listener that takes the app port after the check is sent no request', as
   await assertNothingLeft(files, fixtureRun.output)
 })
 
+test('a failed write after the readiness listener is registered still frees its port', async () => {
+  const files = await run('held-write')
+  const fixtureRun = fixture({ ...files.env, INTAKE_E2E_FAULT: 'held-write' })
+  assert.equal(await exitCode(fixtureRun), 1, fixtureRun.output)
+  assert.equal(fixtureRun.child.signalCode, null, 'it exited by itself')
+  assert.match(fixtureRun.output, /startup failed: e2e_fault_held_write/)
+  assert.deepEqual(await lines(files.databaseLog), [], 'nothing was allocated')
+  assert.equal(await bindable(Number(files.env.E2E_READY_PORT)), true, 'the port is free')
+})
+
 for (const [fault, children] of [
   ['acquisition', 0],
   ['before-ready', 1],
