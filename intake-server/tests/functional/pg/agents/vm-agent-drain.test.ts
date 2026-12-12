@@ -1319,6 +1319,11 @@ test('a cancelled attempt whose reap is unconfirmed keeps the drain incomplete u
   )
   const held = await retainedVmWork(fixture.db.pool, fixture.config.actorId)
   assert.equal(held.heldSlots, 1)
+  const otherActor = randomUUID()
+  const sameTarget = await retainedVmWork(fixture.db.pool, otherActor, fixture.identity.target)
+  assert.equal(sameTarget.heldSlots, 1)
+  const otherTarget = await retainedVmWork(fixture.db.pool, otherActor, randomUUID())
+  assert.equal(otherTarget.heldSlots, 0)
   await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
     message: 'vm_agent_drain_incomplete',
   })

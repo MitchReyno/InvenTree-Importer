@@ -160,12 +160,18 @@ test(
           agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
         },
       })
+      const otherActor = randomUUID()
+      await fixture.db.pool.query(
+        "INSERT INTO operator(id,identity_kind,subject_key) VALUES($1,'development',$2)",
+        [otherActor, otherActor],
+      )
       const before = await activationState(fixture)
       // The public command, as an operator runs it from the workspace root.
-      for (const [drain, profile, refusal] of [
+      for (const [drain, profile, refusal, actor = fixture.identity.actor] of [
         ['true', 'shared-vm-agent/3', 'effects_activation_during_drain'],
         ['false', 'shared-vm-agent/3', 'effects_activation_before_switch'],
         ['false', 'shared-vm-agent/4', 'vm_agent_drain_incomplete'],
+        ['false', 'shared-vm-agent/4', 'vm_agent_drain_incomplete', otherActor],
       ]) {
         const command = await promisify(execFile)(
           'pnpm',
@@ -173,7 +179,7 @@ test(
             '--silent',
             'apply:activate-effects',
             `--runner-config=${fixture.runnerConfigPath}`,
-            `--actor=${fixture.identity.actor}`,
+            `--actor=${actor}`,
           ],
           {
             cwd: join(PACKAGE_ROOT, '..'),

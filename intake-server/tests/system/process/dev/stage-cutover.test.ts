@@ -113,11 +113,39 @@ test(
       [queued.attempt],
     )
     await setup('shared-vm-agent/4', 'false')
+    const capacity = await fixture.db.pool.query<{ rolname: string; rolconnlimit: number }>(
+      'SELECT rolname,rolconnlimit FROM pg_roles WHERE rolname=ANY($1)',
+      [[fixture.scheduler.name, fixture.runner.name, fixture.apply.name]],
+    )
+    assert.deepEqual(Object.fromEntries(capacity.rows.map((r) => [r.rolname, r.rolconnlimit])), {
+      [fixture.scheduler.name]: 20,
+      [fixture.runner.name]: 8,
+      [fixture.apply.name]: 8,
+    })
     const switched = await readDevState(root)
     assert.equal(switched.version, 1)
     if (switched.version === 1) {
       assert.equal(switched.runnerConfig.profile.effectsCapability, STAGE_EFFECTS_CAPABILITY)
       assert.ok(switched.verifyRunnerConfigPath)
     }
+    // Ordinary local restart must let the worker recover a slot left by its last run.
+    const localCapture = await fixture.seedCapture()
+    const local = await lotSession(
+      fixture,
+      { batch: localCapture.batch, packetA: localCapture.a },
+      localCapture.a,
+    )
+    await fixture.db.pool.query(
+      'INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at) VALUES($1,0,$2,now())',
+      [fixture.identity.actor, local.attempt],
+    )
+    const activeState = await readFile(app, 'utf8')
+    await setup('synthetic-session/1', 'false')
+    assert.equal(await readFile(app, 'utf8'), activeState)
+    const held = await fixture.db.pool.query(
+      'SELECT attempt_id FROM agent_slot WHERE actor_id=$1 AND slot_index=0',
+      [fixture.identity.actor],
+    )
+    assert.equal(held.rows[0].attempt_id, local.attempt)
   },
 )

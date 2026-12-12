@@ -2411,3 +2411,11 @@ The standalone manual Apply process fixture now explicitly selects its earlier s
 Earlier test-switch fixtures could seal experimental `/7` manifests without a route. Those test batches and their dependent processing rows must be removed from a reused fixture database before running this build. Disposable qualification starts with fresh batches. Existing `/6` inputs remain unbound to a route.
 
 The recovery-only launcher skips effects activation. Its worker must be able to check and release retained capacity before a switch is admitted. A disposable setup regression exercises recovery, refusal with queued work and successful activation. The packaged command also refuses an explicit earlier VM profile with the drain setting off.
+
+### Activation review, round 1
+
+A held local slot stopped ordinary development setup after the effects switch. The fixture reproduced the refusal with no earlier VM work. Dev migration now checks admission after recognizing current state and before binding or switching stock state. The slot survives ordinary setup for the worker to recover.
+
+The packaged command also accepted a different operator from the same database while the target had queued earlier work. Activation now checks the named actor and all attempts for the runner's verified target before changing the deployment. The development path applies the same scope before binding its gate. Held capacity on a different target and actor is outside the switch.
+
+The earlier verifier and stage writer share credentials. Their scheduler pools and the session worker need fourteen pooled connections plus room for SDK listeners and startup probes. Development raises lower role limits for both runners when publishing or loading switched state. The packaged process test keeps the stage writer running as the earlier runner verifies a settled stock effect. The impact pass covers fresh setup, restart, recovery, both command paths, alternate operators, unrelated targets and the concurrent runner configurations.

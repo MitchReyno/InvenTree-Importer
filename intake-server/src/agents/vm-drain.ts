@@ -129,20 +129,35 @@ export async function sessionParked(client: PoolClient, attemptId: string) {
 export async function retainedVmWork(
   client: Pool | PoolClient,
   actorId: string,
+  targetId?: string,
 ): Promise<RetainedVmWork> {
+  // A target-wide effects switch also covers other operators' attempts for that target.
+  // Actor-only admission runs on the worker's grants and needs no Capture read.
+  const targetAttempts = targetId
+    ? `target_attempts AS (
+         SELECT a.id FROM public.processing_attempt a
+         JOIN public.capture_batch b ON b.id=a.batch_id WHERE b.target_id=$3
+       ),`
+    : ''
+  const heldScope = targetId
+    ? '(actor_id=$1 OR attempt_id IN (SELECT id FROM target_attempts))'
+    : 'actor_id=$1'
+  const sessionScope = targetId
+    ? '(c.actor_id=$1 OR a.id IN (SELECT id FROM target_attempts))'
+    : 'c.actor_id=$1'
   const rows = await client.query<{
     running: number
     queued: number
     held_slots: number
     held_lanes: number
   }>(
-    `WITH drained AS (
+    `WITH ${targetAttempts} drained AS (
        SELECT s.session_state, a.state AS attempt_state,
          EXISTS (SELECT 1 FROM public.agent_session_parked p WHERE p.attempt_id=s.attempt_id) AS parked
        FROM public.agent_session s
        JOIN public.processing_attempt a ON a.id=s.attempt_id
        JOIN public.command c ON c.id=a.command_id
-       WHERE c.actor_id=$1 AND a.profile_id=$2)
+       WHERE ${sessionScope} AND a.profile_id=$2)
      SELECT
        (SELECT count(*)::int FROM drained
          WHERE session_state IN ('running','cancelling')) AS running,
@@ -150,10 +165,10 @@ export async function retainedVmWork(
          WHERE session_state IN ('queued','waiting_for_capacity')
            AND attempt_state NOT IN ('cancelled','superseded') AND NOT parked) AS queued,
        (SELECT count(*)::int FROM public.agent_slot
-         WHERE actor_id=$1 AND attempt_id IS NOT NULL) AS held_slots,
+         WHERE ${heldScope} AND attempt_id IS NOT NULL) AS held_slots,
        (SELECT count(*)::int FROM public.processing_lane
-         WHERE actor_id=$1 AND attempt_id IS NOT NULL) AS held_lanes`,
-    [actorId, DRAINED_PROFILE],
+         WHERE ${heldScope} AND attempt_id IS NOT NULL) AS held_lanes`,
+    targetId ? [actorId, DRAINED_PROFILE, targetId] : [actorId, DRAINED_PROFILE],
   )
   const row = rows.rows[0]
   return {
@@ -186,8 +201,12 @@ function drainLine(event: string, work: RetainedVmWork) {
  * while the actor retains `/3` work, whether the fence was never set, is set and incomplete, or was
  * set by an earlier launch, naming the work and the drain setting.
  */
-export async function requireDrainComplete(client: Pool | PoolClient, actorId: string) {
-  const work = await retainedVmWork(client, actorId)
+export async function requireDrainComplete(
+  client: Pool | PoolClient,
+  actorId: string,
+  targetId?: string,
+) {
+  const work = await retainedVmWork(client, actorId, targetId)
   if (!drainComplete(work)) {
     process.stderr.write(drainLine('vm_agent_drain_incomplete', work))
     throw new Error('vm_agent_drain_incomplete')

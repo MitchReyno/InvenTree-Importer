@@ -1,3 +1,4 @@
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
@@ -126,6 +127,7 @@ export async function activateEffectsDeployment(
   const lock = await targetActivationLock(pool, earlier.profile.targetId)
   try {
     await requireRunnerDatabase(earlier, lock.identityKey)
+    await requireDrainComplete(pool, input.actorId, earlier.profile.targetId)
     return await activateHolding(pool, input, options, earlier)
   } finally {
     await lock.release()

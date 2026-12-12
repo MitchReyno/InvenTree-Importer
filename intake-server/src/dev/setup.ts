@@ -1,6 +1,5 @@
 import { cutoverPhase } from '#/config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
-import { requireDrainComplete } from '#/agents/vm-drain.ts'
 import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.ts'
 import { migrateDevEffects } from './effects-migration.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -10,7 +9,7 @@ import { manualFixture } from '../../tests/support/manual.ts'
 import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
-import { raiseConnectionLimit } from './connection-limit.ts'
+import { provisionStageRunnerConnections, raiseConnectionLimit } from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -247,8 +246,8 @@ async function main() {
       phase !== 'drain' &&
       EFFECTS_ACTIVATION_ENABLED
     ) {
-      await requireDrainComplete(db.pool, state.identity.actor)
       await migrateDevEffects(db.pool, root, { enabled: true })
+      await provisionStageRunnerConnections(db.pool, state.runnerConfig)
     }
     const refused = await bindRetainedRunner(db.pool, state)
     if (refused) {
