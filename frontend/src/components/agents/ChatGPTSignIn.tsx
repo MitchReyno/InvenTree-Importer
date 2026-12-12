@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { agentsClient } from '@invimport/contracts/client'
 import { Button } from '#/components/ui'
 import { ChatGPTSignInDialog } from './ChatGPTSignInDialog'
@@ -21,6 +21,7 @@ type Props = {
 /** "Sign in to ChatGPT…" on the Codex card, and the dialog it opens. */
 export function ChatGPTSignIn({ client, onConfirmed, onChanged }: Props) {
   // Which opening of the dialog is shown, so a late confirmation closes only its own.
+  const cleanupUnconfirmed = useRef(false)
   const [opening, setOpening] = useState<number | null>(null)
   const [openings, setOpenings] = useState(0)
   // A confirmation still settling holds the dialog's account controls, so no newer change starts.
@@ -57,6 +58,7 @@ export function ChatGPTSignIn({ client, onConfirmed, onChanged }: Props) {
         <ChatGPTSignInDialog
           key={opening}
           client={client}
+          cleanupUnconfirmed={cleanupUnconfirmed}
           settling={settling === opening}
           listNotMarked={unmarked.has(opening)}
           onChanged={onChanged}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -206,6 +206,8 @@ function startedLogin(start: Promise<CodexAnswer>): Promise<LoginToFinish> {
 }
 
 type Options = {
+  /** A closed dialog started a final poll or cancellation whose outcome is still unknown. */
+  cleanupUnconfirmed: RefObject<boolean>
   /** The intake API's agent routes, through the page's write gate. */
   client: AgentsClient
   /** The VM confirmed the ChatGPT account after a sign-in: the dialog closes by itself. */
@@ -222,7 +224,7 @@ type Options = {
  * the sign-in status through the intake API. Closing it ends its generation: queued calls aren't
  * sent, the poll stops and late answers are ignored.
  */
-export function useChatGPTSignIn({ client, onConfirmed, onChanged }: Options) {
+export function useChatGPTSignIn({ client, onConfirmed, onChanged, cleanupUnconfirmed }: Options) {
   const gate = useWriteGate()
   const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
   // Calls go through the newest client, so a refreshed bootstrap never ends this sign-in.
@@ -278,6 +280,9 @@ export function useChatGPTSignIn({ client, onConfirmed, onChanged }: Options) {
     }
     const { error } = outcome
     if (refusedBeforeSending(error)) {
+      if (retiredByHistory && cleanupUnconfirmed.current) {
+        unconfirmedOps.current.add(opId)
+      }
       syncPending()
       return { preDispatchBlocked: true }
     }
@@ -378,6 +383,7 @@ export function useChatGPTSignIn({ client, onConfirmed, onChanged }: Options) {
         outstanding = Promise.resolve('unknown')
       }
       if (outstanding) {
+        cleanupUnconfirmed.current = true
         void callbacks.current.onChanged()
         const cleanupOpId = ++nextOpId.current
         inFlightOps.current.add(cleanupOpId)
@@ -387,6 +393,9 @@ export function useChatGPTSignIn({ client, onConfirmed, onChanged }: Options) {
         void finishLogin(currentClient, outstanding)
           .then(
             (checked) => {
+              if (!isRetiredByHistory()) {
+                cleanupUnconfirmed.current = false
+              }
               if (opDraft?.isRetired()) {
                 return
               }
@@ -488,6 +497,7 @@ export function useChatGPTSignIn({ client, onConfirmed, onChanged }: Options) {
     // Any qualified answer says what the guest holds now, settling unconfirmed work before a boundary.
     startUnconfirmed.current = false
     if (!isRetiredByHistory()) {
+      cleanupUnconfirmed.current = false
       unconfirmedOps.current.clear()
     }
     const { account: reported, userCode } = next

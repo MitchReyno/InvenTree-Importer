@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import styled from 'styled-components'
 import type { agentsClient } from '@invimport/contracts/client'
 import { Button, Dialog } from '#/components/ui'
@@ -7,6 +8,7 @@ import { color, space } from '#/theme/generated/tokens'
 import { useChatGPTSignIn } from './useChatGPTSignIn'
 
 type Props = {
+  cleanupUnconfirmed: RefObject<boolean>
   client: ReturnType<typeof agentsClient>
   /** The VM confirmed the ChatGPT account after a sign-in in the dialog. */
   onConfirmed: () => void
@@ -22,6 +24,7 @@ type Props = {
 /** The ChatGPT sign-in dialog: the sign-in status, then the device sign-in. */
 export function ChatGPTSignInDialog({
   client,
+  cleanupUnconfirmed,
   onConfirmed,
   onChanged,
   onClose,
@@ -29,7 +32,7 @@ export function ChatGPTSignInDialog({
   listNotMarked = false,
 }: Props) {
   const writesBlocked = useWritesBlocked()
-  const signIn = useChatGPTSignIn({ client, onConfirmed, onChanged })
+  const signIn = useChatGPTSignIn({ client, onConfirmed, onChanged, cleanupUnconfirmed })
   const { busy, shown, shownMessage, request, checkAgain } = signIn
   const blocked = signIn.blocked || settling || signIn.recording
 

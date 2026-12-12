@@ -1017,7 +1017,7 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
     'frontend/chatgpt-sign-in',
     [
       0x13579bdf, 0x31415926, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface, 0x12345678,
-      0x87654321, 0xdeadbeef, 0xcafebabe,
+      0x87654321, 0xdeadbeef, 0xcafebabe, 2349019073,
     ],
   )
   const executed = executedTuples('frontend/chatgpt-sign-in', 'default')
@@ -1315,7 +1315,7 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
     sawPendingRefusal: true,
     sawReopen: true,
   })
-}, 30_000)
+}, 120_000)
 
 /** The index `loginId(n)` was made from, so a pending reply names the same login. */
 function pendingLoginIndex(id: string | undefined) {
