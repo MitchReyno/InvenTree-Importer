@@ -64,3 +64,37 @@ Nine blocking findings and two minor, all accepted. They fell into two classes, 
 - **What the recording changes:** it disables enforcement while set. Fixed in the same commit: PR-C removes it and the workflow input.
 - **Order:** the recording runs on PR-A's head before the table is generated. PR-B regenerates the table if `main` gained test files since.
 - **Glob engine:** `path.matchesGlob` exists on Node 24.22.2 without a warning. It returned true for `src/a/x.test.ts` and `tests/a/x.policy.test.ts`, and false for the integration and serial samples, under the `test` pattern.
+
+### Round 2 (2026-12-13, GPT-6.2 Sol, reviewed `56ca9844`)
+
+Six blocking findings and one minor, all accepted.
+
+**The loop was not converging.** Round 2 found more members of both round 1 classes, so I stopped patching cases and made each class a gate that runs, rather than a list that reviews check:
+
+- **Class 1, tests that fit no kind.** Findings 1 (the recording input stopped at `tier-baseline.yml`, while the shards run in `intake-database.yml`) and 2 (`shared-vm-credential-import` opens a scratch SQLite file).
+  - Fixed by a gate: task 3.7 runs every file, on PR-A's head and old paths, with the guard enforcing its table-assigned kind across all four owning scripts and every shard. A misfit fails before anything moves.
+  - The cases: the inputs pass through `workflow_call` to each shard; SQLite files under the temporary directory are allowed in unit.
+- **Class 2, readers left on the old layout.** Findings 3 (`test_ci_paths.py` expands `test:policy` with `Path.glob`, which has no braces, and names three audits by old path), 4 (the `pg` lint ban is shared with the frontend) and 5 (`test-scripts.test.mjs` walks the real tree by directory).
+  - Fixed by a gate: task 3.4's dry-run move runs every check CI runs short of the database and process tiers on the moved tree, including `.github/scripts` unit tests. A reader the searches miss fails there.
+  - The cases:
+    - scripts pass one glob for `src` and one for `tests`, with no braces;
+    - the `pg` exemption is intake-only and the frontend negative case stays;
+    - `test-scripts.test.mjs` enumerates by suffix;
+    - the reader search also covers code that parses script contents.
+
+**Finding 6.** The `describe()` selector matched spellings. Fixed: intake test files may import `node:test` only by unrenamed named imports, local `describe`, `test` and `it` declarations are refused, and the codemod normalises today's default imports.
+
+**Minor, finding 7.** The proposal still put the wrap in the rename PR. Fixed: PR-B renames and PR-C wraps, as the design and tasks say.
+
+### Impact check before round 3 (on the round 2 fixes)
+
+- **The two-glob scripts:**
+  - `check.cjs` now reads `src/` and `tests/` tokens;
+  - `test_ci_paths.py` expands only `test:policy`, whose glob has no extglob;
+  - `run-media-pg.cjs` keeps its own enumeration, which task 4.2 checks against `test-scripts.test.mjs`.
+- **The assigned-kind mode:**
+  - it keys on old paths, so it runs before the move;
+  - a unit-assigned file still in a PostgreSQL directory runs under `test:pg`, with the database up, but is held to unit rules, so a connect to it fails as it should.
+- **SQLite:** the `:memory:` form stays allowed; a path is checked as a write.
+- **Support helpers that call `test()`** are not test files, so the binding rule does not apply to them. Called inside the wrapped `describe()`, they register as before.
+- **Modes off:** both one-off modes disable the normal rules while set. PR-C removes both, with their workflow inputs.

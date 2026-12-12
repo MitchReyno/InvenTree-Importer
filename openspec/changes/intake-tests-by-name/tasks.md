@@ -39,7 +39,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - PR delivery: PR-A.
 - Outcome: The placement guard, the static check, the ESLint unit ban and the test scripts' expectations know the new kinds by suffix. They also accept the old layout until PR-B. Each kind's limits are enforced as the design's table sets out.
 - Scope and approach:
-  - `tooling/test-placement/guard.mjs` and `coverage.cjs`: modes chosen from the file name for the intake server. Unit and policy get the temporary-directory write allowance and may connect only to servers they bound themselves (loopback TCP or a Unix socket under the temporary directory), with `localhost` lookups allowed. A recording mode (`INTAKE_TEST_CAPABILITY_LOG`) blocks nothing and writes each file's capability use. Integration blocks only process capabilities. Functional records child-process and worker starts and fails a file that ran a test without starting either. Old-layout files keep today's directory rule until PR-C.
+  - `tooling/test-placement/guard.mjs` and `coverage.cjs`: modes chosen from the file name for the intake server. Unit and policy get the temporary-directory write allowance and may connect only to servers they bound themselves (loopback TCP or a Unix socket under the temporary directory), with `localhost` lookups allowed. A recording mode (`INTAKE_TEST_CAPABILITY_LOG`) blocks nothing and writes each file's capability use, and an assigned-kind mode (`INTAKE_TEST_KIND_TABLE`) holds each file to the kind the table gives it, whatever its path. File-backed SQLite is allowed under the temporary directory. Integration blocks only process capabilities. Functional records child-process and worker starts and fails a file that ran a test without starting either. Old-layout files keep today's directory rule until PR-C.
   - `intake-server/package.json`: `test:pg`, `test:process:parallel` and `test:process:serial` load the guard with `--import`.
   - `check.cjs`: kind from suffix for the intake server, in `src/` and `tests/`; `TIER_SCRIPTS` and `collectedPatterns` read the new patterns, including `src/` tokens, matched with Node's `path.matchesGlob` instead of the hand-written matcher; support-reach rules per kind; layout chosen per package.
   - `eslint.mjs`: the unit import ban by name, without its `pg` entry.
@@ -52,15 +52,16 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 
 - [ ] 1.1 Confirm on the current `main` that `tsx --test` passes extglob patterns through unchanged: run the unit pattern over a scratch tree under `tsx` and record that exactly the plain `*.test.ts` files ran.
 - [ ] 1.2 RED: add guard fixture cases and see them fail against the current guard.
-  - [ ] 1.2.1 A unit file writing under `os.tmpdir()` passes (fails today); a unit file writing in the package fails.
+  - [ ] 1.2.1 A unit file writing under `os.tmpdir()`, or opening a SQLite file there, passes (fails today); a unit file writing or opening a SQLite file in the package fails.
   - [ ] 1.2.2 A unit file that starts a server on `127.0.0.1`, `::1`, `localhost` or a Unix socket under `os.tmpdir()` and connects to it passes (fails today). One connecting to a loopback port or socket it did not bind fails, as does one connecting to a non-loopback address, one binding a socket outside the temporary directory, and a `dns.lookup` of any name but `localhost`.
   - [ ] 1.2.6 With `INTAKE_TEST_CAPABILITY_LOG` set, a file that spawns, binds, connects elsewhere and writes outside the temporary directory passes, and its record lists each of those and its run and skipped case counts.
+  - [ ] 1.2.7 With `INTAKE_TEST_KIND_TABLE` set, an old-layout file is held to the kind the table gives it: a file in `tests/integration/local/` assigned unit fails when it spawns, and one assigned functional fails when it starts nothing.
   - [ ] 1.2.3 An integration file spawning a child fails; one opening a PostgreSQL connection and writing a file passes.
   - [ ] 1.2.4 A functional file that runs a test and starts no process fails; one whose tests all skip passes; one that spawns passes, and so does one that starts only a worker.
   - [ ] 1.2.5 With the guard loaded, a `--test-global-setup` that spawns a process still runs, and an old-layout `tests/system/process/` file that spawns still passes.
 - [ ] 1.3 GREEN: implement the guard modes and allowances, and add the guard to the PostgreSQL and process scripts; the directive keeps working.
 - [ ] 1.4 RED then GREEN for the check: suffix kinds in `src/` and `tests/`, `uncollected-test` and `wrong-tier-script` against name patterns, per-kind support reach, and the old layout still accepted for contracts. One sample tree (a plain, policy, integration, functional and serial file in each of `src/` and `tests/`) is run through the check's collector and through `node --test` with each script's patterns, and both collect the same files.
-- [ ] 1.5 Update the ESLint unit ban to name-based globs and drop its `pg` entry, with fixture cases for a `src/` unit file and a `tests/` policy file, and a unit file importing `pg` that lint accepts.
+- [ ] 1.5 Update the ESLint unit ban to name-based globs and drop its `pg` entry for the intake server only, with fixture cases for a `src/` unit file and a `tests/` policy file, an intake unit file importing `pg` that lint accepts, and the existing frontend case, a unit file importing `pg`, still refused.
 - [ ] 1.6 Update `test-scripts.test.mjs` so it accepts either the directory patterns or the name patterns, and add cases for the name patterns.
 - [ ] 1.7 Run `pnpm test:tooling`, `pnpm lint:tests`, `pnpm test` and `pnpm typecheck`; record the results in the PR body.
 
@@ -100,7 +101,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - PR delivery: PR-A.
 - Outcome: A reviewed table gives every intake test file its new kind, taken from what the file did when it ran, and its new path. A script can apply it, and a codemod can wrap every file in a `describe()`. The two classification splits are done in place.
 - Scope and approach:
-  - `.github/workflows/tier-baseline.yml`: an input that sets `INTAKE_TEST_CAPABILITY_LOG` and uploads the records as an artifact.
+  - `.github/workflows/tier-baseline.yml` and `intake-database.yml`: an input on the first, passed through the second's `workflow_call` inputs, that sets `INTAKE_TEST_CAPABILITY_LOG` (or `INTAKE_TEST_KIND_TABLE`) for each shard, with each shard's records in its artifact.
   - `tooling/test-placement/intake-classification.json`: the kind derived from the recording as the design sets out, the location from each file's `#/` imports and name, then the location corrected by hand. Each row: old path, kind, new path, rule (1, 2 or 3), subject file for rule 1, the recorded evidence for its kind, and any review flag.
   - `tooling/test-placement/intake-move.cjs`: `git mv`; relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files, whose relative depths it recomputes; depth-based URLs to `tests/support/paths.ts`; every reference to a moved path in non-archived files rewritten.
   - `tooling/test-placement/intake-wrap.cjs`: wraps each file's statements after its imports in `describe('<subject>', () => { … })`, using the TypeScript compiler API. It lists the files it cannot wrap safely: those with a top-level `await`, an `export` or a local `describe`.
@@ -126,9 +127,10 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
   - [ ] 3.2.3 Every file `smoke.sh` and `live-tools.sh` name (the `shared-vm-*` files and `session-worker`) stays under `tests/agents/`.
   - [ ] 3.2.4 Rule 1 subjects and rule 2 areas are recorded.
 - [ ] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged.
-- [ ] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree: `pnpm test`, `pnpm lint:tests` and `pnpm typecheck` pass on the result.
-- [ ] 3.5 Write `intake-wrap.cjs` with tests on a scratch tree, and dry-run it after the dry-run move. It lists the files it refuses, and each of those is wrapped by hand in the dry run.
+- [ ] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree. On the result, run every check CI runs short of the database and process tiers: `pnpm test`, `pnpm test:tooling`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. Each reader that fails is added to the design's reader table and fixed in PR-B's scope.
+- [ ] 3.5 Write `intake-wrap.cjs` with tests on a scratch tree, and dry-run it after the dry-run move. It lists the files it refuses, and each of those is wrapped by hand in the dry run. It also rewrites default `node:test` imports to unrenamed named imports.
 - [ ] 3.6 Record the table's summary (counts per old and new kind, files whose kind changed) in the PR body.
+- [ ] 3.7 Prove the fit: on PR-A's head, run the fast suite locally and `test:pg` and both process scripts through `tier-baseline.yml`, with `INTAKE_TEST_KIND_TABLE` set to the table. Every file passes under its assigned kind. Fix each failure in PR-A, by changing the fixture or the kind's rule, and update the design to match.
 
 ## 4. The move
 
@@ -153,7 +155,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Risks and decisions: open PRs #793 and #576 touch intake tests; the PR body's mapping table tells their authors where files went. Merge on the day it is green.
 
 - [ ] 4.1 Run the move script on the current `main`. Regenerate the table first if `main` gained or lost test files since PR-A, and review the difference.
-- [ ] 4.2 Switch the scripts and the path readers listed above.
+- [ ] 4.2 Switch the scripts and every reader in the design's table, including `test-scripts.test.mjs`'s real-tree `all-pg` and `all-process` assertions (enumerated by suffix in both roots, serial last) and `test_ci_paths.py`'s required audits.
 - [ ] 4.3 Rewrite the testing guides for the new layout and kinds.
 - [ ] 4.4 Remeasure the unit file budget and the `intake-server test:unit` elapsed gate, and update `budgets.json`; add `allow.json` entries for files over it, each with a known issue filed under the speed rule.
 - [ ] 4.5 Make the check refuse the intake server's old layout.
@@ -171,7 +173,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Scope and approach:
   - Run `intake-wrap.cjs`, and wrap its listed files by hand.
   - Add the ESLint `no-restricted-syntax` rule for intake test files.
-  - Delete `intake-classification.json`, `intake-move.cjs` and `intake-wrap.cjs`, the guard's recording mode and `tier-baseline.yml`'s recording input.
+  - Delete `intake-classification.json`, `intake-move.cjs` and `intake-wrap.cjs`, the guard's recording and assigned-kind modes, and the workflow inputs that set them.
   - Remove the old intake layout from the guard, check, budgets and `test-scripts.test.mjs`.
 - Prerequisites: PR-B merged.
 - Acceptance: [Every test inside a `describe()`](design.md#every-test-inside-a-describe).
@@ -182,7 +184,12 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Risks and decisions: open branches merge `main` with `-Xignore-all-space`; the PR body says so.
 
 - [ ] 5.1 Run the wrap codemod, and wrap the files it lists by hand.
-- [ ] 5.2 RED then GREEN: the ESLint rule with fixture cases, then on the real tree.
+- [ ] 5.2 RED then GREEN: the ESLint rules with fixture cases, then on the real tree. The cases are:
+  - a top-level `test()` refused;
+  - a `test()` in a loop inside a `describe()` accepted;
+  - `t.test()` accepted;
+  - a renamed, default or namespace `node:test` import refused;
+  - a local `describe` refused.
 - [ ] 5.3 Delete the one-off table and scripts, and remove old-layout support for the intake server from the guard, check, budgets and script tests.
 - [ ] 5.4 Compare name multisets as in 4.6, keyed without the outer `describe()`; record both in the PR body.
 

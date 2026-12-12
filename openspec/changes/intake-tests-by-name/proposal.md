@@ -74,7 +74,7 @@ In scope, for `intake-server` only:
   3. A test spanning several areas, or the whole app, sits in `tests/<area>/`.
 
   `tests/support/`, `tests/fixtures/`, `tests/qualification/` and `tests/support/workers/` stay. The VM smoke files that `smoke.sh` and `live-tools.sh` run stay under `tests/agents/`, as the [design](design.md#location-rules) explains.
-- **Every test inside a `describe()`**, enforced, done in the same PR that renames each file.
+- **Every test inside a `describe()`**, enforced. The move PR renames the files and the next PR wraps them, so the rename stays a clean rename for open branches; the [design](design.md#every-test-inside-a-describe) explains.
 - **The plumbing**: package scripts, the placement guard and check, ESLint scopes, budgets, the impact tool, knip, the app image's ignore file, `run-media-pg.cjs`, the deployment smoke scripts, and every reference in non-archived docs and active OpenSpec changes.
 - **The four classification fixes** above (#674, #657, #740, #658).
 
@@ -116,7 +116,7 @@ None. This changes test layout and tooling, with no product behaviour, so the ch
 - **Tier contents change.** At most about 20 fast-suite files and 23 PostgreSQL files start processes, and move to the process tier. Process-tier files that start none move to the PostgreSQL tier or the fast suite. The final kinds come from recording what each file does when it runs, not from this estimate. The fast suite stops running the process-starting tests on every save; CI's Intake database jobs still run them on every PR that touches the intake server.
 - **Budgets.** The enforced unit file budget (2.6 s) will apply to files that used to be local integration and functional tests. Task 4 remeasures it, and the elapsed gate on the fast command; files over it go in `allow.json` with an issue, under the rule that speed findings are non-blocking.
 - **BI-052 (`intake-services-and-repositories`).** It is Planned and not started. This change goes first. BI-052's owner moves then carry each colocated test with its source, which its "standard owner move" step 7 already plans for unit tests. This change's move PR (PR-B) rewrites BI-052's test paths and widens that step to every colocated kind, so a split subject's tests are placed again by the location rules. If BI-052 starts first, this change waits for it to finish, and the classification is regenerated on its result.
-- **Open branches.** Each move PR is rename-only plus path rewrites and the `describe()` wrap, and merges on the day it is green. Its body lists the old-to-new mapping.
+- **Open branches.** The move PR is rename-only plus path rewrites, and the wrap PR changes indentation only. Each merges on the day it is green. The move PR's body lists the old-to-new mapping.
 
 ## Open decisions and assumptions
 
