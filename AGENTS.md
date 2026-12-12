@@ -68,6 +68,30 @@ The Python project is under `backend/` and remains uv-managed. The React/TypeScr
 
 Root `.env`, `.local_imports`, `.cache`, `.temp` and backups are not moved. Omitted managed data defaults from the backend cwd share root data; explicit relative arguments always retain caller-cwd meaning. Importer config defaults to `backend/config/`. Platform execution/scanner state and explicit state overrides retain their existing identity. Do not migrate, delete or reseed real local data as part of layout/tooling work. See `docs/repository-layout.md`.
 
+## Database contents
+
+Until the app is used for real batches, every running instance holds only test data, and a change need not keep rows written before it readable.
+
+When the new code cannot load those rows, the plan and the pull request say that the local development data has to be dropped before the app will run. That data is the intake development database, and the local development InvenTree when this checkout started one, as [development](docs/development.md) describes them. A remote inventory server is not one of them. Add a migration that creates the new shape, and leave every migration that has already been applied byte-for-byte as it is.
+
+Leave all of this out of the change:
+
+- a backfill, or any other rewrite, that turns old rows into the new shape
+- a dual-read, fallback or shim that still accepts the old stored shape
+- a rollback whose purpose is to keep those rows readable
+- a test whose only purpose is to prove an older stored shape still loads
+
+The rule stands until real batches exist. From then on, existing rows are migrated or the change stays compatible with them. Do not design or build that in the current change. [BI-011](docs/PLANNED_FUNCTIONALITY.md) is the later sweep of unused compatibility code, and it follows the same boundary.
+
+These stay in force:
+
+- Startup still refuses a database whose applied migrations do not match the build. Dropping the local development database is how that instance catches up.
+- A row that records a write already sent outside the app, including an inventory witness or an idempotency record, still follows the external-effect rules. Dropping the local row does not undo the remote write.
+- A client and server shipped in one change still agree on the contract they share.
+- Layout and tooling work still leaves local data in place. That work is not a stored-shape change.
+- A startup failure is not a reason to delete retained data. Recovery stays as [development](docs/development.md) describes it.
+- Compatibility code that already exists stays until a change is already removing that path. This rule stops new compatibility work.
+
 ## Integration trunk
 
 `main` is the integration trunk. Target feature branches and their pull requests at `main`. Keep each change on its own conventional feature branch and obtain independent review before opening a pull request. `interactive-app` was the trunk until [#32](https://github.com/MitchReyno/InvenTree-Importer/pull/32). [`archive/pre-interactive-app`](https://github.com/MitchReyno/InvenTree-Importer/tree/archive/pre-interactive-app) keeps the tip of `main` from before that cutover.

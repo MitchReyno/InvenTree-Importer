@@ -610,7 +610,7 @@ The intake server's SQL sits inside its logic files, and modules read and write 
 
 #### BI-011 — Remove unused legacy code
 
-Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
+Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. Until real batches exist, [database contents](../AGENTS.md#database-contents) need not stay readable, so a path kept only to load pre-change rows is removed and those rows are dropped. Once real batches exist, keep a legacy path only where a migration cannot preserve records continuing functionality needs, and otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
 
 - Change: `remove-unused-legacy-code`
 - Status: Proposed

@@ -16,7 +16,7 @@ Describe relevant observed behavior with source, test or document references. Id
 
 ## Scope and non-goals
 
-State the cohesive outcome, changes included and deliberate exclusions. Record compatibility constraints and existing authorization boundaries.
+State the cohesive outcome, changes included and deliberate exclusions. Record compatibility constraints and existing authorization boundaries. Until real batches exist, keeping pre-change database rows readable is not a compatibility constraint. [AGENTS.md](../../../../AGENTS.md#database-contents) states when those rows are dropped.
 
 ## Reuse and dependency assessment
 
