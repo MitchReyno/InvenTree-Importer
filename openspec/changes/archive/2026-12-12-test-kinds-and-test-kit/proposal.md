@@ -14,7 +14,7 @@ The outcome sought is a suite where each test's kind is visible from its path an
 ## Change identity and linked items
 
 - Change name: `test-kinds-and-test-kit`. Branches and subjects use it, for example `test/test-kinds-and-test-kit-intake-moves` and `test(test-kinds-and-test-kit): move intake tests by kind`.
-- Linked item: BI-041 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked item: BI-041 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Known issues this change fixes (each delivering PR says `Fixes #n`):
 
   | Issues | Fixed by |

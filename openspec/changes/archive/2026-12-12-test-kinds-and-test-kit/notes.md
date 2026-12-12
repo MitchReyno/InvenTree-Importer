@@ -51,7 +51,7 @@ PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
 
 ## Open items
 
-Final list, at archive. Each known issue below is open, labelled `known-issue`, and carries a `TODO(#n)` where its defect sits at one code site.
+Final list, at archive. Each known issue below was open at archive, is labelled `known-issue`, and carries a `TODO(#n)` where its defect sits at one code site.
 
 Deferred limits and decisions:
 
@@ -59,6 +59,7 @@ Deferred limits and decisions:
 - **Harnesses added since the plan's base stay on fixed counts** (PR-D): #788 (Low, Testing).
 - **The screenshot and masthead proofs stay outside CI, and making `End-to-end` a required check is Mitch's decision**: both are BI-059 (`move-screenshot-proofs-to-e2e`), Blocked until the check has run for two weeks without a flaky failure.
 - **When the move PRs merge relative to other changes**: settled, since every PR merged on the day it was green.
+- **The routes journey leaves out Processing's Match step** (PR-H), because the seeded batch is not on the `/7` pipeline: #790 (Low, Testing).
 
 Known issues left in merged PR-A code, all Low:
 
@@ -82,6 +83,7 @@ Filed by PR-C, all Low:
 - #671: five frontend test files run over or near their unit and component time budgets.
 - #684: the Vitest guard probes write to a fixed `/tmp` path that a guard regression would leave behind.
 - #689: the frontend run-speed factor can stay low on a slow run, and lets report-only timings loosen budgets.
+- #673: under load, a `relay-turns` case can leave a child behind, and the tooling suite then hangs.
 
 Filed by PR-D:
 
@@ -99,11 +101,11 @@ Earlier issues where PR-D added a new case or symptom:
 
 - #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
 - #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
-- #664 (Medium): `deep` found its second case, seed 437. It has since closed.
+
+Earlier issues seen again: #715 (Medium), the `App.media` feature test timing out at 5 s in CI, recurred during PR-E. It was filed from #712.
 
 Filed by PR-E:
 
-- #715 (Medium): the `App.media` feature test can time out at 5 s in CI.
 - #742, #749, #750, #751, #752, #756, #757, #759 and #760 (Low, Bug): cases where a builder or the fake intake server allows a state or reply the server does not produce. Each issue names its builder rule or fake route.
 
 Filed by PR-F, both Low:
@@ -3753,7 +3755,7 @@ Adversarial pass:
 - **9.3.** `tooling/test-placement/move.cjs` and `classification.json` are deleted; nothing outside this change read them. The tier notes from 2.1 were already here ("No tier looked wrong", under PR-B). The table and its corrections stay in the history of #652 and #675.
 - **9.4.** The open items above are the final list.
   - Every known issue this change filed is in it, checked by searching every issue number the notes name.
-  - The two deferred limits that had no owner now have one: #788 for the fixed counts, and BI-059 for the screenshot proofs and the decision to make `End-to-end` required.
+  - The deferred limits that had no owner now have one: #788 for the fixed counts, #790 for the Match route, and BI-059 for the screenshot proofs and the decision to make `End-to-end` required.
   - BI-041 is Done, and its index link points to the archive.
 
 ### PR-Z scope, bar and adversarial pass
@@ -3775,3 +3777,14 @@ Adversarial pass:
 - Checked each PR number in BI-041's status against `git log`.
 - Checked that every issue number the notes name and that is still an open `known-issue` appears in the open items, unless an earlier change filed it.
 - Rechecked #788's API names against `test-kit/src/profile.ts`, after its first draft named a helper that does not exist.
+
+### PR-Z review round 1 (GPT-6.2 Sol, on `5cb8fe358`)
+
+Six blocking findings, all fixed:
+
+1. Two relative links in the archived proposal and design lost a level in the move. Both are fixed. A check that resolves every relative link in the archive found no others.
+2. #673, filed by PR-C, was missing from the open items. It is listed, and its case in `relay-turns.test.cjs` carries `TODO(#673)`.
+3. #715 was filed from #712, not by PR-E. It is listed as an earlier issue seen again.
+4. The design and task 8.3 said journey 5 visits every route, but it leaves out Match. Both now say so, and #790 owns the gap.
+5. BI-059 said both proofs use a stored baseline. Only the screenshot diff does: the masthead check samples frames on each run. The entry and the scaffold now describe each check and the assertions to keep.
+6. #664 is closed, so it is no longer in the open items.

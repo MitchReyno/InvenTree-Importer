@@ -600,7 +600,7 @@ The TypeScript tests are grouped by the environment they need, not by kind. The 
 
 #### BI-059 — Screenshot and masthead proofs in the end-to-end layer
 
-The screenshot-diff and masthead-mask proofs (`frontend/scripts/check-screenshots.cjs` and `check-masthead-mask.cjs`) run only by hand, against a gitignored local baseline, so CI never checks them. BI-041's design deferred moving them until its `End-to-end` check is required. This item makes that check required, then moves each proof into Playwright screenshot assertions with committed baselines, and retires the old scripts with a mapped list of their assertions.
+Two visual proofs run only by hand, so CI never checks them. The screenshot diff (`frontend/scripts/check-screenshots.cjs`) compares every fixture page, in both themes at desktop and phone width, against a baseline kept in gitignored `frontend/.screenshots/`. The masthead check (`check-masthead-mask.cjs`) samples masthead frames on each run, with no stored baseline. It fails when the electronics drawing shows inside a text box, or when a reduced-motion frame moves or draws no parts. This item makes BI-041's `End-to-end` check required, then moves both proofs into Playwright, with committed baselines for the screenshot diff and the masthead's assertions kept, and retires the scripts with a mapped list of their assertions.
 
 - Change: `move-screenshot-proofs-to-e2e`
 - Status: Blocked — `End-to-end` is not yet a required check. Mitch decides that once it has run for two weeks without a flaky failure, the earliest being 2026-12-26.

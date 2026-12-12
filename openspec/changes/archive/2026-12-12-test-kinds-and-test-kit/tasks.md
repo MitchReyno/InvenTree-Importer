@@ -498,7 +498,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
-- [x] 8.3 Journeys 2–5.
+- [x] 8.3 Journeys 2–5. Journey 5 leaves out Processing's Match step, which needs a batch on the `/7` pipeline (#790).
 
 - [x] 8.4 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
 
