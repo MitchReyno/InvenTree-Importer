@@ -123,7 +123,13 @@ export function ChatGPTSignInDialog({
         )}
         {shownMessage && <Alert role="alert">{shownMessage}</Alert>}
         {writesBlocked === 'update_required' && signIn.hasPending && (
-          <Button variant="ghost" onClick={onClose}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              cleanupUnconfirmed.current = false
+              onClose()
+            }}
+          >
             Discard and close
           </Button>
         )}

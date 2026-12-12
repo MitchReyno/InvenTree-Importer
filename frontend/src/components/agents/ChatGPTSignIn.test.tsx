@@ -833,6 +833,29 @@ describe('the page’s write gate', () => {
     }
   })
 
+  it('discard releases a reopened dialog whose previous cleanup crossed the update boundary', async () => {
+    const gate = historyGate()
+    const finalPoll = deferred<Response>()
+    const { view } = await startSignIn({ gate })
+    try {
+      send.mockReturnValueOnce(finalPoll.promise)
+      close()
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(4))
+      reopen()
+      act(() => gate.latch('update_required'))
+      await act(async () => finalPoll.resolve(codexState('connected')))
+      expectCloseLocked()
+      fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+      reopen()
+      await wait()
+      expect(hasUnsavedDrafts()).toBe(false)
+      expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
+    } finally {
+      finalPoll.resolve(codexState('disconnected'))
+      view.unmount()
+    }
+  })
+
   it('keeps the dismissal lock across update_required after a late disconnect reply', async () => {
     const gate = historyGate()
     const disconnected = deferred<Response>()
