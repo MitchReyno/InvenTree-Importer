@@ -296,3 +296,20 @@ One blocking finding and one minor, both accepted. Round 14 confirmed round 13's
 
 - **Rename detection:** the timeout edits make PR-B's diff more than a rename for the affected files. Git still detects a rename when the content stays above 50% similar, and a one-line option per case is far under that.
 - **Other per-file options:** `--test-concurrency` and global setup belong to the destination script by design, and the design states each. The per-case timeout was the one flag carried only by `test`.
+
+### Round 15 (2026-12-13, GPT-6.2 Sol, reviewed `32aa6c44`)
+
+One blocking finding and one minor, both accepted.
+
+1. **Setup hooks in files leaving the fast tier would lose the 60-second default.** This is round 14's class again: a test loses a default that only its old script set.
+   - Two rounds in a row found the same class, so I stopped annotating cases and removed the class.
+   - Every intake script now passes `--test-timeout=60000`. PR-A adds it to the PostgreSQL and process scripts, so its full-tier CI shows any existing case or hook that needs longer, and those get explicit timeouts in PR-A.
+   - The move script no longer edits timeouts.
+   - Stalled-hook and stalled-case fixtures prove the deadline holds through a process script.
+2. **Minor:** the unit file budget is shared with other packages. It stays unchanged, and intake files over it go in `allow.json`. Only intake's own elapsed gate is remeasured.
+
+### Impact check before round 16 (on the round 15 fixes)
+
+- **Scripts with a different deadline:** I listed every `--test-*` flag in the intake scripts. After this change none differs in timeout. Concurrency, shards and global setup stay per script by design.
+- **Existing long cases:** a PostgreSQL or process case that needs over 60 s without its own `timeout` would fail in PR-A's CI. That is the intended gate, and the fix is an explicit timeout.
+- **Budget files:** `allow.json` already takes intake entries keyed by path, and PR-B rewrites those keys with the move.

@@ -234,7 +234,6 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
    - runs `git mv` for each row;
    - rewrites relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files;
    - recomputes every other path a file builds from its own location, so it names the same target from the new place. These are `new URL('…', import.meta.url)`, `resolve`/`join` on `import.meta.dirname` or `__dirname`, and their equivalents; 62 test files have one today, such as `concurrent-relay-turns`' paths to `tooling/deployment/bridge/relay.mjs`. Any such expression it cannot resolve statically, because its path is not a literal, is listed and fixed by hand;
-   - keeps each case's deadline. Only `test` passes `--test-timeout=60000`, so in a file that leaves it for integration or functional, every case with no `timeout` option gets `{ timeout: 60_000 }`. Cases with their own timeout keep it. A file entering the fast tier gains the 60-second default, and PR-B's CI runs every tier, so a case that needs longer fails there before merge.
    - switches the package scripts to the name patterns, so its dry run is a full rehearsal of PR-B;
    - rewrites every reference to a moved path in non-archived files: code, scripts, docs and active OpenSpec changes, the BI-052 plan included.
    - Archived changes keep their historical paths.
@@ -242,8 +241,9 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
 
 ### Budgets and the impact tool
 
+- **One deadline for every script.** Today only the fast scripts pass `--test-timeout=60000`, which bounds every case and hook. A test leaving the fast tier would lose that bound, so every intake script now passes the same flag. PR-A adds it to the PostgreSQL and process scripts, so PR-A's full-tier CI shows any existing case or hook that needs longer. Each one gets an explicit `timeout` option in PR-A. A test's deadline then no longer depends on its script.
 - **Budgets.** `report.cjs` reads an intake file's kind from its suffix.
-  - The unit file budget (2.6 s, enforced) now covers former local integration and functional files. Task 4 remeasures the unit kind on CI over the reclassified set, and `budgets.json` takes twice its 95th percentile, as before.
+  - The unit file budget (2.6 s, enforced) is shared with the other packages, so it does not change. Intake unit files over it, such as former local integration files, go in `allow.json` with an issue.
   - The enforced elapsed gate for `intake-server test:unit` (57 s, `budgets.json:20`) times the whole command, which now runs the full fast suite. Task 4 remeasures it the same way.
   - A file still over a budget goes in `allow.json` with an issue. Speed findings do not block.
 - **The impact tool** matches `${stem}.test.` and `${stem}.*.test.` names, so `repository.integration.test.ts` is found as `repository.ts`'s test without relying on the import graph.

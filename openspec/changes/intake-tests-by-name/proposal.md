@@ -28,7 +28,7 @@ No product behaviour changes. Every test keeps its cases and assertions; files c
   - #658: the media-decoder logo matcher unit test also audits shipped assets. That case moves to a policy file in media-decoder's existing `tests/policy/local/` layout, the one piece of this change outside the intake server.
   - #798: the app-image smoke run cannot load the two smoke files that import the test kit, because the image has no dev dependencies. The move PR touches the smoke run's mounts anyway and needs that run to load every smoke file, so it also mounts the test kit read-only.
 - Related issues this change does not close:
-  - #643 (unit files near the unit budget). The budget is remeasured here, but slow files stay slow.
+  - #643 (unit files near the unit budget). The shared budget stays, and slow files stay slow.
   - #634 and #635 (forms the placement guard and check miss). The guard and check change here, but those gaps are their own.
 - Coordinates with BI-052 (`intake-services-and-repositories`), which splits about 180 `src` files into `*.repository.ts` and `*.service.ts`. See [Impact and dependencies](#impact-and-dependencies).
 
@@ -115,7 +115,7 @@ None. This changes test layout and tooling, with no product behaviour, so the ch
 
 - **Applications and tooling:** `intake-server` tests, scripts and docs; `tooling/test-placement/`, `tooling/test-budgets/`, `tooling/impact-analysis/`, `tooling/deployment/`, `eslint.config.mjs`, `knip.json`; the root and intake testing guides; active OpenSpec changes that name intake test paths.
 - **Tier contents change.** At most about 20 fast-suite files and 23 PostgreSQL files start processes, and move to the process tier. Process-tier files that start none move to the PostgreSQL tier or the fast suite. The final kinds come from recording what each file does when it runs, not from this estimate. The fast suite stops running the process-starting tests on every save; CI's Intake database jobs still run them on every PR that touches the intake server.
-- **Budgets.** The enforced unit file budget (2.6 s) will apply to files that used to be local integration and functional tests. Task 4 remeasures it, and the elapsed gate on the fast command; files over it go in `allow.json` with an issue, under the rule that speed findings are non-blocking.
+- **Budgets.** The enforced unit file budget (2.6 s) will apply to files that used to be local integration and functional tests. The budget is shared with the other packages, so it stays. Task 4 remeasures only intake's elapsed gate on the fast command; files over it go in `allow.json` with an issue, under the rule that speed findings are non-blocking.
 - **BI-052 (`intake-services-and-repositories`).** It is Planned and not started. This change goes first. BI-052's owner moves then carry each colocated test with its source, which its "standard owner move" step 7 already plans for unit tests. This change's move PR (PR-B) rewrites BI-052's test paths and widens that step to every colocated kind, so a split subject's tests are placed again by the location rules. If BI-052 starts first, this change waits for it to finish, and the classification is regenerated on its result.
 - **Open branches.** The move PR is rename-only plus path rewrites, and the wrap PR changes indentation only. Each merges on the day it is green. The move PR's body lists the old-to-new mapping.
 
