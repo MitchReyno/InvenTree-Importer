@@ -45,7 +45,7 @@ Complexity: moderate. It is mechanical across many files, with a few real decisi
 
 | Kind | May use | May not use | Suffix | Script |
 | --- | --- | --- | --- | --- |
-| Unit | The test process: fakes, fixture reads, writes under the OS temporary directory, loopback sockets | Child processes, workers, PostgreSQL, non-loopback network, DNS, writes outside the temporary directory, file-backed SQLite | `.test.ts` | `test` |
+| Unit | The test process: fakes, fixture reads, writes under the OS temporary directory, servers it starts itself (loopback TCP, or a Unix socket under the temporary directory) and connections to them, driver modules such as `pg` imported to stub or construct | Child processes, workers, a connection to anything it did not start (PostgreSQL, development services, the network), DNS beyond `localhost`, writes outside the temporary directory, file-backed SQLite | `.test.ts` | `test` |
 | Policy | As unit; it reads source, configuration or generated files as data | As unit | `.policy.test.ts` | `test` (and `test:policy`) |
 | Integration | As unit, plus a real isolated PostgreSQL and writes anywhere the test owns | Child processes and workers | `.integration.test.ts` | `test:pg` |
 | Functional | Anything: child processes, app workers, the decoder, Docker, agent children, with or without PostgreSQL | – | `.functional.test.ts` | `test:process:parallel` |
@@ -54,7 +54,9 @@ Complexity: moderate. It is mechanical across many files, with a few real decisi
 - **Rationale.** One question places a test: what must be running for it? The answer picks the runner too.
   - The old "functional" (reaches an entry point) and "system" (several processes) kinds disappear.
   - A test that drives the HTTP app in-process is unit when it needs nothing else, integration with PostgreSQL, and functional when it starts a worker.
-- **Unit tests may write under the temporary directory and use loopback sockets.** Without this, the 71 `integration/local` files would need a database runner they do not use, and the fast suite would lose them.
+- **Unit tests may write under the temporary directory and talk to servers they start themselves.** Without this, the 71 `integration/local` files would need a database runner they do not use, and the fast suite would lose them.
+  - "Started by the test" rather than "on loopback" keeps a unit test away from a PostgreSQL or development service that happens to listen locally. The guard records each server the test process listens on, and refuses a connect to any other address or socket path.
+  - Because a real database connect is refused at run time, importing `pg` is no longer banned in unit tests. A test that stubs `pg.Client` (#657) or inspects a constructed client is unit.
   - The limits keep a unit test from changing the checkout or the host, or reaching the network.
 - **Integration tests start no child processes**, so the PostgreSQL tier keeps its four-at-a-time concurrency without the process tier's real deadlines.
   - A PostgreSQL test that uses the host test decoder only as setup becomes functional, or switches to pre-decoded fixtures. Each case is decided in the classification table.
@@ -95,10 +97,10 @@ The scripts select by extglob over `src` and `tests`:
 Exceptions and fixed places:
 
 - **The VM smoke files stay under `tests/agents/`.** These are every file `smoke.sh` and `live-tools.sh` name: the `shared-vm-*` files and `session-worker`. Three of them run inside an app container that mounts `intake-server/tests` over an image whose `src` deliberately has no test files, so they cannot sit in `src`. The others stay with them so the smoke scripts name one directory.
-  - That container resolves `#test/` through the app image's own `package.json`, so a smoke run after the move needs an app image built from a checkout that has the alias. PR-B checks the three files' imports resolve in a freshly built image.
+  - That container resolves package imports through the caller-supplied app image's `package.json`, which may predate the `#test/` alias. So these files, and the support modules they load, keep relative imports to support and fixtures; see [the alias](#a-test-alias-for-support-and-fixtures).
 - **Support code stays put:** `tests/support/`, `tests/support/workers/`, `tests/fixtures/` and `tests/qualification/`.
 
-What "covers" means: the classification is generated from each file's `#/` imports and its name, then reviewed by hand.
+What "covers" means: the location is generated from each file's `#/` imports and its name, then reviewed by hand. The kind is not judged this way; it comes from what the file did when it ran (see [classifying by observed behaviour](#classifying-by-observed-behaviour)).
 
 - On `main`:
   - 31 of 81 unit files and 35 of 71 local integration files import exactly one `src` module;
@@ -122,30 +124,37 @@ What "covers" means: the classification is generated from each file's `#/` impor
 
 `package.json` `imports` gains `"#test/*": "./tests/*"`. Tests import `#test/support/…` and `#test/fixtures/…`, and fixture URLs use the same base through `tests/support/paths.ts`, not `new URL('../../../fixtures', import.meta.url)`.
 
+- **Exceptions.**
+  - Support and fixture modules do not move, so they keep relative imports among themselves.
+  - The VM smoke files keep relative imports, because a smoke run may mount them over an app image built before the alias existed.
+- **Every reader of import specifiers learns `#test/`:** the placement check's resolver (`check.cjs:372–390`), which follows support reach; the impact tool's graph (`graph.cjs:112`); TypeScript and knip, which read `package.json` `imports` already.
+
 - **Rationale.** With tests at many depths in `src` and `tests`, relative paths to support break on every move. 229 files import support relatively today, and 50 build depth-based URLs.
   - Node resolves subpath imports natively, as it does `#/`.
-- **The import-path rule** in the [shared guidelines](../../../CODE_GUIDELINES.md#import-paths) changes from "tests keep relative paths to their own support" to "tests import support and fixtures through `#test/`".
+- **The import-path rule** in the [shared guidelines](../../../CODE_GUIDELINES.md#import-paths) changes from "tests keep relative paths to their own support" to "tests import support and fixtures through `#test/`", naming the two exceptions.
 - **Rejected: rewriting relative depths on each move**, as BI-041's `move.cjs` did. It works once, but every later move, including BI-052's, would repeat it.
 
 ### The guard and check by kind
 
 The guard is the runtime check. Today only `test`, `test:policy` and `test:unit` load it; PR-A adds `--import ../tooling/test-placement/guard.mjs` to `test:pg` and both process scripts. It acts only in a process whose `argv[1]` is a test file (`guard.mjs:418–419`), so the runner's parent process and `--test-global-setup` are untouched. It picks its mode from that file's name, and keeps today's directory rule for old-layout files until PR-C.
 
-- **Unit and policy** keep today's capability table, with two narrowings:
-  - a filesystem write is allowed when its resolved path is under `os.tmpdir()`;
-  - `net` listen and connect are allowed on loopback addresses and `localhost` only.
+- **Unit and policy** keep today's capability table, with three narrowings:
+  - a filesystem write is allowed when its resolved path, symlinks resolved, is under `os.tmpdir()`;
+  - `net` and `dgram` listen and bind are allowed on a loopback address, `localhost`, or a Unix socket path under the temporary directory. The guard records each bound address, port and path;
+  - a connect is allowed only to an address, port or socket path the same process bound.
 
-  The `dns` module stays blocked, except a lookup of `localhost`: Node's `net` resolves a host name through `dns.lookup`, so without that exception a loopback connect by name would be refused.
+  The `dns` module stays blocked, except a lookup of `localhost`: Node's `net` resolves a host name through `dns.lookup`, so without that exception a connect by name to the test's own server would be refused.
 - **Integration** blocks the process capabilities (`child_process`, `cluster`, `worker_threads`, `process.execve`) and allows the rest.
 - **Functional** blocks nothing. It records whether the file started any child process or worker. A functional file that ran at least one test without skipping it, and started neither, fails with `test_placement_guard: functional file started no process`.
   - This catches #674's kind of drift at run time. A file whose tests all skip, such as a VM smoke file without its mode set, passes.
 - **The `// test-placement-allow:` directive** keeps working, and gains `fs-write` and `network` meanings that now apply only beyond the new allowances.
+- **A recording mode.** With `INTAKE_TEST_CAPABILITY_LOG` set to a directory, the guard blocks nothing and writes one JSON record per test file: the child processes and workers it started, the servers it bound, the connections it made to anything it did not bind, its DNS lookups, its writes outside the temporary directory, and how many of its cases ran or were skipped. The classification uses it.
 
 The static check (`check.cjs`):
 
 - **Kind from the name.** It reads each intake file's kind from its suffix, in `src/` and `tests/`. Old-layout files (`tests/<kind>/<tier>/`) are refused once the move lands.
   - Contracts, media-decoder and test-kit keep the directory layout. The check chooses the layout per package.
-- **`uncollected-test` and `wrong-tier-script`** read the new patterns. Each file must be collected by exactly its kind's script.
+- **`uncollected-test` and `wrong-tier-script`** read the new patterns, matched with Node's own glob engine (`path.matchesGlob`, which `fs.globSync` and `node --test` use), not the check's hand-written matcher. That matcher reads only tokens that start with `tests/` (`check.cjs:549–552`) and treats `|` inside `!(…)` as a literal (`check.cjs:492`). Each file must be collected by exactly its kind's script, and a tooling test runs the same positive and negative samples through the check and through `node --test`.
 - **Support reach:**
   - unit and policy files reach no database or process support;
   - an integration file reaches database support (the old `pg-without-db`) and no process support;
@@ -171,16 +180,40 @@ The static check (`check.cjs`):
 - **The wrap is its own PR, after the moves merge.** The wrap reindents every file. Combined with the rename in one squash-merged commit, Git's rename detection could fail on files whose content changed that much, and an open branch's edit would conflict as modify/delete. Kept apart, the move PR is a clean rename. The wrap PR is then a same-path change, which `git merge -Xignore-all-space` resolves for open branches.
   - Mitch agreed to wrapping "as part of these changes". Doing it in the following PR, rather than the move PR itself, is this design's choice for the reason above.
 
+### Classifying by observed behaviour
+
+A file's kind is what it did when it ran, not what a search suggests. Reading the code missed starts made by fixtures (`openssl` in `vm-pairing.ts`), sockets that are not TCP, and imports that never connect, so the table takes the kind from the guard's recording mode:
+
+1. **Record.** On PR-A's head, every intake test runs once with `INTAKE_TEST_CAPABILITY_LOG` set:
+   - the fast suite locally;
+   - `test:pg` and both process scripts through `tier-baseline.yml`, which gains an input that sets the variable and uploads the records as an artifact.
+2. **Derive the kind:**
+   - a file that started a child process or worker is functional, and serial if it is serial today;
+   - otherwise, a file that connected to a server it did not start is integration, and that server must be the test PostgreSQL;
+   - otherwise it is unit, or policy where it is policy today or is split out as policy.
+3. **Flag for review:**
+   - any file with skipped cases, since a skipped case records nothing;
+   - any would-be unit file that writes outside the temporary directory, which is changed to write under it in PR-B;
+   - any connection to something other than the test database;
+   - every file whose kind changes.
+
+The derived kinds are what the guard enforces in PR-B, so a recorded file fails only if its behaviour changes between the recording and the move. The recording mode turns enforcement off while its variable is set, so PR-C removes it and the workflow input with the other one-off tooling.
+
 ### Moving the files
 
 As BI-041 did, a reviewed table and a one-off script do the move. Both are deleted in the wrap PR.
 
 1. **`tooling/test-placement/intake-classification.json`** has one row per file: old path, new kind and new path, with the rule (1, 2 or 3) and, for rule 1, the subject file.
-   - It is generated from the import and process-start signals, then corrected by hand.
-   - The classification fixes go in it: #674, plus the policy cases split out for #740 before the move. #658's split is in media-decoder, in that package's existing layout.
+   - The kind comes from the recording; the location from imports and names, corrected by hand.
+   - The classification fixes go in it:
+     - #674's `shared-vm-terminal` is functional, because its fixture starts `openssl`, and so is correctly placed by the new definition;
+     - #657's test is unit;
+     - #740's policy cases are split out before the move.
+
+     #658's split is in media-decoder, in that package's existing layout.
 2. **`tooling/test-placement/intake-move.cjs`:**
    - runs `git mv` for each row;
-   - rewrites relative `support/` and `fixtures/` imports to `#test/`, and depth-based URLs to `tests/support/paths.ts`;
+   - rewrites relative `support/` and `fixtures/` imports to `#test/`, and depth-based URLs to `tests/support/paths.ts`, except in the VM smoke files, whose relative depths it recomputes;
    - rewrites every reference to a moved path in non-archived files: code, scripts, docs and active OpenSpec changes, the BI-052 plan included.
    - Archived changes keep their historical paths.
 3. **The move PR is rename-only plus those rewrites.** It merges on the day it is green, and its body lists the old-to-new mapping.
@@ -189,8 +222,34 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
 
 - **Budgets.** `report.cjs` reads an intake file's kind from its suffix.
   - The unit file budget (2.6 s, enforced) now covers former local integration and functional files. Task 4 remeasures the unit kind on CI over the reclassified set, and `budgets.json` takes twice its 95th percentile, as before.
-  - A file still over it goes in `allow.json` with an issue. Speed findings do not block.
+  - The enforced elapsed gate for `intake-server test:unit` (57 s, `budgets.json:20`) times the whole command, which now runs the full fast suite. Task 4 remeasures it the same way.
+  - A file still over a budget goes in `allow.json` with an issue. Speed findings do not block.
 - **The impact tool** matches `${stem}.test.` and `${stem}.*.test.` names, so `repository.integration.test.ts` is found as `repository.ts`'s test without relying on the import graph.
+
+### Every reader of test paths and names
+
+Found by searching every file outside archives and Markdown for the intake layout (`tests/{unit,…}`, `tests/*/local`, tier directory names) and for the `#/` specifier. Each reader, its update and the task that makes it:
+
+| Reader | What it reads | Update | Task |
+| --- | --- | --- | --- |
+| `intake-server/package.json` scripts | Directory globs | Name patterns; the guard on every script | 1, 4 |
+| Root `lint:tests` (`package.json:53`) | ESLint over `{…}/tests/{unit,policy}/**` | Adds `intake-server/{src,tests}/**/*.test.ts`; other packages unchanged | 4 |
+| `tooling/test-placement/check.cjs` | Kind and tier from directories; script tokens starting `tests/`; its own glob matcher; `#/` resolver | Kinds from names; Node's glob engine; `#test/` resolved | 1, 2 |
+| `tooling/test-placement/guard.mjs`, `coverage.cjs`, `allow.cjs` | The `tests/(unit\|policy)/` path rule | Modes from names; recording mode | 1 |
+| `tooling/test-placement/eslint.mjs` | Unit and policy directories; the `pg` ban | Name-based globs; the `pg` ban dropped | 1 |
+| `eslint.config.mjs` | `packageSources` includes `src/**` | Excludes `src/**/*.test.ts`; `#test/` refused in source | 2 |
+| `tooling/test-budgets/report.cjs`, `budgets.json`, `allow.json` | Kind from path; keys by path | Kind from name; remeasured budgets; keys rewritten by the move | 2, 4 |
+| `tooling/impact-analysis/report.cjs`, `graph.cjs` | `${stem}.test.` names; `#/` | `${stem}.*.test.`; `#test/` | 2 |
+| `knip.json` | Intake entries | `src/**/*.test.ts` | 2 |
+| `tooling/deployment/images/app.Dockerfile.dockerignore` | `!intake-server/src/**` | Excludes `src/**/*.test.ts` | 2 |
+| `.github/workflows/deep.yml` | Three named PostgreSQL files; the fast script | Paths rewritten; every seeded harness that leaves the fast suite is added to its named list | 4 |
+| `.github/workflows/tier-baseline.yml` | The tier scripts | The recording input | 3 |
+| `intake-server/scripts/run-media-pg.cjs` | `tests/<kind>/<tier>/` walk | Name patterns | 4 |
+| `intake-server/tests/qualification/host-decoder-contention.ts` | Two test paths | Rewritten by the move | 4 |
+| `tooling/deployment/tests/dispatch/smoke.sh`, `live-tools.sh`, deployment README | Smoke file paths | Rewritten by the move | 4 |
+| `tooling/tests/test-placement.test.mjs`, `test-scripts.test.mjs`, `test-budgets.test.mjs`, `impact-analysis.test.cjs` | Fixtures at old paths | Cases for both layouts, then names only | 1, 2, 5 |
+| `.github/scripts/test_ci_paths.py` | Example paths only | None: CI selects intake checks by the `intake-server/` prefix | – |
+| Active OpenSpec changes, guides, `docs/tech-debt.md` | Paths in prose | Rewritten by the move | 4 |
 
 ## State, authority and failure behavior
 
@@ -206,9 +265,10 @@ No runtime state, stored data, authority or external effect changes. Failure beh
 
 | Claim | Check | Boundary it establishes |
 | --- | --- | --- |
-| Every test still runs, once, with the same outcome | Before and after the move PR and the wrap PR, collect each case's name, file and outcome from JUnit across all six scripts, summing the PostgreSQL and process shards. The multiset keyed by (file through the rename map, name chain without the new outer `describe`) must be identical. Each file is collected by exactly one script, the one its suffix names. | Fast scripts locally; PostgreSQL and process scripts through `tier-baseline.yml` dispatched for the exact base and head, with every shard manifest naming its SHA |
-| Seeded harnesses run the same cases | Executed tuples under `TEST_PROFILE=ci` equal the base | Harness logs |
-| The guard enforces each kind | `tooling/tests/test-placement.test.mjs` cases with valid controls: a unit write under the temporary directory passes and one outside fails; loopback passes and a non-loopback address fails; an integration spawn fails; a functional file with no process fails, and one whose cases all skip passes. Each new rule is first seen failing against the old guard (RED). | Guard behaviour on fixture files |
+| Every test still runs, once, with the same outcome | Before and after the move PR and the wrap PR, collect each case's name, file and outcome from JUnit across the four owning scripts (`test`, `test:pg`, `test:process:parallel`, `test:process:serial`), summing the PostgreSQL and process shards, under one `TEST_PROFILE`. The multiset keyed by (file through the rename and split map, name chain without the new outer `describe`) must be identical. Each file is collected by exactly one owning script, the one its suffix names. `test:policy` and `test:unit` are checked separately, as the policy-named and the `test` file sets. | Fast scripts locally; PostgreSQL and process scripts through `tier-baseline.yml` dispatched for the exact base and head, with every shard manifest naming its SHA |
+| Seeded harnesses run the same cases | Executed tuples under `TEST_PROFILE=ci` equal the base, and every harness Deep ran before still runs in Deep under `TEST_PROFILE=deep` | Harness logs; `deep.yml` |
+| The kinds match behaviour | The recording's derived kinds equal the table's, and on PR-B's head the guard, enforcing, passes every file | Recording artifact; CI |
+| The guard enforces each kind | `tooling/tests/test-placement.test.mjs` cases with valid controls: a unit write under the temporary directory passes and one outside fails; a connect to the test's own TCP or Unix-socket server passes, and one to a loopback port it did not bind fails; an integration spawn fails; a functional file with no process fails, and one whose cases all skip passes. Each new rule is first seen failing against the old guard (RED). | Guard behaviour on fixture files |
 | The check reads names | Check cases for each kind's script, `uncollected-test` in `src`, the old layout refused in the intake server and accepted in contracts, and the support-reach rules | Static rules on fixtures and on the moved tree |
 | Tests stay out of the image | A tooling test applies the ignore file to a sample tree and finds no `*.test.ts` under `intake-server/src`; a build of the app image lists none | Docker's ignore semantics, and one real image build |
 | `describe()` is enforced | ESLint fixture cases: a top-level `test()` fails, one inside a loop inside a `describe()` passes, `t.test()` passes | The esquery selector |
@@ -221,7 +281,7 @@ Commands per PR: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, 
 
 No runtime migration. Order:
 
-1. **Rules and tooling (PR-A).** The guard and check accept both layouts during the change; the scripts are unchanged. The `#test/` alias, the ignore and lint exclusions, budgets, the impact tool, the classification table, the move script, the wrap codemod and the #740 and #658 splits.
+1. **Rules and tooling (PR-A).** The guard and check accept both layouts during the change, the guard loads in every script and has its recording mode, and the scripts' selections are unchanged. The `#test/` alias, the ignore and lint exclusions, budgets, the impact tool, the recording, the classification table, the move script, the wrap codemod and the #740 and #658 splits.
 2. **The move (PR-B).** Rename-only plus rewrites, the scripts switched to name patterns, and the guides rewritten for the new layout. The check stops accepting the old intake layout.
 3. **The wrap (PR-C).** Every file wrapped, the `describe()` rule enforced, the one-off scripts and table deleted, and the old-layout support removed from the guard, check and budgets for the intake server.
 
@@ -229,7 +289,7 @@ Each PR can be reverted on its own until the next merges. A revert of PR-B resto
 
 ## Risks and open decisions
 
-- **Classification judgement.** Choosing between rules 1 and 2, and between unit and functional where a helper starts a process, is a reviewed call per file, not provable. The runtime guard makes a wrong kind fail in one direction: a test that does more than its kind allows. The functional-without-process rule covers the other direction for functional files only. A test placed as integration that could be unit is not caught; review reads the table.
+- **Classification judgement.** The kind comes from recorded behaviour, so it is not a judgement except for files with skipped cases, which the table flags. Choosing between rules 1 and 2 stays a reviewed call per file. After the move, the guard catches a test that does more than its kind allows, and the functional-without-process rule catches the other direction for functional files. A new integration test that could be unit is not caught; review reads it.
 - **Lost fast-suite coverage.** Process-starting tests leave the every-save suite. CI still runs them on every intake PR.
 - **Open branches.** Two open PRs touch intake tests today: #793 (2 files) and #576 (18 files). Each needs a merge of `main` after PR-B and PR-C; the move PR's mapping table and `-Xignore-all-space` cover it.
 - **BI-052.** If it starts before PR-B merges, this change pauses and regenerates its table on BI-052's result.

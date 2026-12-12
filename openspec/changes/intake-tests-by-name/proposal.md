@@ -22,11 +22,11 @@ No product behaviour changes. Every test keeps its cases and assertions; files c
 - Change name: `intake-tests-by-name`. Branches and subjects use it, for example `test/intake-tests-by-name-rules` and `test(intake-tests-by-name): select intake tests by name`.
 - Linked item: BI-060 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
 - Known issues this change fixes (each delivering PR says `Fixes #n`):
-  - #674: `shared-vm-terminal` tests sit in the process tier but start no process. Under the new kinds they are integration tests.
+  - #674: `shared-vm-terminal` tests sit in the process tier but start no worker process. Their fixture starts `openssl`, so under the new kinds, where functional means "starts any child process", the file is functional and correctly placed.
+  - #657: the raw output deadline test imports `pg` only to stub it, and the unit lint refuses that import. The unit lint drops its `pg` ban, because the guard now refuses a real connect, so the test becomes unit.
   - #740: two structured-logging files hold cases of another kind. The source-text guards in `event-log` move to a policy file; the HTTP case in `log-error-record` needs no move once functional means "starts processes".
   - #658: the media-decoder logo matcher unit test also audits shipped assets. That case moves to a policy file in media-decoder's existing `tests/policy/local/` layout, the one piece of this change outside the intake server.
 - Related issues this change does not close:
-  - #657 (a unit test that must import `pg` to patch it). The unit lint still bans a runtime `pg` import, so it stays an integration test.
   - #643 (unit files near the unit budget). The budget is remeasured here, but slow files stay slow.
   - #634 and #635 (forms the placement guard and check miss). The guard and check change here, but those gaps are their own.
 - Coordinates with BI-052 (`intake-services-and-repositories`), which splits about 180 `src` files into `*.repository.ts` and `*.service.ts`. See [Impact and dependencies](#impact-and-dependencies).
@@ -76,7 +76,7 @@ In scope, for `intake-server` only:
   `tests/support/`, `tests/fixtures/`, `tests/qualification/` and `tests/support/workers/` stay. The VM smoke files that `smoke.sh` and `live-tools.sh` run stay under `tests/agents/`, as the [design](design.md#location-rules) explains.
 - **Every test inside a `describe()`**, enforced, done in the same PR that renames each file.
 - **The plumbing**: package scripts, the placement guard and check, ESLint scopes, budgets, the impact tool, knip, the app image's ignore file, `run-media-pg.cjs`, the deployment smoke scripts, and every reference in non-archived docs and active OpenSpec changes.
-- **The three classification fixes** above (#674, #740, #658).
+- **The four classification fixes** above (#674, #657, #740, #658).
 
 Non-goals:
 
@@ -113,13 +113,13 @@ None. This changes test layout and tooling, with no product behaviour, so the ch
 ## Impact and dependencies
 
 - **Applications and tooling:** `intake-server` tests, scripts and docs; `tooling/test-placement/`, `tooling/test-budgets/`, `tooling/impact-analysis/`, `tooling/deployment/`, `eslint.config.mjs`, `knip.json`; the root and intake testing guides; active OpenSpec changes that name intake test paths.
-- **Tier contents change.** At most about 20 fast-suite files and 23 PostgreSQL files start processes, and move to the process tier. Process-tier files that start none, such as #674's, move to the PostgreSQL tier. The final classification is a reviewed table, not this estimate. The fast suite stops running the process-starting tests on every save; CI's Intake database jobs still run them on every PR that touches the intake server.
-- **Budgets.** The enforced unit file budget (2.6 s) will apply to files that used to be local integration and functional tests. Task 1 remeasures it; files over it go in `allow.json` with an issue, under the rule that speed findings are non-blocking.
-- **BI-052 (`intake-services-and-repositories`).** It is Planned and not started. This change goes first. BI-052's owner moves then carry each colocated test with its source, which its "standard owner move" step 7 already plans for unit tests, and its plan's test paths are updated by this change's last delivery PR. If BI-052 starts first, this change waits for it to finish, and the classification is regenerated on its result.
+- **Tier contents change.** At most about 20 fast-suite files and 23 PostgreSQL files start processes, and move to the process tier. Process-tier files that start none move to the PostgreSQL tier or the fast suite. The final kinds come from recording what each file does when it runs, not from this estimate. The fast suite stops running the process-starting tests on every save; CI's Intake database jobs still run them on every PR that touches the intake server.
+- **Budgets.** The enforced unit file budget (2.6 s) will apply to files that used to be local integration and functional tests. Task 4 remeasures it, and the elapsed gate on the fast command; files over it go in `allow.json` with an issue, under the rule that speed findings are non-blocking.
+- **BI-052 (`intake-services-and-repositories`).** It is Planned and not started. This change goes first. BI-052's owner moves then carry each colocated test with its source, which its "standard owner move" step 7 already plans for unit tests. This change's move PR (PR-B) rewrites BI-052's test paths and widens that step to every colocated kind, so a split subject's tests are placed again by the location rules. If BI-052 starts first, this change waits for it to finish, and the classification is regenerated on its result.
 - **Open branches.** Each move PR is rename-only plus path rewrites and the `describe()` wrap, and merges on the day it is green. Its body lists the old-to-new mapping.
 
 ## Open decisions and assumptions
 
-- **Assumed:** unit tests may write under the OS temporary directory and listen or connect on loopback only. Writes elsewhere and non-loopback sockets stay blocked, as do processes and workers. Mitch agreed to unit tests using temporary files and loopback sockets; the narrower limits are the plan's.
+- **Assumed:** unit tests may write under the OS temporary directory, and may connect only to servers they start themselves, on loopback or a Unix socket under the temporary directory. Writes elsewhere and connections to anything else stay blocked, as do processes and workers. Mitch agreed to unit tests using temporary files and loopback sockets; the narrower limits are the plan's.
 - **Assumed:** the area-level test of rule 2 sits in the area's top `src` directory (`src/capture/`), not a sub-directory, unless all the files it covers share one sub-directory.
 - No decision is open.
