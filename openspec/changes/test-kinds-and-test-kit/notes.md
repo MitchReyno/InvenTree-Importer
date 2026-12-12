@@ -3124,3 +3124,32 @@ Adversarial pass:
 Results: every feature file passed when run alone (80 tests), plus the 7 socket tests. Typecheck, ESLint, Prettier and `lint:tests` passed.
 
 Loaded runs 3 and 4 (on a mid-edit tree, at a load average of 40–56) failed across the whole suite, including files PR-G does not touch. Run 5 was stopped. The runs are to be redone on a quiet machine.
+
+### PR-G review round 3 (GPT-6.2 Sol, on `106425c34`)
+
+This is the third round in a row to find cases of one class: a fake reply the server would not give. Every round of a large hand-written fake can find another gap, so the loop was not converging under the original bar. The bar for this class is now narrower. A fixture gap blocks only if:
+
+- it lets a test pass while the behaviour that test names is broken; or
+- it loses a check the original test made.
+
+Other gaps go into one Testing known issue. The rule from round 2 still guides fixes.
+
+Fixed:
+
+1. The session history and held-chat overrides ignored the job and batch IDs; the original matched both. Both now answer 404 `session_not_found` outside the test's session (`agents/tools/history.ts`, `agents/tools/inbox.ts`), after the chat's history guard.
+2. A socket authenticated against whichever server was current when it sent. Each socket now keeps the token and restart count of the server that took its upgrade, and a restart retires it: `open()` throws, and `send()` is ignored (`preClose` in `live/routes.ts`).
+3. The shared edits handler acknowledged any change. It now models only batch-level title saves (`batch`, `settings` and `batch_settings` carrying a title), and any other change, such as a lot edit, fails the test. The App's title field sends `batch_settings` with the form's other settings as they stand.
+5. The uncertain-save retry test lost the original's comparison of the serialized body. `clients()` now records each body as sent, and the test compares the text along with the parsed body and the key. It also checks that the text parses to the body.
+6. The feature-budget docs now say an `allow.json` entry exempts every test in its file, and task 7's outcome names the ProcessingShell exemption under #774.
+
+Recorded:
+
+- 4 (the header and activity replies list a queued run, but the manual workspace and attention count none) and the out-of-scope stock-conflict recovery value are filed as #776 (Testing, Low). Both were already on main. No test asserts on them.
+
+Impact check:
+
+- `isThisSession` is used by the history, chat and rollback-history overrides; all three now answer `session_not_found`.
+- Socket retirement affects tests that open a socket after a `setPhase`. All of them construct a new socket after the restart, and all 80 feature tests pass.
+- The edits rule: a first version that allowed only `batch` and `settings` failed three navigation tests, because they send `batch_settings`. That kind is now allowed.
+
+Results: all 80 feature tests and the 7 socket tests pass, run file by file. Typecheck, ESLint, Prettier and `lint:tests` pass.

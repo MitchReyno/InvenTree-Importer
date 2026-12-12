@@ -416,7 +416,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - PR delivery: PR-G.
 
-- Outcome: `App.feature.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` are split into feature files on the fake transport and builders. Every feature test meets the feature budget, which is enforced from this PR.
+- Outcome: `App.feature.test.tsx`, `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx` are split into feature files on the fake transport and builders. Every feature test meets the feature budget, which is enforced from this PR, except the ProcessingShell deep link: its file is exempt under #774.
 
 - Scope and approach:
   - `App.feature.test.tsx`:

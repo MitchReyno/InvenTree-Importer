@@ -48,7 +48,11 @@ beforeAll(async () => {
 
 /** The Capture and manual clients a component test passes in, naming the history as the App's write gate does. */
 function clients(server: AppServer) {
+  /** Each request as the client serialized it, in send order. */
+  const texts: { url: string; body: string }[] = []
+
   const transport: typeof fetch = (input, init) => {
+    texts.push({ url: String(input), body: String(init?.body) })
     const headers = new Headers(init?.headers)
     if (server.history) {
       headers.set(HISTORY_HEADER, server.history)
@@ -59,6 +63,7 @@ function clients(server: AppServer) {
   return {
     client: captureClient(location.origin, server.csrf, transport),
     manual: manualClient(location.origin, server.csrf, transport),
+    texts,
   }
 }
 
@@ -402,13 +407,19 @@ test('uncertain composite settings save retries identical revision, payload and 
   const user = fakeTime()
   const server = appServer()
   server.on('POST /api/v1/batches/{id}/edits', () => networkFailure('acknowledgement_lost'))
-  const { client, manual } = clients(server)
+  const { client, manual, texts } = clients(server)
 
-  const requests = () =>
-    sent(server, 'POST', `/api/v1/batches/${batchId}/edits`).map((request) => ({
+  // The bytes sent, not only what they parse to, so a retry must repeat the same serialization.
+  const edits = `/api/v1/batches/${batchId}/edits`
+
+  const requests = () => {
+    const bodies = texts.filter(({ url }) => new URL(url).pathname === edits)
+    return sent(server, 'POST', edits).map((request, index) => ({
       body: request.body,
+      text: bodies[index]?.body,
       key: request.headers.get('Idempotency-Key'),
     }))
+  }
 
   const dirty = vi.fn()
   render(
@@ -421,6 +432,7 @@ test('uncertain composite settings save retries identical revision, payload and 
   await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
   await waitFor(() => expect(requests()).toHaveLength(2))
   expect(requests()[0].key).toBeTruthy()
+  expect(JSON.parse(requests()[0].text!)).toEqual(requests()[0].body)
   expect(requests()[1]).toEqual(requests()[0])
   await user.type(title, ' changed')
   await act(async () => {

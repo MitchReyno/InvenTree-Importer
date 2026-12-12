@@ -515,6 +515,12 @@ export function appServer(
       return updateRequired()
     }
     const body = request.body as CaptureEditDto
+    // Only the batch's title saves are modelled: the settings form sends its other fields as they
+    // stand. Any other change, such as a lot's, fails the test rather than be acknowledged unapplied.
+    const { kind, ...fields } = body.change
+    if (!['batch', 'settings', 'batch_settings'].includes(kind) || !('title' in fields)) {
+      throw new Error(`the fake models only title saves: ${JSON.stringify(body.change)}`)
+    }
     await options.gate
     // The repository refuses a stale expected revision (`capture/repository.ts`).
     const stale = body.expected_revision !== app.batch.revision
@@ -530,8 +536,8 @@ export function appServer(
       )
     }
     app.accepted.push(request.path)
-    const title = 'title' in body.change ? body.change.title : undefined
-    app.batch = editedRead(app.batch, (read) => (title ? { ...read, title } : read))
+    const { title } = fields as { title: string }
+    app.batch = editedRead(app.batch, (read) => ({ ...read, title }))
     return app.batch
   })
   return app
@@ -584,6 +590,8 @@ export class FakeSocket {
   /** The subscription the server accepted, if it accepted one. */
   subscription?: LiveSubscribeDto
   #framed = false
+  /** The process that took the upgrade: its token, and the restart count it ran under. */
+  readonly #server = current && { csrf: current.csrf, restarts: current.phases.length }
 
   constructor() {
     FakeSocket.opened.push(this)
@@ -601,6 +609,9 @@ export class FakeSocket {
   open() {
     if (this.refused) {
       throw new Error('fake_socket_refused: the server refused this upgrade')
+    }
+    if (this.#retired()) {
+      throw new Error('fake_socket_retired: the server that took this upgrade has restarted')
     }
     act(() => {
       this.isOpen = true
@@ -624,10 +635,18 @@ export class FakeSocket {
       return
     }
     this.sent.push(value)
-    const refusal = this.isOpen && current ? this.#subscribe(value, current.csrf) : undefined
+    const refusal =
+      this.isOpen && this.#server && !this.#retired()
+        ? this.#subscribe(value, this.#server.csrf)
+        : undefined
     if (refusal !== undefined) {
       setTimeout(() => this.drop(refusal), 0)
     }
+  }
+
+  /** A restart terminates the process's sockets (`preClose` in `live/routes.ts`). */
+  #retired() {
+    return this.#server !== undefined && current?.phases.length !== this.#server.restarts
   }
 
   /**

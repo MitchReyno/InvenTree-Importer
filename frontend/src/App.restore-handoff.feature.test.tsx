@@ -24,7 +24,7 @@ import {
   status as sessionStatusEntry,
 } from '#/test/session-history'
 import { deferred } from './test/deferred'
-import { fail, raw, updateRequired } from './test/fake-intake'
+import { fail, raw, updateRequired, type FakeRequest } from './test/fake-intake'
 import {
   appServer,
   attentionOf,
@@ -127,6 +127,13 @@ function agentRoutes(server: AppServer) {
 
 const sessionPage = `#${batchId}/processing/research/sessions/${H.job}`
 
+// The server finds a session by its batch and job together, and any other is not found
+// (`agents/tools/history.ts`, `agents/tools/inbox.ts`).
+const sessionNotFound = () => fail(404, 'session_not_found', 'none', 'Session not found.')
+
+const isThisSession = (request: FakeRequest) =>
+  request.params.id === batchId && request.params.jobId === H.job
+
 /** The batch's Research session job, claimed by its attempt (`processing/read.ts`). */
 function sessionJob(state: 'running' | 'cancelled' = 'running') {
   return processingJob({
@@ -162,7 +169,10 @@ function sessionServer(
         jobs: [sessionJob(live.state)],
       }),
     )
-    .on('GET /api/v1/batches/{id}/processing/{jobId}/history', () => {
+    .on('GET /api/v1/batches/{id}/processing/{jobId}/history', (request) => {
+      if (!isThisSession(request)) {
+        return sessionNotFound()
+      }
       const entries = [sessionStatusEntry(1, 1, live.status())]
       return live.state === 'cancelled'
         ? sessionHistoryDto(entries, {
@@ -195,6 +205,9 @@ function holdChatSends(server: AppServer) {
   server.intake.on('POST /api/v1/batches/{id}/processing/{jobId}/inbox', async (request) => {
     if (!namesHistory(request)) {
       return updateRequired()
+    }
+    if (!isThisSession(request)) {
+      return sessionNotFound()
     }
     await held.promise
     return { item_id: H.inboxItem, seq: '9' }
@@ -525,7 +538,7 @@ test('an unmarked rollback 404 arriving before legacy bootstrap resolves keeps a
     // 404 arrives before the legacy bootstrap resolves.
     server.on('GET /api/v1/batches/{id}/processing/{jobId}/history', () => {
       sawHistory404.resolve()
-      return fail(404, 'session_not_found', 'none', 'Session not found.')
+      return sessionNotFound()
     })
     server.legacy = true
     FakeSocket.opened.at(-1)!.drop(1006)
