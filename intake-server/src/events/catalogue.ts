@@ -57,7 +57,10 @@ export const CATALOGUE = {
     level: 'warn',
     fields: { batch_id: 'string', preview_id: 'string', error: 'error' },
   },
-  rendition_backfill_recovered: { level: 'info', fields: {} },
+  rendition_backfill_recovered: {
+    level: 'info',
+    fields: { batch_id: 'string', preview_id: 'string' },
+  },
   rendition_backfill_skipped: {
     level: 'warn',
     fields: { batch_id: 'string', preview_id: 'string', error: 'error' },
@@ -68,7 +71,10 @@ export const CATALOGUE = {
     level: 'warn',
     fields: { batch_id: 'string', render_id: 'string', error: 'error' },
   },
-  figure_render_recovered: { level: 'info', fields: {} },
+  figure_render_recovered: {
+    level: 'info',
+    fields: { batch_id: 'string', render_id: 'string' },
+  },
   decoder_decode_failed: { level: 'warn', fields: { error: 'error' } },
   decoder_request_escaped: { level: 'error', fields: { error: 'error' } },
   renditions_backfilled: { level: 'info', fields: {} },
@@ -97,9 +103,12 @@ export const CATALOGUE = {
   match_settle_recovered: { level: 'info', fields: { settled: 'number', superseded: 'number' } },
 
   lot_claim_retrying: { level: 'warn', fields: { error: 'error' } },
-  lot_claim_recovered: { level: 'info', fields: {} },
+  lot_claim_recovered: { level: 'info', fields: { batch_id: 'string', stage: 'string' } },
   failed_group_retrying: { level: 'warn', fields: { error: 'error' } },
-  failed_group_recovered: { level: 'info', fields: {} },
+  failed_group_recovered: {
+    level: 'info',
+    fields: { batch_id: 'string', attempt_id: 'string' },
+  },
   examine_trigger_retrying: { level: 'warn', fields: { batch_id: 'string', error: 'error' } },
   examine_trigger_recovered: { level: 'info', fields: { batch_id: 'string' } },
   examine_trigger_skipped: { level: 'warn', fields: { batch_id: 'string', error: 'error' } },

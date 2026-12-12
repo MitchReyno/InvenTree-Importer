@@ -1500,3 +1500,27 @@ What changed since round 1: the six fixes above. What was tried, and what it fou
 - **Examine.** A batch that waits forever (archived) stays in the per-batch retry set. It holds back no other batch's record, and the set is small.
 - **Backfill and renders, accepted limits.** A preview or render that failed here and was finished by another process keeps its key in this process. Its run then never writes a recovery, though a newly failing key still warns, because each key is recorded on its own. A render that runs out of attempts through an expired lease, not a failed settle, keeps its key the same way. These only lose an `info` record, and one media worker per deployment is the normal case.
 - **Migrate.** Under `runEntrypoint`, an invalid `INTAKE_LOG_LEVEL` now stops it before migrating, as it does every other entrypoint.
+
+### PR-B review round 2 (GPT-6.2 Sol, on `a3f2fc876`)
+
+Five findings, four marked blocking.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A claim that only waited (advisory lock taken, batch archived, no provider) returned `false`, which the sweep counted as the pair's success and recovery. | Fixed by the per-item redesign below. `claimGroup` returns `created`, `ended`, `idle` (nothing waits) or `waiting`. Only `created` or `ended` is the pair's recovery. |
+| 2 | Terminal media work (a preview out of attempts, a render whose source was removed) kept its key, so the sweep never wrote a recovery again. | Fixed by the redesign: a stale key now affects only itself. |
+| 3 | `departMissing` dropped the error of a failed still-owed read. | Gone with the redesign, which removes the still-owed reads. |
+| 4 | The deployed dispatcher kept listening after a failed `chmod` of its socket, so the process stayed up after `process_stopped`. | Fixed: a failure after binding closes the listener and removes the socket before rethrowing. |
+| 5 | `ARCHITECTURE.md` still said the media process logs the owner's report. | Fixed: it describes the IPC report, `LocalDecoderOwnerFailed` and the caller's record. |
+
+**The loop was not converging.** Findings 1 and 2 were the same class as round 1's findings 3 and 5. The shared rule is that a recovery is written only when the same work goes through. Mitch chose per-item records over reconciling every pass or dropping recovery: `keyedFailureRun` now has `failed(key)`, `succeeded(key)` and `gone(key)`, with no pass-wide recovery and no `endOfPass`. Recovery records name their work (`batch_id` and `stage`, `attempt_id`, `preview_id` or `render_id`).
+
+Accepted limit: a key whose work finishes in another process, or ends without passing back through this one, stays in the set for the process's life. It loses only its own recovery record. If the same item later fails again before any success here, that failure writes no second warning. The set is bounded by the distinct items that failed in the process.
+
+Pre-review impact check of these fixes:
+
+- **Readers:** the only `claimGroup` caller is `claimLotGroups`, and the only callers of `keyedFailureRun` are lot-claim, backfill and figure renders. A search for `.left(`, `endOfPass` and `.keys()` on the keyed runs found nothing left. Match's `settleFailures` has its own `endOfPass`; it is a separate helper that reconciles every remembered key each pass, so it is unchanged.
+- **Siblings:** the four `*_recovered` events gained optional identifying fields; no reader parses them.
+- **Order:** within a pair's rounds, a failure after earlier progress leaves the key failing; progress followed by `idle` recovers it.
+- **State:** `gone` runs only for `idle` before progress, a corrupt or unready preview, and a render's terminal failure.
+- **Dispatcher:** the `chmod` catch closes the server, then removes the socket, then rethrows into `runEntrypoint`.

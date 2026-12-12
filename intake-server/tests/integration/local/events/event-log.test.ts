@@ -438,7 +438,7 @@ test('failureRun writes one failed record per run and one recovered record after
   )
 })
 
-test('keyedFailureRun records each newly failing key and recovers once every key has left', () => {
+test('keyedFailureRun warns once per failing key and recovers each key on its own success', () => {
   const log = recordingLog()
   const run = keyedFailureRun(log, {
     failed: 'lot_claim_retrying',
@@ -447,31 +447,28 @@ test('keyedFailureRun records each newly failing key and recovers once every key
   run.failed('a', { error: new TestFailure('a') })
   run.failed('a', { error: new TestFailure('a again') })
   run.failed('b', { error: new TestFailure('b') })
-  // Another key's success, and a pass with b still waiting, are not recovery.
-  run.left('c', 'succeeded')
-  run.left('a', 'succeeded')
-  run.endOfPass()
-  run.left('b', 'gone')
-  run.endOfPass()
-  run.endOfPass()
-  // Work that only went away ends the run without a recovery.
-  run.failed('d', { error: new TestFailure('d') })
-  run.left('d', 'gone')
-  run.endOfPass()
-  run.failed('d', { error: new TestFailure('d again') })
+  // A key that never failed, or another key's success, records nothing for b.
+  run.succeeded('c', { stage: 'c' })
+  run.succeeded('a', { stage: 'a' })
+  run.succeeded('a', { stage: 'a twice' })
+  // Work that ended for good is forgotten without a recovery, and warns again if it recurs.
+  run.gone('b')
+  run.failed('b', { error: new TestFailure('b again') })
   assert.deepEqual(
-    log.records.map((record) => [record.event, (record.error as { message?: string })?.message]),
+    log.records.map((record) => [
+      record.event,
+      (record.error as { message?: string } | undefined)?.message ?? record.stage,
+    ]),
     [
       ['lot_claim_retrying', 'a'],
       ['lot_claim_retrying', 'b'],
-      ['lot_claim_recovered', undefined],
-      ['lot_claim_retrying', 'd'],
-      ['lot_claim_retrying', 'd again'],
+      ['lot_claim_recovered', 'a'],
+      ['lot_claim_retrying', 'b again'],
     ],
   )
 })
 
-test('keyedFailureRun keeps its invariants over seeded random event sequences', () => {
+test('keyedFailureRun keeps its per-key invariants over seeded random event sequences', () => {
   const KEYS = ['a', 'b', 'c']
   for (let seed = 1; seed <= 200; seed += 1) {
     const random = generator(seed)
@@ -481,40 +478,41 @@ test('keyedFailureRun keeps its invariants over seeded random event sequences', 
       recovered: 'lot_claim_recovered',
     })
     const failing = new Set<string>()
-    let succeededSinceRecord = false
-    let openSinceRecord = false
     const steps: string[] = []
     for (let step = 0; step < 60; step += 1) {
       const before = log.records.length
-      const action = random.pick(['failed', 'succeeded', 'gone', 'end'] as const)
+      const action = random.pick(['failed', 'succeeded', 'gone'] as const)
       const key = random.pick(KEYS)
-      steps.push(action === 'end' ? 'end' : `${action}:${key}`)
+      steps.push(`${action}:${key}`)
       const context = `seed ${seed}: ${steps.join(' ')}`
       if (action === 'failed') {
         run.failed(key, { error: new TestFailure(key) })
-        // A key is recorded only when it starts failing.
-        assert.equal(log.records.length - before, failing.has(key) ? 0 : 1, context)
-        failing.add(key)
-        openSinceRecord = true
-      } else if (action === 'end') {
-        run.endOfPass()
-        const recovered = log.records.length - before
-        // Recovery needs every failed key gone and at least one to have succeeded.
-        const expected: number =
-          openSinceRecord && failing.size === 0 && succeededSinceRecord ? 1 : 0
-        assert.equal(recovered, expected, context)
-        if (openSinceRecord && failing.size === 0) {
-          openSinceRecord = false
-          succeededSinceRecord = false
-        }
+      } else if (action === 'succeeded') {
+        run.succeeded(key, { stage: key })
       } else {
-        run.left(key, action)
-        assert.equal(log.records.length, before, context)
-        if (failing.delete(key) && action === 'succeeded') {
-          succeededSinceRecord = true
-        }
+        run.gone(key)
       }
-      assert.deepEqual(run.keys().sort(), [...failing].sort(), context)
+      const written = log.records.slice(before)
+      // A key warns only when it starts failing, and recovers only on its own success.
+      const expected =
+        action === 'failed' && !failing.has(key)
+          ? [['lot_claim_retrying', key]]
+          : action === 'succeeded' && failing.has(key)
+            ? [['lot_claim_recovered', key]]
+            : []
+      assert.deepEqual(
+        written.map((record) => [
+          record.event,
+          (record.error as { message?: string } | undefined)?.message ?? record.stage,
+        ]),
+        expected,
+        context,
+      )
+      if (action === 'failed') {
+        failing.add(key)
+      } else {
+        failing.delete(key)
+      }
     }
   }
 })

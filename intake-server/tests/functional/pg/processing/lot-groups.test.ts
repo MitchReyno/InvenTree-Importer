@@ -43,7 +43,7 @@ import {
   queueLotWork,
   settleFailedGroup,
 } from '#/processing/lot-work.ts'
-import { discardLog } from '#/events/log.ts'
+import { discardLog, recordingLog } from '#/events/log.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 type Result = Omit<StageToolResult, 'images'>
@@ -1542,6 +1542,49 @@ test('a released lot leaves its group, the group is told and goes on, and the lo
   assert.equal(claimed.state, 'queued')
   assert.notEqual(claimed.attempt_id, attemptId)
   assert.notEqual(claimed.lineage_id, lineageId)
+})
+
+test('a claim that fails once is recovered when that pair next claims, and not before', async (t) => {
+  const batch = await groupBatch(t, { research: 5, images: 8 })
+  const { fixture, batchId } = batch
+  const [first] = await stageJobs(fixture, batchId, 'images')
+  await transaction(fixture.writer.pool, async (client) => {
+    await supersedeJobAttempts(client, first.job_id)
+    await client.query(
+      `UPDATE processing_job SET current_attempt_id=NULL, state='unclaimed', unclaimed_since=now(),
+         revision=revision+1 WHERE id=$1`,
+      [first.job_id],
+    )
+  })
+  const log = recordingLog()
+  const runs = lotClaimRuns(log)
+  // The scan reads, but the claim's connection is refused.
+  const refusing = new Proxy(fixture.writer.pool, {
+    get: (pool, name) => {
+      if (name === 'connect') {
+        return async () => {
+          throw new Error('connection refused')
+        }
+      }
+      const value: unknown = Reflect.get(pool, name, pool)
+      return typeof value === 'function' ? value.bind(pool) : value
+    },
+  })
+  await claimLotGroups(refusing, fixture.config, runs)
+  await claimLotGroups(refusing, fixture.config, runs)
+  await claimLotGroups(fixture.writer.pool, fixture.config, runs)
+  await claimLotGroups(fixture.writer.pool, fixture.config, runs)
+  assert.deepEqual(
+    log.records.map((record) => [record.event, record.batch_id, record.stage]),
+    [
+      ['lot_claim_retrying', undefined, undefined],
+      ['lot_claim_recovered', batchId, 'images'],
+    ],
+  )
+  const claimed = (await stageJobs(fixture, batchId, 'images')).find(
+    (row) => row.job_id === first.job_id,
+  )!
+  assert.equal(claimed.state, 'queued')
 })
 
 test('cancel takes an unclaimed lot by job and revision, and a claimed lot out of its group', async (t) => {

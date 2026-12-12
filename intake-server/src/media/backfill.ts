@@ -210,7 +210,6 @@ export async function backfillRenditions(
       return held ? run(pool, store, binding, image, held, ownerId, now, runs) : null
     })
     if (outcome) {
-      runs.previews.endOfPass()
       return outcome
     }
   }
@@ -259,7 +258,7 @@ async function run(
     // Corrupt bytes are permanent; any other read failure may be an outage and is retried.
     if (error instanceof BlobCorruptError) {
       runs.log.write('rendition_backfill_skipped', { ...preview, error })
-      runs.previews.left(held.id, 'gone')
+      runs.previews.gone(held.id)
       await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
       return 'skipped_mismatch'
     }
@@ -282,7 +281,7 @@ async function run(
     return 'interrupted'
   }
   if (rendered.state !== 'ready') {
-    runs.previews.left(held.id, 'gone')
+    runs.previews.gone(held.id)
     await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
     return 'skipped_mismatch'
   }
@@ -320,7 +319,7 @@ async function run(
     return 'completed'
   })
   if (outcome === 'completed') {
-    runs.previews.left(held.id, 'succeeded')
+    runs.previews.succeeded(held.id, preview)
   }
   return outcome
 }

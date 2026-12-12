@@ -34,60 +34,39 @@ export function failureRun<F extends EventCode, R extends EventCode>(
   }
 }
 
-/** How a failed key left its run: its work succeeded, or it is no longer owed. */
-export type KeyDeparture = 'succeeded' | 'gone'
-
 export interface KeyedFailureRun<F extends EventCode, R extends EventCode> {
   /** Records a key's failure when it starts failing; its later failures are silent. */
   failed(key: string, fields: FieldsOf<F>): void
-  /** A failed key's work succeeded, or persisted state shows it is no longer owed. */
-  left(key: string, how: KeyDeparture): void
-  /** The keys still failing. */
-  keys(): string[]
-  /**
-   * Ends the run once every failed key has left, with one recovery record if any left by
-   * succeeding. Work that never ran, such as a paused batch's, keeps its key and the run open.
-   */
-  endOfPass(fields?: FieldsOf<R>): void
+  /** Records the key's recovery if it was failing. Call it only when that key's own work went through. */
+  succeeded(key: string, fields?: FieldsOf<R>): void
+  /** Forgets a failing key without a record: its work ended for good or is no longer owed. */
+  gone(key: string): void
 }
 
 /**
- * A failure run over separate pieces of work: one `failed` record per key that starts failing,
- * and one `recovered` record when the last failed key leaves. Another key's success is not
- * recovery.
+ * A failure run per piece of work: one `failed` record when a key starts failing, and one
+ * `recovered` record when that same key's work next goes through. Another key's success, or work
+ * that only waited, is not recovery.
  */
 export function keyedFailureRun<F extends EventCode, R extends EventCode>(
   log: EventLog,
   events: { failed: F; recovered: R },
 ): KeyedFailureRun<F, R> {
   const failing = new Set<string>()
-  let open = false
-  let succeeded = false
   return {
     failed(key, fields) {
       if (!failing.has(key)) {
         log.write(events.failed, fields)
         failing.add(key)
       }
-      open = true
     },
-    left(key, how) {
-      if (failing.delete(key) && how === 'succeeded') {
-        succeeded = true
-      }
-    },
-    keys() {
-      return [...failing]
-    },
-    endOfPass(fields) {
-      if (!open || failing.size > 0) {
-        return
-      }
-      if (succeeded) {
+    succeeded(key, fields) {
+      if (failing.delete(key)) {
         log.write(events.recovered, fields)
       }
-      open = false
-      succeeded = false
+    },
+    gone(key) {
+      failing.delete(key)
     },
   }
 }

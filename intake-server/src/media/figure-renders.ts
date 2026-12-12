@@ -541,20 +541,17 @@ export async function renderFigureStep(
     runs.failed(claim.id, { batch_id: claim.batch_id, render_id: claim.id, error })
     const outcome = await settleAttemptFailed(pool, binding, claim, false, clock())
     if (outcome === 'failed') {
-      runs.left(claim.id, 'gone')
+      runs.gone(claim.id)
     }
-    runs.endOfPass()
     return outcome
   }
   if (rendered.state !== 'ready' || (claim.purpose === 'preview' && !rendered.preview)) {
     await settleAttemptFailed(pool, binding, claim, true, clock())
-    runs.left(claim.id, 'gone')
-    runs.endOfPass()
+    runs.gone(claim.id)
     return 'failed'
   }
   await settleReady(pool, store, binding, claim, rendered)
-  runs.left(claim.id, 'succeeded')
-  runs.endOfPass()
+  runs.succeeded(claim.id, { batch_id: claim.batch_id, render_id: claim.id })
   return 'rendered'
 }
 

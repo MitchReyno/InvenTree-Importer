@@ -133,10 +133,11 @@ export async function claimLotGroups(
     runs.claim.failed(SCAN, { error: new LotClaimFailed('lot_claim_failed', { cause: error }) })
     return 0
   }
-  runs.claim.left(SCAN, 'succeeded')
+  runs.claim.succeeded(SCAN)
   let created = 0
   for (const pair of pairs.rows) {
-    let failed = false
+    const key = pairKey(pair)
+    let progressed = false
     for (let round = 0; round < GROUPS_PER_PAIR; round += 1) {
       // One pair that fails is retried next pass; it never stops the others.
       try {
@@ -149,38 +150,40 @@ export async function claimLotGroups(
           await failUnsealable(writerPool, config, pair.batch_id, error)
           return 'ended' as const
         })
-        if (!result) {
+        if (result === 'idle' && !progressed) {
+          // Nothing is left to claim, so a failure on this pair no longer waits on anything.
+          runs.claim.gone(key)
+        }
+        if (result === 'idle' || result === 'waiting') {
           break
         }
+        progressed = true
         if (result === 'created') {
           created += 1
         }
       } catch (error) {
-        failed = true
-        runs.claim.failed(pairKey(pair), {
+        runs.claim.failed(key, {
           error: new LotClaimFailed('lot_claim_failed', {
             cause: error,
             context: { batch_id: pair.batch_id, stage: pair.stage },
           }),
         })
+        progressed = false
         break
       }
     }
-    if (!failed) {
-      runs.claim.left(pairKey(pair), 'succeeded')
+    if (progressed) {
+      runs.claim.succeeded(key, { batch_id: pair.batch_id, stage: pair.stage })
     }
   }
-  await departMissing(runs.claim, pairs.rows.map(pairKey), (missing) =>
-    owedClaims(writerPool, missing),
-  )
-  runs.claim.endOfPass()
   return created
 }
 
 /**
  * One group for a batch's stage, under the batch's capture lock, which Start, cancel and regroup
  * take too: a cancel that wins leaves no unclaimed job to take, and one that loses finds the job
- * naming its attempt. Returns whether a group was created.
+ * naming its attempt. Returns `created` or `ended` for committed progress, `idle` when no job
+ * waits, and `waiting` when jobs wait but none can be claimed now (taken, archived, no provider).
  */
 async function claimGroup(
   client: PoolClient,
@@ -197,11 +200,11 @@ async function claimGroup(
     [batchId, stage],
   )
   if (!free.rows[0]?.free) {
-    return false
+    return 'waiting' as const
   }
   const capture = await lockCaptureForInputs(client, config, batchId)
   if (capture.snapshot.archived) {
-    return false
+    return 'waiting' as const
   }
   const jobs = await client.query<QueuedLot>(
     `SELECT id, subject_id, queue_generation::text AS generation, retry_match, step_instructions
@@ -222,11 +225,11 @@ async function claimGroup(
     [batchId, stage],
   )
   if (!jobs.rows.length) {
-    return false
+    return 'idle' as const
   }
   const settings = await readAgentSettings(client, config, false)
   if (profileId !== 'synthetic-session/1' && !resolveSelection(settings, stage)) {
-    return false
+    return 'waiting' as const
   }
   const cap = lotsPerSession(settings, stage)
   const retired = new Set(
@@ -260,7 +263,7 @@ async function claimGroup(
     }
   }
   if (!chosen.length) {
-    return false
+    return 'waiting' as const
   }
   let lotIds = chosen.map((candidate) => candidate.lotId)
   // The command pins the group's whole media scope, the union of its lots' scopes.
@@ -460,7 +463,7 @@ async function settleFailedGroups(
     })
     return
   }
-  run.left(SCAN, 'succeeded')
+  run.succeeded(SCAN)
   for (const row of failed.rows) {
     // One batch's failure is retried next pass; it never stops another's, or the claims.
     await transaction(writerPool, async (client) => {
@@ -471,7 +474,7 @@ async function settleFailedGroups(
         batch_id: row.batch_id,
       })
     }).then(
-      () => run.left(row.attempt_id, 'succeeded'),
+      () => run.succeeded(row.attempt_id, { batch_id: row.batch_id, attempt_id: row.attempt_id }),
       (error: unknown) =>
         run.failed(row.attempt_id, {
           error: new FailedGroupSettleFailed('failed_group_settle_failed', {
@@ -481,60 +484,6 @@ async function settleFailedGroups(
         }),
     )
   }
-  await departMissing(
-    run,
-    failed.rows.map((row) => row.attempt_id),
-    (missing) => owedSettles(writerPool, missing),
-  )
-  run.endOfPass()
-}
-
-/**
- * Failed keys the scan no longer returned leave the run as `gone` once `owed`, a fresh read of
- * the ones still waiting, leaves them out. Paused or archived work still waits, so its key stays.
- * An unreadable answer leaves every key failing; the next pass asks again.
- */
-async function departMissing(
-  run: Pick<LotClaimRuns['claim'], 'keys' | 'left'>,
-  scanned: string[],
-  owed: (missing: string[]) => Promise<Set<string>>,
-) {
-  const missing = run.keys().filter((key) => key !== SCAN && !scanned.includes(key))
-  if (!missing.length) {
-    return
-  }
-  const waiting = await owed(missing).catch(() => undefined)
-  if (!waiting) {
-    return
-  }
-  for (const key of missing) {
-    if (!waiting.has(key)) {
-      run.left(key, 'gone')
-    }
-  }
-}
-
-/** The failed (batch, stage) pairs that still have a job waiting to be claimed. */
-async function owedClaims(pool: Pool, missing: string[]) {
-  const batches = [...new Set(missing.map((key) => key.split(':')[0]))]
-  const result = await pool.query<{ batch_id: string; stage: string }>(
-    `SELECT DISTINCT batch_id::text AS batch_id, stage FROM public.processing_job
-     WHERE state='unclaimed' AND batch_id::text = ANY($1::text[])`,
-    [batches],
-  )
-  return new Set(result.rows.map(pairKey))
-}
-
-/** The failed attempts still failed with an active lot: not settled by another pass, nor superseded. */
-async function owedSettles(pool: Pool, missing: string[]) {
-  const result = await pool.query<{ attempt_id: string }>(
-    `SELECT DISTINCT a.id::text AS attempt_id FROM public.processing_attempt a
-     JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.state='active'
-     JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=a.id
-     WHERE a.state='failed' AND a.id::text = ANY($1::text[])`,
-    [missing],
-  )
-  return new Set(result.rows.map((row) => row.attempt_id))
 }
 
 /** A lot whose own input is over the retained-input limits, which no group can carry. */
