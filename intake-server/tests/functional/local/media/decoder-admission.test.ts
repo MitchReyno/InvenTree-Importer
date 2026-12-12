@@ -266,7 +266,7 @@ test('a decoder slot offered after the image tool’s wait has run out is given 
   assert.equal(released, 1)
 })
 
-test('a decode whose launch fails answers 502 and records the launch error', async (t) => {
+test('a decode whose launch fails answers 502 and records the error', async (t) => {
   const log = recordingLog({ role: 'decoder-dispatcher' })
   const server = createDecoderDispatcher(
     image,
@@ -300,7 +300,7 @@ test('a decode whose launch fails answers 502 and records the launch error', asy
   assert.equal(status, 502)
   assert.deepEqual(
     log.records.map((record) => record.event),
-    ['decoder_launch_failed'],
+    ['decoder_decode_failed'],
   )
   const cause = (log.records[0].error as { cause: { message: string; code: string } }).cause
   assert.deepEqual([cause.message, cause.code], ['No such image', 'ERR_DECODER_IMAGE'])

@@ -69,7 +69,7 @@ export const CATALOGUE = {
     fields: { batch_id: 'string', render_id: 'string', error: 'error' },
   },
   figure_render_recovered: { level: 'info', fields: {} },
-  decoder_launch_failed: { level: 'warn', fields: { error: 'error' } },
+  decoder_decode_failed: { level: 'warn', fields: { error: 'error' } },
   decoder_request_escaped: { level: 'error', fields: { error: 'error' } },
   renditions_backfilled: { level: 'info', fields: {} },
   renditions_skipped_mismatch: { level: 'info', fields: {} },

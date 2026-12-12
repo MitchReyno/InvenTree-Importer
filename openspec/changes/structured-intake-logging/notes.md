@@ -1471,7 +1471,7 @@ The first launch waited on stdin for twelve hours without reviewing; it was reru
 
 | # | Finding | Decision |
 | --- | --- | --- |
-| 1 | The deployed dispatcher answers a failed decoder launch with a bare 502, and its `settled` escape destroys the response, both dropping the error. The audit listed both sites to convert. | Fixed. `createDecoderDispatcher` takes the process log. A launch failure writes `decoder_launch_failed` with its cause before the same 502, and an escape writes `decoder_request_escaped`. The local owner keeps discarding its output (#744). A test covers the 502 and its record. |
+| 1 | The deployed dispatcher answers a failed decoder launch with a bare 502, and its `settled` escape destroys the response, both dropping the error. The audit listed both sites to convert. | Fixed. `createDecoderDispatcher` takes the process log. A launch failure writes `decoder_decode_failed` with its cause before the same 502, and an escape writes `decoder_request_escaped`. The local owner keeps discarding its output (#744). A test covers the 502 and its record. |
 | 2 | `writeResult` redacts machine values, so a config path like `/srv/bench/secret-20261212-stage` or a timestamp holding a short registered password prints altered. | A redaction false positive, so it is filed under Mitch's rule rather than fixed: [#780](https://github.com/MitchReyno/InvenTree-Importer/issues/780), Low, `TODO(#780)`. |
 | 3 | The lot-claim and failed-group runs recovered on any pass without a failure, including one where the failed batch was only left out (paused, archived). Examine recovered when a retried batch returned early with no provider. | Fixed. `keyedFailureRun` (`events/failure-run.ts`) keeps each failed key, which leaves on its own success, or as `gone` once a fresh read shows it no longer waits. Paused and archived work still waits. Recovery is written when the last key leaves, and only if one succeeded. Examine counts a pass as recovery only when the lead job was created or notified. Covered by the unit tests in `sweep-failures.test.ts`, a seeded sequence test of the helper, and a PG test of Examine waiting for a provider. |
 | 4 | A corrupt retained preview was skipped for good with no record of the `BlobCorruptError`. The audit listed it. | Fixed: `rendition_backfill_skipped` (`warn`) carries the preview and the error. Asserted in `media-backfill.test.ts`. |
@@ -1486,3 +1486,17 @@ Pre-review impact check of these fixes:
 - **Siblings:** a search for `failureRun(` found the Match scan, identity work and the header scope read. The Match scan's and the header's work is the read itself. Identity work's scan returns every unsettled proposal, failed ones included, so a clean pass covers them. None has the left-out case.
 - **Order:** a key leaves before `endOfPass`. The still-owed read runs after the pass's own work, and a failed read leaves every key failing.
 - **State:** each run lives in one process loop (drain, consumer, session worker). Only the persisted state read through `departMissing` decides `gone`.
+
+### Adversarial pass before review round 2 (by hand, on `9b805a3ab`)
+
+What changed since round 1: the six fixes above. What was tried, and what it found:
+
+- **Dispatcher.** `decode()` throws for the client's input (`decoder_input_limit`, `incomplete_request`, a dropped body) as well as for a failed launch, so the record is renamed `decoder_decode_failed`. The 502 and the escape path are unchanged.
+- **Lot claims.**
+  - A pair that claims in one round and fails in a later one stays failing, which is right.
+  - The settle scan's `LIMIT 500` can leave a failed attempt out. The still-owed read finds it still failed, so it stays and is not departed.
+  - A failed scan returns before `endOfPass`, so the run stays open.
+  - Only the session worker's single loop calls with shared runs.
+- **Examine.** A batch that waits forever (archived) stays in the per-batch retry set. It holds back no other batch's record, and the set is small.
+- **Backfill and renders, accepted limits.** A preview or render that failed here and was finished by another process keeps its key in this process. Its run then never writes a recovery, though a newly failing key still warns, because each key is recorded on its own. A render that runs out of attempts through an expired lease, not a failed settle, keeps its key the same way. These only lose an `info` record, and one media worker per deployment is the normal case.
+- **Migrate.** Under `runEntrypoint`, an invalid `INTAKE_LOG_LEVEL` now stops it before migrating, as it does every other entrypoint.

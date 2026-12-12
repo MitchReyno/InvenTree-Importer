@@ -165,8 +165,8 @@ export function createDecoderDispatcher(
         try {
           await decode(req, res, length, (packet) => launch(requested, packet))
         } catch (error) {
-          // The client sees only a 502, so the launch failure is recorded here.
-          log.write('decoder_launch_failed', { error })
+          // The client sees only a 502, so the failure (its input or the launch) is recorded here.
+          log.write('decoder_decode_failed', { error })
           if (!res.headersSent) {
             res.writeHead(502)
           }
