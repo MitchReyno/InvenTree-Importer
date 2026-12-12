@@ -2379,3 +2379,7 @@ Mitch confirmed that Start fresh must refuse a replacement when its provider or 
 Start fresh follows the lot’s current membership even after it was cancelled out of a group. Its peers may continue in the old session. If the group has emptied, the new claim waits for that attempt’s retained slot. Grouped identity notices use each active member’s own input. Attempt history sorts by membership chronology while retaining each recorded attempt number.
 
 Mitch chose one check at group claim for every queue path. Every unfinished lot from a failed worker waits while that worker still holds its slot, including after automatic recovery or a Match requeue. Completed output stays available.
+
+### Fresh-batch scope review, round 1
+
+Assigned the unfenced post-switch wake guard and restart regression to activation. Added the batch-wide pre-lead Start rule and mixed-batch and evidence-free scenarios to the stage-pipeline delta. Checked the two scenarios against the per-lot stable-identity rule and checked direct admission against the existing fence-only wake check.

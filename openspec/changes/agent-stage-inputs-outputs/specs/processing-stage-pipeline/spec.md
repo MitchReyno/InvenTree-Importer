@@ -24,6 +24,20 @@ Research and Images for a lot SHALL each start as soon as that lot's identity is
 
 For `/7` work, every lot SHALL also start them only when Match allows them: Match has either found no match or recorded an operator's decision that runs the stage. Only identify mode is exempt from this gate: a lot with Examine evidence and no strong search key SHALL start Research in identify mode before any key search, once Match's import reference lookup has completed without a hit, while Images waits for Match.
 
+Before the first lead on a fresh `/7` batch, Start SHALL wait while any present ready original is awaiting Examine, including during its quiet period. This applies to the whole Start request even if the original is unassigned and Match already allows work on an operator-entered lot.
+
+#### Scenario: Operator lot and an unassigned photo before the lead
+
+- **GIVEN** Match allows Research on an operator-entered lot and a ready original awaits Examine elsewhere in the batch
+- **WHEN** Start requests Research before the lead exists, during or after the quiet period
+- **THEN** Start queues no work and the original remains available to Examine.
+
+#### Scenario: Photos arrive after evidence-free Match
+
+- **GIVEN** a fresh batch contains only operator-entered lots
+- **WHEN** Start requests a stage
+- **THEN** their confirmed identifiers supply the identity and Match decides which stages can start. If photos later create an Examine lead, creating that lead preserves the existing Match decisions.
+
 #### Scenario: Parallel start
 
 - **GIVEN** an Examine lead session that has published an identity for one lot and is still grouping other observations
