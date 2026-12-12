@@ -523,13 +523,13 @@ The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drag
 
 #### BI-058 — Keep agent reasoning in raw output
 
-Raw output records replace the provider's own reasoning with a placeholder, though reasoning is often what explains a surprising turn. Records will keep readable reasoning, through the same secret redaction as other text, and keep only encrypted reasoning as a size marker. Stdout gets a 64 KiB head and a 512 KiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements are also audited against the recorder and corrected.
+Raw output records keep the provider's readable reasoning, since it is often what explains a surprising turn, through the same secret redaction as other text; encrypted reasoning keeps only its size. Stdout keeps a 64 KiB head and a 512 KiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements were audited against the recorder and corrected.
 
 - Change: `keep-agent-reasoning-in-raw-output`
-- Status: In progress — PR-A (budgets) merged in #766; PR-B (readable reasoning) open.
+- Status: Done — plan merged in #738; PR-A (stdout budgets counted as stored bytes) in #766 and PR-B (readable reasoning kept, encrypted reasoning sized) in #770, which closed #664, #665, #666, #429 and #430. Open items, none blocking, are known issues listed in the archived notes.
 - Size: M — mostly deleting the reasoning search while keeping secret redaction as it is, plus one stored-bytes measure shared by the recorder, the contract and storage, in two PRs.
 - Prerequisites: BI-029 (`capture-agent-raw-output`, merged with retention on in #704, satisfied).
-- OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/keep-agent-reasoning-in-raw-output/)
+- OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/archive/2026-12-12-keep-agent-reasoning-in-raw-output/)
 
 ## Maintenance
 

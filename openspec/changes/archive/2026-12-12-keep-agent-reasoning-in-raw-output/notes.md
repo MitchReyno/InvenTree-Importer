@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan merged in #738. PR-A (budgets) merged in #766. PR-B (readable reasoning) is in progress; PR-Z remains.
+The plan merged in #738. PR-A (budgets) merged in #766. PR-B (readable reasoning) merged in #770, closing #664, #665, #666, #429 and #430. PR-Z syncs the delta and archives the change.
 
 ## Changes to the plan
 
@@ -279,3 +279,55 @@ No blocking finding; the loop stops here. Three non-blocking test-coverage findi
 3. The quoted-reasoning property applies one threshold across four routes, so one route could regress to withholding.
 
 Open items: #720, #763, #764, #765, #769.
+
+CI on `33ca84762`: the Closing references check first failed because `tasks.md` spelled the five removed TODO markers literally; the task now names the issues without the marker syntax. Merged in #770.
+
+## Sync and archive (PR-Z)
+
+- `pnpm openspec:overlap --change keep-agent-reasoning-in-raw-output`: no conflicts. Six other active changes touch `processing-agent-sessions` (`agent-stage-inputs-outputs`, `catch-version-skew-early`, `explicit-agent-turn-state`, `match-with-examine`, `name-agent-failure-causes`, `push-agent-activity-live`); none modifies any of this delta's four requirements, so the sync order does not matter.
+- The four MODIFIED requirements replace the main spec's whole; none drops a scenario the main spec had. `openspec validate --specs`: 38 passed. Its two "very long requirement" warnings are this delta's capture and redaction requirements, as the plan wrote them; four other requirements on main already exceed the same length.
+
+- `capture-agent-raw-output` is still active (its real-VM task waits on a go-ahead), and its delta had carried the four requirements this change modifies. After the sync its overlap check reported its ADDED "VM turns carry their raw output" as differing from the main spec, so its delta now carries the synced text of all four, and its notes say why. Its overlap check reads 15 operations already applied, with no conflicts.
+- Task 4.6's box is checked in the PR's last commit, after review and CI on the commit before it, since the archive's acceptance allows no unchecked box.
+
+## Open items
+
+All in merged code, as known issues:
+
+- #720: raw output's final Claude token read never sees a token saved during the turn.
+- #763: the VM trailer tests don't send a recorder-built record, or a new record to an old receiver.
+- #764: the stderr marker can count more bytes omitted than the CLI printed.
+- #765: raw output checks stderr lines it then discards.
+- #769: some fragment markers and per-route kept reasoning are not pinned by tests.
+
+
+## PR-Z review
+
+Scope: the sync of the four MODIFIED requirements into `openspec/specs/processing-agent-sessions/spec.md`, the archive, BI-058's entry, and the `capture-agent-raw-output` delta alignment. Bar: a finding blocks when the main spec no longer says what the merged code does, a scenario is lost, a check fails, or the archive leaves a reader pointing at a missing path. Wording is non-blocking.
+
+### Adversarial pass (2026-12-12, on `762a8579c`, before round 1)
+
+- Each synced requirement equals the archived delta's block, and keeps every scenario the main spec had (checked by script).
+- No old sentence is left in `openspec/specs` (searched for the old budgets, the reasoning placeholders and the withholding reason); the only reasoning text is the synced redaction requirement.
+- No path outside the archive names the change's old directory (`git grep`).
+- The overlap check: this change before archiving and `capture-agent-raw-output` after alignment report no conflicts; the remaining errors on `agent-stage-inputs-outputs` and `name-agent-failure-causes` are the same on `origin/main`.
+- `openspec validate --specs`: 38 passed; `openspec validate capture-agent-raw-output`: passed.
+
+Found and fixed: the `capture-agent-raw-output` delta's stale copy of the four requirements, and BI-058's description, still in the old tense.
+
+### Round 1 (gpt-6.2-sol on `27ea85f1f`)
+
+1. Blocking, fixed: the capture requirement said the tail keeps exactly the newest lines that fit 512 KiB, but while the CLI runs only the newest 8,192 lines after the head are held (`RAW_OUTPUT_LIMITS.ringLines`, as the design set it), so a tail of short lines stops at that count. The requirement now says so and the stored-bytes scenario is limited to turns under the count, in all three copies.
+2. Blocking, fixed: `capture-agent-raw-output/notes.md` ended with an extra blank line (`git diff --check`).
+3. Non-blocking, fixed: the VM compatibility scenario called the older guest's limit a 256 KiB tail; it was a 256 KiB stdout limit (32 KiB head and 224 KiB tail).
+
+Pre-review impact check: the three copies of the requirement are the only readers of these sentences (`git grep` for "candidates for the newest lines" and "256 KiB tail"); the overlap check still reads `capture-agent-raw-output` as already applied; `openspec validate --specs` 38 passed.
+
+### Round 2 (gpt-6.2-sol on `54196afa9`)
+
+1. Blocking, fixed: the stored-bytes scenario still allowed a single frame whose stored form exceeds the whole tail, which the recorder cuts with a marker. This is the second round to find an unstated precondition in that scenario, so its GIVEN now states each one the code depends on: every line fits the tail on its own, and the lines that fit number fewer than 8,192. The other exact claims in the four requirements were checked the same way; the scenario's other limits (8 MiB raw ring, 8 MiB close walk, 16 MiB work) sit far above a 512 KiB tail.
+2. Non-blocking, fixed: the older guest's and coordinator's 256 KiB limits now say they count UTF-8 stdout text, the old validator's measure.
+
+### Round 3 (gpt-6.2-sol on `df605816e`)
+
+1. Blocking, fixed: a line that fits 512 KiB but not 512 KiB less the 256-byte marker reserve is cut. Three rounds in a row found an unstated precondition in this one scenario. The shared cause: it claims an exact result while the recorder's other limits went unstated. The GIVEN now says only the stored-byte budget limits the tail, and lists each condition that makes that true (each line with its separator fits the reserve-adjusted budget, fewer than 8,192 lines, work and walk limits not reached). The loop is stopped here under the rule for wording-only findings; the fix was not reviewed again, and CI checks the specs.
