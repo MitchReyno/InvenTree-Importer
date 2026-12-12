@@ -53,6 +53,8 @@ backups/
 node_modules/
 frontend/dist/
 intake-server/dist/
+e2e/test-results/
+e2e/playwright-report/
 .pnpm-store/
 *.tsbuildinfo
 pnpm-debug.log*

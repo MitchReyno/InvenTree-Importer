@@ -455,7 +455,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 7.5 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 7.6 CI green; merge.
+- [x] 7.6 CI green; merge.
 
 ## 8. End-to-end layer and request targets
 
@@ -467,7 +467,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Scope and approach:
   - New `e2e/` workspace package with `@playwright/test` pinned exactly.
-  - The `e2e-server.ts` fixture from the design, with its graceful `SIGTERM` teardown, and its asynchronous `pnpm db:intake e2e` route. The `e2e` workspace is registered (`pnpm-workspace.yaml`, lockfile, knip entry) and `pnpm lint:unused` passes. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits on the fixture's readiness URL.
+  - The `e2e-server.ts` fixture from the design, with its graceful `SIGTERM` teardown, and its asynchronous `pnpm db:intake e2e` route. The `e2e` workspace is registered (`pnpm-workspace.yaml`, lockfile, knip entry) and `pnpm lint:unused` passes. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits for the fixture's own `ready at` line on stdout; the fixture serves the seeds on its readiness port once ready.
   - The five journeys from the design.
   - `check-request-targets.cjs` serves a synthetic bootstrap, so every route mounts, and asserts that Settings and Agents mounted before auditing. It keeps its dev-client, CSS and modulepreload checks, and `chrome.cjs` stays.
   - The screenshot scripts stay unchanged (deferred; see the design's risks). Build the UI image if the new package changed any image input.
@@ -494,19 +494,19 @@ Verification rows are numbered in the order of the design's verification table.
   - The stack may not start within CI limits. Journey 1 proves it first, and the finding is recorded in `notes.md` if not.
   - Whether `e2e` becomes a required check is Mitch's decision after two stable weeks.
 
-- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. `manualFixture()` and `manualProcess()` take the optional `own` registry, and their existing callers are unchanged. The fixture has one lifecycle owner that blocks new acquisitions on a signal and settles the one in flight before draining. The teardown test covers a passing run, a failed journey, a setup failure after database allocation inside `manualFixture()`, a signal during a pending acquisition, and an interrupted startup: no process left, database dropped.
+- [x] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. `manualFixture()` and `manualProcess()` take the optional `own` registry, and their existing callers are unchanged. The fixture has one lifecycle owner that blocks new acquisitions on a signal and settles the one in flight before draining. The teardown test covers a passing run, a failed journey, a setup failure after database allocation inside `manualFixture()`, a signal during a pending acquisition, and an interrupted startup: no process left, database dropped.
 
-- [ ] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
+- [x] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
-- [ ] 8.3 Journeys 2–5.
+- [x] 8.3 Journeys 2–5.
 
-- [ ] 8.4 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
+- [x] 8.4 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
 
-- [ ] 8.5 Write `e2e/README.md`, and update the root `TESTING.md`, `frontend/TESTING.md` and `frontend/README.md`. `Fixes #497` goes in the PR body.
+- [x] 8.5 Write `e2e/README.md`, and update the root `TESTING.md`, `frontend/TESTING.md` and `frontend/README.md`. `Fixes #497` goes in the PR body.
 
-- [ ] 8.6 Independent exact-head review; fix and re-review until clean.
+- [x] 8.6 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 8.7 CI green; merge.
+- [x] 8.7 CI green; merge.
 
 ## 9. Sync specs and archive
 

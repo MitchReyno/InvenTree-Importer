@@ -178,7 +178,8 @@ class WorkflowStepTests(unittest.TestCase):
         ci = workflows.joinpath("ci.yml").read_text(encoding="utf-8")
         self.assertEqual(ci.count("github.event.pull_request.draft == true"), 2)
         suites = workflows.joinpath("test.yml").read_text(encoding="utf-8")
-        self.assertEqual(suites.count("!inputs.draft"), 3)
+        # Backend, frontend, intake and end-to-end.
+        self.assertEqual(suites.count("!inputs.draft"), 4)
         shards = workflows.joinpath("intake-database.yml").read_text(encoding="utf-8")
         self.assertEqual(shards.count("!inputs.draft"), 2)
         direct = "github.event.pull_request.draft == false"

@@ -1,4 +1,4 @@
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { mkdir, writeFile, rename } = require('node:fs/promises')
 const { resolve } = require('node:path')
 const { randomBytes } = require('node:crypto')
@@ -36,6 +36,7 @@ const TEST_ACTIONS = { test: 'test:pg', 'test:process': 'test:process' }
 const ACTIONS = [
   'start',
   'test',
+  'e2e',
   'migrate',
   'test:process',
   'preview:manual',
@@ -74,24 +75,60 @@ async function runTestTier(command, env, docker, run) {
   process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
   const result = spawnSync('pnpm', ['--filter', '@invimport/intake-server', command], {
     stdio: 'inherit',
-    env: {
-      ...env,
-      INTAKE_TEST_ADMIN_URL: adminUrl,
-      INTAKE_TEST_ALLOW_CREATE_DATABASE: 'owned-sandbox',
-      // Backup and restore tests run pg_dump and pg_restore inside the server's own container.
-      INTAKE_TEST_PG_CONTAINER: TEST_PG.container,
-    },
+    env: testPgEnvironment(env, adminUrl),
   })
   process.exitCode = result.status ?? 1
 }
 
+/** The test server's admin configuration, as every tier on it receives it. */
+function testPgEnvironment(env, adminUrl) {
+  return {
+    ...env,
+    INTAKE_TEST_ADMIN_URL: adminUrl,
+    INTAKE_TEST_ALLOW_CREATE_DATABASE: 'owned-sandbox',
+    // Backup and restore tests run pg_dump and pg_restore inside the server's own container.
+    INTAKE_TEST_PG_CONTAINER: TEST_PG.container,
+  }
+}
+
+/**
+ * Runs an end-to-end script (`test` unless one is named) against the test server, passing on any
+ * further arguments, such as Playwright's `-g`. The run is spawned, not run synchronously, so a
+ * SIGTERM can be passed on and its fixture can drop its database.
+ */
+async function runEndToEnd(script, rest, env, docker, run) {
+  const adminUrl = await ensureTestPg(env, docker, run)
+  process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
+  const child = spawn('pnpm', ['--filter', '@invimport/e2e', script, ...rest], {
+    stdio: 'inherit',
+    env: testPgEnvironment(env, adminUrl),
+  })
+  // A terminal's Ctrl-C already reaches the child's group, so SIGINT only waits for it to finish.
+  const wait = () => {}
+  const forward = () => child.kill('SIGTERM')
+  process.on('SIGINT', wait)
+  process.on('SIGTERM', forward)
+  const [code, signal] = await new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('exit', (exitCode, exitSignal) => resolve([exitCode, exitSignal]))
+  })
+  process.off('SIGINT', wait)
+  process.off('SIGTERM', forward)
+  process.exitCode = code ?? (signal ? 1 : 0)
+}
+
 async function main() {
-  const settings = await developmentEnvironment(resolve(__dirname, '../..'))
+  const action = process.argv[2] ?? 'status'
+  // Tests never read root `.env`; the test server keeps no checkout state to find through it.
+  const settings =
+    TEST_ACTIONS[action] || action === 'e2e'
+      ? {}
+      : await developmentEnvironment(resolve(__dirname, '../..'))
   const env = {
     ...process.env,
     ...(settings.INTAKE_DEV_STATE ? { INTAKE_DEV_STATE: settings.INTAKE_DEV_STATE } : {}),
   }
-  if (process.argv[2] === 'identity') {
+  if (action === 'identity') {
     // Docker-free and read-only: names the provisioned server, never creates it.
     process.stdout.write(`${await serverIdentity(env)}\n`)
     return
@@ -105,11 +142,22 @@ async function main() {
     `Inspected containers: ${JSON.stringify(containers.map(({ Names, Image, Status, Ports }) => ({ Names, Image, Status, Ports })))}\n`,
   )
   process.stdout.write(run('compose', 'ls'))
-  const action = process.argv[2] ?? 'status'
   if (action === 'status') return
   if (!ACTIONS.includes(action)) throw new Error('unsupported_service_action')
   if (TEST_ACTIONS[action]) {
     await runTestTier(TEST_ACTIONS[action], env, docker, run)
+    return
+  }
+  if (action === 'e2e') {
+    // pnpm may keep the `--` that separated these arguments from its own.
+    const rest = process.argv.slice(4)
+    await runEndToEnd(
+      process.argv[3] ?? 'test',
+      rest[0] === '--' ? rest.slice(1) : rest,
+      env,
+      docker,
+      run,
+    )
     return
   }
 

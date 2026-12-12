@@ -6,7 +6,12 @@
       "project": ["eslint.config.mjs", "tooling/eslint/**/*.{js,cjs,mjs}"]
     },
     "frontend": {
-      "entry": ["src/main.tsx", "src/**/fixtures/*.tsx", "scripts/*.{cjs,mjs}"],
+      "entry": [
+        "src/main.tsx",
+        "src/**/fixtures/*.tsx",
+        "src/test/request-targets-api.ts",
+        "scripts/*.{cjs,mjs}"
+      ],
       "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{cjs,mjs}", "tests/**/*.{ts,tsx}"]
     },
     "contracts": {
@@ -49,6 +54,10 @@
         "scripts/*.cjs"
       ],
       "project": ["src/**/*.ts", "tests/**/*.ts"]
+    },
+    "e2e": {
+      "entry": ["playwright.config.ts", "journeys/**/*.ts", "tests/**/*.ts"],
+      "project": ["**/*.ts"]
     }
   },
   "ignoreWorkspaces": ["tooling/openapi-generator"],

@@ -34,6 +34,7 @@ jobs:
       formatting: ${{ steps.paths.outputs.formatting }}
       frontend-static: ${{ steps.paths.outputs.frontend_static }}
       intake-static: ${{ steps.paths.outputs.intake_static }}
+      e2e: ${{ steps.paths.outputs.e2e }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -67,6 +68,7 @@ jobs:
       frontend: ${{ needs.changes.outputs.frontend == 'true' }}
       workflow-sync: ${{ needs.changes.outputs.workflow-sync == 'true' }}
       intake: ${{ needs.changes.outputs.intake == 'true' }}
+      e2e: ${{ needs.changes.outputs.e2e == 'true' }}
       draft: ${{ github.event.pull_request.draft == true }}
 
   # The Actions list only collapses a workflow this file calls. Calling it from

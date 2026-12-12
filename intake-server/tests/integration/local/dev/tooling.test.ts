@@ -67,11 +67,16 @@ function harness() {
   writeFileSync(resolve(directory, 'postgres.json'), legacyState, { mode: 0o600 })
   const invoke = (
     scenario: Record<string, unknown>,
-    { action = 'start', env = { INTAKE_DEV_STATE: directory } as Record<string, string> } = {},
+    {
+      action = 'start',
+      rest = [] as readonly string[],
+      env = { INTAKE_DEV_STATE: directory } as Record<string, string>,
+    } = {},
   ) => {
     writeFileSync(scenarioFile, JSON.stringify(scenario))
     writeFileSync(calls, '')
-    return spawnSync(process.execPath, [join(PACKAGE_ROOT, 'scripts/dev-services.cjs'), action], {
+    const script = join(PACKAGE_ROOT, 'scripts/dev-services.cjs')
+    return spawnSync(process.execPath, [script, action, ...rest], {
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
@@ -343,11 +348,17 @@ const testServerInspect = {
   },
 }
 
-for (const [action, command] of [
-  ['test', 'test:pg'],
-  ['test:process', 'test:process'],
-]) {
-  test(`${action} runs against the disposable test server, never the shared one`, () => {
+for (const [action, args, rest = []] of [
+  ['test', ['--filter', '@invimport/intake-server', 'test:pg']],
+  ['test:process', ['--filter', '@invimport/intake-server', 'test:process']],
+  ['e2e', ['--filter', '@invimport/e2e', 'test']],
+  [
+    'e2e',
+    ['--filter', '@invimport/e2e', 'test:journeys', '-g', 'photo'],
+    ['test:journeys', '--', '-g', 'photo'],
+  ],
+] as const) {
+  test(`${[action, ...rest].join(' ')} runs against the disposable test server, never the shared one`, () => {
     const h = harness()
     const pnpm = fakePnpm(h.root)
     try {
@@ -357,7 +368,12 @@ for (const [action, command] of [
           volumes: [],
           inspect: { 'bench-intake-test-pg': testServerInspect },
         },
-        { action, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+        {
+          action,
+          rest,
+          // A directory cannot be read as an env file: the test routes must not try.
+          env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path, INTAKE_ENV_FILE: h.root },
+        },
       )
       assert.equal(result.status, 0, result.stderr)
 
@@ -390,7 +406,7 @@ for (const [action, command] of [
 
       assert.deepEqual(pnpm.calls(), [
         {
-          args: ['--filter', '@invimport/intake-server', command],
+          args,
           adminHost: '127.0.0.1:55434/postgres',
           adminPassword: testSecret,
           sandbox: 'owned-sandbox',

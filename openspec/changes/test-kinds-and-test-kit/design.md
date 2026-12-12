@@ -400,7 +400,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   - starts the web server and runner through `manualProcess`, with the owned inventory fake;
   - starts the host test decoder's per-run dispatcher (`tests/support/host-decoder.ts`) and a bounded media consumer, with the start, wait and stop lifecycle of the worker in `tests/fixtures/media-browser.ts:54–64`;
   - seeds the data the journeys need. No agent runs; agent output such as Records is seeded.
-  - **Readiness:** it reports ready only after the runner, the consumer and the seeds are ready, by answering on a fixture-owned readiness URL that Playwright's `webServer.url` waits on.
+  - **Readiness:** it reports ready only after the runner, the consumer and the seeds are ready, by printing a `ready at` line that Playwright's `webServer.wait.stdout` waits on. It holds its readiness port from its first step, answering 503 until ready and the seeds after, so no run trusts another run's answer on a port.
   - **Startup ownership.**
     - The fixture installs its `SIGTERM` and `SIGINT` handling before it allocates anything.
     - One lifecycle owner runs startup and shutdown. On a signal it stops further acquisitions, waits for any acquisition in flight to finish or roll back, and only then drains the registry. Database provisioning, listener start and role creation (`tests/support/database.ts:387–420`, `manual.ts:104–212`) are each one acquisition. The wait is bounded by its own deadline, inside Playwright's shutdown timeout.

@@ -2,14 +2,21 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { freePort, until } from '@invimport/test-kit/io'
+import { stoppable, type Own } from '@invimport/test-kit/owned'
 import { grantProcessing } from '#/processing/grants.ts'
 import { manualFixture } from './manual.ts'
 
 export async function manualProcess(
   port?: number,
   options: { media?: boolean; effects?: boolean; records?: boolean; retainedIpv6?: boolean } = {},
+  /**
+   * Registers each allocation, children included, as it is made; see `manualFixture`. A child's
+   * release sends SIGTERM, then SIGKILL after `childGraceMs`, so its wait is bounded.
+   */
+  own?: Own,
+  childGraceMs?: number,
 ) {
-  const fixture = await manualFixture(options)
+  const fixture = await manualFixture(options, own)
   // main.ts always configures a Processing profile, so its web role needs Processing's grants, as
   // every real setup provisions them; preparation's Match gate reads the batch's lead attempt.
   await grantProcessing(fixture.db.pool, fixture.api.name)
@@ -51,15 +58,26 @@ export async function manualProcess(
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    own?.(stoppable(web, childGraceMs))
     web.stderr!.on('data', (bytes) => {
       if (webDiagnostic.length < 8192) webDiagnostic += bytes.toString()
       webStderr += bytes.toString()
     })
+    // Only the child's own marker says it holds the port; before it, another listener could answer.
+    let bound = false
+    let stdoutTail = ''
+    web.stdout!.on('data', (bytes) => {
+      stdoutTail = (stdoutTail + bytes.toString()).slice(-256)
+      bound ||= stdoutTail.includes('"event":"web_ready"')
+    })
     await until(
       'web health',
       async () => {
-        if (web!.exitCode !== null) {
+        if (web!.exitCode !== null || web!.signalCode !== null) {
           throw new Error('manual_web_failed')
+        }
+        if (!bound) {
+          return false
         }
         try {
           return (await fetch(`${fixture.config.origin}/api/v1/health`)).ok
@@ -77,6 +95,7 @@ export async function manualProcess(
       env: { ...baseEnv, INTAKE_RUNNER_CONFIG: configPath },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    own?.(stoppable(runner, childGraceMs))
     let ready = false
     runner.stdout!.on('data', (bytes) => {
       if (bytes.toString().includes('manual runner ready')) {
@@ -122,6 +141,9 @@ export async function manualProcess(
       return runner
     },
     async dispose() {
+      if (own) {
+        throw new Error('manual_fixture_released_by_owner')
+      }
       await reap(web)
       await reap(runner)
       await fixture.dispose()

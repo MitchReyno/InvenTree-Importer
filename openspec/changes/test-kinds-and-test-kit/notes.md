@@ -83,6 +83,16 @@ Earlier issues where PR-D added a new case or symptom:
 
 PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
 
+Known issues PR-H leaves open. Filed by PR-H:
+
+- #783 (Medium): the media PG runner loads the development `.env`.
+- #784 (Low): a CI cancel kills the e2e fixture without its shutdown.
+- #785 (Low): a Ctrl-C during e2e teardown can kill the fixture before its database drop.
+- #786 (Low, Testing): the request-target fake answers queries the server refuses (a session cursor it cannot decode, an unchecked provider-status query).
+- #787 (Low, Testing): the Review journey cannot run twice in one end-to-end run.
+
+Each carries a `TODO(#n)` at its code site.
+
 ## Review rounds
 
 ### Round 1 (2026-12-11, GPT-6.2 Sol, reviewed `4a37134b`)
@@ -3221,3 +3231,483 @@ No blocking findings, so the loop has converged on `774a44077`. Two non-blocking
 - **#776.** `FakeSocket` gives a `TypeError` rather than a `SyntaxError` for an unparseable URL, and resolves a relative URL against `location.href` rather than the document's base URL.
 
 Tasks 7.1 to 7.5 are ticked. This commit changes only `notes.md` and `tasks.md` after the reviewed SHA.
+
+## PR-H: end-to-end layer and request targets (task 8)
+
+### The package, fixture and journey 1 (8.1)
+
+- **Departure: the test server comes from `pnpm db:intake e2e`, not from Playwright.** `dev-services.cjs` ensures `bench-intake-test-pg`, then spawns `pnpm --filter @invimport/e2e <script>` (default `test`) with the same admin environment the PostgreSQL tier gets. It is spawned rather than run with `spawnSync`, so a SIGTERM is passed on; SIGINT is not forwarded, because a terminal already sends it to the child's group. Playwright's `webServer` always starts the fixture directly with the environment it inherits, so there is one start path locally and in CI, where the job sets the admin URL from its service. The teardown test needs that admin URL anyway, to check that each database was dropped.
+- **Decision: `e2e/` stays outside the placement check.** `tooling/test-placement/check.cjs` reads the packages with kind directories; Playwright's `*.spec.ts` files would be reported as unknown names. The package has two runners and its own README, and CI runs `pnpm --filter @invimport/e2e test`.
+- **The fixture.** `intake-server/tests/fixtures/e2e-server.ts` checks the app port is free before it allocates anything, then runs every allocation through `startupOwner()` (`tests/support/startup-owner.ts`): `manualProcess` on the app port with media, the web child, the seeded capture, the runner, the host decoder and a media consumer, then the readiness URL that Playwright waits on, which returns the seeds. `manualFixture()` and `manualProcess()` take an optional `own` that registers each release the moment its resource exists, and refuse `dispose()` when given one; their existing callers are unchanged. A child's release is `stoppable()`, so its wait is bounded.
+- **Teardown evidence.** `e2e/tests/fixture-teardown.test.ts` covers a passing run, a failed journey, a fault right after `manualFixture()` registers its database, a signal held inside the first acquisition, a signal after the web child starts but before readiness, and a server already on the app port. Each checks the logged database is gone (`INTAKE_TEST_DATABASE_LOG`, written by `isolatedDatabase`) and every recorded pid has exited. Mutations: dropping the database registration in `manualFixture()` failed 5 of the 6 cases; dropping the signal handlers failed 4. The 9 databases those mutation runs left on the test server were dropped by name afterwards.
+- **Journey 1 RED and GREEN.** With the batch create route renamed, the fixture's own seeding failed first; with the batch read route renamed, the journey failed on the new batch's heading. Restored, it passes.
+- **`seeds.ts` waits for journey 4.** The readiness URL's seed reader is unused until 8.3, so it is added there.
+
+### PR-H adversarial pass on 8.1
+
+What the change does: one lifecycle owner for the fixture; `own` threaded through `manualFixture()` and `manualProcess()`; the `db:intake e2e` route; the Playwright config and journey 1; the teardown test.
+
+- **A signal between two acquisitions.** The media consumer was started outside `acquire`. A signal landing between the decoder's acquisition and the consumer's start found nothing pending, drained at once, and the consumer then registered into the emptied list: its loop would keep the fixture alive until Playwright's SIGKILL. Fixed: the consumer starts inside `acquire`, which refuses once shutdown begins, and the drain pops releases one at a time, so a release registered while it runs is still released (new unit test, RED on the old drain).
+- **Ctrl-C through `db:intake e2e`.** Forwarding SIGINT doubled it. Playwright ignores a second SIGINT, but the route now forwards only SIGTERM and waits on SIGINT.
+- **A signal during `startWeb()` or `startRunner()`.** The children get SIGTERM from the group too. `startWeb()` fails as soon as its child exits. `startRunner()` waits on its ready line up to `until`'s 20 s, beyond the 15 s acquisition deadline: shutdown then reports the acquisition unsettled and exits 1, but the runner's release was registered at spawn, so it is still stopped and the database dropped.
+- **Release order.** Reverse of acquisition: readiness server, media consumer, decoder, runner, web child, the in-process app, connections, roles, inventory fake, the root directory, the database. A child that will not stop fails its release and keeps everything acquired before it, as `ownedResources` does.
+- **Port checks.** The probe binds `127.0.0.1` on the app port; a server there fails startup before anything is allocated (tested). Playwright itself refuses to start when the readiness URL already answers.
+
+### The request-target check mounts its routes (8.2, #497)
+
+- **How.** `check-request-targets.cjs` intercepts the page's `/api/v1` requests on its own origin through Chrome's `Fetch` domain and answers them from `src/test/request-targets-api.ts`, the contract-checked fake server with the home page's, Settings' and Agents' reads; Vite's `ssrLoadModule` loads it, so the fake runs unchanged in Node. The network events are still recorded, so the audit is the same. Each route must show an element only its own code renders (the home page's New batch heading, the Settings agent section's step heading, the Agents page's summary) before its requests are judged.
+- **RED.** A `fetch` to an outside host made while `Settings` renders: the old check passed (985 and 42 loads, none outside); the new one failed in both modes. A first attempt put the request at module level, which the old check already caught, because the Settings module loads even when the route stops at the bootstrap error; #497's gap is code that runs only once the route mounts.
+- **The synthetic API does not fail the check by itself.** A request it cannot answer is logged and failed in the browser; the route's own element then decides. A reply that breaks the contract is refused by the fake, as in the frontend tests.
+
+- **The commit hooks were not installed in this worktree.** Neither `pre-commit` nor `prek` is on this machine, so no hook ran on the 8.1 and 8.2 commits. The impact report was worked through for both. The 8.2 `pnpm impact ack` exited 1, most likely because `frontend/ARCHITECTURE.md` was staged after the report ran, and the commit went ahead without a recorded acknowledgement. Before the push, the hook's checks are run by hand (Prettier, the TypeScript lint, readability, unused code, Markdown) and the impact pass is recorded for the later commits.
+
+### Journeys 2–5 (8.3)
+
+- **The labels come from the real UI.** A throwaway journey dumped each page's accessibility tree from the running fixture first, so the journeys use the roles and names the pages render. It was deleted before the commit.
+- **Journey 2** uploads a PNG drawn in the page's canvas through the Take photos file chooser, then waits for an image inside the tile's `Open <file>` button and for it to finish loading. The tile renders no image until the decoder's preview exists.
+- **Journey 3** steps Sessions at once up by one, waits for the agent settings write and checks the value after a reload. The Settings page has two groups named Sessions at once (the row and its stepper), so it takes the inner one.
+- **Journey 4** reads the seeded batch's Records page, then marks Packet A reviewed, prepares, approves and queues it, and waits for the Outcome region to count one stock item added. It changes the seeded batch; no other journey depends on that batch's review state.
+- **Journey 5** loads 13 routes (home, the batch's Capture, Processing, Review lots, map and Records, Changes, Agents and five Settings sections), each as a fresh document, and waits for an element only that route renders. It fails on any load from another origin, and on any scripted request (fetch, XHR, EventSource, beacon) or socket outside the origin's `/api/v1`. On this setup the Agents page shows that agent sessions are unavailable; its About button is the marker.
+- **REDs.** With the media consumer and the manual runner left unstarted, journeys 2 and 4 failed and the other three passed. With a fetch to an outside host made while `Settings` renders, in a fresh build, journey 5 failed, listing that request once per Settings route; the other four passed. Each file was restored from a copy and compared with `cmp`, and the UI rebuilt.
+- **Times.** The five journeys take about 70 s against a running fixture on this machine; journey 5 is half of that, because it waits for each route to go idle.
+
+### CI (8.4)
+
+- **`ci_paths.py`** gains an `e2e` check: selected for every path that selects the frontend or intake job, and for code under `e2e/`, which also selects `intake_static` so the TypeScript lint job's unused-code check covers the workspace. A comment-only change drops it with the test jobs (`STATIC_INSTEAD_OF_TESTS`). Its own tests check both rules and that `e2e` follows the app jobs over a sample of paths; the earlier cases ignore it, as they ignore formatting, except where they compare whole sets. Mutations: without the app-job rule 20 tests fail; without the static mapping the comment-only cases fail.
+- **`Test / End-to-end`** runs on a `postgres:17` service with the test tiers' admin environment, typechecks the package, installs the pinned Chromium headless shell with its system dependencies and runs `pnpm --filter @invimport/e2e test`. Traces from `e2e/test-results/` upload unless the run was cancelled; the route tests' condition evaluator models `!cancelled()` but not `failure()`. It needs no decoder image: the fixture decodes on the host.
+- **`deep.yml`** runs the same job nightly, so its stability record builds before Mitch decides whether it becomes required.
+
+### Docs (8.5)
+
+- `e2e/README.md`: the journeys, how to run them, the fixture's lifecycle and the CI job.
+- Root `TESTING.md`: status, the package link and the `pnpm db:intake e2e` command. `frontend/TESTING.md`: a browser-checks section for the request-target check and journey 5. `frontend/README.md`: knip runs over every workspace package. #497 leaves BI-041's open items in `docs/PLANNED_FUNCTIONALITY.md`.
+
+### PR-H scope and bar
+
+- **Scope.** Task 8: the `e2e` package, its fixture and lifecycle owner, the `db:intake e2e` route, the five journeys, the teardown test, the request-target check's synthetic API and mount assertions (#497), the `ci_paths.py` rule and the `End-to-end` job in `test.yml` and `deep.yml`, and the docs that describe them.
+- **Non-goals.** Moving the screenshot and masthead proofs to Playwright (deferred in the design); making `End-to-end` a required check (Mitch's decision after two stable weeks); the Python backend.
+- **Blocking bar.** This is test tooling and CI, not deployed code, so a finding blocks only when an ordinary run reaches it: the required `Test / Frontend` check or the new job passing while the behaviour it checks is broken, failing on a sound change, or flaking in a normal CI run; an ordinary run leaving fixture processes or databases behind; a path that can break a journey not selecting the job; or new code breaking a written guideline. Rarer signal timings, wording and speed are recorded as known issues or batch-fixed, not looped on.
+
+### PR-H adversarial pass before round 1 (on `94308bca3`)
+
+What the change does since the 8.1 pass: the request-target check's synthetic API and mount markers (8.2); journeys 2–5 and the shared `newBatch` helper (8.3); the `e2e` check in `ci_paths.py`, the `End-to-end` job and its nightly copy (8.4); the docs (8.5).
+
+- **CI differs from this machine.** The fixture's children run from source through `tsx` with an allowlisted environment (`manual-process.ts`), so they need no `intake-server/dist` and nothing from a local `.env`; `test` builds `frontend/dist` itself; the decoder runs on the host, so no image build. Playwright 1.65 runs headless Chromium on the headless shell, the only browser installed here, so `--only-shell` is enough. The teardown test takes 26 s and the journeys about 70 s, well inside the job's 20 minutes.
+- **Workflow conditions the route tests cannot read.** `failure()` on the trace upload made the classifier's route tests error; it is `!cancelled()` now, as the speed-data uploads use.
+- **Local Playwright output.** A journey run left `e2e/test-results/`, which `pnpm format:check` and `pnpm lint:markdown` then scanned, because both read only the root `.gitignore`. The two entries moved there from `e2e/.gitignore`.
+- **Event order inside the journeys.** Journey 3 registers its response wait before the click. Journey 4's Prepare and Queue buttons are disabled for a moment after each step; Playwright's click waits for them. The files run alphabetically with one worker, so journey 5 runs after journey 4 has approved Packet A; its markers (Review selected lots, Ready to add) render in either state. A fresh server per run means journey 3 always starts from the default of 3 sessions, below the maximum of 8.
+- **What journey 5 cannot see.** A same-origin load of a non-API path (an asset, an image) is allowed by design, as in the required check. Requests from a service worker would not be seen; the app registers none.
+- **Selection.** Workflow and script changes select every check, `e2e` included; a comment-only app change drops it; `e2e/README.md` selects only Markdown. `ci.yml` is the only caller of `test.yml`, and it passes the new input.
+- **The README's release order** said children went before the decoder; the decoder is acquired after the children, so it is released first. Fixed.
+
+### Merging `main` with #779 (draft pull requests skip heavy CI)
+
+- `test.yml` gains #779's `draft` input beside `e2e`. `End-to-end` skips on a draft like the other suites (`inputs.e2e && !inputs.draft`), and so does its `deep.yml` copy, so a draft runs neither until it is marked ready. `test_changes_code.py` now counts four `!inputs.draft` guards in `test.yml`. The README's draft sentence names the end-to-end job among those skipped.
+- #779's process applies from here: PR-H is pushed and opened as a draft before review round 1, and marked ready after a round finds nothing new. The impact acknowledgement now records the adversarial pass too.
+
+### PR-H review round 1 (GPT-6.2 Sol, on `c65b3f76f`)
+
+Five blocking and two non-blocking findings. All seven are fixed.
+
+1. **Ctrl-C during the teardown test could strand a fixture and its database.** The driver starts its children in their own process groups, so a terminal's SIGINT never reached them. A first fix, a signal handler in the driver, did not work: the Node test runner ends the test-file process itself on SIGINT ("Interrupted while running"), and the nested Playwright, losing its output pipe, exited and SIGKILLed its web server's group on the way out. Emulating Ctrl-C (SIGINT to a run started in its own group) left fixture 43124 and its database both times; the leftover was stopped with SIGTERM, which dropped the database, and a second one was dropped by name. The fix has three parts:
+   - the fixture stops when the process that started it is gone (it polls `process.ppid`), and ignores write errors on a broken stdout or stderr, so cleanup still runs;
+   - the driver writes each child's output to a file, so no child loses a pipe when the driver dies;
+   - the nested Playwright run stays in the driver's process group, so Ctrl-C reaches it and it stops its server gracefully, as in a normal run.
+   A new case kills a fixture's parent outright and checks that the fixture leaves nothing; with the parent watch disabled it fails. Ctrl-C emulated mid-journey and while direct fixtures were starting now leaves no process and no database. A scratch directory under the OS temp folder is still left on Ctrl-C, because the `after` hook does not run.
+2. **`docs/InvenTree API.yaml` did not select End-to-end.** The intake inventory fake reads it, so a change to it now selects `intake` as well as `backend`, and `e2e` follows. This also closes the same gap for the intake job, whose unit tests read the file. The selection test and the deletion and rename test expect both.
+3. **The Settings marker also showed on the fallback.** "Provider and model per step" is a subsection heading, which renders while the settings read fails. Both checks now wait for the "Default provider" card, which only the loaded form renders. With the fake's settings route removed, `check:request-targets` failed with "the route's own page did not show at /?load=settings#settings/agents".
+4. **The routes journey skipped routed views.** It now also loads Processing's Examine, Research, Images and Inventory steps and Changes › Added, each with a marker only that view renders, making 18 routes. Processing's Match step is left out: it renders only for a batch on the `/7` pipeline, and the seeded batch is not one. Seeding a second pipeline is out of proportion here, so this is recorded under the PR's "Not covered". The Overview marker was the "Inventory" link, which every Processing step shows in its step navigation; it is now Overview's "Needs you" region. The journey passes alone, in 45 s.
+5. **The failed-journey case accepted any failure.** It now requires Playwright's `Error: a deliberately failed journey` line, and the passing case requires `1 passed`. With the mount assertion broken, both cases fail.
+6. **A slow decode could outlast the consumer's 8 s grace (non-blocking).** When the consumer does not stop within its grace, its release now ends the host decoder, whose `restore` aborts the launch in flight and may be called again, then waits once more.
+7. **`pnpm db:intake e2e test:journeys -- -g photo` ran every journey (non-blocking).** The route now forwards the arguments after the script name and drops a leading `--`. The dev-services command test has a case for it.
+
+`frontend/TESTING.md` said `check:request-targets` loads every route; it loads the home, Settings and Agents pages, and the routes journey covers the rest.
+
+#### Impact check of the round 1 fixes
+
+- **Parent watch.** It is read only by `main`'s race and its later `await signalled`, through the same `STOPS` set. It is installed before anything is allocated. The interval is unref'd, so it never keeps the process alive. Under Playwright the parent is Playwright, or a shell Playwright started. If that shell outlives a SIGKILLed Playwright, the watch does not fire, but Playwright's own exit handler kills the group, which is the earlier behaviour. Other fixtures (`manualFixture` users in the tiers) are unchanged. A search for `process.ppid` in `intake-server/tests` and `e2e` found only this use.
+- **Output files.** Every `started()` caller passes `ownGroup`. Search: `started(` has three call sites, `fixture`, `playwright` and the killed-parent case, and each sets it. `exitCode` kills the group only for a group leader.
+- **Consumer release.** The consumer is released before the decoder, so the decoder's own release calls `restore` a second time; `restore` allows that.
+- **Argument forwarding.** `pnpm db:intake e2e` with no script still runs `test` with no arguments. Arguments after `test` go to its last command, `test:fixture`; the README says later arguments go to the script.
+- **Selection.** The schema path now also runs the intake job. The CI script tests pass, 100 OK.
+
+#### PR-H adversarial pass before round 2
+
+- Tried Ctrl-C at three points: during a nested Playwright run, during direct fixture starts, and a parent SIGKILLed while a fixture was ready (the new test). None left a process or a database.
+- Tried the RED for each fix: the parent watch disabled, the settings read refused, and the mount broken. Each failed as expected.
+- Checked whether the parent watch can stop a healthy run. The parent changes only when the starting process exits. Playwright and the driver both outlive their fixture in a normal run, and the journeys and the teardown suite pass with it.
+- Checked the Overview and Added markers against an empty batch. Added renders its heading without a run, and the routes journey passes when run alone.
+
+### PR-H review round 2 (GPT-6.2 Sol, on `972cf86d9`)
+
+Five blocking and one non-blocking finding. All six are fixed.
+
+1. **`pnpm db:intake e2e` read root `.env`.** `dev-services.cjs` loaded the development environment before dispatching every action, against `intake-server/TESTING.md`'s rule that tests never load it. The same was true of `test` and `test:process`. The test actions and `e2e` now skip it: it supplied only `INTAKE_DEV_STATE`, which those routes never use. The dev-services command test points `INTAKE_ENV_FILE` at a directory, which the loader refuses, so every test route fails if it reads the file. With the skip removed, all four test-route cases fail.
+2. **The routes journey skipped two subsections that read only while in view.** A direct link to `#settings/agents/sessions` or `#settings/agents/research` scrolls to its subsection and makes its own read (the session list, or readiness). Both routes are now in the journey, 20 in all. Each checks that its heading has focus and that the document it loaded made the read. With the research entry pointed at the Tags link, the run fails at the focus check.
+3. **Playwright exits 0 when its web server's shutdown fails.** `test:journeys` now runs `playwright test` through `e2e/scripts/journeys.mjs`. The fixture writes `started`, then `stopped <exit code>`, to the report file the script names (`E2E_STOP_REPORT`). The script fails the run when the report exists but does not end in `stopped 0`, which also covers a fixture SIGKILLed at the shutdown timeout. The script ignores SIGINT, because the terminal's Ctrl-C already reaches Playwright and a second one would make it exit at once. It passes SIGTERM and SIGHUP on. A new teardown case injects a release that fails last: the journey passes, the run exits 1 with the message, and nothing is left. With the report check removed, that case fails. Every teardown journey case now runs through the script.
+4. **A held-fixture case could strand its fixture on a failed assertion.** The two signal cases now stop the fixture's group in `finally` when it is still running.
+5. **The synthetic request-target API did not cite the server.** Each reply in `frontend/src/test/request-targets-api.ts` now names its `intake-server/src` handler. The header says which deployment the replies describe. The batch defaults reply had `revision: '1'`, but `readBatchDefaults` answers `'0'` when nothing is saved, so it is now `'0'`.
+6. **The parent-death case bypassed Playwright's shell (non-blocking).** The `webServer` command starts with `exec`, so the shell Playwright starts is replaced by the fixture. The killed-parent case now starts the fixture with the config's own command through a shell.
+
+#### Impact check of the round 2 fixes
+
+- **Env file.** Readers of `settings`: only `env.INTAKE_DEV_STATE`. `stateDirectory(env)` and `dockerPath(env)` still run for test actions. Neither the test tiers nor `e2e` use the state directory, and the Docker path comes from the process environment. `start`, `migrate`, `status`, `identity` and the rest still read the file. The existing test "the state directory can come from the selected env file" covers `start` and passes. Siblings searched with `git grep -n "developmentEnvironment(" -- intake-server/scripts tooling scripts`: `dev-services.cjs`, `run-media-pg.cjs`, and the `pnpm dev`, API, Codex sign-in, VM setup and InvenTree launchers. The launchers are not tests. `run-media-pg.cjs` is a test runner that loads the file to find the shared development server's state. It predates this change and is outside PR-H, so it is known issue #783, marked with a `TODO` at the call.
+- **Stop report.** Its writer is the fixture, and it writes only when `E2E_STOP_REPORT` is set. Its only reader is `journeys.mjs`. Each run has its own `mkdtemp` directory, which the script removes, so a report cannot outlive its run. With no report the script passes Playwright's code through, as for `--list`. Playwright exits 1 itself when no test is found or the fixture fails to start. Callers of `test:journeys`: `test`, `pnpm db:intake e2e test:journeys`, the CI job through `test`, and the teardown driver. All four now go through the script.
+- **Signals.** In a terminal, Ctrl-C reaches the group. Emulated during a teardown journey run, it left no process (the script included), no database and no `e2e-journeys-*` directory.
+- **Release fault.** It is registered before anything else, so it is released last. `shutdown` stops at the first failed release, which here is after everything else is released.
+- **Route reads.** Reads are attributed with `request.frame().url()`. The app registers no service worker, whose requests would have no frame. The query is compared exactly, so `?route=1` does not match `?route=10`.
+
+#### PR-H adversarial pass before round 3
+
+- Tried a read from the previous page landing after the next route's load starts: it is now credited only to the document that made it.
+- Tried `?route=1` against `?route=10…19` in the attribution: a prefix match would pass, so the comparison is exact.
+- Tried a second SIGINT through the script: it would make Playwright exit at once and SIGKILL the fixture's group, so the script ignores SIGINT.
+- Tried a fixture killed at Playwright's shutdown timeout: its report ends at `started`, and the script fails the run.
+- Tried a run that never starts the fixture (`--list`): no report, so Playwright's code passes through.
+- Tried a test route reading the env file: the dev-services test fails all four test routes.
+- Checks run on the round 2 content:
+  - dev-services command test: 13 passed.
+  - Teardown suite: 8 passed.
+  - All journeys through the script: 5 passed.
+  - `check:request-targets` and its Vitest file: passed.
+  - Format, markdown, unused, eslint, `lint:tests`, `lint:tooling`, `lint:readability`, `test:policy` and `test:openspec`: clean.
+
+### PR-H review round 3 (GPT-6.2 Sol, on `4184c8176`)
+
+Five blocking and one non-blocking finding. Five are fixed. Part of the first is known issue #784, with my reasoning below.
+
+1. **A CI cancellation skips the fixture's shutdown.** GitHub Actions sends SIGINT to the step's entry process, a Bash shell, not to Playwright.
+   - `journeys.mjs` now forwards SIGINT to Playwright as well as SIGTERM and SIGHUP. Playwright 1.65.2 ignores a second SIGINT within a second (`FixedNodeSIGINTHandler` in `lib/runner/index.js`), so a Ctrl-C that reaches both is still one graceful stop. SIGINT sent only to the script's PID now interrupts the run, the fixture stops and its database is dropped. Ctrl-C to the whole group still leaves nothing.
+   - The CI path itself remains. Bash and the `sh -c` chain of `test` do not pass the cancel on, and the runner kills the tree. The database it leaves lives on the job's PostgreSQL service container, which the job removes moments later, so nothing outlives the run. That is below the bar, which is about what an ordinary run leaves behind, so it is filed as #784 (Low) with a `TODO` in both workflows.
+2. **`stopped 0` was written before the fixture exited.** A release that resolved but left a handle open would be killed at Playwright's shutdown timeout, and the run would pass. The fixture now also appends `exited <code>` from its `exit` event, and the script requires `exited 0`. A killed fixture never writes that line. A new `linger` fault keeps a handle open after stopping. With the teardown config's shutdown timeout shortened to 5 s for that case, the run fails with "it was killed after it stopped 0". With the script accepting `stopped 0` again, that case fails.
+3. **The request-target connection reply was not a state the server produces.** The server always sends `kind` and, for an owned deployment, the write fields. The fake now models one deployment: the fake inventory profile (`kind: 'owned_test'`), an owned test deployment (`writes: 'owned_test'`, no label or writer, as `applyTarget` gives) and no read origin. Each reply cites its handler. `check:request-targets` passes, with 126 production loads.
+4. **A failed database-log append leaked the database.** `logDatabase` ran before the disposal guard. It now runs inside it, so a failed append drops the database. The helper had also split `isolatedDatabase` from its doc comment; it now sits above that comment.
+5. **The seed reply was trusted unchecked.** `seeds()` now parses the reply as `unknown` and refuses one without a UUID `review_batch_id`. The fixture no longer sends `origin`, which nothing read.
+6. **`frontend/TESTING.md` said the routes journey loads every route (non-blocking).** It now names the Match exclusion and links to the journeys table. The e2e README's table also covers the subsection links.
+
+#### Impact check of the round 3 fixes
+
+- **Stop report.** The fixture writes it, through `main` and an `exit` handler installed only with `E2E_STOP_REPORT`. Its only reader is `journeys.mjs`. A startup failure also writes `exited 1`, and Playwright fails that run itself. All four `test:journeys` callers go through the script.
+- **Teardown config.** It overrides only `gracefulShutdown`, from `E2E_SHUTDOWN_MS`, defaulting to the base's 60 s. Only the linger case sets it.
+- **`isolatedDatabase`.** It has every PostgreSQL and process tier as a caller. The log is written only with `INTAKE_TEST_DATABASE_LOG`, which only the teardown test sets. The append now comes after the pool is made and before migration, and nothing reads the log in that gap.
+- **Seeds.** Its callers are `review-apply.spec.ts` and `routes.spec.ts`. `git grep -n "\.origin\b\|review_batch_id" -- e2e intake-server/tests/fixtures/e2e-server.ts` found no reader of `origin`. Siblings: `git grep -n "response.json()" -- e2e` finds only `seeds.ts`.
+- **Fake.** Siblings: `git grep -ln "connection-status'" -- frontend/src` also lists `App.live-updates`, `App.restore-boundary`, `ProcessingShell` and `test/app-feature.tsx`. They predate this change and are not part of the check.
+- **Workflows.** Both changes are comments. The `.github/scripts` tests pass.
+
+#### PR-H adversarial pass before round 4
+
+- Tried Ctrl-C reaching both the script and Playwright, now that the script forwards it: still one graceful stop, and nothing left.
+- Tried SIGINT to the script's PID only (selecting the node process, not pnpm's `sh -c`): the run was interrupted with exit 130, the fixture logged `stopped`, and its database is gone.
+- Tried a fixture that stops and then never exits: the run fails. Tried a release that fails: the run fails with `it exited 1`.
+- Tried a run that never starts the fixture: no report, so Playwright's code passes through.
+- Tried the seed check against the real fixture: every journey passes, so the batch ID is a UUID.
+- Checks run on the round 3 content:
+  - Teardown suite: 9 passed.
+  - All journeys: 5 passed.
+  - `check:request-targets`: passed.
+  - CI script tests: OK.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues`, typechecks and eslint: clean.
+
+### PR-H review round 4 (GPT-6.2 Sol, on `a47ce59a3`)
+
+Three blocking findings and one non-blocking; all four are fixed. Two repeat an earlier class, so each fix closes the class instead of the single case.
+
+1. **The request-target fake still sent replies the server cannot.** This is the round 3 class again: fixture fidelity.
+   - The cases: the session list ignored the `filter` it was asked for and left out `paused_batch_ids`, and header-work left out `batch_steps` and `match_batches`. The server always sends all of them, but the contract marks them optional, so checking replies against the contract cannot catch their absence.
+   - Rule: each reply is what its handler sends for the modeled state, every field included.
+   - Instead of fixing the two cases, I audited all 14 replies against their handlers in one pass:
+     - `connection-status`: `unconfigured` in header/connection.ts.
+     - `header-work`: `headerWork` in header/work.ts; now sends every list, empty.
+     - `processing-activity`: `processingActivity` in processing/read.ts.
+     - `activity`: the review repository's `activity`.
+     - `inbox` and `inbox/identities`: inbox/projection.ts.
+     - `batches`: `listCaptureBatches`.
+     - `readiness`, `batch-defaults`, `agent-settings`, `agents/models`, `provider-status`.
+     - `sign-in-failures`: `lastSignInFailures`.
+     - `agent-sessions`: `listAgentSessions`; now echoes the filter and sends an empty `paused_batch_ids`.
+   - Every other reply already matched. `check:request-targets` passes: dev 1030 loads, production 119. Production fell from 126 because a reply that echoes the filter no longer looks like a different list.
+2. **A second SIGTERM could kill the runner while it drained.**
+   - The route: Playwright signals the fixture's whole process group (`process.kill(-pid, signal)`, playwright `lib/runner/index.js:957`), and then the runner's release sends SIGTERM again. `runner-main.ts` used `process.once`, so the repeat killed the runner by default. Its apply child could then outlive it and use the database being dropped.
+   - The fix: the runner keeps its handlers, as `worker-main` and `session-worker-main` already do.
+   - The fixture also fails its stop when the runner ended by a signal or a nonzero code (`e2e_runner_not_drained`), so every journey run checks this.
+   - The race is usually lost: a plain run passed even before the fix. A 3 s drain widens it, as an apply child's does. With that drain and the old `once`, the run fails with `e2e_runner_not_drained:SIGTERM`; with `process.on`, it passes.
+   - `tests/system/process/review/manual.test.ts`, run alone: 4 passed.
+3. **The Agents route's marker rendered without a successful read.** This is the round 1 class again: a marker that renders without a successful read.
+   - Rule: no route may pass while one of its API reads fails.
+   - The journey now records every `/api/v1` response with status 400 or more, with the document that made it, and fails on any.
+   - The Agents marker is now the "Agent sessions are not available for this setup" banner, which only a successful list renders.
+   - REDs:
+     - The session read answered 500: fails at `#agents`.
+     - `sign-in-failures` answered 503, a read no marker depends on: fails on the refused-read list.
+4. **Five subsection links were not entered directly (non-blocking).** The journey now opens Providers, Provider and model per step, Instructions, Descriptions and naming, and Tag suggestions, and checks that each focuses its heading. That makes 25 routes.
+
+#### Impact check of the round 4 fixes
+
+- **`runner-main.ts` (production).**
+  - Search: `git grep -ln "runner-main"` finds `tooling/dev.cjs`, `tooling/dev/supervisor-lock.cjs`, `tooling/deployment/host-apply.compose.yaml` and the process fixtures.
+  - `dev.cjs` sends SIGTERM to the group, then SIGKILL. Docker stop does the same after its grace period. So a runner that ignores repeats still stops on its supervisor's kill.
+  - Siblings, from `git grep -n "process.once('SIG\|process.once(signal"` in src:
+    - `main.ts` (web): left as it is. A killed web closes its connections and has no work that must finish before the database goes.
+    - `dev/media-main.ts`, `dev/processing-main.ts` and `dev/fake-main.ts`: not started by the e2e fixture.
+- **`e2e-server.ts`.** The drain check runs after `owner.shutdown`, never inside a release, so a failed check still drops the database. It applies only once the runner has started. The teardown suite passes 9 of 9; its cases stop the runner by group signal, by the parent's exit, or never start it.
+- **`routes.spec.ts`.** `response.frame()` throws only for service-worker responses, and the app registers none (`git grep serviceWorker` finds nothing). The run passes with 25 routes and no refused reads.
+- **The fake.** Its one consumer is `check-request-targets.cjs`; its Vitest file passes 3 of 3.
+- **Docs.** The e2e README's routes row and stop paragraph, and `frontend/TESTING.md`.
+
+#### PR-H adversarial pass before round 5
+
+- Tried a slowly draining runner with Playwright's group signal plus the release's: it now survives the repeat and exits 0; the old handler fails the run.
+- Tried Ctrl-C in dev, which sends SIGINT then the supervisor's SIGTERM: the runner stops as before.
+- Tried a runner that throws while stopping: it exits 1, and the run fails as it should.
+- Tried a route whose read fails behind a marker that still renders: the refused-read check fails it. A route whose marker needs the read fails earlier.
+- Tried a session filter the page might send: the echoed value is checked against the contract by the fake.
+- Checks run on the round 4 content:
+  - Typechecks (e2e, intake, frontend): pass.
+  - Request targets: pass, and its Vitest file: 3 passed.
+  - Teardown suite: 9 passed. All journeys: 5 passed.
+  - `review/manual.test.ts`: 4 passed.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.
+
+### PR-H review round 5 (GPT-6.2 Sol, on `d7381a8b0`)
+
+Three findings reported as blocking and one non-blocking. **The loop is not converging on two classes.** Fixture fidelity has now come up in rounds 3, 4 and 5, and a read failure the journey misses in rounds 1, 4 and 5.
+
+Each round-5 case is a check that would miss a regression nobody has made yet: today the client sends valid queries, every fake reply is valid, and no read breaks off. Under the agreed weak-test bar (block only when the missed mutation is a real defect now), none of the three blocks. They were cheap, so all three are fixed anyway, and round 6 is briefed with that bar. Further cases of these two classes go to one Testing known issue instead of another round.
+
+1. **The session fake answered queries the server refuses.**
+   - `accepted()` in `request-targets-api.ts` checks each query against the route's contract schema (`AgentSessionQuery`, `CaptureListQuery`). It also refuses a repeated key, which Fastify passes as an array that the string-only schemas refuse.
+   - The session reply also refuses day bounds that are not both given in order, and `done_today` without them, as `listScope` and `dayBounds` (agents/session/sessions.ts) do.
+   - A refusal is a recorded problem of the fake. New `request-targets-api.test.ts`: six cases, five of them refusals.
+2. **`check-request-targets` passed after its fake recorded a problem.** The check now abandons what is still in flight and fails on the fake's recorded problems (`api.check()`).
+   - CDP fulfil errors from requests cut off by the next navigation are left out on purpose: they are not the fake's problems.
+   - RED: a model-catalogue reply with an extra property fails the check with `invalid reply: GET /api/v1/agents/models`.
+3. **A read that broke off without a response passed the routes journey.**
+   - The journey now fails on any `/api/v1` `requestfailed`. The exception is `net::ERR_ABORTED`, which Chromium reports for a read cut off by the next navigation or by the app's own abort.
+   - A subsection's explicit read counts only when it gets a successful response.
+   - RED: `sign-in-failures` aborted with `connectionreset` fails with `net::ERR_CONNECTION_RESET`.
+4. **A Ctrl-C during teardown can kill the fixture before its database drop (non-blocking).** Filed as #785 (Low), with `TODO(#785)` at the forwarding in `journeys.mjs`.
+
+#### Impact check of the round 5 fixes
+
+- **`accepted()`.**
+  - Applies to the four query-reading routes in the request-target fake. A search of `intake-server/src` for `Querystring` finds which of the fake's 14 routes read a query: `inbox`, `inbox/identities` and `batches` (all `CaptureListQuery`), and `agent-sessions`.
+  - Only `check-request-targets.cjs` and the new test use the fake. The check passes, so the pages send queries the server accepts.
+- **`check-request-targets.cjs`.** `api.abandon()` runs before `api.check()`, so only real problems count. Both page checks pass (dev 1030 loads, production 123). Its Vitest file passes 3 of 3.
+- **`routes.spec.ts`.** The `reads` list now comes from responses. Its only reader is the subsection poll. The journey passes with 25 routes.
+- **Docs.** `frontend/ARCHITECTURE.md`, `frontend/TESTING.md` and the e2e README routes row.
+
+#### PR-H adversarial pass before round 6
+
+- Tried a request the app aborts itself, or one the next navigation cuts off: both are `ERR_ABORTED` and ignored. A server that drops the connection gives `ERR_EMPTY_RESPONSE` or `ERR_CONNECTION_RESET`, which fail.
+- Tried a request still in flight when the check ends: abandoned, not a problem.
+- Tried an unparseable day bound: `Date.parse` gives NaN, the order test is false, and the query is refused, as `dayBounds` refuses it.
+- Tried an unknown query key: refused, since the schemas forbid additional properties.
+- Checks run on the round 5 content:
+  - Frontend typecheck: pass.
+  - `request-targets-api.test.ts` with `fake-intake.test.ts`: 65 passed and 1 expected fail.
+  - The check script's Vitest file: 3 passed.
+  - Request targets: pass. Routes journey: pass.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.
+
+### PR-H review round 6 (GPT-6.2 Sol, on `cdb452386`)
+
+Three blocking findings and one non-blocking. The first two are real ownership defects on reachable paths, not weak tests; all three are fixed, and the fourth is filed.
+
+1. **A late allocation's database was never released.**
+   - The sequence: a Ctrl-C while the fixture waits for another checkout's template build lets the owner's 15 s deadline pass, and the owner drains. The allocation then clones a database, and `own()` added its disposer to the drained list, where nothing released it.
+   - Fix: `startupOwner` marks itself drained, and a registration after that is released at once (and still throws `ShutdownStarted`). The deadline's problem has already failed the stop.
+   - Regression in `startup-owner.test.ts`: an acquisition held past the deadline registers after the drain and is released. Without the new branch it fails.
+2. **Two overlapping local runs could answer each other's readiness.**
+   - The fixture probed and closed the app port, and bound the readiness port only when ready. So a second run's Playwright could get the first fixture's `200` and run its journeys against the wrong server.
+   - Fix: the fixture binds the readiness port as its first acquisition and answers 503 until it is ready. Playwright counts only a status below 404 as up (`isURLAvailable`, playwright-core `coreBundle.js`), so it waits.
+   - A second run's fixture cannot bind the port and fails with `e2e_port_taken` before it allocates anything. The listener is now released last, so the port stays held until the database is gone.
+   - New teardown case: a 503 listener on the readiness port makes a run fail with nothing allocated. With the old order (bind late), only that case fails.
+   - A non-e2e process that takes the app port between the probe and the web child's bind is still possible. The web child then fails with `EADDRINUSE`, which fails the run, so it is not recorded further.
+3. **The launcher was `.mjs`, against the shared guideline for standalone commands.** It is now `e2e/scripts/journeys.cjs`, resolving the CLI with `require.resolve`. The package script, the teardown driver, the fixture comment and the README name it.
+4. **The request-target fake accepts a cursor the server cannot decode (non-blocking).** This is a weak-test case of the fixture-fidelity class, filed as #786 (Testing, Low), with `TODO(#786)` at the session reply.
+
+#### Impact check of the round 6 fixes
+
+- **`startupOwner`.** Its users, from `git grep -ln startupOwner`: `e2e-server.ts` and its unit test. `drained` is set at the end of `shutdown`, including after a failed release. The only registrations that reach it come from an acquisition still unsettled at the deadline.
+- **Readiness.**
+  - The listener is acquired before the app-port probe. The port-taken, signal-before-readiness, fault and parent-killed cases still pass, 10 of 10.
+  - The only reader of `seeds` is the readiness handler. It is set as the last startup step, as the 200 was before.
+- **`journeys.cjs`.** `git grep -n "journeys\.\(m\|c\)js"` finds only the four places listed in the README. CI calls `pnpm --filter @invimport/e2e test`, which goes through the package script. `--list` still exits 0 without a report.
+
+#### PR-H adversarial pass before round 7
+
+- Tried a second run started while the first shuts down: the readiness answers 200, so the second Playwright refuses the URL as already used.
+- Tried a second run started while the first provisions: its fixture cannot bind the port and fails before allocating.
+- Tried a readiness bind that fails: nothing was registered or allocated before it.
+- Tried a late registration whose release fails: the error is dropped, but the stop has already failed on the deadline's problem.
+- Tried the CJS launcher with a signal exit: exits 1. With `--list`: no report, so 0.
+- Checks run on the round 6 content:
+  - Teardown suite: 10 passed. All journeys: 5 passed.
+  - Startup-owner unit test: 6 passed.
+  - Typechecks (e2e, intake, frontend): pass.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.
+
+### PR-H review round 7 (GPT-6.2 Sol, on `f02b674f3`)
+
+Two blocking findings and one non-blocking. This is the third round in a row with a startup-ownership case, so the loop is not converging one case at a time.
+
+**The shared rule:** nothing may trust an answer on a port until the process this run started has confirmed that it holds the port. Both fixes below apply that rule everywhere, rather than to one more case.
+
+1. **Playwright could take another run's readiness as its own.**
+   - Run B's first probe got run A's 503, so Playwright started B's fixture. A became ready, and a later probe could return A's 200 before B's fixture failed to bind.
+   - Fix: `playwright.config.ts` drops `url` and waits for the fixture's own stdout line, `wait: { stdout: /^e2e fixture: ready at /m }`. Playwright 1.65.2 then makes no existing-server probe (`_startProcess` runs it only with a URL) and no availability poll. The fixture still refuses a taken port itself.
+   - The seeds port is still held from the first step, so a second run fails before it allocates anything.
+   - The teardown case now uses a listener that answers 503 and then 200. It asserts that the listener receives no request, that the run fails with `e2e_port_taken`, and that nothing was allocated. With `url` restored, only that case fails.
+2. **The fixture could send requests to a listener that took the app port after its check.**
+   - Fix: `manualProcess.startWeb` reads the web child's stdout and sends no health request until the child prints `"event":"web_ready"`. `main.ts` writes that line on its only listen path, after the bind. The fixture's `resume()` of that stream is gone, since the stream is now read.
+   - New test-only fault `app-port-squatted`: a listener that answers 200 binds the app port right after the check and records every request. The run fails with `manual_web_failed`, the listener receives no request, and the database is dropped. Without the bind wait, only that case fails.
+3. **The Review journey cannot run twice in one run (non-blocking).** It reuses the one seeded batch. Filed as #787 (Testing, Low), with `TODO(#787)` in `review-apply.spec.ts`.
+
+#### Impact check of the round 7 fixes
+
+- **`startWeb` readers.** `git grep -n "startWeb("` finds the e2e, manual, media and part-attachment browser fixtures and four process files (operations, review/manual, effects-activation, effects-cutover). Each now waits for `web_ready`.
+  - `main.ts` has one `listen` call, and the marker follows it unconditionally.
+  - A restart spawns a new child with its own listener and flag.
+  - Each of the four process files passes.
+- **Who reads the stdout readiness line.** The `say('ready at …')` line is printed after `seeds` is set. Playwright and the teardown test's SIGINT trigger read it. The web and runner children's output is piped into the fixture, not inherited, so only the fixture can print it.
+- **`url` removed.** `baseURL` and the app port come from `support/ports.ts`. `readyPort` is still imported for the fixture's environment. Nothing else read `webServer.url`.
+
+#### PR-H adversarial pass before round 8
+
+- Tried run B started while A provisions, while A is ready, and while A stops. In each case B's fixture cannot bind the seeds port and exits 1 before allocating, and Playwright reports the early exit. B never reads A's line, and B's journeys never start, so `seeds()` never reaches A.
+- Tried the stdout line split across chunks: Playwright accumulates stdout until the regex matches. Tried a `web_ready` line split across chunks: `startWeb` keeps a 256-character tail.
+- Tried a web child that prints the marker and then dies: the health check and the exit check still apply.
+- Tried a fixture that never prints the line: Playwright's 180 s timeout fails the run, as before.
+- Checks run on this content:
+  - Teardown suite: 11 passed. All journeys: 5 passed.
+  - Process files: operations 3, review/manual 4, effects-activation 1 and effects-cutover 2, all passed.
+  - Typechecks (e2e and intake): pass.
+  - eslint (e2e, and the intake files) and every static check: clean.
+
+### PR-H review round 8 (GPT-6.2 Sol, on `40dcf4bd9`)
+
+The reviewer confirmed that round 7's rule closes both pre-bind request paths. It found three blocking issues and three non-blocking. All six were cheap, so all six are fixed here and nothing is filed.
+
+1. **A fixture orphaned before its first parent snapshot never noticed.**
+   - A Ctrl-C while the fixture was still loading could leave it reparented already, so it recorded PID 1 as its parent.
+   - Fix: the fixture now requires `E2E_PARENT_PID` and checks it at once, then every 500 ms.
+     - `playwright.config.ts` passes `process.pid`, because the runner reads the config and then starts the fixture.
+     - The teardown driver and the shell launcher in the parent-killed case each pass their own PID.
+   - New case: a fixture given a PID that is not its parent stops with nothing allocated and no child started. With the old `process.ppid` snapshot, only that case fails, after its 30 s bound.
+2. **The teardown driver could compete with itself for a port.**
+   - Two `freePort()` calls can return the same port, and the inventory fake's port-0 bind can be handed the app port.
+   - Fix: `testPorts()` picks two distinct, bindable ports in 20000–29999, below the Linux (32768) and macOS (49152) ephemeral ranges, so no port-0 bind is given one of them.
+3. **Comma-expression handlers (CODE_GUIDELINES readable TypeScript).** They are replaced by one named `emptyCaptureList` handler that the three list routes share.
+4. **A web child killed by a signal counted as alive (non-blocking).** `startWeb` now treats `signalCode` as an exit too.
+5. **The request-target check trusted an HTTP answer from Vite (non-blocking).**
+   - `serve()` now reads its own Vite's `Local:   <origin>/` line, with colour codes stripped, before it fetches.
+   - It fails as soon as that Vite exits, and stops it if readiness fails.
+   - The check passes, which shows the line matched (the fetch is gated on it).
+6. **The plan still described URL readiness (non-blocking).** `tasks.md` 8.x and `design.md` now say that Playwright waits on the fixture's stdout and the readiness port serves the seeds.
+
+#### Impact check of the round 8 fixes
+
+- **Who starts the fixture.** `git grep -n "fixtures/e2e-server"` finds the Playwright config (the main config and the teardown config, which spreads its `webServer`), the teardown driver's `fixture()`, the parent-killed shell launcher, and `ci_paths.py` (a path list only). Each starter now passes `E2E_PARENT_PID`.
+- **Readers of `freePort` in the teardown file.** It was used only in `run()`, so the import is removed.
+- **`emptyCaptureList`.** It replaces `empty` exactly: the same reply shape and the same query check, on the same three routes. The fake's test passes.
+- **`serve()` callers.** The dev and preview servers in `main`. The servers are still pushed to `running` and stopped in `finally`, and a failed start now stops its own server.
+
+#### PR-H adversarial pass before round 9
+
+- Tried Playwright loading the config in another process (UI mode, a worker):
+  - A worker never starts the web server.
+  - A runner in another process would make the fixture stop at once, so the journeys fail loudly rather than leak.
+- Tried a random teardown port that some other service holds: `bindable` skips it. A service could still bind it after the check; the round 7 marker checks cover that.
+- Tried a Vite release that changes the `Local:` line: the check fails after 60 s with "did not start", not silently.
+- Tried a parent-PID value that is missing, 0, 1 or text: the fixture throws `e2e_parent_required` before anything is allocated.
+- Checks run on this content:
+  - Teardown suite: 12 passed. All journeys: 5 passed.
+  - `check:request-targets`: passed (production 123 loads). Frontend Vitest (the fake test and the scripts): 45 passed.
+  - Typechecks (e2e, intake, frontend): pass.
+  - eslint per package and every static check: clean.
+
+### PR-H review round 9 (GPT-6.2 Sol, on `6299ceec9`)
+
+The reviewer confirmed that Playwright, the fixture's web child and the request-target check's Vite each wait for output from the process they started before the first request. It found three blocking issues and one non-blocking, all fixed here.
+
+1. **A Ctrl-C during the parent-killed case left its detached launcher, and so the fixture, running.**
+   - Fix: one shared `LAUNCHER` script is given its driver's PID and exits once reparented. The fixture's parent watch then stops it and drops its database.
+   - New case: a driver process (standing in for the test process) starts the launcher in its own group and is SIGKILLed once the fixture is ready. The launcher, the fixture, its children and its database must all be gone. Without the launcher's check, only that case fails.
+2. **An indirect parameter type (CODE_GUIDELINES named types).** `release` and `exitCode` now share a named `StartedRun` type.
+3. **The two deadline tests in the startup-owner unit test used the real clock (TESTING.md fake timers).**
+   - The tests now use `t.mock.timers` and advance a 15 s deadline.
+   - The suggested `timers/promises` module-object form does not work here: a probe on Node 24.22.2 showed that a mocked `timers/promises` `setTimeout` with an abort `signal` never resolves on `tick`.
+   - So `settlesWithin` (test-kit `owned.ts`) now uses the global `setTimeout` and clears it in `finally`. The behaviour is the same, and the test-kit suite still passes (39), including "a deadline that loses leaves no timer behind".
+   - The file now takes 0.24 s, down from 30 s.
+4. **A fixture that already knew its parent was gone still bound the seeds port briefly (non-blocking).**
+   - `main()` now returns before `start()` on that mismatch.
+   - `holdReadiness` records `held` in the test-only state file. The early-orphan case asserts that nothing but the fixture's own record was written. Without the early return, only that case fails.
+   - `leftovers()` now reads only the `fixture` and `child` PIDs, so the new record is not taken for a process.
+   - The `ports.ts` comment now says the port serves the seeds and that Playwright waits on stdout.
+
+#### Impact check of the round 9 fixes
+
+- **Users of `settlesWithin`.** From `git grep -n "settlesWithin("` and `git grep -ln "mock.timers\|useFakeTimers"`:
+  - Inside test-kit: `stoppable`, `ownedResources` and the join in `owned.ts`.
+  - The startup owner, and the e2e fixture's media consumer.
+  - `provider-status-channel.ts` and `model-catalog.test.ts` have their own local function of that name.
+  - The only test that turns fake timers on while reaching these helpers is the startup-owner test; the placement test's match is a fixture string.
+- **State-file readers.** Only `leftovers()` and the cases that filter for `fixture` or `child` read it.
+- **`main()`'s early return.** The stop report still records `started` and then `exited 0`. Only a fixture whose launcher is gone takes this path, so no runner reads that report.
+
+#### PR-H adversarial pass before round 10
+
+- Tried the launcher's driver PID set to the launcher's real parent (as in the parent-killed case): it stays until the test kills it, as before.
+- Tried a driver that dies before the launcher has polled: the launcher exits within 200 ms. A fixture that has not loaded yet then takes the early-orphan path; a fixture that is running stops by its watch.
+- Tried a fake clock that is left enabled: `t.mock.timers` is reset when the test ends.
+- Tried `clearTimeout(undefined)`: it is a no-op, and the timer is always set synchronously anyway.
+- Checks run on this content:
+  - Teardown suite: 13 passed. All journeys: 5 passed.
+  - Startup-owner unit test: 6 passed (0.24 s). test-kit suite: 39 passed.
+  - The five local test files that turn fake timers on (`git grep -ln "mock\.timers"`): 104 passed. None of them reaches the owned helpers; the sixth match is a PG file, which is left to CI.
+  - Typechecks (e2e, intake, test-kit): pass.
+  - eslint per package and every static check: clean.
+
+### PR-H review round 10 (GPT-6.2 Sol, on `785cbc04d`)
+
+**No blocking findings.** The loop has converged. Two non-blocking Low findings:
+
+1. **The fake answers provider-status queries without checking them.** This is the fixture-fidelity class, so per the bar it is folded into #786, retitled "Request-target fake answers queries the server refuses (session cursor, provider status)", with `TODO(#786)` at the provider-status handler.
+2. **The `held` record was written before the readiness listener's release was registered.** Fixed: the release is registered first, and the record is written in `finally`, so it is kept even when registration is refused because shutdown has started.
+
+Impact check: `holdReadiness`'s only caller is `start()`, and the state file's only reader is `leftovers()` and the early-orphan case. The order now matches every other acquisition, which registers before anything else can throw.
+
+Adversarial pass:
+
+- A state-file write that fails after registration: the listener is released at shutdown.
+- A registration refused after the drain: the listener is released at once by `own()`, and `held` is still recorded.
+- Checks run: teardown suite 13 passed; intake typecheck, eslint, format, readability, markdown and `test:known-issues` clean.
+
+### PR-H review round 11 (GPT-6.2 Sol, delta `785cbc04d..1067ad9c5`)
+
+Two blocking findings and one non-blocking, all fixed:
+
+1. **The reorder had no regression test.**
+   - New test-only fault `held-write`: `record()` throws for the `held` entry, as a failed state-file write would.
+   - New case: the fixture exits 1 by itself (no forced kill) with `e2e_fault_held_write`, allocates nothing, and leaves the readiness port bindable.
+   - With the old order (record, then register), only that case fails, after its forced kill.
+2. **The open items did not list PR-H's known issues.** They now list #783 to #787, each with its `TODO`.
+3. **The round 10 impact check left out three state-file readers (non-blocking).** The full list:
+   - `leftovers()`, which now reads only `fixture` and `child`;
+   - the early-orphan case, which expects only the fixture's own record;
+   - the app-port-squatter case, which reads `squatted`;
+   - the parent-killed and driver-killed cases, which read `fixture`.
+   None of them reads `held` or depends on where it is written. Only the early-orphan case would notice it, and on that path it is never written.
+
+Adversarial pass:
+
+- The fault fires only for the `held` entry: the `fixture`, `child` and `squatted` records still write.
+- With the fault, the listener is already registered, so the startup failure releases it.
+- Checks run: teardown suite 14 passed; e2e typecheck passes; the static checks are listed in the commit's impact record.
+
+### PR-H review round 12 (GPT-6.2 Sol, delta `1067ad9c5..6deaf28ba`)
+
+**No blocking findings.** One non-blocking Low note: the new case's port probe could race another process that binds the same port. The probe added nothing, since an open listener keeps the fixture alive, so exiting by itself already shows the port was released. The probe is removed.
+
+- The mutation that writes the record before registering still fails only that case.
+- Checks run: teardown suite 14 passed; e2e typecheck, eslint, `lint:tests` and format clean.
