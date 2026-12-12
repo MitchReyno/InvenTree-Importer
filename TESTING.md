@@ -1,8 +1,8 @@
 # Testing
 
-This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md), [media decoder](media-decoder/TESTING.md) and [test kit](test-kit/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
+This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md), [media decoder](media-decoder/TESTING.md) and [test kit](test-kit/TESTING.md). The end-to-end journeys are in [`e2e`](e2e/README.md). The Python backend has its own conventions in [backend](backend/README.md).
 
-Status: the taxonomy, the placement checks, the speed report, the shared test kit, the run profiles, the contract-checked builders and the frontend's fake transport are in place, and every TypeScript package's tests are in the layout below. The end-to-end layer arrives in a later pull request of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
+Status: the taxonomy, the placement checks, the speed report, the shared test kit, the run profiles, the contract-checked builders, the frontend's fake transport and the end-to-end journeys are in place, and every TypeScript package's tests are in the layout below. The `End-to-end` CI job is not a required check yet.
 
 ## Kinds of test
 
@@ -111,5 +111,6 @@ Run from the repository root.
 | `pnpm lint:tests` | The static placement check and its ESLint rule |
 | `pnpm test:formatting` | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`) |
 | `pnpm test:deployment:smoke` | Syntax of the manual VM smoke scripts |
+| `pnpm db:intake e2e` | Builds the UI and runs the end-to-end journeys and their fixture's teardown test against `bench-intake-test-pg`; not part of `pnpm test` ([e2e](e2e/README.md)) |
 
 The full intake PostgreSQL and process tiers run in CI, not locally ([AGENTS.md](AGENTS.md#testing)); locally, run only the individual files a change touches. `tier-baseline.yml` runs both tiers at a pull request's base, for a change that must show the tiers run the same tests before and after.

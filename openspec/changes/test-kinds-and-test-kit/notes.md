@@ -3249,3 +3249,25 @@ What the change does: one lifecycle owner for the fixture; `own` threaded throug
 - **RED.** A `fetch` to an outside host made while `Settings` renders: the old check passed (985 and 42 loads, none outside); the new one failed in both modes. A first attempt put the request at module level, which the old check already caught, because the Settings module loads even when the route stops at the bootstrap error; #497's gap is code that runs only once the route mounts.
 - **The synthetic API does not fail the check by itself.** A request it cannot answer is logged and failed in the browser; the route's own element then decides. A reply that breaks the contract is refused by the fake, as in the frontend tests.
 
+- **The commit hooks were not installed in this worktree.** Neither `pre-commit` nor `prek` is on this machine, so no hook ran on the 8.1 and 8.2 commits. The impact report was worked through for both. The 8.2 `pnpm impact ack` exited 1, most likely because `frontend/ARCHITECTURE.md` was staged after the report ran, and the commit went ahead without a recorded acknowledgement. Before the push, the hook's checks are run by hand (Prettier, the TypeScript lint, readability, unused code, Markdown) and the impact pass is recorded for the later commits.
+
+### Journeys 2–5 (8.3)
+
+- **The labels come from the real UI.** A throwaway journey dumped each page's accessibility tree from the running fixture first, so the journeys use the roles and names the pages render. It was deleted before the commit.
+- **Journey 2** uploads a PNG drawn in the page's canvas through the Take photos file chooser, then waits for an image inside the tile's `Open <file>` button and for it to finish loading. The tile renders no image until the decoder's preview exists.
+- **Journey 3** steps Sessions at once up by one, waits for the agent settings write and checks the value after a reload. The Settings page has two groups named Sessions at once (the row and its stepper), so it takes the inner one.
+- **Journey 4** reads the seeded batch's Records page, then marks Packet A reviewed, prepares, approves and queues it, and waits for the Outcome region to count one stock item added. It changes the seeded batch; no other journey depends on that batch's review state.
+- **Journey 5** loads 13 routes (home, the batch's Capture, Processing, Review lots, map and Records, Changes, Agents and five Settings sections), each as a fresh document, and waits for an element only that route renders. It fails on any load from another origin, and on any scripted request (fetch, XHR, EventSource, beacon) or socket outside the origin's `/api/v1`. On this setup the Agents page shows that agent sessions are unavailable; its About button is the marker.
+- **REDs.** With the media consumer and the manual runner left unstarted, journeys 2 and 4 failed and the other three passed. With a fetch to an outside host made while `Settings` renders, in a fresh build, journey 5 failed, listing that request once per Settings route; the other four passed. Each file was restored from a copy and compared with `cmp`, and the UI rebuilt.
+- **Times.** The five journeys take about 70 s against a running fixture on this machine; journey 5 is half of that, because it waits for each route to go idle.
+
+### CI (8.4)
+
+- **`ci_paths.py`** gains an `e2e` check: selected for every path that selects the frontend or intake job, and for code under `e2e/`, which also selects `intake_static` so the TypeScript lint job's unused-code check covers the workspace. A comment-only change drops it with the test jobs (`STATIC_INSTEAD_OF_TESTS`). Its own tests check both rules and that `e2e` follows the app jobs over a sample of paths; the earlier cases ignore it, as they ignore formatting, except where they compare whole sets. Mutations: without the app-job rule 20 tests fail; without the static mapping the comment-only cases fail.
+- **`Test / End-to-end`** runs on a `postgres:17` service with the test tiers' admin environment, typechecks the package, installs the pinned Chromium headless shell with its system dependencies and runs `pnpm --filter @invimport/e2e test`. Traces from `e2e/test-results/` upload unless the run was cancelled; the route tests' condition evaluator models `!cancelled()` but not `failure()`. It needs no decoder image: the fixture decodes on the host.
+- **`deep.yml`** runs the same job nightly, so its stability record builds before Mitch decides whether it becomes required.
+
+### Docs (8.5)
+
+- `e2e/README.md`: the journeys, how to run them, the fixture's lifecycle and the CI job.
+- Root `TESTING.md`: status, the package link and the `pnpm db:intake e2e` command. `frontend/TESTING.md`: a browser-checks section for the request-target check and journey 5. `frontend/README.md`: knip runs over every workspace package. #497 leaves BI-041's open items in `docs/PLANNED_FUNCTIONALITY.md`.

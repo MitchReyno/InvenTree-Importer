@@ -1,0 +1,48 @@
+# @invimport/e2e
+
+The end-to-end layer: Playwright journeys that drive the built UI in Chromium against a running intake server and PostgreSQL. It is a workspace package for tests only. The [root testing guide](../TESTING.md#kinds-of-test) says what an end-to-end test is for; test a rule at a lower kind first.
+
+## Journeys
+
+Each journey is one file in `journeys/`. They run one at a time against one server, started fresh for the run.
+
+| File | What it proves |
+| --- | --- |
+| `capture.spec.ts` | A new batch keeps a note captured in it across a reload |
+| `media.spec.ts` | An uploaded photo is decoded and its thumbnail loads |
+| `settings.spec.ts` | A changed agent setting is saved and still shows after a reload |
+| `review-apply.spec.ts` | The seeded batch's Records show, and a reviewed lot is approved and added to the owned inventory fake |
+| `routes.spec.ts` | Every route mounts its own page, and the page requests nothing outside the origin's `/api/v1` |
+
+The server seeds one batch with two physical lots and their Records; `support/seeds.ts` reads its ID. `review-apply.spec.ts` is the only journey that changes it. No agent runs: agent output such as Records is seeded.
+
+## Running them
+
+Run from the repository root. The local route starts `bench-intake-test-pg` and passes its admin configuration on, as the intake test tiers do:
+
+```sh
+pnpm db:intake e2e                         # build the UI, run the journeys, then the teardown test
+pnpm db:intake e2e test:journeys           # the journeys only, against the last build
+pnpm db:intake e2e test:journeys -- -g photo   # one journey by title
+pnpm db:intake e2e test:fixture            # the fixture teardown test only
+```
+
+`test` builds the UI into `frontend/dist` first; `test:journeys` serves whatever is there. Chromium's headless shell must be installed once for the pinned Playwright: `pnpm --filter @invimport/e2e exec playwright install --only-shell chromium`. A failed journey keeps its trace in `e2e/test-results/`; open it with `pnpm --filter @invimport/e2e exec playwright show-trace <trace.zip>`.
+
+The server listens on `E2E_APP_PORT` (default 4350) and answers readiness on `E2E_READY_PORT` (default 4351). If either port is taken, the run fails before any journey starts; it never reuses a running server.
+
+## The fixture
+
+`playwright.config.ts` starts `intake-server/tests/fixtures/e2e-server.ts` as its `webServer`. The fixture:
+
+- allocates an isolated database the way the intake test tiers do;
+- starts the web server and the manual runner with the owned inventory fake, and a media consumer on the host test decoder;
+- seeds the batch, then answers on the readiness URL with the seeds.
+
+One lifecycle owner (`intake-server/tests/support/startup-owner.ts`) records each resource as it is made. On `SIGTERM` or `SIGINT` it stops new acquisitions, waits for the one in flight, then releases everything in reverse order: the readiness listener and media consumer, the decoder, the runner and web children, and last the database. Playwright stops it with `SIGTERM` to its process group.
+
+`tests/fixture-teardown.test.ts` proves that: after a passing run, a failed journey, a setup failure after the database exists, a signal during an acquisition and a signal before readiness, no fixture process is left and the database is gone. A server already listening on the port receives no journey request.
+
+## In CI
+
+`Test / End-to-end` runs `pnpm --filter @invimport/e2e test` against a PostgreSQL service when `ci_paths.py` selects the frontend, the intake server or `e2e/`. It keeps failure traces as the `e2e-traces` artifact. `deep.yml` runs it nightly too. It is not a required check yet; that is decided once it has run without a flaky failure for two weeks.

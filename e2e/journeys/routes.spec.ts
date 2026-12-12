@@ -1,0 +1,75 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { seeds } from '../support/seeds.ts'
+
+/** Load types a page makes from script rather than from markup. */
+const SCRIPTED = new Set(['fetch', 'xhr', 'eventsource', 'ping'])
+
+/** Each route, with an element only its own page renders. */
+function routes(batch: string): { path: string; shows: (page: Page) => Locator }[] {
+  const heading = (name: string) => (page: Page) =>
+    page.getByRole('main').getByRole('heading', { name, exact: true })
+  return [
+    { path: '', shows: heading('Batches') },
+    { path: `${batch}/capture`, shows: heading('Evidence') },
+    {
+      path: `${batch}/processing/overview`,
+      shows: (page) => page.getByRole('main').getByRole('link', { name: 'Inventory', exact: true }),
+    },
+    { path: `${batch}/review/lots`, shows: heading('Review selected lots') },
+    { path: `${batch}/review/map`, shows: heading('Lots') },
+    {
+      path: `${batch}/review/records`,
+      shows: heading('Every InvenTree record this batch touches'),
+    },
+    { path: `${batch}/changes/ready`, shows: heading('Ready to add') },
+    { path: 'agents', shows: (page) => page.getByRole('button', { name: 'About Agents' }) },
+    { path: 'settings/agents', shows: heading('Provider and model per step') },
+    { path: 'settings/inventree', shows: heading('InvenTree') },
+    { path: 'settings/defaults', shows: heading('Batch defaults') },
+    { path: 'settings/appearance', shows: heading('Appearance') },
+    { path: 'settings/developer', shows: heading('Developer') },
+  ]
+}
+
+/** Whether a load leaves the page's origin, or is a scripted one outside its `/api/v1`. */
+function outside(url: string, scripted: boolean, origin: URL) {
+  const target = new URL(url)
+  if (target.protocol === 'data:' || target.protocol === 'blob:') {
+    return false
+  }
+  const sameOrigin =
+    target.host === origin.host &&
+    (target.protocol === origin.protocol || target.protocol === 'ws:') &&
+    target.username === '' &&
+    target.password === ''
+  return !sameOrigin || (scripted && !target.pathname.startsWith('/api/v1/'))
+}
+
+test('every route mounts and requests only the intake API', async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  const origin = new URL(baseURL!)
+  const { review_batch_id: batch } = await seeds()
+  const loads: string[] = []
+  const offending: string[] = []
+  page.on('request', (request) => {
+    loads.push(request.url())
+    if (outside(request.url(), SCRIPTED.has(request.resourceType()), origin)) {
+      offending.push(`${request.resourceType()} ${request.url()}`)
+    }
+  })
+  page.on('websocket', (socket) => {
+    loads.push(socket.url())
+    if (outside(socket.url(), true, origin)) {
+      offending.push(`websocket ${socket.url()}`)
+    }
+  })
+
+  for (const [index, route] of routes(batch).entries()) {
+    // A distinct query makes each route a fresh document load, so its own chunks are fetched.
+    await page.goto(`/?route=${index}#${route.path}`)
+    await expect(route.shows(page), `the page at #${route.path}`).toBeVisible()
+    await page.waitForLoadState('networkidle')
+  }
+  expect(loads.length).toBeGreaterThan(0)
+  expect(offending).toEqual([])
+})

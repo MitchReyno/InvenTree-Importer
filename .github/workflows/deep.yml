@@ -146,3 +146,46 @@ jobs:
           path: ${{ runner.temp }}/executed.jsonl
           if-no-files-found: warn
           retention-days: 14
+
+  # Nightly runs show whether the journeys are stable enough to become a required check.
+  e2e:
+    name: End-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-owned-disposable-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
+      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Install the pinned Chromium headless shell
+        run: pnpm --filter @invimport/e2e exec playwright install --with-deps --only-shell chromium
+      - name: Journeys and fixture teardown
+        env:
+          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: pnpm --filter @invimport/e2e test
+      - name: Keep the failure traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-traces
+          path: e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -498,11 +498,11 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
-- [ ] 8.3 Journeys 2–5.
+- [x] 8.3 Journeys 2–5.
 
-- [ ] 8.4 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
+- [x] 8.4 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
 
-- [ ] 8.5 Write `e2e/README.md`, and update the root `TESTING.md`, `frontend/TESTING.md` and `frontend/README.md`. `Fixes #497` goes in the PR body.
+- [x] 8.5 Write `e2e/README.md`, and update the root `TESTING.md`, `frontend/TESTING.md` and `frontend/README.md`. `Fixes #497` goes in the PR body.
 
 - [ ] 8.6 Independent exact-head review; fix and re-review until clean.
 

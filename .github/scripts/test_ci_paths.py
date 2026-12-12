@@ -30,20 +30,77 @@ def select_checks_names(paths):
 
 class SelectionTests(unittest.TestCase):
     def assert_checks(self, paths, *expected):
-        """Compares the application checks; formatting selection has its own tests."""
+        """Compares the application checks; formatting and e2e selection have their own tests."""
         self.assertEqual(
             {
                 name
                 for name, selected in select_checks(paths).items()
-                if selected and name != "formatting"
+                if selected and name not in ("formatting", "e2e")
             },
-            set(expected) - {"formatting"},
+            set(expected) - {"formatting", "e2e"},
         )
         if "formatting" in expected:
             self.assert_formatting(paths, True)
 
     def assert_formatting(self, paths, expected):
         self.assertEqual(select_checks(paths)["formatting"], expected)
+
+    def test_e2e_runs_with_either_app_job_or_its_own_package(self):
+        for path in (
+            "frontend/src/App.tsx",
+            "intake-server/src/main.ts",
+            "intake-server/tests/fixtures/e2e-server.ts",
+            "contracts/src/index.ts",
+            "test-kit/src/profile.ts",
+            "pnpm-lock.yaml",
+            "tooling/dev/supervisor.cjs",
+            ".github/workflows/test.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(select_checks([path])["e2e"])
+        for path in (
+            "backend/src/invimport/cli.py",
+            "docs/intake-plan.md",
+            "e2e/README.md",
+            "frontend/TESTING.md",
+            ".claude/skills/example/SKILL.md",
+            "LICENSE",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(select_checks([path])["e2e"])
+
+    def test_e2e_package_selects_its_job_and_the_typescript_lint(self):
+        for path in (
+            "e2e/journeys/capture.spec.ts",
+            "e2e/playwright.config.ts",
+            "e2e/package.json",
+            "e2e/tests/fixture-teardown.test.ts",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake_static", "formatting")
+                self.assertTrue(select_checks([path])["e2e"])
+        self.assert_checks(["e2e/README.md"], "markdown")
+
+    def test_e2e_follows_the_app_jobs_in_every_selection(self):
+        sample = [
+            "frontend/src/App.tsx",
+            "intake-server/src/main.ts",
+            "backend/src/invimport/cli.py",
+            "docs/intake-plan.md",
+            "tooling/tests/dev.test.cjs",
+            "test-kit/src/profile.ts",
+            "e2e/journeys/routes.spec.ts",
+            "e2e/README.md",
+            "frontend/package.json",
+            ".agents/skills/example/run.py",
+        ]
+        for path in sample:
+            with self.subTest(path=path):
+                checks = select_checks([path])
+                own = path.startswith("e2e/") and not path.endswith(".md")
+                self.assertEqual(
+                    checks["e2e"], checks["frontend"] or checks["intake"] or own
+                )
 
     def test_the_hook_config_alone_selects_the_formatting_tests(self):
         for path in (
@@ -697,12 +754,12 @@ class CommentOnlySelectionTests(unittest.TestCase):
         code = "frontend/src/main.ts"
         self.assertEqual(
             self.selected([comment, code], [comment]),
-            {"intake_static", "frontend", "formatting"},
+            {"intake_static", "frontend", "formatting", "e2e"},
         )
         code = "intake-server/src/config.ts"
         self.assertEqual(
             self.selected([comment, code], [comment]),
-            {"intake", "intake_static", "formatting"},
+            {"intake", "intake_static", "formatting", "e2e"},
         )
 
     def test_ci_definitions_and_migrations_are_never_exempt(self):
@@ -710,7 +767,7 @@ class CommentOnlySelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.selected([path], [path]), set(CHECKS))
         path = "intake-server/migrations/0002_backfill.ts"
-        self.assertEqual(self.selected([path], [path]), {"intake", "formatting"})
+        self.assertEqual(self.selected([path], [path]), {"intake", "formatting", "e2e"})
 
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
@@ -1010,7 +1067,10 @@ class WorkflowRouteTests(unittest.TestCase):
 
     def test_a_policy_script_missing_an_audit_is_caught(self):
         script = "tsx --test 'tests/policy/local/live/*.test.ts' 'tests/policy/local/capture/*.test.ts'"
-        self.assertEqual(missing_audits(script), ["tests/policy/local/agents/session-failures.test.ts"])
+        self.assertEqual(
+            missing_audits(script),
+            ["tests/policy/local/agents/session-failures.test.ts"],
+        )
 
     @needs_typescript
     def test_classifier_loads_the_pinned_compiler(self):
@@ -1099,11 +1159,14 @@ class GitComparisonTests(unittest.TestCase):
         code = self.commit()
         self.assertEqual(
             self.selection(comments, code),
-            (frozenset(), {"intake", "formatting"}),
+            (frozenset(), {"intake", "formatting", "e2e"}),
         )
         self.assertEqual(
             self.selection(base, code),
-            (frozenset(), {"intake", "formatting", "backend", "backend_lint"}),
+            (
+                frozenset(),
+                {"intake", "formatting", "backend", "backend_lint", "e2e"},
+            ),
         )
 
     def test_mode_changes_additions_and_deletions_are_code(self):
@@ -1125,7 +1188,7 @@ class GitComparisonTests(unittest.TestCase):
         head = self.commit()
         self.assertEqual(self.git("ls-tree", head, fixture).split()[0], "100755")
         self.assertEqual(
-            self.selection(base, head), (frozenset(), {"intake", "formatting"})
+            self.selection(base, head), (frozenset(), {"intake", "formatting", "e2e"})
         )
 
     def test_pr_merge_base_excludes_new_base_only_files(self):
@@ -1206,7 +1269,7 @@ class GitComparisonTests(unittest.TestCase):
         paths = changed_paths("pull_request", self.pr_event(base, moved), self.root)
         self.assertEqual(
             {name for name, selected in select_checks(paths).items() if selected},
-            {"frontend", "intake", "formatting"},
+            {"frontend", "intake", "formatting", "e2e"},
         )
         self.write("intake-server/migrations/fixture.sql", "SELECT 1;\n")
         base = self.commit()
@@ -1215,7 +1278,7 @@ class GitComparisonTests(unittest.TestCase):
         paths = changed_paths("push", self.push_event(base, deleted), self.root)
         self.assertEqual(
             {name for name, selected in select_checks(paths).items() if selected},
-            {"intake"},
+            {"intake", "e2e"},
         )
 
     def test_generator_deletion_and_move_retain_contract_consumers(self):
@@ -1245,7 +1308,7 @@ class GitComparisonTests(unittest.TestCase):
                             for name, selected in select_checks(paths).items()
                             if selected
                         },
-                        {"frontend", "intake", "formatting"},
+                        {"frontend", "intake", "formatting", "e2e"},
                     )
 
     def test_rename_uses_old_and_new_paths_with_unusual_names(self):
@@ -1337,6 +1400,7 @@ class GitComparisonTests(unittest.TestCase):
                 "formatting=true",
                 "frontend_static=false",
                 "intake_static=false",
+                "e2e=true",
             ],
         )
 

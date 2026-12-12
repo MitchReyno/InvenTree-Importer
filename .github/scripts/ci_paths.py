@@ -25,12 +25,14 @@ CHECKS = (
     "formatting",
     "frontend_static",
     "intake_static",
+    "e2e",
 )
 # A comment-only .ts, .tsx, .js, .mjs or .cjs change keeps lint, typecheck and formatting, and skips tests.
 STATIC_INSTEAD_OF_TESTS = {
     "frontend": "frontend_static",
     "intake": "intake_static",
     "backend": None,
+    "e2e": None,
 }
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mkdown"}
 WORKSPACE_INPUTS = {
@@ -196,6 +198,11 @@ def path_checks(path: str) -> set[str]:
         or (not markdown and path.startswith("backend/config/"))
     ):
         selected["intake"] = True
+    # The journeys run the built UI against the intake server, so either app can break them.
+    if not markdown and path.startswith("e2e/"):
+        selected["e2e"] = True
+        # The TypeScript lint job's unused-code check covers this workspace.
+        selected["intake_static"] = True
     # The TypeScript lint job also checks tooling scripts for undefined names.
     if not markdown and path.startswith("tooling/") and suffix in (".cjs", ".mjs"):
         selected["intake"] = True
@@ -222,6 +229,8 @@ def path_checks(path: str) -> set[str]:
     # This targeted backend test also validates the root/frontend command surface.
     if path in WORKSPACE_INPUTS or path == "frontend/package.json":
         selected["workflow_sync"] = True
+    if selected["frontend"] or selected["intake"]:
+        selected["e2e"] = True
     return {name for name, wanted in selected.items() if wanted}
 
 
