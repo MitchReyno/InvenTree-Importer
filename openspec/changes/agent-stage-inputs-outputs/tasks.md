@@ -371,9 +371,9 @@ Mitch withdrew PR-G2c3 on 2026-12-12. Operators start fresh batches after the sw
   - **Seeded sequence:** interleave Start, new evidence, identity publication and Match decisions. Check for duplicate work and preservation of existing Match state.
 - **Verification:** intake tiers.
 
-- [ ] 19.1 RED: write fresh-batch Start, evidence-free Match and event-order tests.
-- [ ] 19.2 GREEN: implement Start before a lead and Match entry for evidence-free batches.
-- [ ] 19.3 Run the tiers, including the sequence test's seed search.
+- [x] 19.1 RED: write fresh-batch Start, evidence-free Match and event-order tests.
+- [x] 19.2 GREEN: implement Start before a lead and Match entry for evidence-free batches.
+- [x] 19.3 Run the normal suite, focused PostgreSQL and process files, and the CI-sized sequence locally. Full PostgreSQL and process tiers run on the PR.
 
 ## 11. Activation and live requalification
 
