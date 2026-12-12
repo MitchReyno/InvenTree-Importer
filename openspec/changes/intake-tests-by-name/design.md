@@ -242,6 +242,11 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
 ### Budgets and the impact tool
 
 - **One deadline for every script.** Today only the fast scripts pass `--test-timeout=60000`, which bounds every case and hook. A test leaving the fast tier would lose that bound, so every intake script now passes the same flag. PR-A adds it to the PostgreSQL and process scripts, so PR-A's full-tier CI shows any existing case or hook that needs longer. Each one gets an explicit `timeout` option in PR-A. A test's deadline then no longer depends on its script.
+  - **Every other runner of intake test files states its deadline,** because a file that changes runner must not lose a default its old runner gave it. A search for `--test` invocations outside the package scripts found these runners:
+    - Deep's named matrix (`deep.yml`) gets a per-entry `timeout`. Entries moved from Deep's fast run carry 60 s. The existing PostgreSQL harness entries keep none, because their deep-profile runs never had one.
+    - `run-media-pg.cjs` passes 60 s, matching the PostgreSQL and process scripts, whose files it runs.
+    - `smoke.sh`, `live-tools.sh` and `host-decoder-contention` keep their own outer watchdogs. The VM files they run never had the fast default.
+  - A tooling test finds every runner the same way and fails on any runner missing from this list, so a new runner states its deadline.
 - **Budgets.** `report.cjs` reads an intake file's kind from its suffix.
   - The unit file budget (2.6 s, enforced) is shared with the other packages, so it does not change. Intake unit files over it, such as former local integration files, go in `allow.json` with an issue.
   - The enforced elapsed gate for `intake-server test:unit` (57 s, `budgets.json:20`) times the whole command, which now runs the full fast suite. Task 4 remeasures it the same way.

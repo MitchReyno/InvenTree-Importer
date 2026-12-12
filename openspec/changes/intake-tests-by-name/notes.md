@@ -313,3 +313,21 @@ One blocking finding and one minor, both accepted.
 - **Scripts with a different deadline:** I listed every `--test-*` flag in the intake scripts. After this change none differs in timeout. Concurrency, shards and global setup stay per script by design.
 - **Existing long cases:** a PostgreSQL or process case that needs over 60 s without its own `timeout` would fail in PR-A's CI. That is the intended gate, and the fix is an explicit timeout.
 - **Budget files:** `allow.json` already takes intake entries keyed by path, and PR-B rewrites those keys with the move.
+
+### Round 16 (2026-12-13, GPT-6.2 Sol, reviewed `d7438a94`)
+
+One blocking finding and one minor, both accepted. Round 16 confirmed round 15's fix for the package scripts.
+
+1. **Deep's named matrix has no timeout,** so `child-differential` would lose its 60-second default when it moves there. This is the third round of the same class: a file that changes runner loses its old runner's default.
+   - Round 15's fix covered the package scripts only. This round extends it to every runner, with a test, so the class is closed rather than the case.
+   - A tooling test finds every `--test` runner of intake test files and fails on any runner the design does not list with its deadline.
+   - Deep's matrix gets a per-entry timeout. Moved entries carry 60 s, and the existing deep-profile PostgreSQL entries keep none.
+   - `run-media-pg.cjs` passes 60 s. The VM smoke runners and the contention command keep their own watchdogs.
+2. **Minor:** task 1.3 adds the flag to `test:policy` too, and asserts it on all six scripts.
+
+### Impact check before round 17 (on the round 16 fixes)
+
+- **The runner search** was `git grep` for `tsx` or `node` followed by `--test`, and for a quoted `'--test'` argument, outside plans and Markdown.
+  - Intake runners: the six package scripts, `deep.yml:109`, `run-media-pg.cjs:95`, `host-decoder-contention.ts:43`, `live-tools.sh:105`, and `smoke.sh` lines 289, 509, 513 and 514.
+  - The other matches are root tooling, `e2e` and other packages, which the runner test ignores.
+- **Deep coverage:** `deep.yml` triggers on pull requests that change it. PR-B changes it, so Deep runs the moved entries before merge.
