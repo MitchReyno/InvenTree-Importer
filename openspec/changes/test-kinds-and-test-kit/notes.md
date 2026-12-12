@@ -3212,3 +3212,12 @@ Two blocking findings, both fixed, plus one non-blocking finding fixed with the 
 2. The hard-reload test still served a copied bootstrap literal, against #418. It now uses `bootstrapFor` with the test's identity and token, and the health reply uses `healthReply()`. A search of the feature files for copied bootstrap or health bodies found no others. The connection status has no builder, so that body stays a validated literal.
 
 Impact check: every file that uses sockets passed alone: bootstrap 9, live-updates 6, restore-boundary 15, restore-handoff 15, and the socket tests 14.
+
+### PR-G review round 7 (GPT-6.2 Sol, on `774a44077`)
+
+No blocking findings, so the loop has converged on `774a44077`. Two non-blocking findings are recorded:
+
+- **#778 (new, Low, Testing).** The media and ProcessingShell warm-ups leave jsdom's real `WebSocket` in place, so the App tries `ws://localhost:3000/api/v1/live`. This was already so on main for every App-mounting test with no socket stub. The original stubbed `WebSocket` only inside `batchWithSockets`, and six files are affected. The runtime guard blocks sockets only in unit and policy files.
+- **#776.** `FakeSocket` gives a `TypeError` rather than a `SyntaxError` for an unparseable URL, and resolves a relative URL against `location.href` rather than the document's base URL.
+
+Tasks 7.1 to 7.5 are ticked. This commit changes only `notes.md` and `tasks.md` after the reviewed SHA.

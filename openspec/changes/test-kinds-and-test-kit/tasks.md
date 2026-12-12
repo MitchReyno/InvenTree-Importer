@@ -445,15 +445,15 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Risks and decisions: none beyond keeping every case.
 
-- [ ] 7.1 Split `App.feature.test.tsx` onto the fake transport, with the #418, #456 and #557 fixes and the name-multiset and mutation evidence.
+- [x] 7.1 Split `App.feature.test.tsx` onto the fake transport, with the #418, #456 and #557 fixes and the name-multiset and mutation evidence.
 
-- [ ] 7.2 Split `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx`, with the same evidence.
+- [x] 7.2 Split `ProcessingWorkspace.test.tsx` and `RecordsStage.test.tsx`, with the same evidence.
 
-- [ ] 7.3 Enforce the feature budget. Record the per-file durations and the five loaded runs for #419. `Fixes #418`, `Fixes #456` and `Fixes #557` go in the PR body, with `Related: #419`.
+- [x] 7.3 Enforce the feature budget. Record the per-file durations and the five loaded runs for #419. `Fixes #418`, `Fixes #456` and `Fixes #557` go in the PR body, with `Related: #419`.
 
-- [ ] 7.4 Update `frontend/TESTING.md` with the split layout and the feature budget.
+- [x] 7.4 Update `frontend/TESTING.md` with the split layout and the feature budget.
 
-- [ ] 7.5 Independent exact-head review; fix and re-review until clean.
+- [x] 7.5 Independent exact-head review; fix and re-review until clean.
 
 - [ ] 7.6 CI green; merge.
 
