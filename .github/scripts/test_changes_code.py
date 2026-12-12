@@ -131,7 +131,8 @@ class WorkflowStepTests(unittest.TestCase):
         """ci.yml ignores title and body edits; closing-references.yml checks them."""
         ci = CI.read_text(encoding="utf-8")
         self.assertEqual(
-            pull_request_types(ci), {"opened", "synchronize", "reopened"}
+            pull_request_types(ci),
+            {"opened", "synchronize", "reopened", "ready_for_review"},
         )
         self.assertNotIn("closing-references.cjs", ci)
         self.assertNotIn("changes_code.py", ci)
@@ -155,7 +156,9 @@ class WorkflowStepTests(unittest.TestCase):
 
     def test_a_body_edit_cannot_cancel_a_ci_run(self):
         groups = [
-            re.search(r"^  group: (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE)
+            re.search(
+                r"^  group: (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE
+            )
             for path in (CI, CLOSING)
         ]
         self.assertTrue(all(groups))
@@ -168,6 +171,30 @@ class WorkflowStepTests(unittest.TestCase):
         ]
         self.assertEqual(len(pins[0]), 1)
         self.assertEqual(pins[0], pins[1])
+
+    def test_a_draft_skips_the_heavy_jobs_and_ready_runs_them(self):
+        """Sharded database tests, full suites, the deep profile and the tier baseline."""
+        workflows = CI.parent
+        ci = workflows.joinpath("ci.yml").read_text(encoding="utf-8")
+        self.assertEqual(ci.count("github.event.pull_request.draft == true"), 2)
+        suites = workflows.joinpath("test.yml").read_text(encoding="utf-8")
+        self.assertEqual(suites.count("!inputs.draft"), 3)
+        shards = workflows.joinpath("intake-database.yml").read_text(encoding="utf-8")
+        self.assertEqual(shards.count("!inputs.draft"), 2)
+        direct = "github.event.pull_request.draft == false"
+        for name in ("deep.yml", "tier-baseline.yml"):
+            self.assertIn(
+                direct, workflows.joinpath(name).read_text(encoding="utf-8"), name
+            )
+        for name in ("lint.yml", "closing-references.yml"):
+            text = workflows.joinpath(name).read_text(encoding="utf-8")
+            self.assertNotIn("draft", text, name)
+        for name in ("ci.yml", "deep.yml", "tier-baseline.yml"):
+            self.assertIn(
+                "ready_for_review",
+                workflows.joinpath(name).read_text(encoding="utf-8"),
+                name,
+            )
 
 
 def pull_request_types(workflow: str) -> set[str]:

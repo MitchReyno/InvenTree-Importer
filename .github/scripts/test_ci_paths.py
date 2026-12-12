@@ -837,6 +837,9 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
         )
         if flag:
             inputs[name] = selected[outputs[flag.group(1)]]
+        elif value == "${{ github.event.pull_request.draft == true }}":
+            # The runs modelled here are pushes and ready pull requests.
+            inputs[name] = False
         elif value in ("true", "false", "${{ true }}", "${{ false }}"):
             inputs[name] = "true" in value
         else:
@@ -1010,7 +1013,10 @@ class WorkflowRouteTests(unittest.TestCase):
 
     def test_a_policy_script_missing_an_audit_is_caught(self):
         script = "tsx --test 'tests/policy/local/live/*.test.ts' 'tests/policy/local/capture/*.test.ts'"
-        self.assertEqual(missing_audits(script), ["tests/policy/local/agents/session-failures.test.ts"])
+        self.assertEqual(
+            missing_audits(script),
+            ["tests/policy/local/agents/session-failures.test.ts"],
+        )
 
     @needs_typescript
     def test_classifier_loads_the_pinned_compiler(self):

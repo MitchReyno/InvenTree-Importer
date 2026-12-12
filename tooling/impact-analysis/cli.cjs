@@ -26,14 +26,24 @@ class UsageError extends Error {}
 async function stagedClassification(root) {
   const source = stagedSource(root)
   const classified = await classifyChanges(root, source, changedFiles(root, source))
-  const needed = classified.filter((change) => !change.exempt)
+  const surfaces = classified.filter((change) => change.script)
+  const judgment = classified.filter((change) => !change.exempt && !change.script)
   const exempt = classified.filter((change) => change.exempt)
-  return { source, needed, exempt, entries: entriesOf(needed) }
+  const check = classified.filter((change) => !change.exempt)
+  return {
+    source,
+    needed: surfaces,
+    judgment,
+    exempt,
+    check,
+    entries: entriesOf(check),
+    surfaceEntries: entriesOf(surfaces),
+  }
 }
 
 async function gate(root) {
-  const { needed, exempt, entries } = await stagedClassification(root)
-  if (needed.length === 0) {
+  const { check, exempt, entries } = await stagedClassification(root)
+  if (check.length === 0) {
     return 0
   }
   const acknowledgement = readRecord(root, 'ack')
@@ -41,24 +51,29 @@ async function gate(root) {
   if (acknowledgement && uncovered.length === 0) {
     return 0
   }
-  console.error(gateFailure({ needed, exempt, uncovered, acknowledged: Boolean(acknowledgement) }))
+  console.error(
+    gateFailure({ needed: check, exempt, uncovered, acknowledged: Boolean(acknowledgement) }),
+  )
   return 1
 }
 
 async function status(root) {
-  const { needed, exempt, entries } = await stagedClassification(root)
-  if (needed.length + exempt.length === 0) {
+  const { needed, judgment, exempt, entries } = await stagedClassification(root)
+  if (needed.length + judgment.length + exempt.length === 0) {
     console.log('Nothing is staged.')
     return 0
   }
   for (const change of exempt) {
     console.log(`exempt  ${change.status} ${change.path}: ${change.reason}`)
   }
+  for (const change of judgment) {
+    console.log(`judgment ${change.status} ${change.path}: ${change.reason}`)
+  }
   for (const change of needed) {
     const why = change.reason ? ` (${change.reason})` : ''
     console.log(`needs   ${change.status} ${change.path}${why}`)
   }
-  if (needed.length === 0) {
+  if (needed.length + judgment.length === 0) {
     console.log('\nNo impact analysis is needed for this commit.')
     return 0
   }
@@ -68,8 +83,11 @@ async function status(root) {
   } else {
     console.log(`\nNot acknowledged: ${uncovered.map((entry) => entry.path).join(', ')}`)
     console.log(
-      'Run `pnpm impact report`, work through it, then `pnpm impact ack --summary "..."`.',
+      'Work through the judgment, including the adversarial pass, then `pnpm impact ack --summary "..." --adversarial "..."`.',
     )
+    if (needed.length > 0) {
+      console.log('Run `pnpm impact report` first: a file here has surfaces for it to list.')
+    }
   }
   return 0
 }
@@ -97,32 +115,43 @@ function readSummary(options) {
 }
 
 function summaryProblem(summary) {
-  if (summary.length < MIN_SUMMARY_LENGTH) {
-    return `Give a summary of at least ${MIN_SUMMARY_LENGTH} characters: what you checked, what you found and what you fixed.`
+  return textProblem(
+    summary,
+    'a summary',
+    'what you checked, what you found and what you fixed',
+    /<what you checked/i,
+  )
+}
+
+function textProblem(text, name, contents, placeholder) {
+  if (text.length < MIN_SUMMARY_LENGTH) {
+    return `Give ${name} of at least ${MIN_SUMMARY_LENGTH} characters: ${contents}.`
   }
-  if (/<what you checked/i.test(summary)) {
-    return 'Replace the example text with your own summary.'
+  if (placeholder.test(text)) {
+    return 'Replace the example text with your own account.'
   }
   return null
 }
 
 async function acknowledge(root, options) {
-  const { needed, entries } = await stagedClassification(root)
-  if (needed.length === 0) {
+  const { check, needed, entries, surfaceEntries } = await stagedClassification(root)
+  if (check.length === 0) {
     console.log('No staged change needs an impact analysis; nothing to acknowledge.')
     return 0
   }
-  const unreported = uncoveredEntries(readRecord(root, 'report'), entries)
-  if (unreported.length > 0) {
-    console.error(
-      'Run `pnpm impact report` on the staged changes first. The last report does not cover:',
-    )
-    unreported.forEach((entry) =>
+  if (needed.length > 0) {
+    const unreported = uncoveredEntries(readRecord(root, 'report'), surfaceEntries)
+    if (unreported.length > 0) {
       console.error(
-        `  ${entry.path}: ${entry.why === 'changed since' ? 'changed since the report' : 'not in the report'}`,
-      ),
-    )
-    return 1
+        'Run `pnpm impact report` on the staged changes first. The last report does not cover:',
+      )
+      unreported.forEach((entry) =>
+        console.error(
+          `  ${entry.path}: ${entry.why === 'changed since' ? 'changed since the report' : 'not in the report'}`,
+        ),
+      )
+      return 1
+    }
   }
   const summary = readSummary(options)
   const problem = summaryProblem(summary)
@@ -130,9 +159,20 @@ async function acknowledge(root, options) {
     console.error(problem)
     return 1
   }
-  writeRecord(root, 'ack', { entries, summary })
+  const adversarial = (options.adversarial ?? '').trim()
+  const adversarialProblem = textProblem(
+    adversarial,
+    'an adversarial pass',
+    'what you tried to break and what you found',
+    /<what you tried/i,
+  )
+  if (adversarialProblem) {
+    console.error(adversarialProblem)
+    return 1
+  }
+  writeRecord(root, 'ack', { entries, summary, adversarial })
   console.log(
-    `Impact analysis acknowledged for ${needed.length} staged file(s). Commit now; editing them again voids the acknowledgement.`,
+    `Impact analysis acknowledged for ${check.length} staged file(s). Commit now; editing them again voids the acknowledgement.`,
   )
   return 0
 }
@@ -179,6 +219,7 @@ const OPTIONS = {
   help: { type: 'boolean', short: 'h' },
   json: { type: 'boolean' },
   summary: { type: 'string' },
+  adversarial: { type: 'string' },
   'summary-file': { type: 'string' },
 }
 

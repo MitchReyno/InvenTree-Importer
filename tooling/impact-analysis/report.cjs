@@ -183,10 +183,11 @@ async function buildReport(root, source, { full = false, depth } = {}) {
     limits.depth = depth
   }
   const classified = await classifyChanges(root, source, changedFiles(root, source))
-  const needed = classified.filter((change) => !change.exempt)
+  const needed = classified.filter((change) => change.script)
+  const judgment = classified.filter((change) => !change.exempt && !change.script)
   const exempt = classified.filter((change) => change.exempt)
   if (needed.length === 0) {
-    return { source, classified, needed, exempt, files: [], limits }
+    return { source, classified, needed, judgment, exempt, files: [], limits }
   }
   const graphs = {
     after: buildGraph(root, source),
@@ -213,7 +214,7 @@ async function buildReport(root, source, { full = false, depth } = {}) {
   const files = needed.map((change, index) =>
     assembleFile(context, change, symbols[index], references[index], mentions[index]),
   )
-  return { source, classified, needed, exempt, files, limits }
+  return { source, classified, needed, judgment, exempt, files, limits }
 }
 
 const STATUS_NAMES = {
@@ -340,7 +341,18 @@ function renderReport(report, checklist) {
       ? 'staged changes'
       : `changes since ${report.source.base.slice(0, 12)}`
   const lines = [`# Impact report: ${where}`, '']
-  lines.push(`${report.needed.length} file(s) need analysis; ${report.exempt.length} exempt.`, '')
+  const judgment = report.judgment ?? []
+  lines.push(
+    `${report.needed.length} file(s) need a surface search; ${judgment.length} need a judgment only; ${report.exempt.length} exempt.`,
+    '',
+  )
+  if (judgment.length > 0) {
+    lines.push(
+      'Judgment only (no surface search):',
+      ...judgment.map((change) => `- ${change.path}: ${change.reason}`),
+      '',
+    )
+  }
   if (report.exempt.length > 0) {
     lines.push(
       'Exempt:',
@@ -349,7 +361,14 @@ function renderReport(report, checklist) {
     )
   }
   if (report.needed.length === 0) {
-    lines.push('Nothing needs an impact analysis.')
+    lines.push(
+      judgment.length === 0
+        ? 'Nothing needs an impact analysis.'
+        : 'No file has surfaces for the search to list. The judgment, including the adversarial pass, is still acknowledged.',
+    )
+    if (judgment.length > 0) {
+      lines.push('', checklist)
+    }
     return lines.join('\n')
   }
   for (const file of report.files) {
