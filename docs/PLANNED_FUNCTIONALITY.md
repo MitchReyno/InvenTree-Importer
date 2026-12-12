@@ -600,12 +600,12 @@ The TypeScript tests are grouped by the environment they need, not by kind. The 
 
 #### BI-059 — Screenshot and masthead proofs in the end-to-end layer
 
-Two visual proofs run only by hand, so CI never checks them. The screenshot diff (`frontend/scripts/check-screenshots.cjs`) compares every fixture page, in both themes at desktop and phone width, against a baseline kept in gitignored `frontend/.screenshots/`. The masthead check (`check-masthead-mask.cjs`) samples masthead frames on each run, with no stored baseline. It fails when the electronics drawing shows inside a text box, or when a reduced-motion frame moves or draws no parts. This item makes BI-041's `End-to-end` check required, then moves both proofs into Playwright, with committed baselines for the screenshot diff and the masthead's assertions kept, and retires the scripts with a mapped list of their assertions.
+Two visual proofs run only by hand, so CI never checks them. The screenshot diff (`frontend/scripts/check-screenshots.cjs`) compares every fixture page, in both themes at desktop and phone width, against a baseline kept in gitignored `frontend/.screenshots/`. The masthead check (`check-masthead-mask.cjs`) samples masthead frames on each run, with no stored baseline. It fails when the electronics drawing shows inside a text box, or when a reduced-motion frame moves or draws no parts. Once Mitch decides it, this item first makes BI-041's `End-to-end` check required, then moves both proofs into Playwright, with committed baselines for the screenshot diff and the masthead's assertions kept, and retires the scripts with a mapped list of their assertions.
 
 - Change: `move-screenshot-proofs-to-e2e`
-- Status: Blocked — `End-to-end` is not yet a required check. Mitch decides that once it has run for two weeks without a flaky failure, the earliest being 2026-12-26.
+- Status: Blocked — waiting on Mitch's decision to make `End-to-end` a required check, due once it has run for two weeks without a flaky failure, the earliest being 2026-12-26.
 - Size: M — making the check required, Playwright screenshot assertions with committed baselines and a fixed render setup, and retiring two scripts.
-- Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done (satisfied), and `End-to-end` must be a required check (not yet satisfied).
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done (satisfied). Mitch's decision to make `End-to-end` required (not yet made).
 - OpenSpec: [move-screenshot-proofs-to-e2e](../openspec/changes/move-screenshot-proofs-to-e2e/)
 
 #### BI-052 — Intake services and repositories

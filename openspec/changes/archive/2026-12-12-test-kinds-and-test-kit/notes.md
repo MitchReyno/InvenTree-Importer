@@ -57,7 +57,7 @@ Deferred limits and decisions:
 
 - **The builders model only the server rules they cite** (design.md, "Risks and open decisions"). Task 7 added what its migrations needed, each with its citation: `namesHistory`, `FakeSocket`'s refusal and `lotIssues`. The remaining derivations stay outside the builders by design, and a test that needs one sets the field by hand with a citation. The gap where no test catches a removed guard is #772.
 - **Harnesses added since the plan's base stay on fixed counts** (PR-D): #788 (Low, Testing).
-- **The screenshot and masthead proofs stay outside CI, and making `End-to-end` a required check is Mitch's decision**: both are BI-059 (`move-screenshot-proofs-to-e2e`), Blocked until the check has run for two weeks without a flaky failure.
+- **The screenshot and masthead proofs stay outside CI, and making `End-to-end` a required check is Mitch's decision.** Both belong to BI-059, [`move-screenshot-proofs-to-e2e`](../../move-screenshot-proofs-to-e2e/). It is Blocked on that decision, which comes after the check has run for two weeks without a flaky failure.
 - **When the move PRs merge relative to other changes**: settled, since every PR merged on the day it was green.
 - **The routes journey leaves out Processing's Match step** (PR-H), because the seeded batch is not on the `/7` pipeline: #790 (Low, Testing).
 
@@ -73,14 +73,14 @@ Known issues left in merged PR-A code, all Low:
 
 Filed by PR-B:
 
-- #643 (Medium, Performance): seven unit test files run near or over the unit time budget.
+- #643 (Medium, Performance): unit test files that run near or over the unit time budget. Their exemptions are in `tooling/test-budgets/allow.json`.
 - #656 (Low): some intake tests that drive the server's own listeners are filed as integration, not functional.
 - #657 (Low): the raw-output connection deadline test fakes its only seam but cannot run as a unit test.
 - #658 (Low): the logo matcher unit test also audits the shipped assets, a policy check.
 
 Filed by PR-C, all Low:
 
-- #671: five frontend test files run over or near their unit and component time budgets.
+- #671: frontend test files that run over or near their unit and component time budgets. Their exemptions are in `allow.json`.
 - #684: the Vitest guard probes write to a fixed `/tmp` path that a guard regression would leave behind.
 - #689: the frontend run-speed factor can stay low on a slow run, and lets report-only timings loosen budgets.
 - #673: under load, a `relay-turns` case can leave a child behind, and the tooling suite then hangs.
@@ -97,12 +97,18 @@ Filed by PR-D:
 
 #721 and #722 are not yet traced to one site, so the change that traces them adds the TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
 
+Earlier issues this change did not close:
+
+- #419 (Low): full-`App` tests can time out under heavy load. Task 7 halved the App tests' time. In #773's loaded runs 3 to 5, at load averages of 36 to 47, the test it names still timed out each time, so its acceptance is unmet.
+- #715 (Medium): the `App.media` feature test can time out at 5 s in CI. It was filed from #712 and recurred during PR-E.
+- #414 (Medium): the before-and-after timing of the full tiers around the host test decoder. Task 1's per-tier measurement is a snapshot, not that comparison.
+- #390, #391, #392 and #505: flaky process and real-time tests. They moved into tiers that match what they start; their races are their own.
+
 Earlier issues where PR-D added a new case or symptom:
 
 - #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
 - #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
 
-Earlier issues seen again: #715 (Medium), the `App.media` feature test timing out at 5 s in CI, recurred during PR-E. It was filed from #712.
 
 Filed by PR-E:
 
@@ -3754,8 +3760,8 @@ Adversarial pass:
 - **9.2.** `skip_specs: true`, so there is nothing to sync. `pnpm openspec:overlap --change test-kinds-and-test-kit` passes.
 - **9.3.** `tooling/test-placement/move.cjs` and `classification.json` are deleted; nothing outside this change read them. The tier notes from 2.1 were already here ("No tier looked wrong", under PR-B). The table and its corrections stay in the history of #652 and #675.
 - **9.4.** The open items above are the final list.
-  - Every known issue this change filed is in it, checked by searching every issue number the notes name.
-  - The deferred limits that had no owner now have one: #788 for the fixed counts, #790 for the Match route, and BI-059 for the screenshot proofs and the decision to make `End-to-end` required.
+  - The open items follow one rule: every open issue this change filed; every planned fix still open (#419); every earlier issue where it found a new case (#426, #513, #715); and the proposal's related issues not closed. Each set was checked against GitHub.
+  - The deferred limits that had no owner now have one: #788 for the fixed counts, #790 for the Match route, and BI-059 for the screenshot proofs, which waits on the decision to make `End-to-end` required.
   - BI-041 is Done, and its index link points to the archive.
 
 ### PR-Z scope, bar and adversarial pass
@@ -3788,3 +3794,22 @@ Six blocking findings, all fixed:
 4. The design and task 8.3 said journey 5 visits every route, but it leaves out Match. Both now say so, and #790 owns the gap.
 5. BI-059 said both proofs use a stored baseline. Only the screenshot diff does: the masthead check samples frames on each run. The entry and the scaffold now describe each check and the assertions to keep.
 6. #664 is closed, so it is no longer in the open items.
+
+### PR-Z review round 2 (GPT-6.2 Sol, on `f65836201`)
+
+Four blocking findings and one Low, all fixed:
+
+1. #790 had no `TODO` at the journey's route-list comment, and the PR body did not list it. Both are added.
+2. #419's acceptance was unmet, but it was missing from the open items.
+3. The counts given for #643 and #671 were out of date. They now point to `allow.json`.
+4. BI-059 named making `End-to-end` required as both its scope and its prerequisite, and the notes did not link it. Mitch's decision is now the prerequisite, enabling the check is the first step, and the notes link the scaffold.
+5. (Low) The scaffold now keeps the masthead check's guard that the requested theme rendered.
+
+Rounds 1 and 2 both found gaps in the open items, so the list now follows one rule instead of a search. It holds:
+
+- every open issue this change filed;
+- every planned fix still open;
+- every earlier issue where the change found a new case;
+- the proposal's related issues that were not closed.
+
+The planned fixes were checked against GitHub, and all are closed except #419.
