@@ -15,11 +15,13 @@ export class ShutdownStarted extends Error {
  *
  * A registration that arrives after shutdown began is kept, so it is still released, and then
  * throws `ShutdownStarted`, which stops the acquisition making it. Only an acquisition still
- * unsettled at the deadline can register after the drain ends, and shutdown reports that.
+ * unsettled at the deadline can register after the drain ends; shutdown reports that, and such a
+ * registration is released at once, since nothing else will release it.
  */
 export function startupOwner() {
   const releases: (() => Promise<void>)[] = []
   let stopping = false
+  let drained = false
   let pending: Promise<unknown> | undefined
   let requestStop!: () => void
   const stopRequested = new Promise<void>((resolve) => {
@@ -27,6 +29,11 @@ export function startupOwner() {
   })
 
   const own: Own = (release) => {
+    if (drained) {
+      // Its failure has no report left to join; the deadline's problem has already failed the stop.
+      release().catch(() => {})
+      throw new ShutdownStarted()
+    }
     releases.push(release)
     if (stopping) {
       throw new ShutdownStarted()
@@ -73,6 +80,7 @@ export function startupOwner() {
         break
       }
     }
+    drained = true
     return problems
   }
 

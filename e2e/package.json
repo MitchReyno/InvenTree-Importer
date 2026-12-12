@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit",
     "build:ui": "pnpm --filter @invimport/frontend build",
     "test": "pnpm build:ui && pnpm test:journeys && pnpm test:fixture",
-    "test:journeys": "node scripts/journeys.mjs",
+    "test:journeys": "node scripts/journeys.cjs",
     "test:fixture": "tsx --test --test-timeout=300000 'tests/*.test.ts'"
   },
   "devDependencies": {

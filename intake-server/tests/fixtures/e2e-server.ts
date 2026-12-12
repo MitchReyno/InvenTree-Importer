@@ -27,7 +27,7 @@ const appPort = requiredPort('E2E_APP_PORT')
 const readyPort = requiredPort('E2E_READY_PORT')
 /** Test-only: where the teardown test reads which children this run started. */
 const stateFile = process.env.INTAKE_E2E_STATE
-/** Where `e2e/scripts/journeys.mjs` reads whether the fixture stopped cleanly. */
+/** Where `e2e/scripts/journeys.cjs` reads whether the fixture stopped cleanly. */
 const stopReport = process.env.E2E_STOP_REPORT
 /** Test-only faults for the teardown test. */
 const fault = process.env.INTAKE_E2E_FAULT ?? ''
@@ -103,6 +103,7 @@ async function start() {
   if (fault === 'release') {
     owner.own(() => Promise.reject(new Error('e2e_fault_release')))
   }
+  await owner.acquire(holdReadiness)
   await requirePortFree(appPort)
   const fixture = await owner.acquire(async () => {
     const own = owner.own
@@ -135,7 +136,7 @@ async function start() {
     return installed
   })
   await owner.acquire(async () => startMediaConsumer(fixture, decoder))
-  await owner.acquire(() => serveReadiness({ review_batch_id: capture.batch.id }))
+  seeds = { review_batch_id: capture.batch.id }
   say(`ready at ${fixture.config.origin}`)
 }
 
@@ -178,17 +179,30 @@ function startMediaConsumer(
   })
 }
 
-/** Answers on the readiness URL Playwright waits on, with the seeds the journeys read. */
-async function serveReadiness(seeds: Record<string, string>) {
+/** The seeds the journeys read, once the fixture is ready. */
+let seeds: Record<string, string> | undefined
+
+/**
+ * Holds the readiness port from the start, answering 503 until `seeds` is set. Playwright counts
+ * only a status below 404 as up, so it waits; another run's fixture cannot bind the port and fails
+ * before it allocates anything, and no run is answered by a fixture it did not start.
+ */
+async function holdReadiness() {
   const server: Server = createHttpServer((request, response) => {
     if (request.url !== '/ready') {
       response.writeHead(404).end()
-      return
+    } else if (!seeds) {
+      response.writeHead(503).end()
+    } else {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(seeds))
     }
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(seeds))
   })
   server.listen(readyPort, '127.0.0.1')
-  await once(server, 'listening')
+  try {
+    await once(server, 'listening')
+  } catch (error) {
+    throw new Error(`e2e_port_taken: ${readyPort}`, { cause: error })
+  }
   owner.own(async () => {
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))

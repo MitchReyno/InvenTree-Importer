@@ -63,6 +63,28 @@ test('an acquisition unsettled at the deadline is a problem, and the rest is sti
   assert.deepEqual(released, ['database'])
 })
 
+test('a registration after the deadline and drain is released at once', async () => {
+  const owner = startupOwner()
+  const { released, release } = recorder()
+  let finish!: () => void
+  const held = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const late = owner.acquire(async () => {
+    await held
+    owner.own(release('clone'))
+  })
+  const problems = await owner.shutdown(20)
+  assert.deepEqual(
+    problems.map((problem) => (problem as Error).message),
+    ['fixture_acquisition_unsettled'],
+  )
+  assert.deepEqual(released, [])
+  finish()
+  await assert.rejects(late, ShutdownStarted)
+  assert.deepEqual(released, ['clone'])
+})
+
 test('a failed release keeps every resource acquired before it', async () => {
   const owner = startupOwner()
   const { released, release } = recorder()

@@ -118,6 +118,7 @@ export function requestTargetsApi() {
     // (agents/session/sessions.ts) refuses day bounds that are not both given in order, and
     // echoes the filter asked for, `all` by default.
     .on('GET /api/v1/agent-sessions', ({ query }) => {
+      // TODO(#786): a cursor that passes the schema but the server cannot decode is still answered.
       const asked = accepted('AgentSessionQuery', query)
       const bounds = [asked.day_start, asked.day_end].filter((bound) => bound !== undefined)
       const ordered = Date.parse(asked.day_start ?? '') < Date.parse(asked.day_end ?? '')

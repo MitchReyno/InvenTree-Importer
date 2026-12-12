@@ -20,7 +20,7 @@ import config from '../playwright.config.ts'
 
 const INTAKE_SERVER = fileURLToPath(new URL('../../intake-server/', import.meta.url))
 /** The `test:journeys` launcher: Playwright, then the fixture's stop report. */
-const JOURNEYS = fileURLToPath(new URL('../scripts/journeys.mjs', import.meta.url))
+const JOURNEYS = fileURLToPath(new URL('../scripts/journeys.cjs', import.meta.url))
 const TEARDOWN_CONFIG = fileURLToPath(new URL('./teardown/playwright.config.ts', import.meta.url))
 /** The command Playwright starts the fixture with, through a shell. */
 const SERVER_COMMAND = (config.webServer as { command: string }).command
@@ -305,6 +305,25 @@ function signalGroup(pid: number, signal: NodeJS.Signals) {
     }
   }
 }
+
+test('a run still provisioning on the readiness port makes another fail before it allocates', async () => {
+  const files = await run('ready-taken')
+  // Stands in for another run's fixture that holds the port and is not ready yet.
+  const provisioning = createServer((_request, response) => {
+    response.writeHead(503).end()
+  })
+  provisioning.listen(Number(files.env.E2E_READY_PORT), '127.0.0.1')
+  await once(provisioning, 'listening')
+  try {
+    const playwrightRun = playwright(files.env)
+    const code = await exitCode(playwrightRun)
+    assert.notEqual(code, 0, playwrightRun.output)
+    assert.match(playwrightRun.output, new RegExp(`e2e_port_taken: ${files.env.E2E_READY_PORT}`))
+    assert.deepEqual(await lines(files.databaseLog), [], 'nothing was allocated')
+  } finally {
+    await new Promise<void>((resolve) => provisioning.close(() => resolve()))
+  }
+})
 
 test('a server already on the app port receives no journey request', async () => {
   const files = await run('port-taken')

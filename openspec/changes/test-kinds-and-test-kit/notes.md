@@ -3498,3 +3498,41 @@ Each round-5 case is a check that would miss a regression nobody has made yet: t
   - The check script's Vitest file: 3 passed.
   - Request targets: pass. Routes journey: pass.
   - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.
+
+### PR-H review round 6 (GPT-6.2 Sol, on `cdb452386`)
+
+Three blocking findings and one non-blocking. The first two are real ownership defects on reachable paths, not weak tests; all three are fixed, and the fourth is filed.
+
+1. **A late allocation's database was never released.**
+   - The sequence: a Ctrl-C while the fixture waits for another checkout's template build lets the owner's 15 s deadline pass, and the owner drains. The allocation then clones a database, and `own()` added its disposer to the drained list, where nothing released it.
+   - Fix: `startupOwner` marks itself drained, and a registration after that is released at once (and still throws `ShutdownStarted`). The deadline's problem has already failed the stop.
+   - Regression in `startup-owner.test.ts`: an acquisition held past the deadline registers after the drain and is released. Without the new branch it fails.
+2. **Two overlapping local runs could answer each other's readiness.**
+   - The fixture probed and closed the app port, and bound the readiness port only when ready. So a second run's Playwright could get the first fixture's `200` and run its journeys against the wrong server.
+   - Fix: the fixture binds the readiness port as its first acquisition and answers 503 until it is ready. Playwright counts only a status below 404 as up (`isURLAvailable`, playwright-core `coreBundle.js`), so it waits.
+   - A second run's fixture cannot bind the port and fails with `e2e_port_taken` before it allocates anything. The listener is now released last, so the port stays held until the database is gone.
+   - New teardown case: a 503 listener on the readiness port makes a run fail with nothing allocated. With the old order (bind late), only that case fails.
+   - A non-e2e process that takes the app port between the probe and the web child's bind is still possible. The web child then fails with `EADDRINUSE`, which fails the run, so it is not recorded further.
+3. **The launcher was `.mjs`, against the shared guideline for standalone commands.** It is now `e2e/scripts/journeys.cjs`, resolving the CLI with `require.resolve`. The package script, the teardown driver, the fixture comment and the README name it.
+4. **The request-target fake accepts a cursor the server cannot decode (non-blocking).** This is a weak-test case of the fixture-fidelity class, filed as #786 (Testing, Low), with `TODO(#786)` at the session reply.
+
+#### Impact check of the round 6 fixes
+
+- **`startupOwner`.** Its users, from `git grep -ln startupOwner`: `e2e-server.ts` and its unit test. `drained` is set at the end of `shutdown`, including after a failed release. The only registrations that reach it come from an acquisition still unsettled at the deadline.
+- **Readiness.**
+  - The listener is acquired before the app-port probe. The port-taken, signal-before-readiness, fault and parent-killed cases still pass, 10 of 10.
+  - The only reader of `seeds` is the readiness handler. It is set as the last startup step, as the 200 was before.
+- **`journeys.cjs`.** `git grep -n "journeys\.\(m\|c\)js"` finds only the four places listed in the README. CI calls `pnpm --filter @invimport/e2e test`, which goes through the package script. `--list` still exits 0 without a report.
+
+#### PR-H adversarial pass before round 7
+
+- Tried a second run started while the first shuts down: the readiness answers 200, so the second Playwright refuses the URL as already used.
+- Tried a second run started while the first provisions: its fixture cannot bind the port and fails before allocating.
+- Tried a readiness bind that fails: nothing was registered or allocated before it.
+- Tried a late registration whose release fails: the error is dropped, but the stop has already failed on the deadline's problem.
+- Tried the CJS launcher with a signal exit: exits 1. With `--list`: no report, so 0.
+- Checks run on the round 6 content:
+  - Teardown suite: 10 passed. All journeys: 5 passed.
+  - Startup-owner unit test: 6 passed.
+  - Typechecks (e2e, intake, frontend): pass.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.
