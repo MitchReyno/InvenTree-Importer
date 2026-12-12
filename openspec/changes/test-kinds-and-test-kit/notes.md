@@ -3271,3 +3271,21 @@ What the change does: one lifecycle owner for the fixture; `own` threaded throug
 
 - `e2e/README.md`: the journeys, how to run them, the fixture's lifecycle and the CI job.
 - Root `TESTING.md`: status, the package link and the `pnpm db:intake e2e` command. `frontend/TESTING.md`: a browser-checks section for the request-target check and journey 5. `frontend/README.md`: knip runs over every workspace package. #497 leaves BI-041's open items in `docs/PLANNED_FUNCTIONALITY.md`.
+
+### PR-H scope and bar
+
+- **Scope.** Task 8: the `e2e` package, its fixture and lifecycle owner, the `db:intake e2e` route, the five journeys, the teardown test, the request-target check's synthetic API and mount assertions (#497), the `ci_paths.py` rule and the `End-to-end` job in `test.yml` and `deep.yml`, and the docs that describe them.
+- **Non-goals.** Moving the screenshot and masthead proofs to Playwright (deferred in the design); making `End-to-end` a required check (Mitch's decision after two stable weeks); the Python backend.
+- **Blocking bar.** This is test tooling and CI, not deployed code, so a finding blocks only when an ordinary run reaches it: the required `Test / Frontend` check or the new job passing while the behaviour it checks is broken, failing on a sound change, or flaking in a normal CI run; an ordinary run leaving fixture processes or databases behind; a path that can break a journey not selecting the job; or new code breaking a written guideline. Rarer signal timings, wording and speed are recorded as known issues or batch-fixed, not looped on.
+
+### PR-H adversarial pass before round 1 (on `94308bca3`)
+
+What the change does since the 8.1 pass: the request-target check's synthetic API and mount markers (8.2); journeys 2–5 and the shared `newBatch` helper (8.3); the `e2e` check in `ci_paths.py`, the `End-to-end` job and its nightly copy (8.4); the docs (8.5).
+
+- **CI differs from this machine.** The fixture's children run from source through `tsx` with an allowlisted environment (`manual-process.ts`), so they need no `intake-server/dist` and nothing from a local `.env`; `test` builds `frontend/dist` itself; the decoder runs on the host, so no image build. Playwright 1.65 runs headless Chromium on the headless shell, the only browser installed here, so `--only-shell` is enough. The teardown test takes 26 s and the journeys about 70 s, well inside the job's 20 minutes.
+- **Workflow conditions the route tests cannot read.** `failure()` on the trace upload made the classifier's route tests error; it is `!cancelled()` now, as the speed-data uploads use.
+- **Local Playwright output.** A journey run left `e2e/test-results/`, which `pnpm format:check` and `pnpm lint:markdown` then scanned, because both read only the root `.gitignore`. The two entries moved there from `e2e/.gitignore`.
+- **Event order inside the journeys.** Journey 3 registers its response wait before the click. Journey 4's Prepare and Queue buttons are disabled for a moment after each step; Playwright's click waits for them. The files run alphabetically with one worker, so journey 5 runs after journey 4 has approved Packet A; its markers (Review selected lots, Ready to add) render in either state. A fresh server per run means journey 3 always starts from the default of 3 sessions, below the maximum of 8.
+- **What journey 5 cannot see.** A same-origin load of a non-API path (an asset, an image) is allowed by design, as in the required check. Requests from a service worker would not be seen; the app registers none.
+- **Selection.** Workflow and script changes select every check, `e2e` included; a comment-only app change drops it; `e2e/README.md` selects only Markdown. `ci.yml` is the only caller of `test.yml`, and it passes the new input.
+- **The README's release order** said children went before the decoder; the decoder is acquired after the children, so it is released first. Fixed.
