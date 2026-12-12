@@ -3457,3 +3457,44 @@ Three blocking findings and one non-blocking; all four are fixed. Two repeat an 
   - Teardown suite: 9 passed. All journeys: 5 passed.
   - `review/manual.test.ts`: 4 passed.
   - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.
+
+### PR-H review round 5 (GPT-6.2 Sol, on `d7381a8b0`)
+
+Three findings reported as blocking and one non-blocking. **The loop is not converging on two classes.** Fixture fidelity has now come up in rounds 3, 4 and 5, and a read failure the journey misses in rounds 1, 4 and 5.
+
+Each round-5 case is a check that would miss a regression nobody has made yet: today the client sends valid queries, every fake reply is valid, and no read breaks off. Under the agreed weak-test bar (block only when the missed mutation is a real defect now), none of the three blocks. They were cheap, so all three are fixed anyway, and round 6 is briefed with that bar. Further cases of these two classes go to one Testing known issue instead of another round.
+
+1. **The session fake answered queries the server refuses.**
+   - `accepted()` in `request-targets-api.ts` checks each query against the route's contract schema (`AgentSessionQuery`, `CaptureListQuery`). It also refuses a repeated key, which Fastify passes as an array that the string-only schemas refuse.
+   - The session reply also refuses day bounds that are not both given in order, and `done_today` without them, as `listScope` and `dayBounds` (agents/session/sessions.ts) do.
+   - A refusal is a recorded problem of the fake. New `request-targets-api.test.ts`: six cases, five of them refusals.
+2. **`check-request-targets` passed after its fake recorded a problem.** The check now abandons what is still in flight and fails on the fake's recorded problems (`api.check()`).
+   - CDP fulfil errors from requests cut off by the next navigation are left out on purpose: they are not the fake's problems.
+   - RED: a model-catalogue reply with an extra property fails the check with `invalid reply: GET /api/v1/agents/models`.
+3. **A read that broke off without a response passed the routes journey.**
+   - The journey now fails on any `/api/v1` `requestfailed`. The exception is `net::ERR_ABORTED`, which Chromium reports for a read cut off by the next navigation or by the app's own abort.
+   - A subsection's explicit read counts only when it gets a successful response.
+   - RED: `sign-in-failures` aborted with `connectionreset` fails with `net::ERR_CONNECTION_RESET`.
+4. **A Ctrl-C during teardown can kill the fixture before its database drop (non-blocking).** Filed as #785 (Low), with `TODO(#785)` at the forwarding in `journeys.mjs`.
+
+#### Impact check of the round 5 fixes
+
+- **`accepted()`.**
+  - Applies to the four query-reading routes in the request-target fake. A search of `intake-server/src` for `Querystring` finds which of the fake's 14 routes read a query: `inbox`, `inbox/identities` and `batches` (all `CaptureListQuery`), and `agent-sessions`.
+  - Only `check-request-targets.cjs` and the new test use the fake. The check passes, so the pages send queries the server accepts.
+- **`check-request-targets.cjs`.** `api.abandon()` runs before `api.check()`, so only real problems count. Both page checks pass (dev 1030 loads, production 123). Its Vitest file passes 3 of 3.
+- **`routes.spec.ts`.** The `reads` list now comes from responses. Its only reader is the subsection poll. The journey passes with 25 routes.
+- **Docs.** `frontend/ARCHITECTURE.md`, `frontend/TESTING.md` and the e2e README routes row.
+
+#### PR-H adversarial pass before round 6
+
+- Tried a request the app aborts itself, or one the next navigation cuts off: both are `ERR_ABORTED` and ignored. A server that drops the connection gives `ERR_EMPTY_RESPONSE` or `ERR_CONNECTION_RESET`, which fail.
+- Tried a request still in flight when the check ends: abandoned, not a problem.
+- Tried an unparseable day bound: `Date.parse` gives NaN, the order test is false, and the query is refused, as `dayBounds` refuses it.
+- Tried an unknown query key: refused, since the schemas forbid additional properties.
+- Checks run on the round 5 content:
+  - Frontend typecheck: pass.
+  - `request-targets-api.test.ts` with `fake-intake.test.ts`: 65 passed and 1 expected fail.
+  - The check script's Vitest file: 3 passed.
+  - Request targets: pass. Routes journey: pass.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.

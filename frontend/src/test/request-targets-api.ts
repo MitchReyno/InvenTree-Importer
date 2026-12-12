@@ -1,9 +1,23 @@
-import type { AgentSessionListDto } from '@invimport/contracts'
+import { validationIssues, type AgentSessionListDto } from '@invimport/contracts'
 import { bootstrapReply } from '@invimport/contracts/testing'
 import { agentSettings } from './agent-settings'
 import { sessionList } from './agent-sessions'
 import { fakeIntake } from './fake-intake'
 import { builtinModelCatalog } from './model-catalog'
+
+/**
+ * A query its route's handler accepts. A refused one fails the fake's check, since the server
+ * would answer 400: Fastify checks the route's querystring schema, and a repeated key is an array
+ * the string-only schemas refuse.
+ */
+function accepted(schema: 'AgentSessionQuery' | 'CaptureListQuery', query: URLSearchParams) {
+  const value: Record<string, string> = Object.fromEntries(query)
+  const issues = validationIssues(schema, value).map((issue) => issue.path || '/')
+  if (issues.length > 0 || [...query.keys()].length !== Object.keys(value).length) {
+    throw new Error(`refused_query: ${schema} ${issues.join(', ') || 'repeated key'}`)
+  }
+  return value
+}
 
 /**
  * The synthetic API `scripts/check-request-targets.cjs` answers the page with, so the home page,
@@ -66,9 +80,9 @@ export function requestTargetsApi() {
       truncated: false,
     }))
     .on('GET /api/v1/activity', () => ({ runs: [], truncated: false }))
-    .on('GET /api/v1/inbox/identities', () => empty)
-    .on('GET /api/v1/batches', () => empty)
-    .on('GET /api/v1/inbox', () => empty)
+    .on('GET /api/v1/inbox/identities', ({ query }) => (accepted('CaptureListQuery', query), empty))
+    .on('GET /api/v1/batches', ({ query }) => (accepted('CaptureListQuery', query), empty))
+    .on('GET /api/v1/inbox', ({ query }) => (accepted('CaptureListQuery', query), empty))
     // `registerReadiness` (operations/readiness.ts): ready on a compatible schema, applying to the
     // same owned test deployment.
     .on('GET /api/v1/readiness', () => ({
@@ -100,12 +114,23 @@ export function requestTargetsApi() {
       read_at: checkedAt,
     }))
     .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
-    // `listAgentSessions` (agents/session/sessions.ts) echoes the filter asked for, `all` by default.
-    .on('GET /api/v1/agent-sessions', ({ query }) =>
-      sessionList({
-        filter: (query.get('filter') ?? 'all') as AgentSessionListDto['filter'],
+    // `sessionQuery` (agents/routes.ts) checks the query; `listAgentSessions`
+    // (agents/session/sessions.ts) refuses day bounds that are not both given in order, and
+    // echoes the filter asked for, `all` by default.
+    .on('GET /api/v1/agent-sessions', ({ query }) => {
+      const asked = accepted('AgentSessionQuery', query)
+      const bounds = [asked.day_start, asked.day_end].filter((bound) => bound !== undefined)
+      const ordered = Date.parse(asked.day_start ?? '') < Date.parse(asked.day_end ?? '')
+      if (
+        (bounds.length > 0 && !(bounds.length === 2 && ordered)) ||
+        (asked.filter === 'done_today' && bounds.length === 0)
+      ) {
+        throw new Error('refused_query: invalid_session_query')
+      }
+      return sessionList({
+        filter: (asked.filter ?? 'all') as AgentSessionListDto['filter'],
         paused_batch_ids: [],
-      }),
-    )
+      })
+    })
   return intake
 }

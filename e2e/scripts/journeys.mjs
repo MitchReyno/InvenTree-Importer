@@ -16,6 +16,7 @@ const playwright = spawn(process.execPath, [cli, 'test', ...process.argv.slice(2
   env: { ...process.env, E2E_STOP_REPORT: report },
 })
 // Playwright ignores a second SIGINT within a second, so one the terminal also sent it is harmless.
+// TODO(#785): a Ctrl-C while the fixture stops can make Playwright kill it before its database drop.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => playwright.kill(signal))
 }

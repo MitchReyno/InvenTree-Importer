@@ -194,6 +194,14 @@ async function checkPage(binary, origin, { setup, styledBy, api }) {
       for (const route of unmounted) {
         offending.push(`the route's own page did not show at ${route}`)
       }
+      // A route can mount around a refused read: what the fake refused, or found the page send,
+      // fails the check. Requests cut off by the next navigation are not the fake's problems.
+      api.abandon()
+      try {
+        api.check()
+      } catch (error) {
+        offending.push(error.message)
+      }
       if (styledBy && !(await evaluate(cdp, styledBy))) {
         offending.push('the page’s CSS modules did not style it')
       }

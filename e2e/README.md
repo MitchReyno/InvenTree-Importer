@@ -12,7 +12,7 @@ Each journey is one file in `journeys/`. They run one at a time against one serv
 | `media.spec.ts` | An uploaded photo is decoded and its thumbnail loads |
 | `settings.spec.ts` | A changed agent setting is saved and still shows after a reload |
 | `review-apply.spec.ts` | The seeded batch's Records show, and a reviewed lot is approved and added to the owned inventory fake |
-| `routes.spec.ts` | Every route mounts its own page, no API read is refused, and the page requests nothing outside the origin's `/api/v1`. Each route waits for something only a successful read renders. Each Settings › Agents subsection link focuses its heading, and one that reads only while in view (Sessions, Web research) makes its read. Processing's Match step is left out: it shows only for a batch on the `/7` pipeline |
+| `routes.spec.ts` | Every route mounts its own page, no API read is refused or broken off (other than by the next route's navigation), and the page requests nothing outside the origin's `/api/v1`. Each route waits for something only a successful read renders. Each Settings › Agents subsection link focuses its heading, and one that reads only while in view (Sessions, Web research) reads successfully. Processing's Match step is left out: it shows only for a batch on the `/7` pipeline |
 
 The server seeds one batch with two physical lots and their Records; `support/seeds.ts` reads its ID and refuses a reply without one. `review-apply.spec.ts` is the only journey that changes it. No agent runs: agent output such as Records is seeded.
 
