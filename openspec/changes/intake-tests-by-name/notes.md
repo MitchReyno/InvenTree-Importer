@@ -253,3 +253,17 @@ Two blocking findings, both accepted. Round 11 confirmed round 10's fixes.
 
 - **The selector test** reads names statically, so it needs no VM and runs in `test:tooling`. A selector built at run time, such as `host-decoder-contention`'s `run.name`, is read from its literal in the `runs` table.
 - **The order between PRs.** PR-B adds the selector test for today's selectors, which each select one case today, since the smoke runs rely on it. PR-C rewrites them to anchored full chains in the same commit as the wrap, so the test passes at every commit.
+
+### Round 12 (2026-12-13, GPT-6.2 Sol, reviewed `6677cc7a`)
+
+One blocking finding, accepted. Round 12 confirmed round 11's two fixes with probes.
+
+1. **PR-C's full-chain selectors would miss in an older `OTHER_CHECKOUT`.** This is class 2, readers of test names, where the caller assumed the target checkout uses its own naming.
+   - Fixed: one selector form, `^(?:.+ )?<case>$`, selects the intended case both before and after the wrap. I checked it on Node 24.22.2 against a wrapped and an unwrapped file.
+   - PR-B writes the selectors in this form, and PR-C changes none.
+   - The selector test checks each selector on the target file and on a wrapped copy. The mixed-checkout fixture runs them on both forms.
+
+### Impact check before round 13 (on the round 12 fixes)
+
+- **Moving the rewrite from PR-C to PR-B** puts it beside the path rewrites, which already touch those lines. PR-C's task 5.1.2 now only checks the test.
+- **What the form can still match wrongly:** a suite whose name ends with the case's name. The selector test would catch that, because it asserts exactly one match on the wrapped copy.
