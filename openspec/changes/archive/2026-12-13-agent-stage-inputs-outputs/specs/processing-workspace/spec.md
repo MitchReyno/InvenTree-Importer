@@ -1,5 +1,21 @@
 ## MODIFIED Requirements
 
+### Requirement: Step page pattern
+
+Each step page SHALL show the step's outputs: readings, sources, crops or matches. Corrections on the page apply to every lot that used that output. Each page SHALL show its questions. Match is an app step and SHALL have no session drawer. Each agent step SHALL show its sessions, with a session drawer that holds the status timeline, the open questions and chat. Step pages SHALL link values to Review and evidence to Capture rather than editing lots themselves.
+
+#### Scenario: Correct a reading
+
+- **GIVEN** Examine shows a handwriting reading used by one lot
+- **WHEN** the operator corrects it
+- **THEN** the correction shows as “Your edit”, the affected lot is marked for re-examination, and other lots are unchanged.
+
+#### Scenario: Session drawer
+
+- **GIVEN** a running session on a step page or the Overview
+- **WHEN** the operator opens it
+- **THEN** a drawer shows its status timeline, its open questions and a chat, and closing it with Close, Esc or a click on the dimmed page returns to the page.
+
 ### Requirement: Inventory step page
 
 Processing › Inventory SHALL follow the step page pattern. Its main column lists each lot's Part match and why, a side-by-side comparison for each open Inventory clarification about a lot (such as possible duplicate stock), built from the retained question and Review's records, and location and company matches linking to Review › Records. Fields the retained data doesn't hold SHALL read "Not known" rather than being invented.

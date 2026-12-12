@@ -2,7 +2,7 @@
 
 ## Problem and intended outcome
 
-Bench Intake's processing agents don't have stage-specific jobs, don't receive what earlier stages found, and produce outputs that mostly go nowhere. This is documented in detail in [Agent sessions: inputs, outputs and flow](../../../docs/agent-sessions.md), Part 1. Mitch saw the effect on 2026-11-23: an Images session researched the part and published a catalogue proposal instead of producing images. He asked for the inputs and outputs of every agent session type to be redesigned, refactoring where needed, and for the repository's skills to be ported into the app's sessions.
+Bench Intake's processing agents don't have stage-specific jobs, don't receive what earlier stages found, and produce outputs that mostly go nowhere. This is documented in detail in [Agent sessions: inputs, outputs and flow](../../../../docs/agent-sessions.md), Part 1. Mitch saw the effect on 2026-11-23: an Images session researched the part and published a catalogue proposal instead of producing images. He asked for the inputs and outputs of every agent session type to be redesigned, refactoring where needed, and for the repository's skills to be ported into the app's sessions.
 
 The outcome sought:
 
@@ -49,7 +49,7 @@ The visible parts are on the canvas page "Agent stages" (v81; design log D44–D
 
 ## Current behavior and evidence
 
-[docs/agent-sessions.md](../../../docs/agent-sessions.md) Part 1 is the evidence, with file references at `9db1921e`. In summary:
+[docs/agent-sessions.md](../../../../docs/agent-sessions.md) Part 1 is the evidence, with file references at `9db1921e`. In summary:
 
 - **One prompt for every stage.** Research, Images and Inventory get identical instructions, and nothing restricts what a stage may propose.
 - **Sealed context never shown.** The opening leaves out the pinned identity, observation readings and the catalogue vocabulary, so successors redo Examine's work and can't reference existing records.

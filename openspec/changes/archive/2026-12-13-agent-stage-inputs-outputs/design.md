@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-[docs/agent-sessions.md](../../../docs/agent-sessions.md) is the full reference for this change.
+[docs/agent-sessions.md](../../../../docs/agent-sessions.md) is the full reference for this change.
 
 - **Part 1** documents today's code at `9db1921e`: inputs, outputs, hand-offs, re-steering, the state and event maps, and 14 gaps.
 - **Part 2** is the target this change delivers: stage contracts, the Match step, the identity layering, the MCP tools, the instruction packs, and outputs into records.
