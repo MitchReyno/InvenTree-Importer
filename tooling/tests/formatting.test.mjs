@@ -192,11 +192,20 @@ test('the impact-analysis hook blocks an unacknowledged commit until the pass is
   const refused = run('git', commit, 1)
   assert.match(refused, /impact-analysis: this commit needs an impact analysis pass/)
   assert.match(refused, /A probe\.cjs/)
-  assert.doesNotMatch(refused, /A docs\/notes\.md/)
+  assert.match(refused, /A docs\/notes\.md/)
   assert.match(refused, /pnpm impact report/)
   run('node', ['tooling/impact-analysis/cli.cjs', 'report'])
   const summary = 'Checked probe.cjs: new module, nothing imports it yet; no tests needed.'
-  run('node', ['tooling/impact-analysis/cli.cjs', 'ack', '--summary', summary])
+  const adversarial =
+    'Tried an empty export and a note beside the module; the gate still listed both.'
+  run('node', [
+    'tooling/impact-analysis/cli.cjs',
+    'ack',
+    '--summary',
+    summary,
+    '--adversarial',
+    adversarial,
+  ])
   run('git', commit)
   // `git commit -a` commits a temporary index; the hook must judge those bytes, not the old ones.
   write('probe.cjs', "module.exports = { message: 'changed' }\n")
@@ -204,7 +213,14 @@ test('the impact-analysis hook blocks an unacknowledged commit until the pass is
   assert.match(run('git', all, 1), /probe\.cjs: changed since it was acknowledged/)
   git('add', 'probe.cjs')
   run('node', ['tooling/impact-analysis/cli.cjs', 'report'])
-  run('node', ['tooling/impact-analysis/cli.cjs', 'ack', '--summary', summary])
+  run('node', [
+    'tooling/impact-analysis/cli.cjs',
+    'ack',
+    '--summary',
+    summary,
+    '--adversarial',
+    adversarial,
+  ])
   run('git', all)
 })
 
