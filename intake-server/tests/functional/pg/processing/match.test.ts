@@ -1,5 +1,9 @@
 import { check, fc } from '@invimport/test-kit/sequence'
 import { seedPhoto } from '../../../support/sessions.ts'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { failOnWarnings } from '../../../support/logs.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
@@ -26,16 +30,21 @@ import {
 } from '#/processing/match/settle.ts'
 import { matchSweepRuns, startMatchSweep } from '#/processing/match/sweep.ts'
 import { recordingLog, type RecordingLog } from '#/events/log.ts'
-import type { Pool } from 'pg'
+import type { Pool, QueryResult } from 'pg'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
 import { transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '../../../fixtures/inventory-fake.ts'
 import { processingFixture } from '../../../support/processing.ts'
-import { formedBatch, settleMatch, type Fixture } from '../../../support/lot-pipeline.ts'
+import {
+  formedBatch,
+  photoWithNote,
+  settleMatch,
+  type Fixture,
+} from '../../../support/lot-pipeline.ts'
 import { call, requeueLot, running, withClients } from '../../../support/stage-sessions.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.ts'
 import { claimSessionSlot } from '#/agents/session/slots.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -1715,32 +1724,84 @@ for (const readySecondsAgo of [0, 60]) {
   })
 }
 
-test('Start, Match settlement and Examine sweeps preserve fresh batch decisions in any order', async (t) => {
-  const { fixture, reader } = await matchFixture(t)
-  const events = ['photo', 'settle', 'sweep', 'start', 'start', 'sweep'] as const
-  let batchNumber = 0
+test('Start, an operator decision and Examine identity publication preserve fresh batch decisions in any order', async (t) => {
+  const { fixture, reader } = await matchFixture(t, RES_0144)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'start-before-examine-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const server = await startSessionToolServer({
+    pool: fixture.runner.pool,
+    writerPool: fixture.writer.pool,
+    config: fixture.config,
+    statusIntervalMs: 0,
+  })
+  t.after(() => server.close())
+  // Each lane advances in causal order. Shuffling their turns exercises both sides of each race.
+  const events = ['examine', 'examine', 'examine', 'match', 'match', 'start', 'start'] as const
   await check(
     'intake/fresh-batch-start',
-    'operator lot',
+    'operator decision',
     [fc.shuffledSubarray([...events], { minLength: events.length })],
     async (order) => {
-      const { capture, a } = await operatorLots(fixture, `FRESH-${++batchNumber}`)
+      const { capture, a } = await operatorLots(fixture, MPN)
       const batchId = capture.batch.id
-      let ready = false
-      let lead = false
-      let settled = false
+      let photo = false
+      let attempt: string | undefined
+      let searched = false
+      let decided = false
+      const operatorMatch = async () =>
+        (await readMatch(fixture, batchId)).lots.find((lot) => lot.lot_id === a.id)
       for (const event of order) {
-        if (event === 'photo') {
-          await seedPhoto(fixture, batchId, { width: 640, height: 480 })
-          ready = true
-        } else if (event === 'settle') {
-          await settleMatch(fixture, reader)
-          settled = true
-        } else if (event === 'sweep') {
-          const before = await readMatch(fixture, batchId)
-          await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
-          lead ||= ready
-          assert.deepEqual(await readMatch(fixture, batchId), before)
+        if (event === 'examine') {
+          const before = await operatorMatch()
+          if (!photo) {
+            await photoWithNote(fixture, batchId, 'Tray', '16 MHz crystal')
+            photo = true
+          } else if (!attempt) {
+            await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+            const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
+              "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
+              [batchId],
+            )
+            assert.equal(lead.rowCount, 1)
+            attempt = lead.rows[0].current_attempt_id
+          } else {
+            const result = await runSessionTurn(
+              {
+                pool: fixture.runner.pool,
+                config: fixture.config,
+                toolUrl: server.url,
+                host: {
+                  stateRoot: root,
+                  codexExecutable: 'unused',
+                  claudeExecutable: 'unused',
+                  env: {},
+                },
+                drivers: { 'synthetic-session/1': syntheticSessionDriver },
+              },
+              attempt,
+              new AbortController().signal,
+            )
+            assert.equal(result, 'finished')
+            const batch = await readMatch(fixture, batchId)
+            assert.ok(
+              batch.lots.some((lot) => lot.identity?.kind === 'examine'),
+              'lead published its identity',
+            )
+          }
+          assert.deepEqual(await operatorMatch(), before)
+        } else if (event === 'match') {
+          if (!searched) {
+            await settleMatch(fixture, reader)
+            searched = true
+          } else {
+            const question = openQuestion(await readMatch(fixture, batchId), a.id)!
+            const result = await fixture.http(
+              `/batches/${batchId}/match/questions/${question.id}/answers`,
+              answer(question, 'new_part'),
+            )
+            assert.equal(result.status, 200, JSON.stringify(result.value))
+            decided = true
+          }
         } else {
           const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
           const result = await fixture.http(`/batches/${batchId}/processing`, {
@@ -1751,15 +1812,15 @@ test('Start, Match settlement and Examine sweeps preserve fresh batch decisions 
           })
           assert.equal(
             result.status,
-            settled && (!ready || lead) ? 202 : 409,
-            JSON.stringify({ order, ready, lead, settled, result: result.value }),
+            decided && (!photo || attempt) ? 202 : 409,
+            JSON.stringify(result.value),
           )
         }
-        const jobs = await fixture.db.pool.query<{ stage: string; subject_id: string | null }>(
-          'SELECT stage, subject_id FROM processing_job WHERE batch_id=$1',
-          [batchId],
-        )
-        assert.equal(jobs.rows.filter((job) => job.stage === 'examine').length, Number(lead))
+        const jobs: QueryResult<{ stage: string; subject_id: string | null }> =
+          await fixture.db.pool.query(
+            'SELECT stage,subject_id FROM processing_job WHERE batch_id=$1',
+            [batchId],
+          )
         assert.equal(
           new Set(jobs.rows.map((job) => `${job.stage}/${job.subject_id}`)).size,
           jobs.rowCount,
