@@ -2383,3 +2383,9 @@ Mitch chose one check at group claim for every queue path. Every unfinished lot 
 ### Fresh-batch scope review, round 1
 
 Assigned the unfenced post-switch wake guard and restart regression to activation. Added the batch-wide pre-lead Start rule and mixed-batch and evidence-free scenarios to the stage-pipeline delta. Checked the two scenarios against the per-lot stable-identity rule and checked direct admission against the existing fence-only wake check.
+
+### Task 19, Start before the first Examine lead
+
+Start already followed the configured profile on a fresh batch, and Capture edits already published confirmed operator identifiers to Match. Starting an eligible operator lot overlooked an unassigned ready photo elsewhere in the batch. Both the recent-photo and past-quiet-period regressions returned 202 before the fix. Start now uses the Examine trigger's ready, present and unobserved original criteria under the batch and media locks. A refusal rolls back the transaction. The check only applies before the first lead in the stage pipeline.
+
+The focused checks cover the first worker turn after refusal, a later lead preserving Match, repeated Start and sweep calls, and both orders of Match settlement and photo arrival. Each generated batch uses a distinct MPN so that another generated case cannot become a legitimate cross-batch Match candidate. The 16-case CI profile passed locally. The review scope is the fresh-batch Start rule, shared evidence predicate, API role grants and existing Match decisions. A regression in any of these blocks merge.

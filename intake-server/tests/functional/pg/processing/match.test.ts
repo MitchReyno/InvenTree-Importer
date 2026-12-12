@@ -1,3 +1,6 @@
+import { check, fc } from '@invimport/test-kit/sequence'
+import { seedPhoto } from '../../../support/sessions.ts'
+import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { failOnWarnings } from '../../../support/logs.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
@@ -1685,6 +1688,85 @@ test('a lot moved to a draft with the same identifiers keeps its outcome but not
     matchGate(client, a.id, 'research', before.match),
   )
   assert.deepEqual(stale, { allowed: false, reason: 'binding_changed' })
+})
+
+for (const readySecondsAgo of [0, 60]) {
+  test(`Start waits for an unassigned ready original (${readySecondsAgo}s old) before the first lead`, async (t) => {
+    const { fixture, reader } = await matchFixture(t)
+    const { capture, a } = await operatorLots(fixture, MPN)
+    const batchId = capture.batch.id
+    await settleMatch(fixture, reader)
+    const before = await readMatch(fixture, batchId)
+    await seedPhoto(fixture, batchId, { width: 640, height: 480 }, 'Unassigned', readySecondsAgo)
+    const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+    const start = await fixture.http(`/batches/${batchId}/processing`, {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: snapshot.revision,
+      subject_ids: [a.id],
+      stages: ['images'],
+    })
+    assert.equal(start.status, 409, JSON.stringify(start.value))
+    assert.equal((start.value as { code: string }).code, 'match_waiting')
+    assert.equal(
+      (await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })).created.length,
+      1,
+    )
+    assert.deepEqual(await readMatch(fixture, batchId), before)
+  })
+}
+
+test('Start, Match settlement and Examine sweeps preserve fresh batch decisions in any order', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const events = ['photo', 'settle', 'sweep', 'start', 'start', 'sweep'] as const
+  let batchNumber = 0
+  await check(
+    'intake/fresh-batch-start',
+    'operator lot',
+    [fc.shuffledSubarray([...events], { minLength: events.length })],
+    async (order) => {
+      const { capture, a } = await operatorLots(fixture, `FRESH-${++batchNumber}`)
+      const batchId = capture.batch.id
+      let ready = false
+      let lead = false
+      let settled = false
+      for (const event of order) {
+        if (event === 'photo') {
+          await seedPhoto(fixture, batchId, { width: 640, height: 480 })
+          ready = true
+        } else if (event === 'settle') {
+          await settleMatch(fixture, reader)
+          settled = true
+        } else if (event === 'sweep') {
+          const before = await readMatch(fixture, batchId)
+          await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+          lead ||= ready
+          assert.deepEqual(await readMatch(fixture, batchId), before)
+        } else {
+          const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+          const result = await fixture.http(`/batches/${batchId}/processing`, {
+            schema_version: 'bench-intake-processing/1',
+            expected_capture_revision: snapshot.revision,
+            subject_ids: [a.id],
+            stages: ['images'],
+          })
+          assert.equal(
+            result.status,
+            settled && (!ready || lead) ? 202 : 409,
+            JSON.stringify({ order, ready, lead, settled, result: result.value }),
+          )
+        }
+        const jobs = await fixture.db.pool.query<{ stage: string; subject_id: string | null }>(
+          'SELECT stage, subject_id FROM processing_job WHERE batch_id=$1',
+          [batchId],
+        )
+        assert.equal(jobs.rows.filter((job) => job.stage === 'examine').length, Number(lead))
+        assert.equal(
+          new Set(jobs.rows.map((job) => `${job.stage}/${job.subject_id}`)).size,
+          jobs.rowCount,
+        )
+      }
+    },
+  )
 })
 
 test('a Start that would take the batch past its job limit queues nothing, counted across lots', async (t) => {

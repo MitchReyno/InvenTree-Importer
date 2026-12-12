@@ -180,6 +180,14 @@ test(
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
+    const start = await fixture.http(`/batches/${batchId}/processing`, {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: capture.batch.revision,
+      subject_ids: [capture.packetA.id],
+      stages: ['images'],
+    })
+    assert.equal(start.status, 409)
+    assert.equal((start.value as { code: string }).code, 'match_waiting')
     const root = await workerRoot()
     own(() => rm(root, { recursive: true, force: true }))
     const worker = await startWorker(fixture, root, true)
