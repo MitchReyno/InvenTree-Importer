@@ -3096,3 +3096,31 @@ Adversarial pass on the fixes:
 - Frontend speed report: the ProcessingShell deep link took 4.94 s, over the 4.9 s feature per-test budget. Profiling found no real-time wait; the time is the App's render across its reads. Filed #774 (Performance, Low) rather than raise the budget. The file is exempt in `allow.json`, with `TODO(#774)` at the test.
 - Intake speed report: `log-redaction-property.test.ts` took 2.79 s against the 2.6 s unit budget. This PR does not touch it and main passed it, so it is CI variance. It joins #643's files in `allow.json`, with a comment on #643.
 - Closing references: fixed in `6ece49f75` (see round 1).
+
+### PR-G review round 2 (GPT-6.2 Sol, on `6ece49f75`)
+
+Five findings, all fixed. Two rounds in a row found the same class: the App fake answering a request with a reply the server would not give. Rather than patch more cases one by one, the fake follows one rule:
+
+> The fake answers only what it models, each with the server code it follows. A request it does not model fails the test, rather than getting a plausible reply. Replies about the same state derive from one helper.
+
+1. The cold boot passed on any sent frame with the new token. `FakeSocket` now runs the live route's checks in the server's order (one frame, protocol 1002, `LiveSubscribe` contract, token and unique streams 1008) and records only an accepted `subscription`. The cold boot asserts on that. A new component test, `src/test/app-feature.test.tsx`, covers each refusal; a mutation that drops the token check fails it.
+2. The batch-ID wrapper replaced route-specific refusals. For another batch's ID, a write naming another history is now refused with update-required first (`api/server.ts`). Only `GET /batches/{id}` and `POST /batches/{id}/edits`, which look the batch up first, answer 404 `not_found`; any other route throws, which fails the test.
+3. Creating a batch dropped the original from the lists. The three list replies now hold both batches, newest first (`listCaptureBatches`), and the created batch has its own inbox counts.
+4. The inbox, manual workspace and operator review disagreed on the lot's blocker. `lotIssues` gives the materialization issue for an unchosen Part (`review/model.ts`); the manual workspace carries it, the operator review marks it blocking, and `inboxWorkflowOf` counts it as blocked (`inbox/projection.ts`). This predates PR-G only in part: main's file had no shared operator review.
+5. The lot had no `formed_at` (already so on main). The fixture now stamps it (`0027_lot_formed_at.sql`).
+
+Impact check:
+
+- `subscribedWith` is used only in the cold boot. `.sent` is still read by the live-updates test, which checks the frame's content, not its acceptance.
+- The wrapper's throw for another batch: I searched for `.on('… /api/v1/batches/{id}` overrides. All serve `server.batch`, and all 80 feature tests pass, so no test reads another batch.
+- `inboxWorkflow` is now derived as `blocked: 1`. Its only other user is the create test, and the "Review 1 lot" link it asserts still holds.
+
+Adversarial pass:
+
+- Each socket refusal is tested with the token-check mutation above.
+- The created batch's GET is served, because `server.batch` is the new batch.
+- The ordering cases: a legacy build's write for another batch gets update-required only when its history differs, the same as the edits route.
+
+Results: every feature file passed when run alone (80 tests), plus the 7 socket tests. Typecheck, ESLint, Prettier and `lint:tests` passed.
+
+Loaded runs 3 and 4 (on a mid-edit tree, at a load average of 40–56) failed across the whole suite, including files PR-G does not touch. Run 5 was stopped. The runs are to be redone on a quiet machine.

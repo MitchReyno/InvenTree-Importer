@@ -26,6 +26,7 @@ import {
   fixture,
   editedRead,
   inboxWorkflow,
+  inboxWorkflowOf,
   retitled,
   warmUpBatchRoute,
   type AppServer,
@@ -217,8 +218,13 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
     updated_at: fixture.updated_at,
   }
 
+  // Created later, so listed first: the server lists the newest update first
+  // (`listCaptureBatches` in `capture/repository.ts`).
+  let created: typeof summary | undefined
+
   const retained = (query: URLSearchParams) =>
     [
+      ...(created ? [created] : []),
       summary,
       {
         ...summary,
@@ -238,7 +244,10 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
     truncated: false,
   }))
   server.on('GET /api/v1/inbox', (request) => ({
-    batches: retained(request.query).map((batch) => ({ ...batch, workflow: inboxWorkflow })),
+    batches: retained(request.query).map((batch) => ({
+      ...batch,
+      workflow: batch === created ? inboxWorkflowOf(server.batch) : inboxWorkflow,
+    })),
     truncated: false,
   }))
   // The server creates a fresh batch, source and stream with the submitted title and note
@@ -258,6 +267,8 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
       },
       [{ kind: 'create', title, note }],
     )
+    const { source_id, revision, archived, updated_at } = server.batch
+    created = { id: createdId, source_id, title, revision, archived, updated_at }
     return server.batch
   })
   const user = userEvent.setup()

@@ -5,13 +5,16 @@ import { onTestFinished, vi } from 'vitest'
 import App from '#/App'
 import {
   HISTORY_HEADER,
+  LIVE_PROTOCOL,
   projectRecords,
+  validate,
   type BatchAttentionDto,
   type BootstrapDto,
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type HeaderWorkDto,
   type LiveFrameDto,
+  type LiveSubscribeDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
@@ -34,6 +37,7 @@ import {
   type FakePhase,
   type FakeRequest,
 } from './fake-intake'
+import { strictJson } from '@invimport/contracts/json'
 
 /** The revision behind a "<label>: Saved" status; the number is kept off the visible text. */
 export function savedRevision(label: string) {
@@ -85,7 +89,10 @@ function sharedBatch(): CaptureSnapshotDto {
   const withLot = nextCapture(withPart, { events: 1, batch: 1 }, (read) => ({
     ...read,
     updated_at: minute(3),
-    lots: [captureLot({ id: lotId, label: 'Packet A', part_subject_id: partId })],
+    // The database stamps a lot when it is formed (`0027_lot_formed_at.sql`).
+    lots: [
+      captureLot({ id: lotId, label: 'Packet A', part_subject_id: partId, formed_at: minute(3) }),
+    ],
     notes: [
       ...read.notes,
       captureNote({
@@ -122,17 +129,26 @@ export function retitled(read: CaptureSnapshotDto, title: string) {
   return editedRead(read, (next) => ({ ...next, title }))
 }
 
-export const inboxWorkflow = {
-  lots: 1,
-  ready: 0,
-  needs_review: 1,
-  blocked: 0,
-  approved: 0,
-  open_questions: 0,
-  active_jobs: 0,
-  latest_round: null,
-  thumbnail: null,
+/**
+ * A batch's inbox counts, as the inbox derives them from the operator projection
+ * (`inbox/projection.ts`): a lot with a blocking issue is blocked, an unreviewed one needs review.
+ */
+export function inboxWorkflowOf(read: CaptureSnapshotDto) {
+  const { lots } = operatorReviewOf(read)
+  return {
+    lots: lots.length,
+    ready: 0,
+    needs_review: lots.length,
+    blocked: lots.filter((lot) => lot.issues.length > 0).length,
+    approved: 0,
+    open_questions: 0,
+    active_jobs: 0,
+    latest_round: null,
+    thumbnail: null,
+  }
 }
+
+export const inboxWorkflow = inboxWorkflowOf(fixture)
 
 /** The warm-up's own wait: it pays the cost that findBy's 1 s default no longer has to. */
 export const WARM_UP_TIMEOUT_MS = 8000
@@ -212,7 +228,11 @@ export function manualWorkspace(read: CaptureSnapshotDto = fixture): ManualWorks
     revision: read.revision,
     supported: true,
     capability: 'owned-fake-stock/1',
-    lots: read.lots.map((lot) => ({ lot_id: lot.id, reviewed: false, issues: [] })),
+    lots: read.lots.map((lot) => ({
+      lot_id: lot.id,
+      reviewed: false,
+      issues: lotIssues(read, lot),
+    })),
     runs: [],
     preparations: [],
     preparations_truncated: false,
@@ -221,8 +241,28 @@ export function manualWorkspace(read: CaptureSnapshotDto = fixture): ManualWorks
 }
 
 /**
- * The operator projection of the shared batch (`operator-review/projection.ts`): its unchosen Part
- * is each lot's one blocking issue (`review/model.ts`), and nothing is reviewed or approved.
+ * The issues materialization gives a lot (`materialize` in `review/model.ts`): only an unchosen
+ * Part, as the fake's batches set nothing else that raises one. The manual workspace carries them
+ * through (`review/repository.ts`) and the operator projection marks them blocking.
+ */
+function lotIssues(read: CaptureSnapshotDto, lot: CaptureSnapshotDto['lots'][number]) {
+  const part = read.parts.find((candidate) => candidate.id === lot.part_subject_id)
+  const chosen = part && (part.choice.mode === 'set' || part.choice.mode === 'create')
+  return chosen
+    ? []
+    : [
+        {
+          code: 'part_choice_required',
+          message: 'Explicitly choose a new Part or an observed existing Part for this lot.',
+          lot_id: lot.id,
+          run_id: null,
+        },
+      ]
+}
+
+/**
+ * The operator projection of the shared batch (`operator-review/projection.ts`): each lot's
+ * materialization issues are blocking, and nothing is reviewed or approved.
  */
 export function operatorReviewOf(read: CaptureSnapshotDto): OperatorReviewDto {
   return {
@@ -235,18 +275,13 @@ export function operatorReviewOf(read: CaptureSnapshotDto): OperatorReviewDto {
       shared_lot_ids: [],
       review_state: 'unreviewed',
       approved: false,
-      issues: [
-        {
-          code: 'part_choice_required',
-          severity: 'blocking',
-          message: 'Explicitly choose a new Part or an observed existing Part for this lot.',
-          subject_id: lot.id,
-          lot_id: lot.id,
-          run_id: null,
-          dependency_digest: null,
-          disposition: null,
-        },
-      ],
+      issues: lotIssues(read, lot).map((issue) => ({
+        ...issue,
+        severity: 'blocking' as const,
+        subject_id: lot.id,
+        dependency_digest: null,
+        disposition: null,
+      })),
       predecessor_lot_ids: [],
     })),
     retired_lots: [],
@@ -323,6 +358,9 @@ export function bootstrapFor(
  * and a write naming none except a receipt replay (`onRequest` in `intake-server/src/api/server.ts`,
  * `writeCurrent` in `api/client-level.ts`); the fake models only the client-level half online.
  */
+/** Routes that look the batch up first, so another batch is not found (`batch` in `capture/repository.ts`). */
+const BATCH_LOOKUPS = new Set(['GET /api/v1/batches/{id}', 'POST /api/v1/batches/{id}/edits'])
+
 export function namesHistory(request: FakeRequest) {
   const named = request.headers.get(HISTORY_HEADER)
   return request.history === null || named === request.history
@@ -408,15 +446,26 @@ export function appServer(
     })
   }
 
-  // A build from before histories sends no history, in a header or a bootstrap (`legacy`). The
-  // server holds one batch: any other batch's route is not found, as each batch route looks the
-  // batch up first (`batch` in `capture/repository.ts`).
+  // A build from before histories sends no history, in a header or a bootstrap (`legacy`).
   const on = (route: string, handler: Handler) =>
     intake.on(route, async (request) => {
       const otherBatch = route.includes('/batches/{id}') && request.params.id !== app.batch.id
-      const given = otherBatch ? batchNotFound() : await handler(request)
+      const given = otherBatch ? anotherBatch(route, request) : await handler(request)
       return app.legacy ? legacyReply(request, given) : given
     })
+
+  // The fake holds one batch. A write naming another history is refused before any route
+  // (`api/server.ts`); then only a route whose not-found reply is modelled answers for another
+  // batch, and any other route fails the test rather than guess the server's reply.
+  const anotherBatch = (route: string, request: FakeRequest) => {
+    if (request.method !== 'GET' && !namesHistory(request)) {
+      return updateRequired()
+    }
+    if (BATCH_LOOKUPS.has(route)) {
+      return batchNotFound()
+    }
+    throw new Error(`the fake holds only batch ${app.batch.id}: ${request.method} ${request.path}`)
+  }
 
   intake.on('GET /api/v1/health', (request) =>
     app.legacy ? legacyReply(request, healthReply()) : healthReply(),
@@ -452,7 +501,7 @@ export function appServer(
   }))
   on('GET /api/v1/batches', () => ({ batches: [summaryOf(app.batch)], truncated: false }))
   on('GET /api/v1/inbox', () => ({
-    batches: [{ ...summaryOf(app.batch), workflow: inboxWorkflow }],
+    batches: [{ ...summaryOf(app.batch), workflow: inboxWorkflowOf(app.batch) }],
     truncated: false,
   }))
   on('GET /api/v1/batches/{id}', () => app.batch)
@@ -520,17 +569,6 @@ export const batchNotFound = () => fail(404, 'not_found', 'none', 'Batch not fou
  * upgrade is refused: as a browser does, the socket fires `error`, then `close` with 1006, and
  * never `open`.
  */
-function subscriptionToken(frame: string): string | undefined {
-  try {
-    const value: unknown = JSON.parse(frame)
-    return value && typeof value === 'object' && 'csrf_token' in value
-      ? String(value.csrf_token)
-      : undefined
-  } catch {
-    return undefined
-  }
-}
-
 export class FakeSocket {
   static opened: FakeSocket[] = []
   onopen?: (() => void) | null
@@ -543,6 +581,9 @@ export class FakeSocket {
   isOpen = false
   readonly afterRequests: number
   readonly refused: boolean
+  /** The subscription the server accepted, if it accepted one. */
+  subscription?: LiveSubscribeDto
+  #framed = false
 
   constructor() {
     FakeSocket.opened.push(this)
@@ -577,18 +618,48 @@ export class FakeSocket {
     act(() => this.onclose?.({ code }))
   }
 
-  /**
-   * The App sends a frame. The server refuses a subscription naming a token other than its own
-   * with 1008 (`authorizeLive` in `intake-server/src/live/routes.ts`).
-   */
+  /** The App sends a frame; a refused subscription closes the socket, as the server closes it. */
   send(value?: string) {
     if (value === undefined) {
       return
     }
     this.sent.push(value)
-    const token = subscriptionToken(value)
-    if (this.isOpen && current && token !== undefined && token !== current.csrf) {
-      setTimeout(() => this.drop(1008), 0)
+    const refusal = this.isOpen && current ? this.#subscribe(value, current.csrf) : undefined
+    if (refusal !== undefined) {
+      setTimeout(() => this.drop(refusal), 0)
+    }
+  }
+
+  /**
+   * The live route's checks on a frame, in its order (`intake-server/src/live/routes.ts`): one
+   * frame only, the protocol, the `LiveSubscribe` contract, then the CSRF token (`authorizeLive`)
+   * and unique cursor streams. Returns the close code of a refusal.
+   */
+  #subscribe(frame: string, csrf: string): number | undefined {
+    if (this.#framed) {
+      return 1008
+    }
+    this.#framed = true
+    try {
+      const value = strictJson(frame)
+      if (
+        value &&
+        typeof value === 'object' &&
+        'protocol' in value &&
+        value.protocol !== LIVE_PROTOCOL
+      ) {
+        return 1002
+      }
+      validate('LiveSubscribe', value)
+      const subscription = value as LiveSubscribeDto
+      const streams = new Set(subscription.cursors.map((cursor) => cursor.stream_id))
+      if (subscription.csrf_token !== csrf || streams.size !== subscription.cursors.length) {
+        return 1008
+      }
+      this.subscription = subscription
+      return undefined
+    } catch {
+      return 1008
     }
   }
 

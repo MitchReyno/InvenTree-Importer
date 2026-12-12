@@ -333,8 +333,9 @@ test('bringing the database online under no-database allows same-history CSRF re
     return healthReply()
   })
 
+  // Accepted by the server, not only sent.
   const subscribedWith = (socket: FakeSocket, token: string) =>
-    socket.sent.some((frame) => JSON.parse(frame).csrf_token === token)
+    socket.subscription?.csrf_token === token
 
   const view = render(<App />)
   try {
