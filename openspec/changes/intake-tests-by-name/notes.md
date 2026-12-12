@@ -13,6 +13,18 @@ PR-A is in progress. The review rounds below cover planning.
 - **2026-12-13T09:58+11:00, tasks 1.3 and 3.8.** The seeded continuation tests and Match ordering case need their own deadlines. The group parent has to cover its subtests together. Keep the default elsewhere. Transport now labels its two ports by role.
 - **2026-12-13T09:58+11:00, task 3.4.** The move rehearsal confirmed the media suite walkers and the negative policy-audit fixture need their PR-B changes. Keep the fixes with the move.
 
+- **2026-12-13T10:15+11:00, tasks 3.1–3.5.** Discarded the partial recording after a cancelled shard. Checked every replacement record against the inventory from the same run and profile. Keep all real decoder starts, including setup. The connections besides PostgreSQL were fixture processes, fixture sockets and attempts against listeners the fixture had closed. Skipped VM smoke branches still require a guest or relay. No VM run is part of this change.
+- **2026-12-13T10:15+11:00, task 3.4.** Run tooling separately from source scans. Its temporary frontend probes disappeared while lint and typecheck were reading them. A loaded run also hit the keeper fixture and navigation deadlines.
+
+## PR-A review scope and impact
+
+Block on a reachable placement error, an omitted or duplicated test, an unintended outcome change, a broken reader or shipping test files. Product behaviour and real VM qualification are outside PR-A. The move and wrap are rehearsals only.
+
+- Searched `git grep -nE 'INTAKE_TEST_KIND_TABLE|intake-classification'` outside OpenSpec. The database workflow passes the table to the guard. The guard requires one matching row. The placement test uses its own fixture. The move and wrap scripts consume the same table in order, then PR-C removes it.
+- Checked both directory and suffix readers, the six selecting scripts, the media runner, policy inventory and the separate fast and database manifests. Only the intake package switches to suffixes. Other packages keep their directory selectors and allowances. The package keeps the old selectors during PR-A.
+- Tried duplicate destinations, missing assignments, unresolved paths, skipped cases, workers without children, a failing parent after a passing child, late socket cleanup, scratch links and stale descriptors. Checked the three seeded case deadlines against both the default and Deep counts. No persistent application state changes. Capability and inventory output belongs to one invocation and is never reused on retry.
+- Rehearsed active and archived references, relative assets, the smoke import exception and the two top-level awaits. Checked the old and new file sets for collisions. The two directory readers identified above remain PR-B work.
+
 ## Review rounds
 
 Scope: the plan's artifacts (proposal, design, tasks) and the BI-060 and BI-052 index entries. A blocking finding is one where following the plan would fail, break a check or a run that exists today, or deliver something other than what Mitch agreed: kinds by need, the kind in the name, the three location rules, every test in a `describe()`. Wording and doc drift do not block, and nor do speed findings.
