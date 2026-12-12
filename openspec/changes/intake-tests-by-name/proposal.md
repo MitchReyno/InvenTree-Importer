@@ -24,7 +24,7 @@ No product behaviour changes. Every test keeps its cases and assertions; files c
 - Known issues this change fixes (each delivering PR says `Fixes #n`):
   - #674: `shared-vm-terminal` tests sit in the process tier but start no process. Under the new kinds they are integration tests.
   - #740: two structured-logging files hold cases of another kind. The source-text guards in `event-log` move to a policy file; the HTTP case in `log-error-record` needs no move once functional means "starts processes".
-  - #658: the logo matcher unit test also audits shipped assets. That case moves to a policy file.
+  - #658: the media-decoder logo matcher unit test also audits shipped assets. That case moves to a policy file in media-decoder's existing `tests/policy/local/` layout, the one piece of this change outside the intake server.
 - Related issues this change does not close:
   - #657 (a unit test that must import `pg` to patch it). The unit lint still bans a runtime `pg` import, so it stays an integration test.
   - #643 (unit files near the unit budget). The budget is remeasured here, but slow files stay slow.
@@ -73,7 +73,7 @@ In scope, for `intake-server` only:
   2. A test of several files in one area sits in that area's `src` directory.
   3. A test spanning several areas, or the whole app, sits in `tests/<area>/`.
 
-  `tests/support/`, `tests/fixtures/`, `tests/qualification/` and `tests/support/workers/` stay. The VM smoke files that `smoke.sh` runs inside the runner container stay under `tests/agents/`, as the [design](design.md#location-rules) explains.
+  `tests/support/`, `tests/fixtures/`, `tests/qualification/` and `tests/support/workers/` stay. The VM smoke files that `smoke.sh` and `live-tools.sh` run stay under `tests/agents/`, as the [design](design.md#location-rules) explains.
 - **Every test inside a `describe()`**, enforced, done in the same PR that renames each file.
 - **The plumbing**: package scripts, the placement guard and check, ESLint scopes, budgets, the impact tool, knip, the app image's ignore file, `run-media-pg.cjs`, the deployment smoke scripts, and every reference in non-archived docs and active OpenSpec changes.
 - **The three classification fixes** above (#674, #740, #658).

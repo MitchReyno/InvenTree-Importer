@@ -17,7 +17,7 @@ What exists, measured on `main` at `6aecdb76c`:
   - `run-media-pg.cjs` walks `tests/<kind>/<tier>/`;
   - the impact tool finds a file's tests by import or by a `${stem}.test.` name;
   - knip's intake entries;
-  - `smoke.sh` and `live-tools.sh` run named VM smoke files inside the runner container, which mounts `intake-server/tests`;
+  - `smoke.sh` and `live-tools.sh` run named VM smoke files. Some run from the checkout; three (`shared-vm`, `shared-vm-cancellation` and `session-worker`) run inside an app container that mounts `intake-server/tests` over a caller-supplied app image (`smoke.sh:474`, `:509–514`);
   - `host-decoder-contention.ts` names two test paths;
   - about 160 references in active OpenSpec changes and the docs.
 - **What `src` gets:**
@@ -94,7 +94,8 @@ The scripts select by extglob over `src` and `tests`:
 
 Exceptions and fixed places:
 
-- **The VM smoke files stay under `tests/agents/`.** These are the `shared-vm-*` files that `smoke.sh` and `live-tools.sh` run inside the runner container. That container mounts `intake-server/tests` over an image whose `src` deliberately has no test files.
+- **The VM smoke files stay under `tests/agents/`.** These are every file `smoke.sh` and `live-tools.sh` name: the `shared-vm-*` files and `session-worker`. Three of them run inside an app container that mounts `intake-server/tests` over an image whose `src` deliberately has no test files, so they cannot sit in `src`. The others stay with them so the smoke scripts name one directory.
+  - That container resolves `#test/` through the app image's own `package.json`, so a smoke run after the move needs an app image built from a checkout that has the alias. PR-B checks the three files' imports resolve in a freshly built image.
 - **Support code stays put:** `tests/support/`, `tests/support/workers/`, `tests/fixtures/` and `tests/qualification/`.
 
 What "covers" means: the classification is generated from each file's `#/` imports and its name, then reviewed by hand.
@@ -128,15 +129,15 @@ What "covers" means: the classification is generated from each file's `#/` impor
 
 ### The guard and check by kind
 
-The guard is the runtime check; it is loaded with every intake test script and picks its mode from the file name.
+The guard is the runtime check. Today only `test`, `test:policy` and `test:unit` load it; PR-A adds `--import ../tooling/test-placement/guard.mjs` to `test:pg` and both process scripts. It acts only in a process whose `argv[1]` is a test file (`guard.mjs:418–419`), so the runner's parent process and `--test-global-setup` are untouched. It picks its mode from that file's name, and keeps today's directory rule for old-layout files until PR-C.
 
 - **Unit and policy** keep today's capability table, with two narrowings:
   - a filesystem write is allowed when its resolved path is under `os.tmpdir()`;
   - `net` listen and connect are allowed on loopback addresses and `localhost` only.
 
-  The `dns` module stays blocked.
+  The `dns` module stays blocked, except a lookup of `localhost`: Node's `net` resolves a host name through `dns.lookup`, so without that exception a loopback connect by name would be refused.
 - **Integration** blocks the process capabilities (`child_process`, `cluster`, `worker_threads`, `process.execve`) and allows the rest.
-- **Functional** blocks nothing. It records whether the file started any child process. A functional file that ran at least one test without skipping it, and started no process, fails with `test_placement_guard: functional file started no process`.
+- **Functional** blocks nothing. It records whether the file started any child process or worker. A functional file that ran at least one test without skipping it, and started neither, fails with `test_placement_guard: functional file started no process`.
   - This catches #674's kind of drift at run time. A file whose tests all skip, such as a VM smoke file without its mode set, passes.
 - **The `// test-placement-allow:` directive** keeps working, and gains `fs-write` and `network` meanings that now apply only beyond the new allowances.
 
@@ -157,7 +158,8 @@ The static check (`check.cjs`):
   - Its callback holds everything after the imports: helpers, hooks, loops and cases.
   - `before`/`after` hooks keep their scope. Node runs a suite's cases in order, as it runs top-level cases now.
 - **Enforcement.** ESLint `no-restricted-syntax` refuses a `test()` or `it()` call that is not inside a `describe()` callback, in every intake test file. Subtests through `t.test()` are member calls and unaffected.
-  - Task 1 checks the esquery selector against fixtures before relying on it.
+  - The selector also catches `test.skip`, `test.only`, `test.todo` and the `it` forms. Task 5 checks it against fixtures before relying on it.
+  - A helper declared outside the `describe()` that calls `test()` is refused even when it is only called inside one. The codemod moves such helpers inside, and new files keep them there.
 - **A codemod wraps the files.** It is a one-off script using the TypeScript compiler API, which the repository already has. It lists every file it cannot wrap safely, and those are wrapped by hand:
   - a top-level `await`;
   - an `export`;
@@ -175,7 +177,7 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
 
 1. **`tooling/test-placement/intake-classification.json`** has one row per file: old path, new kind and new path, with the rule (1, 2 or 3) and, for rule 1, the subject file.
    - It is generated from the import and process-start signals, then corrected by hand.
-   - The classification fixes go in it: #674, plus the policy cases split out for #740 and #658 before the move.
+   - The classification fixes go in it: #674, plus the policy cases split out for #740 before the move. #658's split is in media-decoder, in that package's existing layout.
 2. **`tooling/test-placement/intake-move.cjs`:**
    - runs `git mv` for each row;
    - rewrites relative `support/` and `fixtures/` imports to `#test/`, and depth-based URLs to `tests/support/paths.ts`;
@@ -186,7 +188,7 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
 ### Budgets and the impact tool
 
 - **Budgets.** `report.cjs` reads an intake file's kind from its suffix.
-  - The unit file budget (2.6 s, enforced) now covers former local integration and functional files. Task 1 remeasures the unit kind on CI over the reclassified set, and `budgets.json` takes twice its 95th percentile, as before.
+  - The unit file budget (2.6 s, enforced) now covers former local integration and functional files. Task 4 remeasures the unit kind on CI over the reclassified set, and `budgets.json` takes twice its 95th percentile, as before.
   - A file still over it goes in `allow.json` with an issue. Speed findings do not block.
 - **The impact tool** matches `${stem}.test.` and `${stem}.*.test.` names, so `repository.integration.test.ts` is found as `repository.ts`'s test without relying on the import graph.
 

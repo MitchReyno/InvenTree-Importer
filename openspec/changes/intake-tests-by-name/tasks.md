@@ -39,7 +39,8 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - PR delivery: PR-A.
 - Outcome: The placement guard, the static check, the ESLint unit ban and the test scripts' expectations know the new kinds by suffix. They also accept the old layout until PR-B. Each kind's limits are enforced as the design's table sets out.
 - Scope and approach:
-  - `tooling/test-placement/guard.mjs` and `coverage.cjs`: modes chosen from the file name for the intake server. Unit and policy get the temporary-directory write and loopback allowances. Integration blocks only process capabilities. Functional records process starts and fails a file that ran a test without starting one.
+  - `tooling/test-placement/guard.mjs` and `coverage.cjs`: modes chosen from the file name for the intake server. Unit and policy get the temporary-directory write and loopback allowances. Integration blocks only process capabilities. Functional records child-process and worker starts and fails a file that ran a test without starting either. Old-layout files keep today's directory rule until PR-C.
+  - `intake-server/package.json`: `test:pg`, `test:process:parallel` and `test:process:serial` load the guard with `--import`.
   - `check.cjs`: kind from suffix for the intake server, in `src/` and `tests/`; `TIER_SCRIPTS` and `collectedPatterns` read the new patterns, including `src/` tokens; support-reach rules per kind; layout chosen per package.
   - `eslint.mjs`: the unit import ban by name.
   - `tooling/tests/test-scripts.test.mjs`: expectations for name patterns.
@@ -52,10 +53,11 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 1.1 Confirm on the current `main` that `tsx --test` passes extglob patterns through unchanged: run the unit pattern over a scratch tree under `tsx` and record that exactly the plain `*.test.ts` files ran.
 - [ ] 1.2 RED: add guard fixture cases and see them fail against the current guard.
   - [ ] 1.2.1 A unit file writing under `os.tmpdir()` passes (fails today); a unit file writing in the package fails.
-  - [ ] 1.2.2 A unit file listening and connecting on `127.0.0.1`, `::1` and `localhost` passes (fails today); one connecting to a non-loopback address fails.
+  - [ ] 1.2.2 A unit file listening and connecting on `127.0.0.1`, `::1` and `localhost` passes (fails today); one connecting to a non-loopback address fails, and so does a `dns.lookup` of any other name.
   - [ ] 1.2.3 An integration file spawning a child fails; one opening a PostgreSQL connection and writing a file passes.
-  - [ ] 1.2.4 A functional file that runs a test and starts no process fails; one whose tests all skip passes; one that spawns passes.
-- [ ] 1.3 GREEN: implement the guard modes and allowances; the directive keeps working.
+  - [ ] 1.2.4 A functional file that runs a test and starts no process fails; one whose tests all skip passes; one that spawns passes, and so does one that starts only a worker.
+  - [ ] 1.2.5 With the guard loaded, a `--test-global-setup` that spawns a process still runs, and an old-layout `tests/system/process/` file that spawns still passes.
+- [ ] 1.3 GREEN: implement the guard modes and allowances, and add the guard to the PostgreSQL and process scripts; the directive keeps working.
 - [ ] 1.4 RED then GREEN for the check: suffix kinds in `src/` and `tests/`, `uncollected-test` and `wrong-tier-script` against name patterns, per-kind support reach, and the old layout still accepted for contracts.
 - [ ] 1.5 Update the ESLint unit ban to name-based globs, with fixture cases for a `src/` unit file and a `tests/` policy file.
 - [ ] 1.6 Update `test-scripts.test.mjs` so it accepts either the directory patterns or the name patterns, and add cases for the name patterns.
@@ -100,7 +102,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
   - `tooling/test-placement/intake-wrap.cjs`: wraps each file's statements after its imports in `describe('<subject>', () => { … })`, using the TypeScript compiler API. It lists the files it cannot wrap safely: those with a top-level `await`, an `export` or a local `describe`.
   - The splits:
     - #740: `event-log`'s two source-text guards move to a policy file.
-    - #658: the logo matcher's asset audit moves to a policy file.
+    - #658: the media-decoder logo matcher's asset audit moves to `media-decoder/tests/policy/local/`.
   - `fourth-effects-sequence`'s local `describe` function is renamed.
 - Prerequisites: tasks 1 and 2, whose rules the table follows. They can be developed together in PR-A.
 - Acceptance: [Location rules](design.md#location-rules), [moving the files](design.md#moving-the-files).
@@ -117,7 +119,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 3.2 Correct the table by hand.
   - [ ] 3.2.1 Each process-start match is confirmed as a real start or a mention.
   - [ ] 3.2.2 Each PostgreSQL test using the host decoder only as setup is marked functional, or noted to switch to pre-decoded fixtures.
-  - [ ] 3.2.3 The VM smoke files stay under `tests/agents/`.
+  - [ ] 3.2.3 Every file `smoke.sh` and `live-tools.sh` name (the `shared-vm-*` files and `session-worker`) stays under `tests/agents/`.
   - [ ] 3.2.4 Rule 1 subjects and rule 2 areas are recorded.
 - [ ] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged.
 - [ ] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree: `pnpm test`, `pnpm lint:tests` and `pnpm typecheck` pass on the result.
@@ -151,6 +153,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 4.5 Make the check refuse the intake server's old layout.
 - [ ] 4.6 Compare name multisets for the fast scripts locally, and for the PostgreSQL and process scripts through `tier-baseline.yml` at the exact base and head; record both in the PR body.
 - [ ] 4.7 Search for old intake test paths outside archives and record that none remain.
+- [ ] 4.8 Build the app image from this branch, mount `intake-server/tests` as `smoke.sh` does, and run the three in-container smoke files with `--test-name-pattern='^$'`, so every import, `#test/` included, resolves and no case runs. Record the result.
 
 ## 5. Every test inside a `describe()`
 
