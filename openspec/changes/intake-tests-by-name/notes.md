@@ -331,3 +331,16 @@ One blocking finding and one minor, both accepted. Round 16 confirmed round 15's
   - Intake runners: the six package scripts, `deep.yml:109`, `run-media-pg.cjs:95`, `host-decoder-contention.ts:43`, `live-tools.sh:105`, and `smoke.sh` lines 289, 509, 513 and 514.
   - The other matches are root tooling, `e2e` and other packages, which the runner test ignores.
 - **Deep coverage:** `deep.yml` triggers on pull requests that change it. PR-B changes it, so Deep runs the moved entries before merge.
+
+### Round 17 (2026-12-13, GPT-6.2 Sol, reviewed `bf4a23fb`)
+
+One blocking finding and two minor, all accepted. Round 17 confirmed the runner inventory covers every current runner.
+
+1. **PR-B's stale-path scan would reject the move map,** which must keep old paths for the comparison. This is class 2, with historical data treated as a live path. Fixed: the map's `from` fields are exempt, with a fixture that refuses an old path anywhere else.
+2. **Minor:** the runner test also checks the arguments each runner builds, with a negative control for Deep.
+3. **Minor:** JUnit hides a parent test that fails after a passing child. Fixed: the comparison reads Node's test events through an inventory reporter added in PR-A, with a fixture for that case. PR-C's suite check reuses the module.
+
+### Impact check before round 18 (on the round 17 fixes)
+
+- **The inventory reporter** is enabled only by the baseline dispatch, so the ordinary scripts' reporter flags are unchanged in PR-A. PR-C's always-on suite check is the same module in another mode, so the reporter-group rule from round 6 applies to it.
+- **The exemption** covers one field of one file, which PR-C deletes. After PR-C, no exemption remains.
