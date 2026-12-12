@@ -3704,3 +3704,10 @@ Adversarial pass:
 - The fault fires only for the `held` entry: the `fixture`, `child` and `squatted` records still write.
 - With the fault, the listener is already registered, so the startup failure releases it.
 - Checks run: teardown suite 14 passed; e2e typecheck passes; the static checks are listed in the commit's impact record.
+
+### PR-H review round 12 (GPT-6.2 Sol, delta `1067ad9c5..6deaf28ba`)
+
+**No blocking findings.** One non-blocking Low note: the new case's port probe could race another process that binds the same port. The probe added nothing, since an open listener keeps the fixture alive, so exiting by itself already shows the port was released. The probe is removed.
+
+- The mutation that writes the record before registering still fails only that case.
+- Checks run: teardown suite 14 passed; e2e typecheck, eslint, `lint:tests` and format clean.
