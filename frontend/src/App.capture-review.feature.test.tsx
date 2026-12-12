@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { captureClient, manualClient } from '@invimport/contracts/client'
 import { Batch } from './components/batches/Batch'
-import { fixtureHistory, render } from './test/render'
+import { render } from './test/render'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
@@ -14,19 +14,36 @@ import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
 import { BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { captureSnapshot, nextCapture } from '@invimport/contracts/testing'
+import { fail } from './test/fake-intake'
 import {
+  appServer,
   batchId,
   partId,
   lotId,
   fixture,
+  editedRead,
   inboxWorkflow,
-  response,
-  headerRead,
-  bootstrapRead,
-  notFound,
+  retitled,
   warmUpBatchRoute,
-  reviewManual,
+  type AppServer,
 } from './test/app-feature'
+
+/** The capture and manual clients a page gets, sending to the fake server. */
+function clientsOf(server: AppServer) {
+  return {
+    client: captureClient(location.origin, server.csrf, server.intake.fetch),
+    manual: manualClient(location.origin, server.csrf, server.intake.fetch),
+  }
+}
+
+/** Serves `read` as the batch; a test's own edits route records what is sent. */
+function batchServer(read: CaptureSnapshotDto = fixture) {
+  const server = appServer()
+  server.batch = read
+  return server
+}
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {
@@ -93,44 +110,18 @@ test('no-photo capture shows human provenance; the Review subject editor emits e
 
 test('refresh URL resumes server batch and a 412 preserves local inputs while showing current saved values', async () => {
   location.hash = batchId
-  let reads = 0
   const sent: unknown[] = []
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const path = new URL(String(input)).pathname
-    const header = headerRead(path)
-    if (header) {
-      return header
-    }
-    if (path.endsWith('/processing-activity')) {
-      return response({ jobs: [], lane_occupied: false, truncated: false })
-    }
-    if (path.endsWith('/activity')) {
-      return response({ runs: [], truncated: false })
-    }
-    if (path.endsWith('bootstrap')) {
-      return bootstrapRead()
-    }
-    if (path.endsWith('/edits')) {
-      sent.push(JSON.parse(String(init?.body)))
-      return response(
-        {
-          code: 'revision_conflict',
-          message: 'Conflict',
-          recovery: 'refresh',
-          correlation_id: 'test',
-        },
-        412,
-      )
-    }
-    // Only the batch read counts, so its first answer never depends on request order.
-    if (!path.endsWith(batchId)) {
-      return notFound()
-    }
-    reads++
-    return response(
-      reads === 1
-        ? fixture
-        : { ...fixture, revision: '9007199254740994', title: 'Other client saved' },
+  const server = appServer()
+  server.on('GET /api/v1/activity', () => ({ runs: [], truncated: false }))
+  // Another client saves first, so the server refuses this page's edit as stale.
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    sent.push(request.body)
+    server.batch = retitled(fixture, 'Other client saved')
+    return fail(
+      412,
+      'revision_conflict',
+      'refresh',
+      'Another client saved first. Your unsaved input has not been applied.',
     )
   })
   const user = userEvent.setup()
@@ -189,20 +180,20 @@ test('archive is read-only until explicit resume; no approval or write button is
   expect(screen.queryByRole('button', { name: /Approve|Apply|Upload/ })).not.toBeInTheDocument()
   cleanup()
   const sent: unknown[] = []
-  const client = captureClient(location.origin, 'a'.repeat(64), async (_input, init) => {
-    if (init?.method && init.method !== 'GET') {
-      sent.push(JSON.parse(String(init.body)))
-      return response(fixture)
-    }
-    return response({ ...fixture, archived: true })
+  const server = batchServer(editedRead(fixture, (read) => ({ ...read, archived: true })))
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    sent.push(request.body)
+    server.batch = editedRead(server.batch, (read) => ({ ...read, archived: false }))
+    return server.batch
   })
+  const { client, manual } = clientsOf(server)
   history.replaceState(null, '', `#${batchId}/capture`)
   render(
     <Batch
       id={batchId}
       route={`${batchId}/capture`}
       client={client}
-      manual={reviewManual()}
+      manual={manual}
       onDirtyChange={vi.fn()}
     />,
   )
@@ -214,6 +205,8 @@ test('archive is read-only until explicit resume; no approval or write button is
 
 test('inbox resumes retained capture, filters archives and creates a batch with a human note', async () => {
   const sent: unknown[] = []
+  const server = appServer()
+  server.on('GET /api/v1/activity', () => ({ runs: [], truncated: false }))
   const summary = {
     id: batchId,
     source_id: fixture.source_id,
@@ -222,61 +215,35 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
     archived: false,
     updated_at: fixture.updated_at,
   }
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const path = new URL(String(input)).pathname
-    const header = headerRead(path)
-    if (header) {
-      return header
-    }
-    if (path.endsWith('/processing-activity')) {
-      return response({ jobs: [], lane_occupied: false, truncated: false })
-    }
-    if (path.endsWith('/activity')) {
-      return response({ runs: [], truncated: false })
-    }
-    if (path.endsWith('bootstrap')) {
-      return response({
-        mode: 'development-key',
-        banner: 'Single-operator development mode — not a verified human session',
-        status: 'configured',
-        actor_id: fixture.actor_id,
-        target_id: 'a0000000-0000-4000-8000-00000000000a',
-        target_context_id: fixture.target_context_id,
-        mutation_enabled: false,
-        permission_gate: 'deferred_T11',
-        csrf_token: 'a'.repeat(64),
-        history_id: fixtureHistory,
-      })
-    }
-    if (init?.method === 'POST') {
-      sent.push(JSON.parse(String(init.body)))
-      return response({ ...fixture, title: 'New manually counted bag' }, 201)
-    }
-    const retainedBatches = [
+
+  const retained = (query: URLSearchParams) =>
+    [
       summary,
       {
         ...summary,
         id: 'b0000000-0000-4000-8000-00000000000b',
+        source_id: 'b1000000-0000-4000-8000-00000000000b',
         title: 'Archived packet',
         archived: true,
       },
-    ].filter(
-      (batch) =>
-        new URL(String(input)).searchParams.get('archived') === 'include' || !batch.archived,
-    )
-    if (path.endsWith('/inbox/identities')) {
-      return response({
-        batches: retainedBatches,
-        truncated: false,
-      })
-    }
-    if (path.endsWith('/batches') || path.endsWith('/inbox')) {
-      return response({
-        batches: retainedBatches.map((batch) => ({ ...batch, workflow: inboxWorkflow })),
-        truncated: false,
-      })
-    }
-    return response({ ...fixture, title: 'New manually counted bag' })
+    ].filter((batch) => query.get('archived') === 'include' || !batch.archived)
+
+  server.on('GET /api/v1/inbox/identities', (request) => ({
+    batches: retained(request.query),
+    truncated: false,
+  }))
+  server.on('GET /api/v1/batches', (request) => ({
+    batches: retained(request.query),
+    truncated: false,
+  }))
+  server.on('GET /api/v1/inbox', (request) => ({
+    batches: retained(request.query).map((batch) => ({ ...batch, workflow: inboxWorkflow })),
+    truncated: false,
+  }))
+  server.on('POST /api/v1/batches', (request) => {
+    sent.push(request.body)
+    server.batch = retitled(fixture, 'New manually counted bag')
+    return server.batch
   })
   const user = userEvent.setup()
   render(<App />)
@@ -304,31 +271,13 @@ test('a locally refused lot context in the Review editor remains correctable bef
   const user = userEvent.setup()
   const edits: unknown[] = []
 
-  const transport: typeof fetch = async (input, init) => {
-    if (new URL(String(input)).pathname.endsWith('/edits')) {
-      edits.push(JSON.parse(String(init?.body)))
-      return response({ ...fixture, revision: '9007199254740994' })
-    }
-    return response(fixture)
-  }
-
-  const client = captureClient(location.origin, 'a'.repeat(64), transport)
-  const manual = manualClient(location.origin, 'a'.repeat(64), async (input) => {
-    if (new URL(String(input)).pathname.endsWith('/manual')) {
-      return response({
-        batch_id: batchId,
-        revision: fixture.revision,
-        supported: true,
-        capability: 'owned-fake-stock/1',
-        lots: [{ lot_id: lotId, reviewed: false, issues: [] }],
-        runs: [],
-        preparations: [],
-        preparations_truncated: false,
-        cursor: fixture.cursor,
-      })
-    }
-    throw new Error('unexpected_manual_call')
+  const server = batchServer()
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    edits.push(request.body)
+    server.batch = editedRead(server.batch, (read) => read)
+    return server.batch
   })
+  const { client, manual } = clientsOf(server)
   const route = `${batchId}/review/lots/${lotId}?edit=${lotId}`
   history.replaceState(null, '', `#${route}`)
   render(
@@ -358,40 +307,22 @@ test('a stock refusal from the server applies nothing, so a corrected edit is se
   const user = userEvent.setup()
   const edits: { body: unknown; key: string | null }[] = []
 
-  const transport: typeof fetch = async (input, init) => {
-    if (new URL(String(input)).pathname.endsWith('/edits')) {
-      edits.push({
-        body: JSON.parse(String(init?.body)),
-        key: new Headers(init?.headers).get('Idempotency-Key'),
-      })
-      if (edits.length === 1) {
-        return response(
-          {
-            code: 'stock_field_changed',
-            message: 'stock_field_changed',
-            recovery: 'refresh',
-            correlation_id: 'c1',
-            fields: ['tags'],
-          },
-          409,
-        )
-      }
-      return response({ ...fixture, revision: '9007199254740994' })
+  const server = batchServer()
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    edits.push({ body: request.body, key: request.headers.get('Idempotency-Key') })
+    if (edits.length === 1) {
+      // The repository names the stock fields that changed (`capture/routes.ts`).
+      const refused = fail(409, 'stock_field_changed', 'refresh', 'stock_field_changed')
+      return { ...refused, body: { ...(refused.body as object), fields: ['tags'] } }
     }
-    return response(fixture)
-  }
-
-  const client = captureClient(location.origin, 'a'.repeat(64), transport)
+    server.batch = editedRead(server.batch, (read) => read)
+    return server.batch
+  })
+  const { client, manual } = clientsOf(server)
   const route = `${batchId}/review/lots/${lotId}?edit=${lotId}`
   history.replaceState(null, '', `#${route}`)
   render(
-    <Batch
-      id={batchId}
-      route={route}
-      client={client}
-      manual={reviewManual()}
-      onDirtyChange={vi.fn()}
-    />,
+    <Batch id={batchId} route={route} client={client} manual={manual} onDirtyChange={vi.fn()} />,
   )
   const lot = await screen.findByRole('region', { name: 'Lot: Packet A' })
   await user.selectOptions(within(lot).getByLabelText('Capture tags mode'), 'set')
@@ -409,17 +340,11 @@ test('a stock refusal from the server applies nothing, so a corrected edit is se
 
 test('Review offers manual lot and Part creation; a dirty editor cannot be closed silently', async () => {
   const user = userEvent.setup()
-  const client = captureClient(location.origin, 'a'.repeat(64), async () => response(fixture))
+  const { client, manual } = clientsOf(batchServer())
   const route = `${batchId}/review/lots`
   history.replaceState(null, '', `#${route}`)
   render(
-    <Batch
-      id={batchId}
-      route={route}
-      client={client}
-      manual={reviewManual()}
-      onDirtyChange={vi.fn()}
-    />,
+    <Batch id={batchId} route={route} client={client} manual={manual} onDirtyChange={vi.fn()} />,
   )
   await user.click(await screen.findByRole('button', { name: 'Add physical lot' }))
   const editor = screen.getByRole('region', { name: 'Add a physical lot' })
@@ -434,17 +359,11 @@ test('Review offers manual lot and Part creation; a dirty editor cannot be close
 
 test('Compare matches with no candidates opens the shared Part editor in Review', async () => {
   const user = userEvent.setup()
-  const client = captureClient(location.origin, 'a'.repeat(64), async () => response(fixture))
+  const { client, manual } = clientsOf(batchServer())
   const route = `${batchId}/review/lots/${lotId}`
   history.replaceState(null, '', `#${route}`)
   render(
-    <Batch
-      id={batchId}
-      route={route}
-      client={client}
-      manual={reviewManual()}
-      onDirtyChange={vi.fn()}
-    />,
+    <Batch id={batchId} route={route} client={client} manual={manual} onDirtyChange={vi.fn()} />,
   )
   await user.click(await screen.findByRole('button', { name: 'Compare matches' }))
   await user.click(
@@ -457,18 +376,24 @@ test('Compare matches with no candidates opens the shared Part editor in Review'
 
 test('a shared Part linked to no lot can be reopened from Review', async () => {
   const user = userEvent.setup()
-  const unlinked = { ...fixture, lots: [] }
-  const client = captureClient(location.origin, 'a'.repeat(64), async () => response(unlinked))
+  // The batch was given its Part and never a lot.
+  const created = captureSnapshot({
+    id: batchId,
+    source_id: fixture.source_id,
+    title: fixture.title,
+    actor_id: fixture.actor_id,
+    target_context_id: fixture.target_context_id,
+    cursor: { stream_id: fixture.cursor.stream_id, sequence: '1' },
+  })
+  const unlinked = nextCapture(created, { events: 1, batch: 1 }, (read) => ({
+    ...read,
+    parts: fixture.parts.map((part) => ({ ...part, revision: '1' })),
+  }))
+  const { client, manual } = clientsOf(batchServer(unlinked))
   const route = `${batchId}/review/lots`
   history.replaceState(null, '', `#${route}`)
   render(
-    <Batch
-      id={batchId}
-      route={route}
-      client={client}
-      manual={reviewManual()}
-      onDirtyChange={vi.fn()}
-    />,
+    <Batch id={batchId} route={route} client={client} manual={manual} onDirtyChange={vi.fn()} />,
   )
   await user.click(
     await screen.findByRole('button', { name: 'Edit unlinked shared Part: Shared resistor' }),
@@ -479,17 +404,11 @@ test('a shared Part linked to no lot can be reopened from Review', async () => {
 
 test('a dirty Review subject editor fences sibling lot commands that would remount it', async () => {
   const user = userEvent.setup()
-  const client = captureClient(location.origin, 'a'.repeat(64), async () => response(fixture))
+  const { client, manual } = clientsOf(batchServer())
   const route = `${batchId}/review/lots/${lotId}?edit=add_lot`
   history.replaceState(null, '', `#${route}`)
   render(
-    <Batch
-      id={batchId}
-      route={route}
-      client={client}
-      manual={reviewManual()}
-      onDirtyChange={vi.fn()}
-    />,
+    <Batch id={batchId} route={route} client={client} manual={manual} onDirtyChange={vi.fn()} />,
   )
   const editor = await screen.findByRole('region', { name: 'Add a physical lot' })
   await user.click(await screen.findByRole('button', { name: 'Edit lot values' }))
