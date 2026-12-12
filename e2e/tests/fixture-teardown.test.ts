@@ -227,6 +227,16 @@ test('a setup failure inside manualFixture drops the database it made', async ()
   await assertNothingLeft(files, fixtureRun.output)
 })
 
+test('a listener that takes the app port after the check is sent no request', async () => {
+  const files = await run('app-port-squatted')
+  const fixtureRun = fixture({ ...files.env, INTAKE_E2E_FAULT: 'app-port-squatted' })
+  assert.equal(await exitCode(fixtureRun), 1, fixtureRun.output)
+  assert.match(fixtureRun.output, /startup failed: manual_web_failed/)
+  const squatted = (await lines(files.stateFile)).filter((line) => line.includes('squatted'))
+  assert.deepEqual(squatted, [])
+  await assertNothingLeft(files, fixtureRun.output)
+})
+
 for (const [fault, children] of [
   ['acquisition', 0],
   ['before-ready', 1],
@@ -306,22 +316,25 @@ function signalGroup(pid: number, signal: NodeJS.Signals) {
   }
 }
 
-test('a run still provisioning on the readiness port makes another fail before it allocates', async () => {
+test('a fixture from another run, even once ready, is never taken for this one', async () => {
   const files = await run('ready-taken')
-  // Stands in for another run's fixture that holds the port and is not ready yet.
-  const provisioning = createServer((_request, response) => {
-    response.writeHead(503).end()
+  const requests: string[] = []
+  // Stands in for another run's fixture: provisioning on its first request, ready after.
+  const other = createServer((request, response) => {
+    requests.push(`${request.method} ${request.url}`)
+    response.writeHead(requests.length === 1 ? 503 : 200).end('{}')
   })
-  provisioning.listen(Number(files.env.E2E_READY_PORT), '127.0.0.1')
-  await once(provisioning, 'listening')
+  other.listen(Number(files.env.E2E_READY_PORT), '127.0.0.1')
+  await once(other, 'listening')
   try {
     const playwrightRun = playwright(files.env)
     const code = await exitCode(playwrightRun)
     assert.notEqual(code, 0, playwrightRun.output)
     assert.match(playwrightRun.output, new RegExp(`e2e_port_taken: ${files.env.E2E_READY_PORT}`))
+    assert.deepEqual(requests, [], 'nothing asked the other fixture whether it was ready')
     assert.deepEqual(await lines(files.databaseLog), [], 'nothing was allocated')
   } finally {
-    await new Promise<void>((resolve) => provisioning.close(() => resolve()))
+    await new Promise<void>((resolve) => other.close(() => resolve()))
   }
 })
 

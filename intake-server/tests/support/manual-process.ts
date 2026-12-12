@@ -63,11 +63,21 @@ export async function manualProcess(
       if (webDiagnostic.length < 8192) webDiagnostic += bytes.toString()
       webStderr += bytes.toString()
     })
+    // Only the child's own marker says it holds the port; before it, another listener could answer.
+    let bound = false
+    let stdoutTail = ''
+    web.stdout!.on('data', (bytes) => {
+      stdoutTail = (stdoutTail + bytes.toString()).slice(-256)
+      bound ||= stdoutTail.includes('"event":"web_ready"')
+    })
     await until(
       'web health',
       async () => {
         if (web!.exitCode !== null) {
           throw new Error('manual_web_failed')
+        }
+        if (!bound) {
+          return false
         }
         try {
           return (await fetch(`${fixture.config.origin}/api/v1/health`)).ok

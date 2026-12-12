@@ -3536,3 +3536,40 @@ Three blocking findings and one non-blocking. The first two are real ownership d
   - Startup-owner unit test: 6 passed.
   - Typechecks (e2e, intake, frontend): pass.
   - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.
+
+### PR-H review round 7 (GPT-6.2 Sol, on `f02b674f3`)
+
+Two blocking findings and one non-blocking. This is the third round in a row with a startup-ownership case, so the loop is not converging one case at a time.
+
+**The shared rule:** nothing may trust an answer on a port until the process this run started has confirmed that it holds the port. Both fixes below apply that rule everywhere, rather than to one more case.
+
+1. **Playwright could take another run's readiness as its own.**
+   - Run B's first probe got run A's 503, so Playwright started B's fixture. A became ready, and a later probe could return A's 200 before B's fixture failed to bind.
+   - Fix: `playwright.config.ts` drops `url` and waits for the fixture's own stdout line, `wait: { stdout: /^e2e fixture: ready at /m }`. Playwright 1.65.2 then makes no existing-server probe (`_startProcess` runs it only with a URL) and no availability poll. The fixture still refuses a taken port itself.
+   - The seeds port is still held from the first step, so a second run fails before it allocates anything.
+   - The teardown case now uses a listener that answers 503 and then 200. It asserts that the listener receives no request, that the run fails with `e2e_port_taken`, and that nothing was allocated. With `url` restored, only that case fails.
+2. **The fixture could send requests to a listener that took the app port after its check.**
+   - Fix: `manualProcess.startWeb` reads the web child's stdout and sends no health request until the child prints `"event":"web_ready"`. `main.ts` writes that line on its only listen path, after the bind. The fixture's `resume()` of that stream is gone, since the stream is now read.
+   - New test-only fault `app-port-squatted`: a listener that answers 200 binds the app port right after the check and records every request. The run fails with `manual_web_failed`, the listener receives no request, and the database is dropped. Without the bind wait, only that case fails.
+3. **The Review journey cannot run twice in one run (non-blocking).** It reuses the one seeded batch. Filed as #787 (Testing, Low), with `TODO(#787)` in `review-apply.spec.ts`.
+
+#### Impact check of the round 7 fixes
+
+- **`startWeb` readers.** `git grep -n "startWeb("` finds the e2e, manual, media and part-attachment browser fixtures and four process files (operations, review/manual, effects-activation, effects-cutover). Each now waits for `web_ready`.
+  - `main.ts` has one `listen` call, and the marker follows it unconditionally.
+  - A restart spawns a new child with its own listener and flag.
+  - Each of the four process files passes.
+- **Who reads the stdout readiness line.** The `say('ready at …')` line is printed after `seeds` is set. Playwright and the teardown test's SIGINT trigger read it. The web and runner children's output is piped into the fixture, not inherited, so only the fixture can print it.
+- **`url` removed.** `baseURL` and the app port come from `support/ports.ts`. `readyPort` is still imported for the fixture's environment. Nothing else read `webServer.url`.
+
+#### PR-H adversarial pass before round 8
+
+- Tried run B started while A provisions, while A is ready, and while A stops. In each case B's fixture cannot bind the seeds port and exits 1 before allocating, and Playwright reports the early exit. B never reads A's line, and B's journeys never start, so `seeds()` never reaches A.
+- Tried the stdout line split across chunks: Playwright accumulates stdout until the regex matches. Tried a `web_ready` line split across chunks: `startWeb` keeps a 256-character tail.
+- Tried a web child that prints the marker and then dies: the health check and the exit check still apply.
+- Tried a fixture that never prints the line: Playwright's 180 s timeout fails the run, as before.
+- Checks run on this content:
+  - Teardown suite: 11 passed. All journeys: 5 passed.
+  - Process files: operations 3, review/manual 4, effects-activation 1 and effects-cutover 2, all passed.
+  - Typechecks (e2e and intake): pass.
+  - eslint (e2e, and the intake files) and every static check: clean.

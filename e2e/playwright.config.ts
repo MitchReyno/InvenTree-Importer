@@ -21,7 +21,8 @@ export default defineConfig({
     // `exec` replaces the shell Playwright starts it with, so the fixture's parent is Playwright.
     command: 'exec node --import tsx tests/fixtures/e2e-server.ts',
     cwd: fileURLToPath(new URL('../intake-server/', import.meta.url)),
-    url: `http://127.0.0.1:${readyPort}/ready`,
+    // Ready only when this run's own fixture says so: a URL could be answered by another run's.
+    wait: { stdout: /^e2e fixture: ready at /m },
     reuseExistingServer: false,
     timeout: 180_000,
     // The fixture reaps its children and drops its database well inside this.

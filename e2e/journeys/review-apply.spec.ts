@@ -3,6 +3,7 @@ import { seeds } from '../support/seeds.ts'
 
 test('a reviewed lot is approved and added to the inventory', async ({ page }) => {
   test.setTimeout(120_000)
+  // TODO(#787): one seeded batch per run, so a repeat or retry opens an applied batch.
   const { review_batch_id: batch } = await seeds()
 
   await page.goto(`/#${batch}/review/records`)

@@ -93,6 +93,20 @@ async function holdFor(name: string) {
   }
 }
 
+/** Test-only: a listener that takes the app port after the probe, answering every request. */
+async function squatAppPort() {
+  const squatter = createHttpServer((request, response) => {
+    record({ squatted: `${request.method} ${request.url}` })
+    response.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+  })
+  squatter.listen(appPort, '127.0.0.1')
+  await once(squatter, 'listening')
+  owner.own(async () => {
+    squatter.closeAllConnections()
+    await new Promise<void>((resolve) => squatter.close(() => resolve()))
+  })
+}
+
 /** The apply runner, so the stop can check it drained and exited by itself. */
 let runner: ChildProcess | undefined
 
@@ -105,6 +119,9 @@ async function start() {
   }
   await owner.acquire(holdReadiness)
   await requirePortFree(appPort)
+  if (fault === 'app-port-squatted') {
+    await owner.acquire(squatAppPort)
+  }
   const fixture = await owner.acquire(async () => {
     const own = owner.own
     let first = true
@@ -123,8 +140,6 @@ async function start() {
   })
   await owner.acquire(() => fixture.startWeb())
   record({ child: fixture.webChild?.pid })
-  // The web child's stdout is not read; keep it flowing so a full pipe cannot block it.
-  fixture.webChild?.stdout?.resume()
   await holdFor('before-ready')
   const capture = await owner.acquire(() => fixture.seedCapture())
   await owner.acquire(() => fixture.startRunner())
@@ -183,9 +198,8 @@ function startMediaConsumer(
 let seeds: Record<string, string> | undefined
 
 /**
- * Holds the readiness port from the start, answering 503 until `seeds` is set. Playwright counts
- * only a status below 404 as up, so it waits; another run's fixture cannot bind the port and fails
- * before it allocates anything, and no run is answered by a fixture it did not start.
+ * Holds the readiness port, where the journeys read their seeds, from the first step, answering 503
+ * until `seeds` is set. Another run's fixture cannot bind it and fails before it allocates anything.
  */
 async function holdReadiness() {
   const server: Server = createHttpServer((request, response) => {
