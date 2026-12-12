@@ -322,12 +322,6 @@ A preparation SHALL record each selected `/7` lot's validation search generation
 - **WHEN** the configuration now seals `/7` and the operator approves that preparation
 - **THEN** approval is refused, and a fresh preparation after Match is accepted.
 
-#### Scenario: Prepared before an upgrade
-
-- **GIVEN** a preparation made while the batch's lead was `/6`
-- **WHEN** the lead is upgraded to `/7` and the operator approves that preparation
-- **THEN** approval is refused until a preparation with Match's validation exists.
-
 ### Requirement: Approval checks the lot's Match state
 
 Under the lot's Match lock, approval SHALL refuse a preparation whose `/7` lot has an open match question, a pending amendment, or an identity or outcome revision different from the one pass 3 pinned.
