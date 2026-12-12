@@ -416,7 +416,7 @@ Mitch withdrew PR-G2c3 on 2026-12-12. Operators start fresh batches after the sw
 - [x] 11.1 RED: write the activation, route, effects switch-on, direct entry point, reload, drain-then-switch and child-environment tests.
 - [x] 11.2 GREEN: implement the default profile change, the route setting, `/7` activation and the launcher's `/4` selection.
 - [x] 11.6 GREEN: flip `EFFECTS_ACTIVATION_ENABLED` and `VM_AGENT_DRAIN_ENABLED`, and in the switch phase only, after task 17's admission check, call task 16's dev migration from `pnpm dev`'s setup and its command from the packaged switch-on sequence, guard the packaged entry point itself, refuse a reload across the cutover, and write the deployment README's operator steps.
-- [ ] 11.7 Run the checks, including the frontend checks, and record the demo video of the activated UI.
+- [x] 11.7 Run the checks, including the frontend checks, and record the demo video of the activated UI.
 - [ ] 11.3 Run live with Mitch's go-ahead (given 2026-12-11), and attach the evidence to the PR.
 
 ## 8. The brief on the session page
