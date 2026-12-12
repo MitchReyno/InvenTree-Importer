@@ -6,7 +6,7 @@ import { Batch } from './components/batches/Batch'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
-import { fixtureHistory, fixtureScope, render } from './test/render'
+import { fixtureScope, render } from './test/render'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
@@ -15,21 +15,26 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import App from './App'
 import { CaptureEditor } from './components/capture/CaptureEditor'
 import { Batches } from './components/batches/Batches'
-import type { Client } from './capture/client'
 import { snapshots } from './queries/snapshots'
+import { HISTORY_HEADER, type ManualPreviewDto } from '@invimport/contracts'
+import { nextCapture } from '@invimport/contracts/testing'
+import { networkFailure, type FakeRequest } from './test/fake-intake'
 import {
   savedRevision,
   batchId,
   partId,
   lotId,
   fixture,
-  response,
-  headerRead,
   warmUpBatchRoute,
   clickOriginalRun,
   activityDestination,
-  navigationServer,
-  reviewManual,
+  appServer,
+  fakeTime,
+  manualWorkspace,
+  pastDebounce,
+  retitled,
+  bootstrapFor,
+  type AppServer,
 } from './test/app-feature'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
@@ -41,19 +46,51 @@ beforeAll(async () => {
   await warmUpBatchRoute()
 })
 
+/** The Capture and manual clients a component test passes in, naming the history as the App's write gate does. */
+function clients(server: AppServer) {
+  const transport: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers)
+    if (server.history) {
+      headers.set(HISTORY_HEADER, server.history)
+    }
+    return server.intake.fetch(input, { ...init, headers })
+  }
+
+  return {
+    client: captureClient(location.origin, server.csrf, transport),
+    manual: manualClient(location.origin, server.csrf, transport),
+  }
+}
+
+/** Requests to one route, in the order sent. */
+function sent(server: AppServer, method: string, path: string): FakeRequest[] {
+  return server.intake.requests.filter(
+    (request) => request.method === method && request.path === path,
+  )
+}
+
+const batchSummary = (read: typeof fixture) => ({
+  id: read.id,
+  source_id: read.source_id,
+  title: read.title,
+  revision: read.revision,
+  archived: read.archived,
+  updated_at: read.updated_at,
+})
+
 afterEach(() => {
   clearPending('')
   clearPendingSends()
   clearUnsavedDrafts()
   snapshots.clear()
   sessionStorage.clear()
-  vi.restoreAllMocks()
+  vi.useRealTimers()
   history.replaceState(null, '', location.pathname + location.search)
 })
 
 test('app-wide activity navigation preserves the dirty editor instance; explicit discard releases navigation', async () => {
   history.replaceState(null, '', `#${batchId}/batch`)
-  navigationServer(true)
+  appServer({ conflict: true })
   const user = userEvent.setup()
   const view = render(<App />)
   const title = await screen.findByLabelText('Batch title')
@@ -86,12 +123,11 @@ test('hash and browser Back cannot discard dirty input; confirmed save permits r
 
   let release = () => undefined as void
 
-  navigationServer(
-    false,
-    new Promise<void>((resolve) => {
+  appServer({
+    gate: new Promise<void>((resolve) => {
       release = resolve
     }),
-  )
+  })
   const user = userEvent.setup()
   const view = render(<App />)
   const title = await screen.findByLabelText('Batch title')
@@ -119,7 +155,7 @@ test('hash and browser Back cannot discard dirty input; confirmed save permits r
 })
 
 test('nonempty new-batch title and note survive global navigation; filters alone do not lock navigation', async () => {
-  navigationServer()
+  appServer()
   const user = userEvent.setup()
   const view = render(<App />)
   await screen.findByRole('searchbox', { name: 'Search retained batches' })
@@ -163,11 +199,10 @@ test('capture form reports input dirty synchronously and preserves exact draft a
 
   rerender(
     <CaptureEditor
-      batch={{
-        ...fixture,
-        revision: '9007199254740994',
-        lots: [{ ...fixture.lots[0], label: 'Other saved label' }],
-      }}
+      batch={nextCapture(fixture, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
+        ...read,
+        lots: [{ ...read.lots[0], label: 'Other saved label' }],
+      }))}
       {...props}
     />,
   )
@@ -189,14 +224,20 @@ test('capture form reports input dirty synchronously and preserves exact draft a
 
 test('new batch form retains payload and delivery key after an uncertain acknowledgement', async () => {
   const user = userEvent.setup()
-  const create = vi.fn().mockRejectedValue(new Error('connection_lost'))
-  const client = {
-    create,
-    list: async () => ({
-      batches: [{ ...fixture, title: 'Existing retained batch' }],
-      truncated: false,
-    }),
-  } as unknown as Client
+  const server = appServer()
+  server.on('GET /api/v1/batches', () => ({
+    batches: [batchSummary(retitled(fixture, 'Existing retained batch'))],
+    truncated: false,
+  }))
+  server.on('POST /api/v1/batches', () => networkFailure('connection_lost'))
+  const { client } = clients(server)
+
+  const creates = () =>
+    sent(server, 'POST', '/api/v1/batches').map((request) => ({
+      body: request.body,
+      key: request.headers.get('Idempotency-Key'),
+    }))
+
   const onDirtyChange = vi.fn()
   render(<Batches client={client} onDirtyChange={onDirtyChange} />)
   await screen.findByRole('heading', { name: 'Existing retained batch' })
@@ -211,49 +252,33 @@ test('new batch form retains payload and delivery key after an uncertain acknowl
   expect(screen.getByRole('textbox', { name: 'Batch title' })).toHaveValue('Original bag')
   expect(onDirtyChange).not.toHaveBeenCalledWith(false)
   await user.click(screen.getByRole('button', { name: 'Create retained batch' }))
-  await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
-  expect(create.mock.calls[0]).toEqual(create.mock.calls[1])
-  expect(create.mock.calls[0][0]).toEqual({ title: 'Original bag', note: 'Keep this note' })
+  await waitFor(() => expect(creates()).toHaveLength(2))
+  expect(creates()[0].key).toBeTruthy()
+  expect(creates()[1]).toEqual(creates()[0])
+  expect(creates()[0].body).toEqual({ title: 'Original bag', note: 'Keep this note' })
   await user.click(screen.getByRole('button', { name: 'Discard new batch input' }))
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   await user.click(screen.getByRole('button', { name: 'New batch' }))
   await user.type(screen.getByRole('textbox', { name: 'Batch title' }), 'Original bag')
   await user.type(screen.getByRole('textbox', { name: 'Human note' }), 'Keep this note')
   await user.click(screen.getByRole('button', { name: 'Create retained batch' }))
-  await waitFor(() => expect(create).toHaveBeenCalledTimes(3))
-  expect(create.mock.calls[2]).toEqual(create.mock.calls[0])
+  await waitFor(() => expect(creates()).toHaveLength(3))
+  expect(creates()[2]).toEqual(creates()[0])
 })
 
 test('a refreshed query cache cannot replace Capture input or its accepted edit revision', async () => {
   const cache = createServerQueryClient()
-  const edits: unknown[] = []
-  let reads = 0
-
-  const transport: typeof fetch = async (input, init) => {
-    if (new URL(String(input)).pathname.endsWith('/edits')) {
-      edits.push(JSON.parse(String(init?.body)))
-      return response(
-        {
-          code: 'revision_conflict',
-          message: 'Other client saved',
-          recovery: 'refresh',
-          correlation_id: 'owned-query-fixture',
-        },
-        412,
-      )
-    }
-    reads += 1
-    return response(
-      reads === 1
-        ? fixture
-        : { ...fixture, title: 'New server title', revision: '9007199254740994' },
-    )
-  }
-
-  const client = captureClient(location.origin, 'a'.repeat(64), transport)
-  const manual = manualClient(location.origin, 'a'.repeat(64), async () => {
-    throw new Error('unexpected_manual_transport')
+  const server = appServer()
+  // Another client saves a new title just after the page's first read.
+  server.on('GET /api/v1/batches/{id}', () => {
+    const read = server.batch
+    server.batch = retitled(fixture, 'New server title')
+    return read
   })
+  const { client, manual } = clients(server)
+
+  const edits = () =>
+    sent(server, 'POST', `/api/v1/batches/${batchId}/edits`).map((request) => request.body)
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -263,7 +288,7 @@ test('a refreshed query cache cannot replace Capture input or its accepted edit 
     )
   }
 
-  const user = userEvent.setup()
+  const user = fakeTime()
   render(
     <Batch id={batchId} route={batchId} client={client} manual={manual} onDirtyChange={vi.fn()} />,
     { wrapper: Wrapper },
@@ -278,8 +303,9 @@ test('a refreshed query cache cannot replace Capture input or its accepted edit 
     expect.objectContaining({ revision: '9007199254740994' }),
   )
   expect(screen.getByLabelText('Batch title')).toHaveValue('Keep my human draft')
+  await pastDebounce()
   await screen.findByText(/another change was saved first/)
-  expect(edits).toEqual([
+  expect(edits()).toEqual([
     expect.objectContaining({
       expected_revision: '9007199254740993',
       change: expect.objectContaining({ kind: 'batch_settings', title: 'Keep my human draft' }),
@@ -291,37 +317,12 @@ test('a refreshed query cache cannot replace Capture input or its accepted edit 
 test('an unavailable bootstrap refresh within the same scope preserves the mounted human draft', async () => {
   const cache = createServerQueryClient()
   let bootstrapAvailable = true
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-    const path = new URL(String(input)).pathname
-    const header = headerRead(path)
-    if (header) {
-      return header
-    }
-    if (path.endsWith('/processing-activity')) {
-      return response({ jobs: [], lane_occupied: false, truncated: false })
-    }
-    if (path.endsWith('/bootstrap')) {
-      if (!bootstrapAvailable) {
-        throw new Error('owned_bootstrap_unavailable')
-      }
-      return response({
-        mode: 'development-key',
-        banner: 'Single-operator development mode — not a verified human session',
-        status: 'configured',
-        actor_id: fixture.actor_id,
-        target_id: fixtureScope.targetId,
-        target_context_id: fixture.target_context_id,
-        mutation_enabled: false,
-        permission_gate: 'deferred_T11',
-        csrf_token: 'a'.repeat(64),
-        history_id: fixtureHistory,
-      })
-    }
-    if (path.endsWith('/activity')) {
-      return response({ runs: [], truncated: false })
-    }
-    return response(fixture)
-  })
+  const server = appServer()
+  server.on('GET /api/v1/bootstrap', (request) =>
+    bootstrapAvailable
+      ? bootstrapFor(request.history, { ...server.identity, csrf_token: server.csrf })
+      : networkFailure('owned_bootstrap_unavailable'),
+  )
   location.hash = batchId
 
   function Wrapper({ children }: { children: ReactNode }) {
@@ -343,32 +344,13 @@ test('an unavailable bootstrap refresh within the same scope preserves the mount
 
 test('a batch-list refresh cannot unmount an automatically opened form with human input', async () => {
   const cache = createServerQueryClient()
-  let reads = 0
-
-  const transport: typeof fetch = async (_input, init) => {
-    if (init?.method === 'POST') {
-      throw new Error('unexpected_create_during_read')
-    }
-    reads += 1
-    return response({
-      batches:
-        reads === 1
-          ? []
-          : [
-              {
-                id: fixture.id,
-                source_id: fixture.source_id,
-                title: fixture.title,
-                revision: fixture.revision,
-                archived: fixture.archived,
-                updated_at: fixture.updated_at,
-              },
-            ],
-      truncated: false,
-    })
-  }
-
-  const client = captureClient(location.origin, 'a'.repeat(64), transport)
+  const server = appServer()
+  // The list is empty at first; a batch is created elsewhere before the refresh.
+  server.on('GET /api/v1/batches', () => ({
+    batches: sent(server, 'GET', '/api/v1/batches').length === 1 ? [] : [batchSummary(fixture)],
+    truncated: false,
+  }))
+  const { client } = clients(server)
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -396,11 +378,11 @@ test('a batch-list refresh cannot unmount an automatically opened form with huma
     'Keep this draft across list refresh',
   )
   expect(dirty).toHaveBeenLastCalledWith(true)
-  expect(reads).toBe(2)
+  expect(sent(server, 'GET', '/api/v1/batches')).toHaveLength(2)
 })
 
 test('following an inbox workflow filter opens Review through the actual App router', async () => {
-  navigationServer()
+  appServer()
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByRole('link', { name: 'Review 1 lot' }))
@@ -417,50 +399,45 @@ test('following an inbox workflow filter opens Review through the actual App rou
 })
 
 test('uncertain composite settings save retries identical revision, payload and key; changed input requires reconciliation', async () => {
-  const user = userEvent.setup()
-  const requests: { body: string; key: string | null }[] = []
+  const user = fakeTime()
+  const server = appServer()
+  server.on('POST /api/v1/batches/{id}/edits', () => networkFailure('acknowledgement_lost'))
+  const { client, manual } = clients(server)
 
-  const transport: typeof fetch = async (input, init) => {
-    if (new URL(String(input)).pathname.endsWith('/edits')) {
-      requests.push({
-        body: String(init?.body),
-        key: new Headers(init?.headers).get('Idempotency-Key'),
-      })
-      throw new Error('acknowledgement_lost')
-    }
-    return response(fixture)
-  }
+  const requests = () =>
+    sent(server, 'POST', `/api/v1/batches/${batchId}/edits`).map((request) => ({
+      body: request.body,
+      key: request.headers.get('Idempotency-Key'),
+    }))
 
-  const client = captureClient(location.origin, 'a'.repeat(64), transport)
-  const manual = manualClient(location.origin, 'a'.repeat(64), async () => {
-    throw new Error('unexpected_manual_call')
-  })
   const dirty = vi.fn()
   render(
     <Batch id={batchId} route={batchId} client={client} manual={manual} onDirtyChange={dirty} />,
   )
   const title = await screen.findByLabelText('Batch title')
   await user.type(title, ' draft')
-  await waitFor(() => expect(requests).toHaveLength(1))
+  await waitFor(() => expect(requests()).toHaveLength(1))
   await screen.findByText(/Save not confirmed/)
   await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
-  await waitFor(() => expect(requests).toHaveLength(2))
-  expect(requests[0].key).toBeTruthy()
-  expect(requests[1]).toEqual(requests[0])
+  await waitFor(() => expect(requests()).toHaveLength(2))
+  expect(requests()[0].key).toBeTruthy()
+  expect(requests()[1]).toEqual(requests()[0])
   await user.type(title, ' changed')
-  await new Promise((resolve) => setTimeout(resolve, 700))
-  expect(requests).toHaveLength(2)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(700)
+  })
+  expect(requests()).toHaveLength(2)
   expect(title).toHaveValue('Separate packets draft changed')
   expect(dirty).toHaveBeenLastCalledWith(true)
   await user.click(screen.getByRole('button', { name: 'Reload saved values and discard my edits' }))
   await waitFor(() => expect(screen.getByLabelText('Batch title')).toHaveValue('Separate packets'))
   await user.type(screen.getByLabelText('Batch title'), ' new intent')
-  await waitFor(() => expect(requests).toHaveLength(3))
-  expect(requests[2].key).not.toBe(requests[0].key)
+  await waitFor(() => expect(requests()).toHaveLength(3))
+  expect(requests()[2].key).not.toBe(requests()[0].key)
 })
 
 test('legacy Capture subject links open the same subject in Review', async () => {
-  const client = captureClient(location.origin, 'a'.repeat(64), async () => response(fixture))
+  const { client, manual } = clients(appServer())
   for (const [subject, expected] of [
     [lotId, `#${batchId}/review/lots/${lotId}?edit=${lotId}`],
     [partId, `#${batchId}/review/lots?edit=${partId}`],
@@ -471,7 +448,7 @@ test('legacy Capture subject links open the same subject in Review', async () =>
         id={batchId}
         route={`${batchId}/${subject}`}
         client={client}
-        manual={reviewManual()}
+        manual={manual}
         onDirtyChange={vi.fn()}
       />,
     )
@@ -481,7 +458,7 @@ test('legacy Capture subject links open the same subject in Review', async () =>
 })
 
 test('old approval, results, review and processing links redirect with their query intact', async () => {
-  const client = captureClient(location.origin, 'a'.repeat(64), async () => response(fixture))
+  const { client, manual } = clients(appServer())
   const preparation = '70000000-0000-4000-8000-000000000007'
   for (const [legacy, expected] of [
     [`approve/${preparation}?view=all`, `changes/ready/${preparation}?view=all`],
@@ -495,7 +472,7 @@ test('old approval, results, review and processing links redirect with their que
         id={batchId}
         route={`${batchId}/${legacy}`}
         client={client}
-        manual={reviewManual()}
+        manual={manual}
         onDirtyChange={vi.fn()}
       />,
     )
@@ -504,17 +481,43 @@ test('old approval, results, review and processing links redirect with their que
   }
 })
 
+/** A prepared import of the shared batch's one lot into an existing Part. */
+function preparation(id: string): ManualPreviewDto {
+  const [lot] = fixture.lots
+  return {
+    id,
+    batch_id: batchId,
+    selected_lot_ids: [lot.id],
+    remaining_lot_ids: [],
+    plan_sha256: 'a'.repeat(64),
+    review_fingerprint: 'b'.repeat(64),
+    target_revision: fixture.revision,
+    capability: 'owned-fake-stock/1',
+    effects: [
+      {
+        lot_id: lot.id,
+        lot_label: lot.label,
+        part_label: 'Shared resistor',
+        quantity: '1',
+        location_id: null,
+        location_label: '',
+        contribution_key: lot.contribution_key,
+        barcode: '',
+        part_id: '29',
+      },
+    ],
+  }
+}
+
 test('Changes returns to the preparation last shown across other tabs, without a history entry', async () => {
-  const client = captureClient(location.origin, 'a'.repeat(64), async () => response(fixture))
   const shown = '70000000-0000-4000-8000-000000000007'
   const newer = '70000000-0000-4000-8000-000000000008'
-  const manual = reviewManual()
-  vi.spyOn(manual, 'workspace').mockResolvedValue({
-    ...(await manual.workspace(batchId)),
-    preparations: [newer, shown].map(
-      (id) => ({ id, effects: [], selected_lot_ids: [], remaining_lot_ids: [] }) as never,
-    ),
-  })
+  const server = appServer()
+  server.on('GET /api/v1/batches/{id}/manual', () => ({
+    ...manualWorkspace(server.batch),
+    preparations: [newer, shown].map((id) => preparation(id)),
+  }))
+  const { client, manual } = clients(server)
   const props = { id: batchId, client, manual, onDirtyChange: vi.fn() }
   history.replaceState(null, '', `#${batchId}/changes/ready/${shown}`)
   const view = render(<Batch {...props} route={`${batchId}/changes/ready/${shown}`} />)
