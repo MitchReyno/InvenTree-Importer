@@ -180,3 +180,19 @@ Two blocking findings and one minor, all accepted.
     - `test_shard_rollups.py` counts four JUnit flags. That still holds, because JUnit stays conditional on the same four scripts.
   - The budget tooling reads JUnit files, not flags.
 - **The fast dispatch at both SHAs** replaces the conditional one, so PR-B's and PR-C's comparisons each take four dispatched inputs per SHA.
+
+### Round 7 (2026-12-13, GPT-6.2 Sol, reviewed `cb1dfa8c`)
+
+Two blocking findings and one minor, all accepted.
+
+1. **Case names that change between runs.** The `transport` subtests put assigned port numbers in their names, so two runs of the same SHA would not compare equal.
+   - Fixed: task 3.8 runs the comparison on two dispatches of one SHA and renames every unstable name until they match. This catches the whole class, not just this file.
+2. **`host-decoder-contention` resolves a test path inside another checkout,** which may predate the move. This is class 2.
+   - Fixed: each run finds its file in its own checkout by stem, accepting either layout, with a fixture of both.
+3. **Minor:** the PR-B row names the four owning scripts and the two projections, as task 4.6 does.
+
+### Impact check before round 8 (on the round 7 fixes)
+
+- **Renaming unstable cases changes names before the base is measured.** PR-A's renames land before PR-B's base SHA, so PR-B's comparison sees stable names at both ends.
+- **Lookup by stem** matches the exact stem followed by `.test.ts` or a kind suffix, and needs exactly one match per checkout. `inbox` and `media-executor` each have one test file today. A split that produced two would fail loudly, not pick one.
+- **Other readers of a second checkout:** I searched `intake-server`, `tooling` and `.github` for `OTHER_CHECKOUT` and `otherCheckout`. Only this command and its `tests/qualification/README.md` matched; the README's paths are rewritten with the other guides.
