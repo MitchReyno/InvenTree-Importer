@@ -196,3 +196,16 @@ Two blocking findings and one minor, all accepted.
 - **Renaming unstable cases changes names before the base is measured.** PR-A's renames land before PR-B's base SHA, so PR-B's comparison sees stable names at both ends.
 - **Lookup by stem** matches the exact stem followed by `.test.ts` or a kind suffix, and needs exactly one match per checkout. `inbox` and `media-executor` each have one test file today. A split that produced two would fail loudly, not pick one.
 - **Other readers of a second checkout:** I searched `intake-server`, `tooling` and `.github` for `OTHER_CHECKOUT` and `otherCheckout`. Only this command and its `tests/qualification/README.md` matched; the README's paths are rewritten with the other guides.
+
+### Round 8 (2026-12-13, GPT-6.2 Sol, reviewed `4ccff2b2`)
+
+Two blocking findings and one minor, all accepted.
+
+1. **Task 3.8 reran the base, which keeps its unstable names.** Fixed: base runs find the unstable names, and two runs of PR-A's head, after the renames, must compare equal.
+2. **Pre-decoded fixtures could remove the decodes `host-decoder-contention` waits for.** Fixed: its `inbox` and `media-executor` cases keep real decodes, in the design and task 3.2.2.
+3. **Minor:** BI-060's index entry counts workers with child processes.
+
+### Impact check before round 9 (on the round 8 fixes)
+
+- **The head-run check** uses the same dispatch and SHA manifest as task 4.6, so it needs no new workflow input.
+- **Readers of `INTAKE_TEST_DECODER_RENDEZVOUS`:** I searched `intake-server` and `tooling`. It matched four files: the contention command, its README, `tests/support/host-decoder.ts`, which holds the rendezvous, and `host-decoder.test.ts`, which tests it. Any case that decodes through that support takes part when the variable is set, and the command selects only the two pinned cases, which keep real decodes.

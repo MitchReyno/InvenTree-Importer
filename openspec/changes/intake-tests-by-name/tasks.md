@@ -123,7 +123,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 3.1 Record every intake test file's capability use on PR-A's head: the fast suite locally, and `test:pg` and both process scripts through `tier-baseline.yml` with the recording input. Check every file has exactly one record.
 - [ ] 3.2 Generate the table: the kind from the records, and the location from imports and names. Then review it by hand.
   - [ ] 3.2.1 Each flagged file is resolved. A file with skipped cases has its kind confirmed from the code. A would-be unit file writing outside the temporary directory is noted for PR-B to write under it. A connection to anything but the test database is explained or the file is fixed.
-  - [ ] 3.2.2 Each PostgreSQL test the recording shows starting the host decoder only as setup is left functional, or noted to switch to pre-decoded fixtures.
+  - [ ] 3.2.2 Each PostgreSQL test the recording shows starting the host decoder only as setup is left functional, or noted to switch to pre-decoded fixtures. The `inbox` and `media-executor` cases that `host-decoder-contention` runs keep their real decodes, because that command needs both to reach the decoder.
   - [ ] 3.2.3 Every file `smoke.sh` and `live-tools.sh` name (the `shared-vm-*` files and `session-worker`) stays under `tests/agents/`.
   - [ ] 3.2.4 Rule 1 subjects and rule 2 areas are recorded.
 - [ ] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged.
@@ -131,7 +131,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 3.5 Write `intake-wrap.cjs` with tests on a scratch tree, and dry-run it after the dry-run move. It lists the files it refuses, and each of those is wrapped by hand in the dry run. It also rewrites default `node:test` imports to unrenamed named imports.
 - [ ] 3.6 Record the table's summary (counts per old and new kind, files whose kind changed) in the PR body.
 - [ ] 3.7 Prove the fit: on PR-A's head, run the fast suite locally and `test:pg` and both process scripts through `tier-baseline.yml`, with `INTAKE_TEST_KIND_TABLE` set to the table. Every file passes under its assigned kind. Fix each failure in PR-A, by changing the fixture or the kind's rule, and update the design to match.
-- [ ] 3.8 Check the comparison is stable: run it on two independent `tier-baseline.yml` dispatches of PR-A's base SHA. Rename every case whose name differs between them, starting with the `transport` subtests that name their assigned ports (name them by role, such as `bound port` and `different port`, and keep the numbers in the assertions). Repeat until two runs match.
+- [ ] 3.8 Check the comparison is stable. Two independent `tier-baseline.yml` dispatches of PR-A's base SHA show which case names differ between runs, such as the `transport` subtests that name their assigned ports. Rename each in PR-A by role (`bound port`, `different port`), keeping the numbers in the assertions. Then two independent dispatches of PR-A's head SHA must compare equal.
 
 ## 4. The move
 
