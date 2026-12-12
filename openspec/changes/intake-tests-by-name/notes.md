@@ -1,0 +1,66 @@
+# Implementation notes
+
+Implementation has not started. This file holds the plan's review rounds until it does.
+
+## Review rounds
+
+Scope: the plan's artifacts (proposal, design, tasks) and the BI-060 and BI-052 index entries. A blocking finding is one where following the plan would fail, break a check or a run that exists today, or deliver something other than what Mitch agreed: kinds by need, the kind in the name, the three location rules, every test in a `describe()`. Wording and doc drift do not block, and nor do speed findings.
+
+### Adversarial pass before round 1 (2026-12-13T01:41+11:00, on `ceeb4d47`)
+
+Tried the plan's claims against the code. Found and fixed before review:
+
+1. **The guard blocks `localhost` connects through DNS.** `net` resolves names with `dns.lookup`, which the guard wraps. Fixed: a `localhost` lookup is allowed, with a fixture case.
+2. **`test:pg` and the process scripts do not load the guard today.** Fixed: PR-A adds `--import`. The guard acts only when `argv[1]` is a test file, so global setup and the runner's parent are untouched; fixture cases cover both.
+3. **The smoke exception missed `session-worker`.** `smoke.sh` runs it inside the app container with `shared-vm` and `shared-vm-cancellation`. Fixed: the exception is every file the smoke scripts name.
+4. **The container resolves `#test/` through the app image's `package.json`.** An image built before PR-A cannot load the moved smoke files. Fixed: recorded in the design, and task 4.8 loads the three files in a freshly built image.
+5. **#658 is a media-decoder test.** Fixed: its split stays in media-decoder's existing layout, named as the one piece outside the intake server.
+6. **The functional rule counted only child processes.** App workers are threads. Fixed: a worker counts as a start.
+7. **Two design references pointed at the wrong task.** The selector check is task 5 and the budget remeasure task 4. Also added: the `describe()` selector covers `test.skip`, `test.only` and `it` forms, and a helper outside the `describe()` that calls `test()` is refused.
+
+Checked and found sound:
+
+- CI selects intake checks by the `intake-server/` prefix, so tests in `src` still trigger the intake jobs.
+- `tier-baseline.yml` exists.
+- #740's HTTP case needs no move under the new kinds; the proposal already says so.
+- `test:unit` becoming the same as `test` only adds the former local integration and functional files.
+
+### Round 1 (2026-12-13, GPT-6.2 Sol, reviewed `2322330f`)
+
+Nine blocking findings and two minor, all accepted. They fell into two classes, and the fixes address each class, not only its cases.
+
+**Class 1: existing tests that fit no kind under the new rules.** Findings 1 (`shared-vm-terminal`'s fixture starts `openssl`), 2 (`pg` imported only to stub), 3 (a Unix-socket server in the test process) and 7 (`child-differential`'s seeded harness leaves Deep). The adversarial pass's DNS finding was the same class. The shared cause was classifying by reading code.
+
+- Fixed by design: the kind now comes from what each file does when it runs. The guard gains a recording mode, every tier runs with it on PR-A's head, and the table derives the kind from the records ([design](design.md#classifying-by-observed-behaviour)).
+- The cases:
+  - `shared-vm-terminal` is functional, which also settles #674.
+  - Unit tests may connect only to servers they start, TCP or Unix socket. That makes the `pg` import ban unnecessary, so it is dropped and #657 is fixed.
+  - Deep's named list gains every seeded harness that leaves the fast suite.
+
+**Class 2: readers of paths and names left on the old layout.** Findings 4 (the check's glob matcher), 5 (the check's resolver and `#test/`), 6 (root `lint:tests`) and 9 (smoke files over an older app image).
+
+- Fixed by design: an inventory of every reader, from a recorded search, with each one's update and task ([design](design.md#every-reader-of-test-paths-and-names)).
+- The cases:
+  - the check collects with Node's `path.matchesGlob`, and a sample tree is run through both the check and `node --test`;
+  - both resolvers learn `#test/`;
+  - `lint:tests` is widened;
+  - the smoke files keep relative imports, and task 4.8 loads them over old and new images.
+
+**Finding 8.** The case-preservation gate counted `test:unit` twice and assumed JUnit from scripts without it. Fixed: compare across the four owning scripts under one profile, and check `test:unit` and `test:policy` as projections.
+
+**Minor:**
+
+- Finding 10: the 57 s `test:unit` elapsed gate is remeasured in task 4.
+- Finding 11: PR-B widens BI-052's owner move step to every colocated kind. The proposal now names PR-B, not the last delivery PR.
+
+### Impact check before round 2 (on the round 1 fixes)
+
+- **Readers of the changed rules:**
+  - The own-server rule allows in-process fixture servers (the inventory fake, `dispatcher-client`'s socket) because they bind in the test process.
+  - Servers started by `--test-global-setup` run in the parent, which only the PostgreSQL and process scripts use, and those scripts allow connections.
+- **Siblings:**
+  - `dgram` bind and send follow the same own-address rule as `net`.
+  - Old-layout files keep today's rules until PR-C.
+- **What the recording changes:** it disables enforcement while set. Fixed in the same commit: PR-C removes it and the workflow input.
+- **Order:** the recording runs on PR-A's head before the table is generated. PR-B regenerates the table if `main` gained test files since.
+- **Glob engine:** `path.matchesGlob` exists on Node 24.22.2 without a warning. It returned true for `src/a/x.test.ts` and `tests/a/x.policy.test.ts`, and false for the integration and serial samples, under the `test` pattern.
