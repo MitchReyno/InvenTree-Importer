@@ -227,6 +227,7 @@ jobs:
       - name: Journeys and fixture teardown
         env:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        # TODO(#784): a cancel signals this shell only, so the fixture is killed without its shutdown.
         run: pnpm --filter @invimport/e2e test
       - name: Keep the failure traces
         if: ${{ !cancelled() }}

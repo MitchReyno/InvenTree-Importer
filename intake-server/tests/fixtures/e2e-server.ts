@@ -130,11 +130,7 @@ async function start() {
     return installed
   })
   await owner.acquire(async () => startMediaConsumer(fixture, decoder))
-  const seeds = {
-    origin: fixture.config.origin,
-    review_batch_id: capture.batch.id,
-  }
-  await owner.acquire(() => serveReadiness(seeds))
+  await owner.acquire(() => serveReadiness({ review_batch_id: capture.batch.id }))
   say(`ready at ${fixture.config.origin}`)
 }
 
@@ -197,6 +193,8 @@ async function serveReadiness(seeds: Record<string, string>) {
 async function main() {
   if (stopReport) {
     writeFileSync(stopReport, 'started\n')
+    // Only an exit is the end: a process killed after stopping never writes it.
+    process.on('exit', (code) => appendFileSync(stopReport, `exited ${code}\n`))
   }
   const startup = start()
   // A failed startup still releases what it made; a signal waits for the step in flight.
@@ -222,6 +220,10 @@ async function main() {
   say('stopped')
   if (stopReport) {
     appendFileSync(stopReport, `stopped ${process.exitCode ?? 0}\n`)
+  }
+  // Test-only: a handle left open after every release, so the process never exits.
+  if (fault === 'linger') {
+    setInterval(() => {}, 1000)
   }
 }
 

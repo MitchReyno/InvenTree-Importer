@@ -8,7 +8,7 @@ import { builtinModelCatalog } from './model-catalog'
  * The synthetic API `scripts/check-request-targets.cjs` answers the page with, so the home page,
  * Settings and Agents mount instead of stopping at the bootstrap error. It is the fake server, so
  * every reply is checked against the contracts. It models one deployment: a ready local server
- * with no inventory connection configured, no batches or runs, agent settings saved once with Claude
+ * on the fake inventory profile with an owned test deployment and no read origin configured, no batches or runs, agent settings saved once with Claude
  * turned on but no provider signed in, and no agent sessions. Each route names the `intake-server/src` handler whose reply it stands for.
  */
 export function requestTargetsApi() {
@@ -24,7 +24,9 @@ export function requestTargetsApi() {
   const empty = { batches: [], truncated: false }
   intake
     // `registerHeader` (header/routes.ts): with no target URL, `connectionStatus`'s
-    // `unconfigured()` (header/connection.ts) answers without probing.
+    // `unconfigured()` (header/connection.ts) answers without probing. `kind` is the fake
+    // profile's (`devConfig`, config.ts); the writes are `applyTarget`'s for an owned test
+    // deployment (operations/apply-target.ts), as `main.ts` passes them in.
     .on('GET /api/v1/connection-status', () => ({
       ...identity,
       target: {
@@ -34,6 +36,10 @@ export function requestTargetsApi() {
         failure_code: null,
         navigation_url: null,
         label: null,
+        kind: 'owned_test',
+        writes: 'owned_test',
+        write_label: null,
+        writer_username: null,
       },
     }))
     // `registerHeader`: no batch has work, sessions or a pause.
@@ -59,8 +65,8 @@ export function requestTargetsApi() {
     .on('GET /api/v1/inbox/identities', () => empty)
     .on('GET /api/v1/batches', () => empty)
     .on('GET /api/v1/inbox', () => empty)
-    // `registerReadiness` (operations/readiness.ts): ready, as for a configured target on a
-    // compatible schema; this build applies only to the owned test target.
+    // `registerReadiness` (operations/readiness.ts): ready on a compatible schema, applying to the
+    // same owned test deployment.
     .on('GET /api/v1/readiness', () => ({
       status: 'ready',
       api_version: 'bench-intake-app/1',

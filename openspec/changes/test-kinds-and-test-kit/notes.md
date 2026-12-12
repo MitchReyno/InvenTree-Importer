@@ -3361,3 +3361,39 @@ Five blocking and one non-blocking finding. All six are fixed.
   - All journeys through the script: 5 passed.
   - `check:request-targets` and its Vitest file: passed.
   - Format, markdown, unused, eslint, `lint:tests`, `lint:tooling`, `lint:readability`, `test:policy` and `test:openspec`: clean.
+
+### PR-H review round 3 (GPT-6.2 Sol, on `4184c8176`)
+
+Five blocking and one non-blocking finding. Five are fixed. Part of the first is known issue #784, with my reasoning below.
+
+1. **A CI cancellation skips the fixture's shutdown.** GitHub Actions sends SIGINT to the step's entry process, a Bash shell, not to Playwright.
+   - `journeys.mjs` now forwards SIGINT to Playwright as well as SIGTERM and SIGHUP. Playwright 1.65.2 ignores a second SIGINT within a second (`FixedNodeSIGINTHandler` in `lib/runner/index.js`), so a Ctrl-C that reaches both is still one graceful stop. SIGINT sent only to the script's PID now interrupts the run, the fixture stops and its database is dropped. Ctrl-C to the whole group still leaves nothing.
+   - The CI path itself remains. Bash and the `sh -c` chain of `test` do not pass the cancel on, and the runner kills the tree. The database it leaves lives on the job's PostgreSQL service container, which the job removes moments later, so nothing outlives the run. That is below the bar, which is about what an ordinary run leaves behind, so it is filed as #784 (Low) with a `TODO` in both workflows.
+2. **`stopped 0` was written before the fixture exited.** A release that resolved but left a handle open would be killed at Playwright's shutdown timeout, and the run would pass. The fixture now also appends `exited <code>` from its `exit` event, and the script requires `exited 0`. A killed fixture never writes that line. A new `linger` fault keeps a handle open after stopping. With the teardown config's shutdown timeout shortened to 5 s for that case, the run fails with "it was killed after it stopped 0". With the script accepting `stopped 0` again, that case fails.
+3. **The request-target connection reply was not a state the server produces.** The server always sends `kind` and, for an owned deployment, the write fields. The fake now models one deployment: the fake inventory profile (`kind: 'owned_test'`), an owned test deployment (`writes: 'owned_test'`, no label or writer, as `applyTarget` gives) and no read origin. Each reply cites its handler. `check:request-targets` passes, with 126 production loads.
+4. **A failed database-log append leaked the database.** `logDatabase` ran before the disposal guard. It now runs inside it, so a failed append drops the database. The helper had also split `isolatedDatabase` from its doc comment; it now sits above that comment.
+5. **The seed reply was trusted unchecked.** `seeds()` now parses the reply as `unknown` and refuses one without a UUID `review_batch_id`. The fixture no longer sends `origin`, which nothing read.
+6. **`frontend/TESTING.md` said the routes journey loads every route (non-blocking).** It now names the Match exclusion and links to the journeys table. The e2e README's table also covers the subsection links.
+
+#### Impact check of the round 3 fixes
+
+- **Stop report.** The fixture writes it, through `main` and an `exit` handler installed only with `E2E_STOP_REPORT`. Its only reader is `journeys.mjs`. A startup failure also writes `exited 1`, and Playwright fails that run itself. All four `test:journeys` callers go through the script.
+- **Teardown config.** It overrides only `gracefulShutdown`, from `E2E_SHUTDOWN_MS`, defaulting to the base's 60 s. Only the linger case sets it.
+- **`isolatedDatabase`.** It has every PostgreSQL and process tier as a caller. The log is written only with `INTAKE_TEST_DATABASE_LOG`, which only the teardown test sets. The append now comes after the pool is made and before migration, and nothing reads the log in that gap.
+- **Seeds.** Its callers are `review-apply.spec.ts` and `routes.spec.ts`. `git grep -n "\.origin\b\|review_batch_id" -- e2e intake-server/tests/fixtures/e2e-server.ts` found no reader of `origin`. Siblings: `git grep -n "response.json()" -- e2e` finds only `seeds.ts`.
+- **Fake.** Siblings: `git grep -ln "connection-status'" -- frontend/src` also lists `App.live-updates`, `App.restore-boundary`, `ProcessingShell` and `test/app-feature.tsx`. They predate this change and are not part of the check.
+- **Workflows.** Both changes are comments. The `.github/scripts` tests pass.
+
+#### PR-H adversarial pass before round 4
+
+- Tried Ctrl-C reaching both the script and Playwright, now that the script forwards it: still one graceful stop, and nothing left.
+- Tried SIGINT to the script's PID only (selecting the node process, not pnpm's `sh -c`): the run was interrupted with exit 130, the fixture logged `stopped`, and its database is gone.
+- Tried a fixture that stops and then never exits: the run fails. Tried a release that fails: the run fails with `it exited 1`.
+- Tried a run that never starts the fixture: no report, so Playwright's code passes through.
+- Tried the seed check against the real fixture: every journey passes, so the batch ID is a UUID.
+- Checks run on the round 3 content:
+  - Teardown suite: 9 passed.
+  - All journeys: 5 passed.
+  - `check:request-targets`: passed.
+  - CI script tests: OK.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues`, typechecks and eslint: clean.

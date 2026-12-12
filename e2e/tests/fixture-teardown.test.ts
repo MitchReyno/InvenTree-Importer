@@ -15,7 +15,7 @@ import config from '../playwright.config.ts'
 // Every way the fixture can end leaves no fixture process and no database: a passing and a
 // failing Playwright run, a setup failure inside `manualFixture`, a signal during an acquisition,
 // a signal after the first child but before readiness, and a parent killed outright. A release
-// that fails fails the run. Needs the test server's admin URL (`pnpm db:intake e2e test:fixture`);
+// that fails, or a fixture that never exits, fails the run. Needs the test server's admin URL (`pnpm db:intake e2e test:fixture`);
 // see README.md.
 
 const INTAKE_SERVER = fileURLToPath(new URL('../../intake-server/', import.meta.url))
@@ -201,8 +201,21 @@ test('a release that fails fails a passing journey run', async () => {
   assert.equal(await exitCode(playwrightRun), 1, playwrightRun.output)
   assert.match(playwrightRun.output, /\b1 passed\b/)
   assert.match(playwrightRun.output, /shutdown problem: fixture_release_failed/)
-  assert.match(playwrightRun.output, /the fixture did not stop cleanly \(stopped 1\)/)
+  assert.match(playwrightRun.output, /the fixture did not stop cleanly \(it exited 1\)/)
   // The failing release runs last, so everything else was released first.
+  await assertNothingLeft(files, playwrightRun.output)
+})
+
+test('a fixture that never exits after stopping fails a passing journey run', async () => {
+  const files = await run('linger')
+  const playwrightRun = playwright({
+    ...files.env,
+    INTAKE_E2E_FAULT: 'linger',
+    E2E_SHUTDOWN_MS: '5000',
+  })
+  assert.equal(await exitCode(playwrightRun), 1, playwrightRun.output)
+  assert.match(playwrightRun.output, /\b1 passed\b/)
+  assert.match(playwrightRun.output, /it was killed after it stopped 0/)
   await assertNothingLeft(files, playwrightRun.output)
 })
 
