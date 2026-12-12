@@ -3075,7 +3075,7 @@ Five findings, all fixed:
 4. Creating a batch returned the existing batch with a new title. The create route now returns a fresh batch with new batch, source and stream IDs and the submitted title and note (`create` in `capture/repository.ts`), and the test asserts the hash names the new ID.
 5. The shared fixture raised the lot revision by 2 for one quantity edit. It is now 1 (the repository's `lot` case).
 
-Also fixed: CI's closing-references check refused `Fixes #456` because `push-agent-activity-live/notes.md` still quoted the old `TODO(#456)` marker. The line now reads "a TODO for it".
+Also fixed: CI's closing-references check refused `Fixes #456` because `push-agent-activity-live/notes.md` still quoted the old TODO marker for that issue. The line now reads "a TODO for it".
 
 Impact check of the fixes:
 
