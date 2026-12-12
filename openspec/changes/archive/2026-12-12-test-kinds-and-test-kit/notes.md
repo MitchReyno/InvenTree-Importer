@@ -56,7 +56,7 @@ Final list, at archive. Each known issue below was open at archive, is labelled 
 Deferred limits and decisions:
 
 - **The builders model only the server rules they cite** (design.md, "Risks and open decisions"). Task 7 added what its migrations needed, each with its citation: `namesHistory`, `FakeSocket`'s refusal and `lotIssues`. The remaining derivations stay outside the builders by design, and a test that needs one sets the field by hand with a citation. The one the design named and task 7 left, `captureSnapshot({ notes: [] })` dropping the creation note, is #791 (Low, Testing). The gap where no test catches a removed guard is #772.
-- **Harnesses added since the plan's base stay on fixed counts** (PR-D): #788 (Low, Testing).
+- **Seeded harnesses outside the run profiles keep fixed counts** (PR-D's limit, since widened to every such harness, and to Deep's coverage of them): #788 (Low, Testing).
 - **The screenshot and masthead proofs stay outside CI, and making `End-to-end` a required check is Mitch's decision.** Both belong to BI-059, [`move-screenshot-proofs-to-e2e`](../../move-screenshot-proofs-to-e2e/). It is Blocked on that decision, which comes after the check has run for two weeks without a flaky failure.
 - **When the move PRs merge relative to other changes**: settled, since every PR merged on the day it was green.
 - **The routes journey leaves out Processing's Match step** (PR-H), because the seeded batch is not on the `/7` pipeline: #790 (Low, Testing).
@@ -3821,7 +3821,7 @@ The planned fixes were checked against GitHub, and all are closed except #419.
 
 Eight blocking findings and one Low. All are fixed in one batch:
 
-1. The open items now list the proposal's 21 related issues that are still open. #408 has closed.
+1. The open items now add the remaining 21 of the proposal's related issues that are still open. #408 has closed.
 2. #419 is set back to Backlog.
 3. #788 is rewritten as a rule. It gives a list found by search of the code, not PR-D's old list, and adds Deep's PostgreSQL matrix.
 4. The creation-note builder gap is #791, with a `TODO` at `captureSnapshot`.
@@ -3832,3 +3832,14 @@ Eight blocking findings and one Low. All are fixed in one batch:
 9. (Low) #674 is cross-referenced from the 9.3 tier note.
 
 **Stopping decision.** Three rounds in a row have found records in the archive that drifted from GitHub or the code. Each round's fixes were right, but the inventory is large, and every pass finds older drift. None of it is code that runs. So, per the doc-drift rule, this batch ships after one delta check of these fixes, and further drift in the archived records is non-blocking.
+
+### PR-Z delta check (GPT-6.2 Sol, on `42a7629de`)
+
+This check blocked only on a wrong fix. It found one important finding and three minor ones, all fixed:
+
+- #788 said Deep runs every listed harness at its fixed depth. In fact it never runs the four PG harnesses or the turn keeper test, and it runs on a pull request only when `deep.yml` or `test-kit/**` changes. The issue now groups the harnesses by how Deep treats them, and its fix adds the missing Deep steps.
+- The other fixes:
+  - the round 3 record says "the remaining 21";
+  - the masthead details say per scenario, the wait before each frame, RGB channels and the threshold;
+  - #791 says the fixture exercises a path the server cannot produce;
+  - the open items describe #788 by its new scope.
