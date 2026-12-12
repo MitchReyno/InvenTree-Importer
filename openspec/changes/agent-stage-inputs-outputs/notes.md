@@ -2398,6 +2398,8 @@ The first generator ended at lead creation and automatic Match settlement. It co
 
 The new sequence now owns the driver turn, tool server, temporary directory and fixture through a single cleanup stack. Early termination aborts and joins the turn before it can release the server or database. The impact pass checked the shared Match fixture registration and its other callers.
 
+The deep workflow lists PostgreSQL harness files individually. Its matrix now includes the Match file so the fresh-batch generator runs its 160-case profile nightly and when the test kit changes. The normal database tier still runs its 16-case CI profile.
+
 ### Activation verification setup
 
 Mitch approved disposable launcher-entry-point tests for the drain and switch phases. A separately configured development launch is also authorized if needed for the demo. Verification uses isolated app state, PostgreSQL fixtures and owned fake inventory.
