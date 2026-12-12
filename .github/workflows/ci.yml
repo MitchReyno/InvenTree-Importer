@@ -4,8 +4,10 @@ on:
   push:
     branches: [main, interactive-app]
   # Title and body edits rerun only closing-references.yml, the one check that reads them.
+  # ready_for_review reruns this workflow when a draft is marked ready, so the heavy
+  # jobs a draft skipped then run.
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -65,6 +67,7 @@ jobs:
       frontend: ${{ needs.changes.outputs.frontend == 'true' }}
       workflow-sync: ${{ needs.changes.outputs.workflow-sync == 'true' }}
       intake: ${{ needs.changes.outputs.intake == 'true' }}
+      draft: ${{ github.event.pull_request.draft == true }}
 
   # The Actions list only collapses a workflow this file calls. Calling it from
   # inside Test leaves the shards flat under Test. Always call it: the shard
@@ -79,6 +82,7 @@ jobs:
     uses: ./.github/workflows/intake-database.yml
     with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
+      draft: ${{ github.event.pull_request.draft == true }}
 
   lint:
     name: Lint

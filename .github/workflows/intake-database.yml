@@ -11,12 +11,18 @@ on:
         type: string
         required: false
         default: ''
+      # A draft pull request skips the shards. Callers that are not a draft omit it.
+      draft:
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   # PostgreSQL files, four shards. Intake PostgreSQL is the stable check for the group.
+  # A draft pull request skips every shard. Marking it ready runs them.
   intake-pg:
     name: Intake ${{ matrix.tier.name }}
-    if: ${{ inputs.intake }}
+    if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -117,7 +123,7 @@ jobs:
   # Parallel process files in two shards, plus the serial process files.
   intake-process:
     name: Intake ${{ matrix.tier.name }}
-    if: ${{ inputs.intake }}
+    if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

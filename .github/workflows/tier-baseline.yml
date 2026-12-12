@@ -12,6 +12,7 @@ on:
         required: true
         type: string
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/tier-baseline.yml
       - .github/workflows/intake-database.yml
@@ -23,6 +24,8 @@ permissions:
 jobs:
   tiers:
     name: Baseline
+    # A draft skips the shard run this measures. Marking the pull request ready runs it.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     uses: ./.github/workflows/intake-database.yml
     with:
       intake: true
@@ -31,7 +34,7 @@ jobs:
   verify:
     name: Baseline reports
     needs: tiers
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && needs.tiers.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
