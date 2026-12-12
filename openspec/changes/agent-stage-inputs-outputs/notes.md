@@ -2399,3 +2399,25 @@ The first generator ended at lead creation and automatic Match settlement. It co
 The new sequence now owns the driver turn, tool server, temporary directory and fixture through a single cleanup stack. Early termination aborts and joins the turn before it can release the server or database. The impact pass checked the shared Match fixture registration and its other callers.
 
 The deep workflow lists PostgreSQL harness files individually. Its matrix now includes the Match file so the fresh-batch generator runs its 160-case profile nightly and when the test kit changes. The normal database tier still runs its 16-case CI profile.
+
+### Activation verification setup
+
+Mitch approved disposable launcher-entry-point tests for the drain and switch phases. A separately configured development launch is also authorized if needed for the demo. Verification uses isolated app state, PostgreSQL fixtures and owned fake inventory.
+
+The packaged effects command checks the phase and retained work before calling activation. The dev setup receives the same resolved profile, synthetic route and drain setting as its children. An earlier launcher cannot supply the switch-build marker on reload, so setup refuses before changing the effects configuration. A finished earlier VM session also needs a fence after direct admission so later chat and evidence cannot requeue it.
+
+The standalone manual Apply process fixture now explicitly selects its earlier scripted processing profile. With the new API fallback the fixture otherwise entered stage-session Match during manual preparation. The direct API replacement test clears the profile override and exercises both synthetic routes.
+
+Earlier test-switch fixtures could seal experimental `/7` manifests without a route. Those test batches and their dependent processing rows must be removed from a reused fixture database before running this build. Disposable qualification starts with fresh batches. Existing `/6` inputs remain unbound to a route.
+
+The recovery-only launcher skips effects activation. Its worker must be able to check and release retained capacity before a switch is admitted. A disposable setup regression exercises recovery, refusal with queued work and successful activation. The packaged command also refuses an explicit earlier VM profile with the drain setting off.
+
+### Activation review, round 1
+
+A held local slot stopped ordinary development setup after the effects switch. The fixture reproduced the refusal with no earlier VM work. Dev migration now checks admission after recognizing current state and before binding or switching stock state. The slot survives ordinary setup for the worker to recover.
+
+The packaged command also accepted a different operator from the same database while the target had queued earlier work. Activation now checks the named actor and all attempts for the runner's verified target before changing the deployment. The development path applies the same scope before binding its gate. Held capacity on a different target and actor is outside the switch.
+
+The earlier verifier and stage writer share credentials. Their scheduler pools and the session worker need fourteen pooled connections plus room for SDK listeners and startup probes. Development raises lower role limits for both runners when publishing or loading switched state. The packaged process test keeps the stage writer running as the earlier runner verifies a settled stock effect. The impact pass covers fresh setup, restart, recovery, both command paths, alternate operators, unrelated targets and the concurrent runner configurations.
+
+Activation CI found a Capture-only startup test still expecting the shipping build to reject a retained drain fence. The test now starts the current build on the fenced actor, then uses the earlier-build preload and checks that it refuses with its restricted Capture grants.

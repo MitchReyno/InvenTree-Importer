@@ -32,8 +32,7 @@ import {
   enterDrain,
   refuseFenceWithoutDrain,
   parkStrandedAttempts,
-  requireDrainComplete,
-  stampDrainCompleted,
+  admitSwitchedChild,
 } from '#/agents/vm-drain.ts'
 import { compatibleSchema } from '#/operations/compatibility.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -184,7 +183,10 @@ async function main() {
   const vmBridge = vmBridgeConfiguration(process.env, config.profileId)
   // The synthetic profile's paired guest runs `/6` inputs only, so its route keeps today's
   // pipeline; the stage profile runs `/7` in the VM.
-  if (vmBridge && config.stageInputs && config.profileId === 'synthetic-session/1') {
+  if (
+    config.profileId === 'synthetic-session/1' &&
+    !!vmBridge !== (config.syntheticRoute === 'bridge')
+  ) {
     throw new Error('session_agent_configuration_required')
   }
   const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
@@ -315,8 +317,7 @@ async function main() {
     await interruptRunningSessions(db.pool, config, lock.fence)
     // A switched start admits only once no `/3` work is left; crash-left turns are settled above.
     if (phase === 'switched') {
-      await requireDrainComplete(db.pool, config.actorId)
-      await stampDrainCompleted(db.pool, config.actorId)
+      await admitSwitchedChild(db.pool, config.actorId, 'worker')
     }
     const store = process.env.INTAKE_BLOB_ROOT
       ? await BlobStore.initialize(

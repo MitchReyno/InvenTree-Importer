@@ -449,6 +449,14 @@ test('a drain launch gives both children the drain setting, and no other launch 
   assert.equal(drain.worker.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
   for (const settings of [vm, { ...vm, INTAKE_VM_AGENT_DRAIN: 'false' }, {}]) {
     const children = launch(settings)
+    const expectedProfile = settings.INTAKE_RUN_AGENTS_IN_VM
+      ? 'shared-vm-agent/4'
+      : 'synthetic-session/1'
+    const expectedRoute = settings.INTAKE_RUN_AGENTS_IN_VM ? 'bridge' : 'local'
+    assert.equal(children.api.INTAKE_PROCESSING_PROFILE, expectedProfile)
+    assert.equal(children.worker.INTAKE_PROCESSING_PROFILE, expectedProfile)
+    assert.equal(children.api.INTAKE_SYNTHETIC_ROUTE, expectedRoute)
+    assert.equal(children.worker.INTAKE_SYNTHETIC_ROUTE, expectedRoute)
     assert.equal('INTAKE_VM_AGENT_DRAIN' in children.api, false)
     assert.equal('INTAKE_VM_AGENT_DRAIN' in children.worker, false)
   }
@@ -459,6 +467,7 @@ test('a drain launch gives both children the drain setting, and no other launch 
     INTAKE_DATABASE_URL: 'postgres://127.0.0.1/api',
     INTAKE_READ_ORIGIN: 'https://inventory.example.com',
     INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
+    INTAKE_SYNTHETIC_ROUTE: 'bridge',
     INTAKE_TARGET_PROFILE: 'fake',
     INTAKE_SECRETS_DIR: '/state/secrets',
     INTAKE_VM_AGENT_DRAIN: 'true',

@@ -98,7 +98,7 @@ test('actual capture web process restart retains two same-Part lots and rotates 
   }
 })
 
-test('a capture-only web process reads the drain fence at startup: it starts with none, and refuses once one is set', async () => {
+test('a capture-only web process reads the drain fence and only the earlier build refuses a fenced actor', async () => {
   const reservation = createServer()
   reservation.listen(0, '127.0.0.1')
   await once(reservation, 'listening')
@@ -116,7 +116,9 @@ test('a capture-only web process reads the drain fence at startup: it starts wit
     await h.db.pool.query("INSERT INTO agent_vm_drain_fence(actor_id,set_by) VALUES($1,'worker')", [
       h.identity.actor,
     ])
-    await assert.rejects(h.start(), /vm_agent_drain_fence_unsupported/)
+    await h.start()
+    await h.stop()
+    await assert.rejects(h.start('before-drain'), /vm_agent_drain_fence_unsupported/)
     assert.doesNotMatch(h.logs(), /permission denied for table agent_vm_drain_fence/)
   } finally {
     await h.dispose()

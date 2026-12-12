@@ -367,10 +367,9 @@ test('a /4 session seals its stage pack under the switch, and the claim checks i
   )
 })
 
-test('without the switch a /4 configuration seals no session input', async (t) => {
+test('the VM stage profile seals /7 independently of the synthetic route and refuses a /6 attempt', async (t) => {
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
   t.after(() => fixture.dispose())
-  // A provider is on, so the trigger reaches sealing and the profile's own refusal decides.
   const settings = await fixture.http('/agent-settings')
   await saveAgentSettings(
     fixture.api.pool,
@@ -388,10 +387,6 @@ test('without the switch a /4 configuration seals no session input', async (t) =
         capture.batch.id,
       ])
     ).rowCount
-  const refused = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
-  assert.deepEqual(refused.created, [])
-  assert.deepEqual(refused.failed, [capture.batch.id])
-  assert.equal(await jobs(), 0)
   await assert.rejects(
     transaction(fixture.writer.pool, async (client) => {
       const snapshot = (await captureInTransaction(client, fixture.config, capture.batch.id))
@@ -408,8 +403,7 @@ test('without the switch a /4 configuration seals no session input', async (t) =
     }),
     /unsupported_processing_profile/,
   )
-  // The same batch gets its lead once the test-only switch is on.
-  fixture.config.stageInputs = 'local'
+  assert.equal(fixture.config.syntheticRoute, 'bridge')
   const created = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
   assert.equal(created.created.length, 1)
   assert.equal(await jobs(), 1)

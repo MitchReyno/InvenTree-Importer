@@ -3,7 +3,9 @@ services:
   api:
     env_file: ["${INTAKE_API_RUNTIME_ENV:?provide the private API runtime env file}"]
     environment:
-      INTAKE_PROCESSING_PROFILE: ${INTAKE_PROCESSING_PROFILE:-shared-vm-agent/1}
+      INTAKE_PROCESSING_PROFILE: ${INTAKE_PROCESSING_PROFILE:-shared-vm-agent/4}
+      INTAKE_SYNTHETIC_ROUTE: ${INTAKE_SYNTHETIC_ROUTE:-bridge}
+      INTAKE_VM_AGENT_DRAIN: ${INTAKE_VM_AGENT_DRAIN:-false}
 
   coordinator:
     image: ${INTAKE_APP_IMAGE:?select the ARM64 app image}
@@ -23,7 +25,9 @@ services:
     tmpfs: [/tmp]
     env_file: ["${INTAKE_COORDINATOR_ENV:?provide the private worker runtime env file}"]
     environment:
-      INTAKE_PROCESSING_PROFILE: ${INTAKE_PROCESSING_PROFILE:-shared-vm-agent/1}
+      INTAKE_PROCESSING_PROFILE: ${INTAKE_PROCESSING_PROFILE:-shared-vm-agent/4}
+      INTAKE_SYNTHETIC_ROUTE: ${INTAKE_SYNTHETIC_ROUTE:-bridge}
+      INTAKE_VM_AGENT_DRAIN: ${INTAKE_VM_AGENT_DRAIN:-false}
       INTAKE_AGENT_STATE_ROOT: /var/lib/intake/agent
       INTAKE_BLOB_ROOT: /var/lib/intake/blobs/store
       INTAKE_VM_PAIR: /run/bench-pair

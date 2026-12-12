@@ -293,7 +293,7 @@ export async function manualFixture(
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
     ...(options.match
-      ? { profileId: 'synthetic-session/1' as const, stageInputs: 'local' as 'local' | undefined }
+      ? { profileId: 'synthetic-session/1' as const, syntheticRoute: 'local' as 'local' | 'bridge' }
       : {}),
   }
   const transport = inventoryTransport({

@@ -194,7 +194,11 @@ function resolveProcessing(settings) {
   }
   if (agentsInVm) {
     return {
-      profile: vmTools ? 'shared-vm-agent/3' : 'shared-vm-agent/1',
+      profile: vmTools
+        ? switchValue(settings, 'INTAKE_VM_AGENT_DRAIN')
+          ? 'shared-vm-agent/3'
+          : 'shared-vm-agent/4'
+        : 'shared-vm-agent/1',
       mockAgents,
       agentsInVm,
       vmTools,
@@ -380,6 +384,12 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
   const drain = resolveDrain(settings, profile)
+  const syntheticRoute = agentsInVm ? 'bridge' : 'local'
+  if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
+    throw new DevelopmentSettingsError('synthetic_route_mismatch', [
+      { name: 'INTAKE_SYNTHETIC_ROUTE', hint: `use ${syntheticRoute} with the selected agents` },
+    ])
+  }
   // Checked whether or not the VM is managed, like the other switches.
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const secretsDir = resolveSecretsDir(settings)
@@ -395,6 +405,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     targetSettings,
     readOnly,
     profile,
+    syntheticRoute,
     drain,
     mockAgents,
     agentsInVm,

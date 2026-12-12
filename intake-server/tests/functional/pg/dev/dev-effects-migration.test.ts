@@ -99,17 +99,17 @@ async function stockDevState(options: { symlinkedRetained?: boolean } = {}) {
 }
 
 test(
-  'as shipped, the dev migration refuses and leaves the dev state byte-identical',
+  'disabling effects activation leaves the dev state byte-identical',
   {
     timeout: 120000,
   },
   async () => {
-    assert.equal(EFFECTS_ACTIVATION_ENABLED, false)
+    assert.equal(EFFECTS_ACTIVATION_ENABLED, true)
     const dev = await stockDevState()
     try {
       const files = await dev.files()
       const rows = await dev.rows()
-      await assert.rejects(dev.migrate(EFFECTS_ACTIVATION_ENABLED), /effects_activation_disabled/)
+      await assert.rejects(dev.migrate(false), /effects_activation_disabled/)
       assert.deepEqual(await dev.files(), files)
       assert.deepEqual(await dev.rows(), rows)
     } finally {

@@ -145,7 +145,7 @@ function researchProtectedOrigins(env: NodeJS.ProcessEnv): readonly string[] {
 
 /** Server-only profile choice. No credential or native executable crosses this boundary. */
 export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): ProcessingConfig {
-  const profileId = env.INTAKE_PROCESSING_PROFILE ?? 'synthetic-research/2'
+  const profileId = env.INTAKE_PROCESSING_PROFILE ?? 'synthetic-session/1'
   if (
     profileId !== 'synthetic-research/2' &&
     profileId !== 'restricted-research-stub/1' &&
@@ -158,7 +158,10 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
   ) {
     throw new Error('unsupported_processing_profile')
   }
-  const stageInputs = stageInputSwitch(env.INTAKE_TEST_STAGE_INPUTS, profileId)
+  const syntheticRoute = env.INTAKE_SYNTHETIC_ROUTE ?? 'local'
+  if (syntheticRoute !== 'local' && syntheticRoute !== 'bridge') {
+    throw new Error('unsupported_synthetic_route')
+  }
   const approved = researchUrlList(env.INTAKE_RESEARCH_SOURCE_URLS, MAX_RESEARCH_SOURCE_URLS)
   const canonicalUrls = approved.map((value) => canonicalSourceUrl(value).href)
   return Object.freeze({
@@ -169,7 +172,7 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
     profileId,
     approvedSourceUrls: Object.freeze([...new Set(canonicalUrls)].sort()),
     sourceProtectedOrigins: researchProtectedOrigins(env),
-    ...(stageInputs ? { stageInputs } : {}),
+    syntheticRoute,
   })
 }
 
@@ -188,28 +191,6 @@ export function catalogueCreationSwitch(env: NodeJS.ProcessEnv, config: DevConfi
     throw new Error('unsupported_catalogue_creation_switch')
   }
   return true
-}
-
-/**
- * The test-only fixture switch that seals `bench-intake-input/7` for new leads of
- * `synthetic-session/1` on the local synthetic route and of the stage profile `shared-vm-agent/4`,
- * which seals nothing else and so needs it. No launcher or environment file sets it: the
- * development loader doesn't pass it, and only tests that start their own processes do.
- */
-function stageInputSwitch(value: string | undefined, profileId: string) {
-  if (value === undefined || value === '') {
-    if (profileId === 'shared-vm-agent/4') {
-      throw new Error('unsupported_processing_profile')
-    }
-    return undefined
-  }
-  if (
-    value !== 'local' ||
-    (profileId !== 'synthetic-session/1' && profileId !== 'shared-vm-agent/4')
-  ) {
-    throw new Error('unsupported_processing_profile')
-  }
-  return value
 }
 
 /**

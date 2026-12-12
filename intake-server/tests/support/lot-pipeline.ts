@@ -164,7 +164,7 @@ export async function formedBatch(
 ) {
   const fixture = given ?? (await processingFixture({ profileId }))
   if (stageInputs) {
-    fixture.config.stageInputs = 'local'
+    fixture.config.syntheticRoute = 'local'
   }
   const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
   const store = givenStore

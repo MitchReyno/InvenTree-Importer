@@ -33,9 +33,9 @@ type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
 
 const PACKAGE = fileURLToPath(new URL('../../../../', import.meta.url))
-/** Loads the switch-on build's constant into a child, as `VM_AGENT_DRAIN_ENABLED` true. */
-const ENABLED_BUILD = fileURLToPath(
-  new URL('../../../support/workers/drain-enabled-build.ts', import.meta.url),
+/** Models the earlier build in a child by disabling the drain feature. */
+const DISABLED_BUILD = fileURLToPath(
+  new URL('../../../support/workers/drain-disabled-build.ts', import.meta.url),
 )
 
 const VM3_PROFILE = {
@@ -71,7 +71,7 @@ function startChild(
   env: Record<string, string | undefined>,
   enabled: boolean,
 ): Child {
-  const imports = ['--import', 'tsx', ...(enabled ? ['--import', ENABLED_BUILD] : [])]
+  const imports = ['--import', 'tsx', ...(enabled ? [] : ['--import', DISABLED_BUILD])]
   const child = spawn(process.execPath, [...imports, entry], {
     cwd: PACKAGE,
     env: { PATH: process.env.PATH, ...env },
@@ -327,7 +327,7 @@ function webReady(child: Child) {
 }
 
 test(
-  'the shipped build refuses a drain start in both children and writes no fence',
+  'a build without drain support refuses a drain start in both children and writes no fence',
   { timeout: 120_000 },
   async (t) => {
     const { root, own, fixture, port } = await vm3World(t)
@@ -355,7 +355,7 @@ test(
 )
 
 test(
-  'the shipped build refuses to start either child on an actor whose fence is set, and writes nothing',
+  'a build without drain support refuses to start either child on an actor whose fence is set, and writes nothing',
   { timeout: 120_000 },
   async (t) => {
     const { root, own, fixture, port } = await vm3World(t)
@@ -413,7 +413,7 @@ test(
 )
 
 test(
-  'the recover-only check sets no fence with the drain setting on, and the shipped build still refuses a fenced actor',
+  'the recover-only check sets no fence with the drain setting on, and a build without drain support still refuses a fenced actor',
   { timeout: 120_000 },
   async (t) => {
     const { root, own, fixture, port } = await vm3World(t)
@@ -441,7 +441,7 @@ test(
     assert.match(checker.output(), /"event":"held_capacity_checked","released":0/)
     assert.deepEqual(await fenceRows(fixture), [])
 
-    // A fence left by a drain launch: the shipped build's check refuses and changes nothing.
+    // A fence left by a drain launch: a build without drain support refuses and changes nothing.
     await fixture.db.pool.query(
       "INSERT INTO agent_vm_drain_fence(actor_id,set_by) VALUES($1,'api')",
       [fixture.config.actorId],
@@ -679,7 +679,6 @@ test(
     })
     const switched = {
       INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
-      INTAKE_TEST_STAGE_INPUTS: 'local',
     }
     // No fence was ever set: the retained work alone refuses the start.
     const refused = await startApi(own, fixture, switched, true)
@@ -695,7 +694,7 @@ test(
     )
     const admitted = await startApi(own, fixture, switched, true)
     await until(async () => webReady(admitted), Boolean, 'switched API web_ready')
-    assert.deepEqual(await fenceRows(fixture), [])
+    assert.equal((await fenceRows(fixture)).length, 1)
     await admitted.stop()
   },
 )
@@ -716,7 +715,6 @@ test(
     )
     const switched = {
       INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
-      INTAKE_TEST_STAGE_INPUTS: 'local',
     }
     const refusedApi = await startApi(own, fixture, switched, true)
     const [apiCode] = await within(refusedApi.exited, 'switched API refused', refusedApi)
@@ -812,7 +810,6 @@ async function cancelledUnreapedVm1Turn(fixture: Fixture, capture: Capture, root
 
 const SWITCHED = {
   INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
-  INTAKE_TEST_STAGE_INPUTS: 'local',
 }
 
 /**
@@ -841,7 +838,7 @@ async function switchedStartsRefuse(
   assert.deepEqual(await fenceRows(fixture), [])
 }
 
-/** Both switched children, started once nothing is retained: each starts, and nothing is stamped. */
+/** Both switched children admit once earlier work and capacity have drained. */
 async function switchedStartsAdmit(own: Own, fixture: Fixture, root: string, port: number) {
   const api = await startApi(own, fixture, SWITCHED, true)
   await until(async () => webReady(api), Boolean, 'switched API web_ready')
@@ -851,7 +848,6 @@ async function switchedStartsAdmit(own: Own, fixture: Fixture, root: string, por
     (text) => text.includes('session supervisor ready'),
     'switched worker ready',
   )
-  assert.deepEqual(await fenceRows(fixture), [])
   await worker.stop()
   await api.stop()
 }
@@ -894,6 +890,7 @@ test(
     await vm3.stop()
 
     await switchedStartsAdmit(own, fixture, root, port)
+    assert.deepEqual(await fenceRows(fixture), [{ set_by: 'api', completed: true }])
   },
 )
 
@@ -923,6 +920,7 @@ test(
     await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
 
     await switchedStartsAdmit(own, fixture, root, port)
+    assert.deepEqual(await fenceRows(fixture), [])
   },
 )
 
@@ -932,5 +930,6 @@ test(
   async (t) => {
     const { root, own, fixture, port } = await vm3World(t)
     await switchedStartsAdmit(own, fixture, root, port)
+    assert.deepEqual(await fenceRows(fixture), [])
   },
 )

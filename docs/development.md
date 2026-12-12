@@ -68,12 +68,16 @@ The processing switches select one of the existing profiles, which the startup o
 
 | Mock agents | Sessions | In the VM | Profile |
 |---|---|---|---|
-| `true` | `true` | `false` | `synthetic-session/1`, a scripted Examine lead |
-| `true` | `true` | `true` | `synthetic-session/1` through the VM bridge |
+| `true` | `true` | `false` | `synthetic-session/1`, a local scripted Examine lead with `/7` inputs |
+| `true` | `true` | `true` | `synthetic-session/1` through the VM bridge with `/6` inputs |
 | `true` | `false` | `false` | `synthetic-research/2`, scripted per-stage results |
 | `false` | `true` | `false` | `native-agent/2` |
 | `false` | `false` | `false` | `native-agent/1` |
-| `false` | `true` | `true` | `shared-vm-agent/3`, or `shared-vm-agent/1` without VM tools |
+| `false` | `true` | `true` | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools |
+
+To drain an earlier tool-capable VM deployment, start the launcher with `INTAKE_VM_AGENT_DRAIN=true`. It serves `shared-vm-agent/3` and keeps the earlier effects configuration. When the worker reports `vm_agent_drain_complete`, stop the launcher, set the drain setting to `false` and start again. The switch launch prepares the fake inventory's stage effects runner and its verify-only predecessor before starting the API and worker. Fresh batches use the stage profile. Start a new batch for new work after the switch.
+
+The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions. A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
 
 The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; VM agents without sessions; and a switch set to anything other than true or false. Errors never include a value; invalid, retired and conflicting settings are also named.
 

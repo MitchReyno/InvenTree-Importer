@@ -1120,7 +1120,12 @@ export async function runSessionTurn(
       }
       // Drain a sealed VM turn on its paired deployment. A VM worker must also leave
       // pre-existing host turns for their original worker.
-      if (!workerRuns(config.profileId, manifest.profile_id)) {
+      if (
+        !workerRuns(config.profileId, manifest.profile_id) ||
+        (manifest.schema_version === 'bench-intake-input/7' &&
+          manifest.profile_id === 'synthetic-session/1' &&
+          config.syntheticRoute === 'bridge')
+      ) {
         return 'waiting' as const
       }
       if (

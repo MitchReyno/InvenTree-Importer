@@ -125,7 +125,7 @@ test(
 async function gatedLeadTurn(t: TestContext, beforeChild: GateEvent, beforeSend: GateEvent) {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   t.after(() => fixture.dispose())
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   const capture = await fixture.seedCapture()
   await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
   await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
@@ -246,7 +246,7 @@ test('a photo note edit that starts during the send waits until the frame has go
 test('a fresh Examine turn whose photo is removed before the send is put back and opens without it', async (t) => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   t.after(() => fixture.dispose())
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   const capture = await fixture.seedCapture()
   const batchId = capture.batch.id
   await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
@@ -342,7 +342,7 @@ test('a chat sent while a VM turn waits to send puts it back, and its next promp
 test('a lead whose batch is archived before the send is put back unsent, holding no slot', async (t) => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   t.after(() => fixture.dispose())
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   const capture = await fixture.seedCapture()
   const batchId = capture.batch.id
   await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')

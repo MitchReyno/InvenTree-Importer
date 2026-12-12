@@ -17,7 +17,7 @@ import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.ts'
 import { catalogueCreationSwitch, cutoverPhase, devConfig, processingConfig } from './config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from './agents/drain-build.ts'
-import { enterDrain, refuseFenceWithoutDrain, requireDrainComplete } from './agents/vm-drain.ts'
+import { enterDrain, refuseFenceWithoutDrain, admitSwitchedChild } from './agents/vm-drain.ts'
 import { webAccess } from './processing/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -209,7 +209,7 @@ async function main(log: EventLog) {
     if (db && phase === 'drain') {
       await enterDrain(db.pool, config.actorId, 'api')
     } else if (db && phase === 'switched') {
-      await requireDrainComplete(db.pool, config.actorId)
+      await admitSwitchedChild(db.pool, config.actorId, 'api')
     }
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined

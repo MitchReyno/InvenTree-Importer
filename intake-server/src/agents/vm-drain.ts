@@ -129,20 +129,35 @@ export async function sessionParked(client: PoolClient, attemptId: string) {
 export async function retainedVmWork(
   client: Pool | PoolClient,
   actorId: string,
+  targetId?: string,
 ): Promise<RetainedVmWork> {
+  // A target-wide effects switch also covers other operators' attempts for that target.
+  // Actor-only admission runs on the worker's grants and needs no Capture read.
+  const targetAttempts = targetId
+    ? `target_attempts AS (
+         SELECT a.id FROM public.processing_attempt a
+         JOIN public.capture_batch b ON b.id=a.batch_id WHERE b.target_id=$3
+       ),`
+    : ''
+  const heldScope = targetId
+    ? '(actor_id=$1 OR attempt_id IN (SELECT id FROM target_attempts))'
+    : 'actor_id=$1'
+  const sessionScope = targetId
+    ? '(c.actor_id=$1 OR a.id IN (SELECT id FROM target_attempts))'
+    : 'c.actor_id=$1'
   const rows = await client.query<{
     running: number
     queued: number
     held_slots: number
     held_lanes: number
   }>(
-    `WITH drained AS (
+    `WITH ${targetAttempts} drained AS (
        SELECT s.session_state, a.state AS attempt_state,
          EXISTS (SELECT 1 FROM public.agent_session_parked p WHERE p.attempt_id=s.attempt_id) AS parked
        FROM public.agent_session s
        JOIN public.processing_attempt a ON a.id=s.attempt_id
        JOIN public.command c ON c.id=a.command_id
-       WHERE c.actor_id=$1 AND a.profile_id=$2)
+       WHERE ${sessionScope} AND a.profile_id=$2)
      SELECT
        (SELECT count(*)::int FROM drained
          WHERE session_state IN ('running','cancelling')) AS running,
@@ -150,10 +165,10 @@ export async function retainedVmWork(
          WHERE session_state IN ('queued','waiting_for_capacity')
            AND attempt_state NOT IN ('cancelled','superseded') AND NOT parked) AS queued,
        (SELECT count(*)::int FROM public.agent_slot
-         WHERE actor_id=$1 AND attempt_id IS NOT NULL) AS held_slots,
+         WHERE ${heldScope} AND attempt_id IS NOT NULL) AS held_slots,
        (SELECT count(*)::int FROM public.processing_lane
-         WHERE actor_id=$1 AND attempt_id IS NOT NULL) AS held_lanes`,
-    [actorId, DRAINED_PROFILE],
+         WHERE ${heldScope} AND attempt_id IS NOT NULL) AS held_lanes`,
+    targetId ? [actorId, DRAINED_PROFILE, targetId] : [actorId, DRAINED_PROFILE],
   )
   const row = rows.rows[0]
   return {
@@ -186,12 +201,42 @@ function drainLine(event: string, work: RetainedVmWork) {
  * while the actor retains `/3` work, whether the fence was never set, is set and incomplete, or was
  * set by an earlier launch, naming the work and the drain setting.
  */
-export async function requireDrainComplete(client: Pool | PoolClient, actorId: string) {
-  const work = await retainedVmWork(client, actorId)
+export async function requireDrainComplete(
+  client: Pool | PoolClient,
+  actorId: string,
+  targetId?: string,
+) {
+  const work = await retainedVmWork(client, actorId, targetId)
   if (!drainComplete(work)) {
     process.stderr.write(drainLine('vm_agent_drain_incomplete', work))
     throw new Error('vm_agent_drain_incomplete')
   }
+}
+
+/**
+ * Admit a switched child after all earlier work drains. If a finished earlier session can
+ * still receive chat or evidence, fence its wakes even when the operator switched directly.
+ * The exclusive key orders admission against a /3 boundary already requeueing an attempt.
+ */
+export async function admitSwitchedChild(pool: Pool, actorId: string, child: FenceSetter) {
+  await transaction(pool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, $2))', [
+      drainKey(actorId),
+      DRAIN_FENCE_SEED,
+    ])
+    await requireDrainComplete(client, actorId)
+    await client.query(
+      `INSERT INTO public.agent_vm_drain_fence(actor_id,set_by)
+       SELECT $1::uuid,$2 WHERE EXISTS (
+         SELECT 1 FROM public.processing_attempt a JOIN public.command c ON c.id=a.command_id
+         WHERE c.actor_id=$1 AND a.profile_id=$3)
+       ON CONFLICT (actor_id) DO NOTHING`,
+      [actorId, child, DRAINED_PROFILE],
+    )
+    if (child === 'worker') {
+      await stampDrainCompleted(client, actorId)
+    }
+  })
 }
 
 /**

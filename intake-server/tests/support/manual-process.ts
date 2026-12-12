@@ -35,13 +35,15 @@ export async function manualProcess(
     child.kill(signal)
     await exited
   }
-  async function startWeb(extraEnv: Record<string, string> = {}) {
+  async function startWeb(extraEnv: NodeJS.ProcessEnv = {}) {
     webDiagnostic = ''
     webStderr = ''
     web = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
         ...baseEnv,
+        // Manual import fixtures exercise preparation and Apply without stage-session Match.
+        INTAKE_PROCESSING_PROFILE: 'synthetic-research/2',
         INTAKE_ORIGIN: fixture.config.origin,
         INTAKE_DATABASE_URL: fixture.api.url,
         INTAKE_ACTOR_ID: fixture.identity.actor,

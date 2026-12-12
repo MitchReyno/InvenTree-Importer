@@ -702,14 +702,14 @@ test('approval refuses a preparation once a newer search is requested, settled o
 
 test('an evidence-free batch prepared before its configuration sealed /7 is refused at approval, and accepted after Match', async (t) => {
   const fixture = await matchFixture(t)
-  fixture.config.stageInputs = undefined
+  fixture.config.syntheticRoute = 'bridge'
   const capture = await draftLots(fixture, { a: MPN, b: MPN })
   const batchId = capture.batch.id
   await review(fixture, batchId, [capture.a.id])
   const early = await prepared(fixture, batchId, [capture.a.id])
   assert.deepEqual(await listReads(fixture), [])
   // The configuration now seals `/7`.
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   const refused = await approve(fixture, early)
   assert.equal(refused.status, 409)
   assert.equal(refused.value.code, 'match_validation_required')

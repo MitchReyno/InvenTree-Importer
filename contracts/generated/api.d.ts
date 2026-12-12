@@ -62498,6 +62498,8 @@ export interface components {
             part_description_style?: string;
             stage_instructions?: string;
             /** @constant */
+            session_route: "local";
+            /** @constant */
             profile_id: "synthetic-session/1";
             /** @constant */
             instruction_version: "synthetic-session/1";
@@ -64675,6 +64677,8 @@ export interface components {
             };
             part_description_style?: string;
             stage_instructions?: string;
+            /** @constant */
+            session_route: "local";
             /** @constant */
             profile_id: "synthetic-session/1";
             /** @constant */
@@ -67200,6 +67204,8 @@ export interface components {
             part_description_style?: string;
             stage_instructions?: string;
             /** @constant */
+            session_route: "bridge";
+            /** @constant */
             profile_id: "shared-vm-agent/4";
             /** @constant */
             instruction_version: "shared-vm-agent/4";
@@ -69383,6 +69389,8 @@ export interface components {
             };
             part_description_style?: string;
             stage_instructions?: string;
+            /** @constant */
+            session_route: "bridge";
             /** @constant */
             profile_id: "shared-vm-agent/4";
             /** @constant */

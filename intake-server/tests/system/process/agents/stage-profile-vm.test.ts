@@ -39,7 +39,7 @@ async function stageLead(
 ) {
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
   t.after(() => fixture.dispose())
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   const settings = await fixture.http('/agent-settings')
   await saveAgentSettings(
     fixture.api.pool,

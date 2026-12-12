@@ -39,18 +39,16 @@ const lotScope = {
     }),
   ),
 }
-/**
- * The profiles that seal `/7`: the synthetic fixture, and the stage profile `shared-vm-agent/4`
- * with its provider selection. Until a profile seals it by configuration, only tests under the
- * test-only fixture switch write it.
- */
+/** The route and provider selection sealed by the two stage profiles. */
 const syntheticProfile = {
+  session_route: Type.Literal('local'),
   profile_id: Type.Literal('synthetic-session/1'),
   instruction_version: Type.Literal('synthetic-session/1'),
   agent: Type.Null(),
   settings_revision: Type.Null(),
 }
 const stageProfile = {
+  session_route: Type.Literal('bridge'),
   profile_id: Type.Literal('shared-vm-agent/4'),
   instruction_version: Type.Literal('shared-vm-agent/4'),
   agent: AgentSelection,
