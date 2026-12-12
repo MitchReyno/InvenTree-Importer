@@ -3755,3 +3755,23 @@ Adversarial pass:
   - Every known issue this change filed is in it, checked by searching every issue number the notes name.
   - The two deferred limits that had no owner now have one: #788 for the fixed counts, and BI-059 for the screenshot proofs and the decision to make `End-to-end` required.
   - BI-041 is Done, and its index link points to the archive.
+
+### PR-Z scope, bar and adversarial pass
+
+**Scope.** The task-9 steps; BI-041's index entry; BI-059 and its scaffold; #788; and the link fixes.
+
+**Bar.** A finding blocks when:
+
+- a claim in the notes, index or PR body does not match the code, the issues or the Git history;
+- a link or anchor is broken;
+- a box is checked for work not done;
+- something still reads a deleted file.
+
+**Adversarial pass:**
+
+- Searched for any reader of the deleted tooling. None is outside the archive.
+- Checked the old path's remaining mentions. Only `test_changes_code.py` has any, as sample input that classifies the same way.
+- Checked the repointed anchor against the archived design's heading.
+- Checked each PR number in BI-041's status against `git log`.
+- Checked that every issue number the notes name and that is still an open `known-issue` appears in the open items, unless an earlier change filed it.
+- Rechecked #788's API names against `test-kit/src/profile.ts`, after its first draft named a helper that does not exist.
