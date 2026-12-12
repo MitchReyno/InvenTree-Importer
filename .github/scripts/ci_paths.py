@@ -129,9 +129,10 @@ def path_checks(path: str) -> set[str]:
     if not markdown and path.startswith(("backend/", "spikes/")):
         selected["backend"] = True
         selected["backend_lint"] = True
-    # The backend stub reads this route contract; it is not prose documentation.
+    # The backend stub and the intake inventory fake read this route contract; it is not prose.
     if path == "docs/InvenTree API.yaml":
         selected["backend"] = True
+        selected["intake"] = True
     if (
         contract_input
         or (not markdown and path.startswith("frontend/"))

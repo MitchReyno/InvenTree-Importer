@@ -19,6 +19,8 @@ const ACQUISITION_DEADLINE_MS = 15_000
 const CHILD_GRACE_MS = 8_000
 /** How often the media consumer looks for a queued decode. */
 const MEDIA_POLL_MS = 250
+/** How often the fixture checks that the process that started it is still there. */
+const PARENT_POLL_MS = 500
 
 const appPort = requiredPort('E2E_APP_PORT')
 const readyPort = requiredPort('E2E_READY_PORT')
@@ -28,12 +30,27 @@ const stateFile = process.env.INTAKE_E2E_STATE
 const fault = process.env.INTAKE_E2E_FAULT ?? ''
 
 const owner = startupOwner()
-// Installed before anything is allocated, so a signal at any point reaches the owner.
-const signalled = new Promise<NodeJS.Signals>((resolve) => {
+// A parent that is gone may have taken the read end of the output pipe with it; cleanup goes on.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', () => {})
+}
+type Stop = NodeJS.Signals | 'parent-gone'
+// Installed before anything is allocated, so a stop at any point reaches the owner. A parent that
+// dies without signalling (a runner killed by Ctrl-C, or crashed) leaves the fixture reparented.
+const signalled = new Promise<Stop>((resolve) => {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => resolve(signal))
   }
+  const parent = process.ppid
+  const watch = setInterval(() => {
+    if (process.ppid !== parent) {
+      say('the process that started the fixture is gone')
+      resolve('parent-gone')
+    }
+  }, PARENT_POLL_MS)
+  watch.unref()
 })
+const STOPS = new Set<unknown>(['SIGTERM', 'SIGINT', 'parent-gone'])
 
 function requiredPort(name: string) {
   const port = Number(process.env[name])
@@ -106,7 +123,7 @@ async function start() {
     owner.own(() => installed.restore())
     return installed
   })
-  await owner.acquire(async () => startMediaConsumer(fixture, decoder.image))
+  await owner.acquire(async () => startMediaConsumer(fixture, decoder))
   const seeds = {
     origin: fixture.config.origin,
     review_batch_id: capture.batch.id,
@@ -116,7 +133,10 @@ async function start() {
 }
 
 /** Decodes queued media one command at a time until shutdown, as the media worker would. */
-function startMediaConsumer(fixture: Awaited<ReturnType<typeof manualProcess>>, image: string) {
+function startMediaConsumer(
+  fixture: Awaited<ReturnType<typeof manualProcess>>,
+  decoder: Awaited<ReturnType<typeof installHostDecoder>>,
+) {
   const store = fixture.store
   if (!store) {
     throw new Error('e2e_media_store_missing')
@@ -124,12 +144,15 @@ function startMediaConsumer(fixture: Awaited<ReturnType<typeof manualProcess>>, 
   let stopped = false
   const consuming = (async () => {
     while (!stopped) {
-      const decoded = await processMediaCommand(fixture.db.pool, store, fixture.config, image).catch(
-        (error: unknown) => {
-          say(`media decode failed: ${String(error)}`)
-          return false
-        },
-      )
+      const decoded = await processMediaCommand(
+        fixture.db.pool,
+        store,
+        fixture.config,
+        decoder.image,
+      ).catch((error: unknown) => {
+        say(`media decode failed: ${String(error)}`)
+        return false
+      })
       if (!decoded) {
         await delay(MEDIA_POLL_MS)
       }
@@ -137,6 +160,11 @@ function startMediaConsumer(fixture: Awaited<ReturnType<typeof manualProcess>>, 
   })()
   owner.own(async () => {
     stopped = true
+    if (await settlesWithin(consuming, CHILD_GRACE_MS)) {
+      return
+    }
+    // A decode can outlast the grace; ending the decoder early fails it, so the loop can stop.
+    await decoder.restore()
     if (!(await settlesWithin(consuming, CHILD_GRACE_MS))) {
       throw new Error('e2e_media_consumer_not_stopped')
     }
@@ -172,7 +200,7 @@ async function main() {
   ])
   if (outcome === 'ready') {
     await signalled
-  } else if (outcome !== 'SIGTERM' && outcome !== 'SIGINT') {
+  } else if (!STOPS.has(outcome)) {
     say(`startup failed: ${outcome instanceof Error ? outcome.message : String(outcome)}`)
     process.exitCode = 1
   }

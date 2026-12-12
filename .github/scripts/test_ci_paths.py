@@ -424,8 +424,10 @@ class SelectionTests(unittest.TestCase):
                         [f"{root}/{script}"], "backend", "backend_lint", "workflow_sync"
                     )
 
-    def test_api_spec_is_a_backend_test_input_not_ordinary_documentation(self):
-        self.assert_checks(["docs/InvenTree API.yaml"], "backend")
+    def test_api_spec_is_a_test_input_not_ordinary_documentation(self):
+        # The intake inventory fake, and so the e2e fixture, reads it at startup.
+        self.assert_checks(["docs/InvenTree API.yaml"], "backend", "intake")
+        self.assertTrue(select_checks(["docs/InvenTree API.yaml"])["e2e"])
         self.assert_checks(["docs/unrelated.yaml"])
 
     def test_manifests_and_tool_configuration(self):
@@ -1233,7 +1235,7 @@ class GitComparisonTests(unittest.TestCase):
         self.assertTrue(select_checks(paths)["frontend"])
         self.assertFalse(select_checks(paths)["backend"])
 
-    def test_api_spec_deletion_and_rename_retain_backend_ownership(self):
+    def test_api_spec_deletion_and_rename_keep_its_consumers(self):
         spec = "docs/InvenTree API.yaml"
         archived = "docs/archived-api.yaml"
         for operation in ("delete", "rename"):
@@ -1260,7 +1262,7 @@ class GitComparisonTests(unittest.TestCase):
                             for name, selected in select_checks(paths).items()
                             if selected
                         },
-                        {"backend"},
+                        {"backend", "intake", "e2e"},
                     )
 
     def test_contract_move_and_server_deletion_select_actual_consumers(self):

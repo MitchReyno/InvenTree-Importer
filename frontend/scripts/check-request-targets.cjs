@@ -38,7 +38,11 @@ const SETTLE_MS = 4000
  */
 const ROUTES = [
   { path: '/', shows: headed('New batch') },
-  { path: '/?load=settings#settings/agents', shows: headed('Provider and model per step') },
+  {
+    // Only the loaded settings form renders this card; a failed read shows the subsections only.
+    path: '/?load=settings#settings/agents',
+    shows: `Boolean(document.querySelector('section[aria-label="Default provider"]'))`,
+  },
   {
     path: '/?load=agents#agents',
     shows: `Boolean(document.querySelector('[aria-label="Summary"]'))`,

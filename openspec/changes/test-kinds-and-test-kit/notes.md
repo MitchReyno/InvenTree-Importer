@@ -3294,3 +3294,36 @@ What the change does since the 8.1 pass: the request-target check's synthetic AP
 
 - `test.yml` gains #779's `draft` input beside `e2e`. `End-to-end` skips on a draft like the other suites (`inputs.e2e && !inputs.draft`), and so does its `deep.yml` copy, so a draft runs neither until it is marked ready. `test_changes_code.py` now counts four `!inputs.draft` guards in `test.yml`. The README's draft sentence names the end-to-end job among those skipped.
 - #779's process applies from here: PR-H is pushed and opened as a draft before review round 1, and marked ready after a round finds nothing new. The impact acknowledgement now records the adversarial pass too.
+
+### PR-H review round 1 (GPT-6.2 Sol, on `c65b3f76f`)
+
+Five blocking and two non-blocking findings. All seven are fixed.
+
+1. **Ctrl-C during the teardown test could strand a fixture and its database.** The driver starts its children in their own process groups, so a terminal's SIGINT never reached them. A first fix, a signal handler in the driver, did not work: the Node test runner ends the test-file process itself on SIGINT ("Interrupted while running"), and the nested Playwright, losing its output pipe, exited and SIGKILLed its web server's group on the way out. Emulating Ctrl-C (SIGINT to a run started in its own group) left fixture 43124 and its database both times; the leftover was stopped with SIGTERM, which dropped the database, and a second one was dropped by name. The fix has three parts:
+   - the fixture stops when the process that started it is gone (it polls `process.ppid`), and ignores write errors on a broken stdout or stderr, so cleanup still runs;
+   - the driver writes each child's output to a file, so no child loses a pipe when the driver dies;
+   - the nested Playwright run stays in the driver's process group, so Ctrl-C reaches it and it stops its server gracefully, as in a normal run.
+   A new case kills a fixture's parent outright and checks that the fixture leaves nothing; with the parent watch disabled it fails. Ctrl-C emulated mid-journey and while direct fixtures were starting now leaves no process and no database. A scratch directory under the OS temp folder is still left on Ctrl-C, because the `after` hook does not run.
+2. **`docs/InvenTree API.yaml` did not select End-to-end.** The intake inventory fake reads it, so a change to it now selects `intake` as well as `backend`, and `e2e` follows. This also closes the same gap for the intake job, whose unit tests read the file. The selection test and the deletion and rename test expect both.
+3. **The Settings marker also showed on the fallback.** "Provider and model per step" is a subsection heading, which renders while the settings read fails. Both checks now wait for the "Default provider" card, which only the loaded form renders. With the fake's settings route removed, `check:request-targets` failed with "the route's own page did not show at /?load=settings#settings/agents".
+4. **The routes journey skipped routed views.** It now also loads Processing's Examine, Research, Images and Inventory steps and Changes › Added, each with a marker only that view renders, making 18 routes. Processing's Match step is left out: it renders only for a batch on the `/7` pipeline, and the seeded batch is not one. Seeding a second pipeline is out of proportion here, so this is recorded under the PR's "Not covered". The Overview marker was the "Inventory" link, which every Processing step shows in its step navigation; it is now Overview's "Needs you" region. The journey passes alone, in 45 s.
+5. **The failed-journey case accepted any failure.** It now requires Playwright's `Error: a deliberately failed journey` line, and the passing case requires `1 passed`. With the mount assertion broken, both cases fail.
+6. **A slow decode could outlast the consumer's 8 s grace (non-blocking).** When the consumer does not stop within its grace, its release now ends the host decoder, whose `restore` aborts the launch in flight and may be called again, then waits once more.
+7. **`pnpm db:intake e2e test:journeys -- -g photo` ran every journey (non-blocking).** The route now forwards the arguments after the script name and drops a leading `--`. The dev-services command test has a case for it.
+
+`frontend/TESTING.md` said `check:request-targets` loads every route; it loads the home, Settings and Agents pages, and the routes journey covers the rest.
+
+#### Impact check of the round 1 fixes
+
+- **Parent watch.** It is read only by `main`'s race and its later `await signalled`, through the same `STOPS` set. It is installed before anything is allocated. The interval is unref'd, so it never keeps the process alive. Under Playwright the parent is Playwright, or a shell Playwright started. If that shell outlives a SIGKILLed Playwright, the watch does not fire, but Playwright's own exit handler kills the group, which is the earlier behaviour. Other fixtures (`manualFixture` users in the tiers) are unchanged. A search for `process.ppid` in `intake-server/tests` and `e2e` found only this use.
+- **Output files.** Every `started()` caller passes `ownGroup`. Search: `started(` has three call sites, `fixture`, `playwright` and the killed-parent case, and each sets it. `exitCode` kills the group only for a group leader.
+- **Consumer release.** The consumer is released before the decoder, so the decoder's own release calls `restore` a second time; `restore` allows that.
+- **Argument forwarding.** `pnpm db:intake e2e` with no script still runs `test` with no arguments. Arguments after `test` go to its last command, `test:fixture`; the README says later arguments go to the script.
+- **Selection.** The schema path now also runs the intake job. The CI script tests pass, 100 OK.
+
+#### PR-H adversarial pass before round 2
+
+- Tried Ctrl-C at three points: during a nested Playwright run, during direct fixture starts, and a parent SIGKILLed while a fixture was ready (the new test). None left a process or a database.
+- Tried the RED for each fix: the parent watch disabled, the settings read refused, and the mount broken. Each failed as expected.
+- Checked whether the parent watch can stop a healthy run. The parent changes only when the starting process exits. Playwright and the driver both outlive their fixture in a normal run, and the journeys and the teardown suite pass with it.
+- Checked the Overview and Added markers against an empty batch. Added renders its heading without a run, and the routes journey passes when run alone.

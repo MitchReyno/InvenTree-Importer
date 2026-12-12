@@ -4,7 +4,10 @@ import { seeds } from '../support/seeds.ts'
 /** Load types a page makes from script rather than from markup. */
 const SCRIPTED = new Set(['fetch', 'xhr', 'eventsource', 'ping'])
 
-/** Each route, with an element only its own page renders. */
+/**
+ * Each route, with an element only its own page renders. Processing's Match step is left out: it
+ * shows only for a batch on the `/7` pipeline, and the seeded batch is on the Inventory one.
+ */
 function routes(batch: string): { path: string; shows: (page: Page) => Locator }[] {
   const heading = (name: string) => (page: Page) =>
     page.getByRole('main').getByRole('heading', { name, exact: true })
@@ -13,8 +16,18 @@ function routes(batch: string): { path: string; shows: (page: Page) => Locator }
     { path: `${batch}/capture`, shows: heading('Evidence') },
     {
       path: `${batch}/processing/overview`,
-      shows: (page) => page.getByRole('main').getByRole('link', { name: 'Inventory', exact: true }),
+      shows: (page) => page.getByRole('main').getByRole('region', { name: 'Needs you' }),
     },
+    { path: `${batch}/processing/examine`, shows: heading('Examine') },
+    {
+      path: `${batch}/processing/research`,
+      shows: (page) => page.getByRole('button', { name: 'About Research' }),
+    },
+    {
+      path: `${batch}/processing/images`,
+      shows: (page) => page.getByRole('region', { name: 'Proposed crops' }),
+    },
+    { path: `${batch}/processing/inventory`, shows: heading('Inventory') },
     { path: `${batch}/review/lots`, shows: heading('Review selected lots') },
     { path: `${batch}/review/map`, shows: heading('Lots') },
     {
@@ -22,8 +35,13 @@ function routes(batch: string): { path: string; shows: (page: Page) => Locator }
       shows: heading('Every InvenTree record this batch touches'),
     },
     { path: `${batch}/changes/ready`, shows: heading('Ready to add') },
+    { path: `${batch}/changes/added`, shows: heading('Added') },
     { path: 'agents', shows: (page) => page.getByRole('button', { name: 'About Agents' }) },
-    { path: 'settings/agents', shows: heading('Provider and model per step') },
+    {
+      // Only the loaded settings form renders this card; a failed read shows the subsections only.
+      path: 'settings/agents',
+      shows: (page) => page.getByRole('region', { name: 'Default provider', exact: true }),
+    },
     { path: 'settings/inventree', shows: heading('InvenTree') },
     { path: 'settings/defaults', shows: heading('Batch defaults') },
     { path: 'settings/appearance', shows: heading('Appearance') },

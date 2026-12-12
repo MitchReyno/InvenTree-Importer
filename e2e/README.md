@@ -12,7 +12,7 @@ Each journey is one file in `journeys/`. They run one at a time against one serv
 | `media.spec.ts` | An uploaded photo is decoded and its thumbnail loads |
 | `settings.spec.ts` | A changed agent setting is saved and still shows after a reload |
 | `review-apply.spec.ts` | The seeded batch's Records show, and a reviewed lot is approved and added to the owned inventory fake |
-| `routes.spec.ts` | Every route mounts its own page, and the page requests nothing outside the origin's `/api/v1` |
+| `routes.spec.ts` | Every route mounts its own page, and the page requests nothing outside the origin's `/api/v1`. Processing's Match step is left out: it shows only for a batch on the `/7` pipeline |
 
 The server seeds one batch with two physical lots and their Records; `support/seeds.ts` reads its ID. `review-apply.spec.ts` is the only journey that changes it. No agent runs: agent output such as Records is seeded.
 
@@ -23,7 +23,7 @@ Run from the repository root. The local route starts `bench-intake-test-pg` and 
 ```sh
 pnpm db:intake e2e                         # build the UI, run the journeys, then the teardown test
 pnpm db:intake e2e test:journeys           # the journeys only, against the last build
-pnpm db:intake e2e test:journeys -- -g photo   # one journey by title
+pnpm db:intake e2e test:journeys -- -g photo   # one journey by title; later arguments go to the script
 pnpm db:intake e2e test:fixture            # the fixture teardown test only
 ```
 
@@ -39,9 +39,9 @@ The server listens on `E2E_APP_PORT` (default 4350) and answers readiness on `E2
 - starts the web server and the manual runner with the owned inventory fake, and a media consumer on the host test decoder;
 - seeds the batch, then answers on the readiness URL with the seeds.
 
-One lifecycle owner (`intake-server/tests/support/startup-owner.ts`) records each resource as it is made. On `SIGTERM` or `SIGINT` it stops new acquisitions, waits for the one in flight, then releases everything in reverse order: the readiness listener and media consumer, the decoder, the runner and web children, and last the database. Playwright stops it with `SIGTERM` to its process group.
+One lifecycle owner (`intake-server/tests/support/startup-owner.ts`) records each resource as it is made. On `SIGTERM` or `SIGINT`, or when the process that started it is gone, it stops new acquisitions, waits for the one in flight, then releases everything in reverse order: the readiness listener and media consumer, the decoder, the runner and web children, and last the database. Playwright stops it with `SIGTERM` to its process group.
 
-`tests/fixture-teardown.test.ts` proves that: after a passing run, a failed journey, a setup failure after the database exists, a signal during an acquisition and a signal before readiness, no fixture process is left and the database is gone. A server already listening on the port receives no journey request.
+`tests/fixture-teardown.test.ts` proves that: after a passing run, a failed journey, a setup failure after the database exists, a signal during an acquisition, a signal before readiness and a parent killed outright, no fixture process is left and the database is gone. A server already listening on the port receives no journey request.
 
 ## In CI
 

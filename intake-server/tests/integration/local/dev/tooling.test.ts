@@ -67,11 +67,16 @@ function harness() {
   writeFileSync(resolve(directory, 'postgres.json'), legacyState, { mode: 0o600 })
   const invoke = (
     scenario: Record<string, unknown>,
-    { action = 'start', env = { INTAKE_DEV_STATE: directory } as Record<string, string> } = {},
+    {
+      action = 'start',
+      rest = [] as readonly string[],
+      env = { INTAKE_DEV_STATE: directory } as Record<string, string>,
+    } = {},
   ) => {
     writeFileSync(scenarioFile, JSON.stringify(scenario))
     writeFileSync(calls, '')
-    return spawnSync(process.execPath, [join(PACKAGE_ROOT, 'scripts/dev-services.cjs'), action], {
+    const script = join(PACKAGE_ROOT, 'scripts/dev-services.cjs')
+    return spawnSync(process.execPath, [script, action, ...rest], {
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
@@ -343,12 +348,17 @@ const testServerInspect = {
   },
 }
 
-for (const [action, args] of [
+for (const [action, args, rest = []] of [
   ['test', ['--filter', '@invimport/intake-server', 'test:pg']],
   ['test:process', ['--filter', '@invimport/intake-server', 'test:process']],
   ['e2e', ['--filter', '@invimport/e2e', 'test']],
+  [
+    'e2e',
+    ['--filter', '@invimport/e2e', 'test:journeys', '-g', 'photo'],
+    ['test:journeys', '--', '-g', 'photo'],
+  ],
 ] as const) {
-  test(`${action} runs against the disposable test server, never the shared one`, () => {
+  test(`${[action, ...rest].join(' ')} runs against the disposable test server, never the shared one`, () => {
     const h = harness()
     const pnpm = fakePnpm(h.root)
     try {
@@ -358,7 +368,7 @@ for (const [action, args] of [
           volumes: [],
           inspect: { 'bench-intake-test-pg': testServerInspect },
         },
-        { action, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+        { action, rest, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
       )
       assert.equal(result.status, 0, result.stderr)
 

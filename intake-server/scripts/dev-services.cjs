@@ -92,13 +92,14 @@ function testPgEnvironment(env, adminUrl) {
 }
 
 /**
- * Runs an end-to-end script (`test` unless one is named) against the test server. The run is
- * spawned, not run synchronously, so a SIGTERM can be passed on and its fixture can drop its database.
+ * Runs an end-to-end script (`test` unless one is named) against the test server, passing on any
+ * further arguments, such as Playwright's `-g`. The run is spawned, not run synchronously, so a
+ * SIGTERM can be passed on and its fixture can drop its database.
  */
-async function runEndToEnd(script, env, docker, run) {
+async function runEndToEnd(script, rest, env, docker, run) {
   const adminUrl = await ensureTestPg(env, docker, run)
   process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
-  const child = spawn('pnpm', ['--filter', '@invimport/e2e', script], {
+  const child = spawn('pnpm', ['--filter', '@invimport/e2e', script, ...rest], {
     stdio: 'inherit',
     env: testPgEnvironment(env, adminUrl),
   })
@@ -144,7 +145,15 @@ async function main() {
     return
   }
   if (action === 'e2e') {
-    await runEndToEnd(process.argv[3] ?? 'test', env, docker, run)
+    // pnpm may keep the `--` that separated these arguments from its own.
+    const rest = process.argv.slice(4)
+    await runEndToEnd(
+      process.argv[3] ?? 'test',
+      rest[0] === '--' ? rest.slice(1) : rest,
+      env,
+      docker,
+      run,
+    )
     return
   }
 
