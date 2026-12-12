@@ -95,7 +95,7 @@ Filed by PR-D:
 - #732 (Low): the `killedGroup` tests report a failed spawn twice.
 - #735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
 
-#721's cause is not yet traced, but PR-F marked the generator exclusion it forces with `TODO(#721)` in `synthetic-lead-sequence.test.ts`. #722 is not yet traced to one site, so the change that traces it adds its TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
+#721's cause is not yet traced, but PR-F marked the generator exclusion it forces with a reference to #721 in `synthetic-lead-sequence.test.ts`. #722 is not yet traced to one site, so the change that traces it adds its TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
 
 Earlier issues this change did not close:
 
@@ -2822,7 +2822,7 @@ Recorded with `pnpm impact ack` on `5088b25a2`. Readers: `synthetic-lead.ts`'s 1
 The first attempt hung waiting on stdin until it timed out. The rerun closed stdin, and it found three things.
 
 1. **Blocking: the fast-check test can fail CI on #721's event order.** Replay `{"harness":"intake/synthetic-lead-fc","variant":"mode6-label-only","seed":953623119,"path":"104"}` gives `an identity cites a,b, not a`. Measured over three `deep` and eight `ci` runs (5,700 cases per variant), it never failed. So the rate is about one in 7,000 `/6` cases, which still flakes about one `ci` run in 25, because `check` draws a fresh seed each run. It has the same shape as seed 197. An operator edits a reading after the lead's read; the lead's write still cites it, and `/6` accepts that. The lead's later reads list the edit, but it never restates the lot.
-   - **Decision:** the defect is #721's, which is out of scope. The fast-check test skips the settled check for an identity whose write cited a reading edited after the lead's last read (`skipUnseenEdit`, with `TODO(#721)` where it applies).
+   - **Decision:** the defect is #721's, which is out of scope. The fast-check test skips the settled check for an identity whose write cited a reading edited after the lead's last read (`skipUnseenEdit`, with a reference to #721 where it applies).
    - The legacy corpus keeps the full check, so `deep` still reproduces #721 at seed 197. The new replay was added to #721.
    - **Departure:** this narrows the new test's oracle in that one case, although changing the oracle is a non-goal. Not exempting it would leave the required suite flaky.
 2. **Minor: the replay line omits the step bound.** The steps arbitrary now uses a fixed `TAPE_STEPS = 8`, not `SEQUENCE_STEPS`, so a replay names the whole case. This keeps the same bound as before when `SEQUENCE_STEPS` is unset.
@@ -2895,7 +2895,7 @@ The first attempt hung waiting on stdin until it timed out. The rerun closed std
 
 **Not converging, so I changed the design.** This is the fourth round in a row to find a case where the oracle exemption reached too far. Rounds 1 to 3 all narrowed one rule, and each narrowing left another case. So the fast-check test no longer exempts anything in the oracle.
 
-- **What the fast-check test does instead.** Its generator leaves out mid-turn reading edits (`midwayReadingEdits: false`, marked `TODO(#721)` where it filters). That is the only event that lands an edit between the lead's last read and a write in the same turn. With it gone, #721's event order cannot occur, and the width class with it.
+- **What the fast-check test does instead.** Its generator leaves out mid-turn reading edits (`midwayReadingEdits: false`, marked with #721 where it filters). That is the only event that lands an edit between the lead's last read and a write in the same turn. With it gone, #721's event order cannot occur, and the width class with it.
 - **What the oracle checks.** The fast-check test now uses the legacy oracle unchanged, so every settled check applies. `unseenEdits`, the `settledViolations` option and the cross-lot test are removed, which resolves both round-4 findings.
 - **What is still covered:**
   - Reading edits between turns are still generated.
