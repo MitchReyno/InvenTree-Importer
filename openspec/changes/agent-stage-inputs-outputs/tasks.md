@@ -572,7 +572,7 @@ Mitch withdrew PR-G2c3 on 2026-12-12. Operators start fresh batches after the sw
 
 - [ ] PR-0: review the plan read-only, fix findings, publish, CI green, merge.
 - [ ] PR-A to PR-I: each implemented, reviewed at its exact head, published (with a demo where the UI changes), CI green and merged, in the order the PR delivery map's prerequisites allow, with PR-G2c the last implementation PR. PR-H needs only PR-A and BI-019 PR-E and can merge at any point after them.
-- [ ] PR-G2c4 reviewed, CI green and merged following PR-G2c1 (#669) and PR-G2c2 (#755).
+- [x] PR-G2c4 (#793) reviewed, CI green and merged following PR-G2c1 (#669) and PR-G2c2 (#755).
 - [ ] PR-G2c: published with a demo of the activated UI, and the live requalification on `bench-agent-m1-local` (Mitch's go-ahead given 2026-12-11) on Claude and Codex, its evidence attached to the PR and accepted by Mitch.
 - [ ] Update BI-022 as PRs merge. It is Done once every implementation PR (PR-0 to PR-G2c) has merged and Mitch has accepted the live evidence; PR-Z's merge is not a prerequisite, and PR-Z checks this line in 20.1 before the sync.
 - [ ] Mark design log D43–D46 Built.
