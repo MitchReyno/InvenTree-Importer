@@ -57,7 +57,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'intake/raw-output-storage': 1,
     'frontend/write-gate': 120,
     'frontend/personal-claude-credential': 6,
-    'frontend/chatgpt-sign-in': 10,
+    'frontend/chatgpt-sign-in': 11,
     'frontend/media-upload': 160,
     'frontend/retained-command': 8,
   })
