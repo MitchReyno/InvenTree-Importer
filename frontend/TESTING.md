@@ -19,6 +19,10 @@ A test that needs a document but renders no component, such as a hook test or on
 
 A unit file is TypeScript without JSX. A test that renders goes in a `*.test.tsx` file.
 
+A large suite is split by area into files named after their subject: `App.<area>.feature.test.tsx` in `src/`, and `<Component>.<area>.test.tsx` next to its component, such as `components/review/records/RecordsStage.descriptions.test.tsx`. What several files of one suite share goes in a support module under `src/test/` (`app-feature.tsx`, `processing-workspace.tsx`, `records-stage.ts`), not in one of the test files.
+
+A feature file whose first test mounts the App pays for compiling the contract validators and injecting the styles. Mount the App once in a `beforeAll` warm-up, which cleans up after itself, so that cost stays out of the first test's time.
+
 ## Commands
 
 Run from the repository root:
@@ -29,7 +33,7 @@ Run from the repository root:
 
 For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
 
-CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact. A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue.
+CI runs `unit`, `unit-dom`, `policy` and `scripts` each on its own and `component` with `feature` in one run, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing. The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact. A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue. So does a feature test over 4.9 s, a budget that does not scale: wait with fake timers rather than real time.
 
 ## Helpers
 

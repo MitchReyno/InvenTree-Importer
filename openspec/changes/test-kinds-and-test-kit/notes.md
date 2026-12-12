@@ -2993,3 +2993,56 @@ So 6.3 stays ticked, as a rule check added at the lowest level whose inputs are 
 ### PR-F review round 12 (GPT-6.2 Sol, on `5d39d01b7`)
 
 No new blocking findings, so the review is clean. The commit that ticks 6.4 changes only `tasks.md` and `notes.md`.
+
+## PR-G: split the frontend outliers (task 7)
+
+### The component splits (7.2)
+
+`ProcessingWorkspace.test.tsx` (2,835 lines) and `RecordsStage.test.tsx` (2,786 lines) are now seven component files, each next to its component, with shared support in `frontend/src/test/processing-workspace.tsx` and `frontend/src/test/records-stage.ts`.
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `components/processing/ProcessingWorkspace.commands` | 15 | command authority, paused and failed reads, the cached return visit, Pause and Resume |
+| `components/processing/ProcessingWorkspace.pages` | 13 | recent activity, the steps overview, focused step pages and their help |
+| `components/processing/ProcessingWorkspace.drawer` | 33 | Inventory drawer drafts, closing, focus and session links |
+| `components/processing/ProcessingWorkspace.sessions` | 14 | listed sessions and their routes, stepped questions and groups |
+| `components/review/records/RecordsStage.editing` | 37 | the `RecordsStage` describe |
+| `components/review/records/RecordsStage.descriptions` | 20 | descriptions on records |
+| `components/review/records/RecordsStage.reads` | 18 | live reads, saves that move the revision, `CompanyDecision` |
+
+- **Departure: the ProcessingWorkspace files moved.** The original sat in `frontend/src/`; the design puts a component test next to its component, so the splits are in `components/processing/`.
+- **Verbatim.** Every non-import top-level statement of both originals appears unchanged in the new files. A helper used by one file stayed in it; a helper used by two or more went to the support module. One misplaced JSDoc now sits on the helper it describes.
+- **Evidence.** Both originals at `a97449774` and the splits after: 150 tests each, all passing, with identical multisets of full names. One mutation per file, each in production source, failed a test in that file.
+- **`RecordsStage.test.tsx` leaves `allow.json`.** Its #671 entry named a file that no longer exists; the slowest split takes 7.3 s locally against the 15.9 s component budget. #671 stays open for its four other files.
+- **Push-down candidates, not done.** Four ProcessingWorkspace tests (the batch's own paused state, which listed session opens a page or a drawer, the Research page's step count) and four RecordsStage tests (description counting, a new location's path, padded SKU and parameter values) each look like one pure rule a unit test could own. The split kept them as they were.
+
+### The App split (7.1, first half)
+
+`App.feature.test.tsx` (4,746 lines, 75 tests) is now seven feature files by area, with shared support in `frontend/src/test/app-feature.tsx`: `capture-review` (10), `navigation` (13), `settings` (7), `live-updates` (6), `bootstrap` (9), `restore-boundary` (15) and `restore-handoff` (15).
+
+- **No media area.** The design's area list named media, but no test in the file was about media; `App.media.feature.test.tsx` already existed.
+- **Evidence.** 75 tests before and after, identical names, all passing. One mutation per file failed a test in that file.
+- **Mutations no test caught**, at the base too: removing `writeGate.latch('no_database')` at `App.tsx:324`, `writeGate.observeNoDatabase()` at `App.tsx:220` or the first `latch('no_database')` in `lifecycle/write-gate.ts:200`; dropping `value.status === 'configured' ||` at `App.tsx:236`; and removing `!batch.archived` in `BatchSettingsPanel.tsx:128` and `CaptureWorkspace.tsx:108`. The no-database ones are #456's subject and are checked again after its rebuild.
+- **Inventory for the migration.** 13 `fetch` spies, about 30 `vi.mocked(fetch)` re-wraps, inline transports passed to `captureClient` and `manualClient`, one socket fake (`HandSocket`, not the two the plan counted) and 13 real sleeps of 0 to 1,500 ms.
+
+### The App files on the fake transport (7.1, second half)
+
+All seven App feature files run on `fakeIntake()`. `src/test/app-feature.tsx` holds `appServer()`, which serves the shared batch from the builders, refuses a save naming another history and has a `legacy` mode for builds from before database histories, and `FakeSocket`, the one socket fake.
+
+- **#557.** The shared batch is built through the Capture step builders, so its revision and its cursor advance together, to 2^53 + 1. That is a pair the server can produce: one event per committed edit.
+- **#418.** Bootstrap, 404 and the other bodies come from the contracts builders.
+- **#456.** Both histories are separate tests. The dirty handoff makes its draft online; the cold boot starts with no database, its live upgrade is refused (error, then close 1006, as the server registers its live route only with a database), and it asserts a socket opened after adoption, a same-history CSRF rotation and no write. RED: on the old fixture the dirty test already showed the no-database banner when the draft was made, and the cold boot showed the batch title offline, because the old stub served a Capture read with no database. The three no-database mutations no test caught before (`App.tsx:324`, `App.tsx:221`, `write-gate.ts:201`) are each caught now.
+- **#419.** No real sleeps, `30_000` test timeouts or long `findBy` timeouts remain. The seven files' summed time fell from 71.8 s to 39.4 s locally; the slowest test is 2.06 s, against 3.60 s before.
+- **`raw(...)`, five uses**, each a reply the contract forbids on purpose: a legacy build's bootstrap without a history, a bootstrap whose history is not a UUID, the superseded malformed bootstrap (which asserts the malformed body reached the app's decoder), a health body still streaming, and a proxy's 503 carrying the restored history header.
+- **Departures, kept.**
+  - The attention test uses a real attention client, so it no longer notices a stray manual-workspace read; the fake refuses any unrouted request, which covers the same failure.
+  - The coalescing test still wraps the fake's `fetch` to count aborts. Every call passes through to the fake.
+  - `batchWithSockets`, `refocus`, `restore` and some client builders are still defined in more than one file.
+- **Evidence.** 75 names before and after, all passing. One spot mutation per file, each failing a test in that file. `fake-intake.ts` is unchanged.
+- **A load flake outside the change.** In one loaded run `child-differential.test.ts`'s `cancelledAtExit` case saw `group EPERM`, the outcome #513's TODO names. It passed alone, and #513 now records it.
+
+### The feature budget (7.3)
+
+- **The measurement.** Task 1's CI artifact on `7068cff9` has 80 feature test times: median 0.51 s, 95th percentile 2.44 s, slowest 5.22 s. The budget is twice the 95th percentile, 4.9 s, enforced and not scaled by the run's speed. `main`'s CI at `e6e3c45ed` had the same spread (95th percentile 2.35 s, slowest 4.46 s).
+- **The first test paid the first mount.** The slowest tests outside the App split were each the first in their file: `App.media.feature.test.tsx`'s first case (3.67 s on CI, 1.9 s locally, 74 ms for the same test's next case) and `ProcessingShell.feature.test.tsx`'s deep-link test (4.46 to 5.22 s on CI). Both now mount the App once in a warm-up, as the App files do. Locally the media case takes 0.13 s and the deep-link test 2.15 s instead of 2.5 s.
+- **The deep-link test stays the closest to the budget.** Profiling found no timer: its time is the whole App's rendering across about 16 reads and two navigations. If CI puts it near the budget it goes in `allow.json` under a Performance known issue rather than raising the budget.
