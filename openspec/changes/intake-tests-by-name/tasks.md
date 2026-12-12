@@ -50,7 +50,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Verification: `pnpm test:tooling`, `pnpm lint:tests` on the real tree (unchanged layout still passes), `pnpm test`.
 - Risks and decisions: Resolving `os.tmpdir()` symlinks (macOS `/var` and `/private/var`) before comparing paths; tested on both forms.
 
-- [ ] 1.1 Confirm on the current `main` that `tsx --test` passes extglob patterns through unchanged: run the unit pattern over a scratch tree under `tsx` and record that exactly the plain `*.test.ts` files ran.
+- [ ] 1.1 Confirm on the current `main` that `tsx --test` passes extglob patterns through unchanged: run the `test` script's two patterns over a scratch tree under `tsx`, and record that exactly the plain and `.policy.test.ts` files ran.
 - [ ] 1.2 RED: add guard fixture cases and see them fail against the current guard.
   - [ ] 1.2.1 A unit file writing under `os.tmpdir()`, or opening a SQLite file there, passes (fails today); a unit file writing or opening a SQLite file in the package fails.
   - [ ] 1.2.2 A unit file that starts a server on `127.0.0.1`, `::1`, `localhost` or a Unix socket under `os.tmpdir()` and connects to it passes (fails today). One connecting to a loopback port or socket it did not bind fails, as does one connecting to a non-loopback address, one binding a socket outside the temporary directory, and a `dns.lookup` of any name but `localhost`.
@@ -103,7 +103,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Scope and approach:
   - `.github/workflows/tier-baseline.yml` and `intake-database.yml`: an input on the first, passed through the second's `workflow_call` inputs, that sets `INTAKE_TEST_CAPABILITY_LOG` (or `INTAKE_TEST_KIND_TABLE`) for each shard, with each shard's records in its artifact.
   - `tooling/test-placement/intake-classification.json`: the kind derived from the recording as the design sets out, the location from each file's `#/` imports and name, then the location corrected by hand. Each row: old path, kind, new path, rule (1, 2 or 3), subject file for rule 1, the recorded evidence for its kind, and any review flag.
-  - `tooling/test-placement/intake-move.cjs`: `git mv`; relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files, whose relative depths it recomputes; depth-based URLs to `tests/support/paths.ts`; every reference to a moved path in non-archived files rewritten.
+  - `tooling/test-placement/intake-move.cjs`: `git mv`; relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files; every other path a file computes from its own location (`new URL('…', import.meta.url)`, `import.meta.dirname`, `__dirname`) recomputed to the same target from the new place, and any it cannot resolve statically listed for a hand fix; the package scripts switched to name patterns; every reference to a moved path in non-archived files rewritten.
   - `tooling/test-placement/intake-wrap.cjs`: wraps each file's statements after its imports in `describe('<subject>', () => { … })`, using the TypeScript compiler API. It lists the files it cannot wrap safely: those with a top-level `await`, an `export` or a local `describe`.
   - The splits:
     - #740: `event-log`'s two source-text guards move to a policy file.
@@ -127,7 +127,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
   - [ ] 3.2.3 Every file `smoke.sh` and `live-tools.sh` name (the `shared-vm-*` files and `session-worker`) stays under `tests/agents/`.
   - [ ] 3.2.4 Rule 1 subjects and rule 2 areas are recorded.
 - [ ] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged.
-- [ ] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree. On the result, run every check CI runs short of the database and process tiers: `pnpm test`, `pnpm test:tooling`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. Each reader that fails is added to the design's reader table and fixed in PR-B's scope.
+- [ ] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree. The dry run is a rehearsal of PR-B: the script also switches the package scripts, as it will there. On the result, run every check CI runs short of the database and process tiers: `pnpm test`, `pnpm test:tooling`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. Each reader that fails is added to the design's reader table and fixed in PR-B's scope.
 - [ ] 3.5 Write `intake-wrap.cjs` with tests on a scratch tree, and dry-run it after the dry-run move. It lists the files it refuses, and each of those is wrapped by hand in the dry run. It also rewrites default `node:test` imports to unrenamed named imports.
 - [ ] 3.6 Record the table's summary (counts per old and new kind, files whose kind changed) in the PR body.
 - [ ] 3.7 Prove the fit: on PR-A's head, run the fast suite locally and `test:pg` and both process scripts through `tier-baseline.yml`, with `INTAKE_TEST_KIND_TABLE` set to the table. Every file passes under its assigned kind. Fix each failure in PR-A, by changing the fixture or the kind's rule, and update the design to match.
@@ -165,6 +165,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [ ] 4.9 Widen root `lint:tests` to the intake server's new test roots, and show that it lints a test file in `src/` and one in `tests/<area>/`.
 - [ ] 4.10 Add every seeded harness that leaves the fast suite to `deep.yml`'s named list, and show from one dispatched Deep run that each still runs under `TEST_PROFILE=deep` with its tuples reported.
 - [ ] 4.11 Widen BI-052's standard owner move step to every colocated kind.
+- [ ] 4.12 List in the PR body each moved file whose enabled branch CI skips (the VM smoke files' VM and controlled modes) as moved but not run from its new path, since a real VM run needs Mitch's approval and is outside this change.
 
 ## 5. Every test inside a `describe()`
 
@@ -184,8 +185,9 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Risks and decisions: open branches merge `main` with `-Xignore-all-space`; the PR body says so.
 
 - [ ] 5.1 Run the wrap codemod, and wrap the files it lists by hand.
-- [ ] 5.2 RED then GREEN: the ESLint rules with fixture cases, then on the real tree. The cases are:
+- [ ] 5.2 RED then GREEN: the ESLint rule with fixture cases, then on the real tree. The cases are:
   - a top-level `test()` refused;
+  - a top-level `test.test()`, `const check = test` and `test` passed as an argument refused;
   - a `test()` in a loop inside a `describe()` accepted;
   - `t.test()` accepted;
   - a renamed, default or namespace `node:test` import refused;

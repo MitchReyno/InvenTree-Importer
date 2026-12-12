@@ -167,9 +167,10 @@ The static check (`check.cjs`):
 - **The outer `describe()`.** Each file has one, named for what it covers: the module for rule 1, the behaviour for rules 2 and 3.
   - Its callback holds everything after the imports: helpers, hooks, loops and cases.
   - `before`/`after` hooks keep their scope. Node runs a suite's cases in order, as it runs top-level cases now.
-- **Enforcement.** ESLint `no-restricted-syntax` refuses a `test()` or `it()` call that is not inside a `describe()` callback, in every intake test file. Subtests through `t.test()` are member calls and unaffected.
-  - The selector matches names, so the names must mean Node's functions. Intake test files may import `node:test` only by unrenamed named imports (`import { describe, test } from 'node:test'`). A default, namespace or renamed import is refused, and so is a local declaration or parameter named `describe`, `test` or `it`. The codemod rewrites today's default imports (`import test from 'node:test'`) to named ones.
-  - The selector also catches `test.skip`, `test.only`, `test.todo` and the `it` forms. Task 5 checks it against fixtures before relying on it: a renamed import, a namespace call, a default import and a shadowed `describe` are each refused.
+- **Enforcement.** A local ESLint rule in `tooling/test-placement/` works on bindings, not spellings. It finds the `node:test` imports with ESLint's scope analysis and checks every reference to a case function (`test`, `it`). A reference is accepted only as a call, or a call of `.skip`, `.only` or `.todo` on it, made inside the callback of a suite function (`describe`, `suite`) imported the same way. Any other reference is refused, top-level or not: `test.test()`, `const check = test`, `test` passed as an argument.
+  - Intake test files import `node:test` only by unrenamed named imports (`import { describe, test } from 'node:test'`). The rule refuses a default, namespace or renamed import, and a local declaration or parameter named `describe`, `suite`, `test` or `it`. The codemod rewrites today's default imports (`import test from 'node:test'`) to named ones.
+  - Subtests through `t.test()` use the context argument, not the import, and are unaffected.
+  - Task 5 checks the rule against fixtures before relying on it.
   - A helper declared outside the `describe()` that calls `test()` is refused even when it is only called inside one. The codemod moves such helpers inside, and new files keep them there.
 - **A codemod wraps the files.** It is a one-off script using the TypeScript compiler API, which the repository already has. It lists every file it cannot wrap safely, and those are wrapped by hand:
   - a top-level `await`;
@@ -196,7 +197,7 @@ A file's kind is what it did when it ran, not what a search suggests. Reading th
    - otherwise, a file that connected to a server it did not start is integration, and that server must be the test PostgreSQL;
    - otherwise it is unit, or policy where it is policy today or is split out as policy.
 3. **Flag for review:**
-   - any file with skipped cases, since a skipped case records nothing;
+   - any file with skipped cases, since a skipped case records nothing. Its kind is set from the code. A VM smoke file whose enabled branch needs a guest or relay started outside the test process is functional. The smoke scripts run it without the guard, and CI, where its cases skip, passes it under the functional rule. Its enabled branch is not run by this change, and PR-B's body says so;
    - any would-be unit file that writes outside the temporary directory, which is changed to write under it in PR-B;
    - any connection to something other than the test database;
    - every file whose kind changes.
@@ -221,7 +222,9 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
      #658's split is in media-decoder, in that package's existing layout.
 2. **`tooling/test-placement/intake-move.cjs`:**
    - runs `git mv` for each row;
-   - rewrites relative `support/` and `fixtures/` imports to `#test/`, and depth-based URLs to `tests/support/paths.ts`, except in the VM smoke files, whose relative depths it recomputes;
+   - rewrites relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files;
+   - recomputes every other path a file builds from its own location, so it names the same target from the new place. These are `new URL('…', import.meta.url)`, `resolve`/`join` on `import.meta.dirname` or `__dirname`, and their equivalents; 62 test files have one today, such as `concurrent-relay-turns`' paths to `tooling/deployment/bridge/relay.mjs`. Any such expression it cannot resolve statically, because its path is not a literal, is listed and fixed by hand;
+   - switches the package scripts to the name patterns, so its dry run is a full rehearsal of PR-B;
    - rewrites every reference to a moved path in non-archived files: code, scripts, docs and active OpenSpec changes, the BI-052 plan included.
    - Archived changes keep their historical paths.
 3. **The move PR is rename-only plus those rewrites.** It merges on the day it is green, and its body lists the old-to-new mapping.
@@ -265,7 +268,7 @@ Each reader, its update and the task that makes it:
 | `.github/scripts/test_ci_paths.py` | `audit_inventory` expands the real `test:policy` script with `Path.glob`; `REQUIRED_AUDITS` names three audit files by old path | The two-glob form needs no brace expansion; the required paths are rewritten by the move, and the negative case (dropping an audit fails) is kept | 4 |
 | Active OpenSpec changes, guides, `docs/tech-debt.md` | Paths in prose | Rewritten by the move | 4 |
 
-A search finds readers by their text, so it can miss one. The table is backed by a gate that runs them: PR-A's dry run moves a scratch copy of the tree, then runs every check CI runs short of the database and process tiers. That means `pnpm test`, `pnpm test:tooling`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec`, and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'` as `ci.yml` runs it. A reader left on the old layout, including a test that walks the real checkout, fails there.
+A search finds readers by their text, so it can miss one. The table is backed by a gate that runs them: PR-A's dry run rehearses PR-B on a scratch copy of the tree (the move, the rewrites and the script switch), then runs every check CI runs short of the database and process tiers. That means `pnpm test`, `pnpm test:tooling`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec`, and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'` as `ci.yml` runs it. A reader left on the old layout, including a test that walks the real checkout, fails there. Readers that only a PostgreSQL or process test exercises, such as a path a process test hands to a child, are gated by PR-B's own CI, which runs every tier from the final paths before the PR merges.
 
 ## State, authority and failure behavior
 

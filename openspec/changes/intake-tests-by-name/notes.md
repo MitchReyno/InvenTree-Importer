@@ -98,3 +98,24 @@ Six blocking findings and one minor, all accepted.
 - **SQLite:** the `:memory:` form stays allowed; a path is checked as a write.
 - **Support helpers that call `test()`** are not test files, so the binding rule does not apply to them. Called inside the wrapped `describe()`, they register as before.
 - **Modes off:** both one-off modes disable the normal rules while set. PR-C removes both, with their workflow inputs.
+
+### Round 3 (2026-12-13, GPT-6.2 Sol, reviewed `1b976a27`)
+
+Four blocking findings and one minor, all accepted. They are gaps in round 2's gates, not further cases the gates would catch.
+
+1. **The reader gate ran before the scripts switched.** Fixed: the move script switches the package scripts too, so the dry run rehearses all of PR-B.
+2. **Moved files hold their own path readers.** `concurrent-relay-turns` builds paths from `import.meta.dirname`, and 62 test files do something similar.
+   - Fixed: the move script recomputes every literal self-relative path to the same target, and lists any non-literal one for a hand fix.
+   - PR-B's CI runs every tier from the final paths before it merges, which gates the paths only a process test exercises.
+3. **VM smoke files need a guest started outside the test process.**
+   - Fixed: such files are functional, set from the code because their cases skip in CI.
+   - The smoke scripts run them without the guard, and CI passes them under the functional rule.
+   - Their enabled branches are not run by this change. Task 4.12 lists them in PR-B's body.
+4. **The `describe()` rule missed `test.test()` and aliases.** Fixed: a scope-aware local ESLint rule accepts a reference to an imported case function only as a call inside a suite callback, and refuses every other reference.
+5. **Minor:** the proposal's and task 1.1's fast pattern now include policy files, as the design's does.
+
+### Impact check before round 4 (on the round 3 fixes)
+
+- **Path recomputation** keeps each target, so a file's behaviour is the same at its new place. Its readers are the files themselves, run by the dry run's fast checks and by PR-B's full tiers.
+- **The script switch moved into the move script.** Task 4.2 still owns every other reader, and PR-B's diff shows the switch.
+- **The binding-aware rule's siblings:** hooks (`before`, `after`) are not case functions and stay unrestricted, and `t.test()` is a context call. Support files are not test files, so the rule does not apply to them.
