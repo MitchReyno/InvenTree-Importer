@@ -281,3 +281,18 @@ One blocking finding and one minor, both accepted. Round 13 confirmed round 12's
 
 - **Users of the directive:** `git grep test-placement-allow` found only the tooling and its tests (`allow.cjs`, `guard.mjs`, `test-placement.test.mjs`). The existing directive fixtures in `test-placement.test.mjs` model the intake tree, so task 1.2.8 moves them to a non-intake fixture tree. The `header()` parser cases are unaffected.
 - **The guard's early return** for an allowed capability stays for other packages. For intake files it is skipped before the kind check.
+
+### Round 14 (2026-12-13, GPT-6.2 Sol, reviewed `7624aa82`)
+
+One blocking finding and one minor, both accepted. Round 14 confirmed round 13's fixes.
+
+1. **Files leaving the fast tier would lose its 60-second per-case timeout,** such as `child-differential`'s real-child case.
+   - Fixed: the move script adds `{ timeout: 60_000 }` to each case without one in those files.
+   - A stalled fixture proves the deadline holds through `test:process:parallel`.
+   - The reverse case is already caught. A file entering the fast tier gains the default, and PR-B's CI fails any case that needs longer.
+2. **Minor:** task 1.3 says the directive stays for other packages and is refused for intake files.
+
+### Impact check before round 15 (on the round 14 fixes)
+
+- **Rename detection:** the timeout edits make PR-B's diff more than a rename for the affected files. Git still detects a rename when the content stays above 50% similar, and a one-line option per case is far under that.
+- **Other per-file options:** `--test-concurrency` and global setup belong to the destination script by design, and the design states each. The per-case timeout was the one flag carried only by `test`.

@@ -234,6 +234,7 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
    - runs `git mv` for each row;
    - rewrites relative `support/` and `fixtures/` imports to `#test/`, except in the VM smoke files;
    - recomputes every other path a file builds from its own location, so it names the same target from the new place. These are `new URL('…', import.meta.url)`, `resolve`/`join` on `import.meta.dirname` or `__dirname`, and their equivalents; 62 test files have one today, such as `concurrent-relay-turns`' paths to `tooling/deployment/bridge/relay.mjs`. Any such expression it cannot resolve statically, because its path is not a literal, is listed and fixed by hand;
+   - keeps each case's deadline. Only `test` passes `--test-timeout=60000`, so in a file that leaves it for integration or functional, every case with no `timeout` option gets `{ timeout: 60_000 }`. Cases with their own timeout keep it. A file entering the fast tier gains the 60-second default, and PR-B's CI runs every tier, so a case that needs longer fails there before merge.
    - switches the package scripts to the name patterns, so its dry run is a full rehearsal of PR-B;
    - rewrites every reference to a moved path in non-archived files: code, scripts, docs and active OpenSpec changes, the BI-052 plan included.
    - Archived changes keep their historical paths.
