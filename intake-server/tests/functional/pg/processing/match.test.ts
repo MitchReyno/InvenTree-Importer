@@ -68,7 +68,7 @@ const RES_0144: MatchFakeRecords = {
 
 async function matchFixture(t: TestContext, records: MatchFakeRecords = {}) {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   t.after(() => fixture.dispose())
   const fake = await inventoryFake(fixture.db.pool)
   t.after(() => fake.close())

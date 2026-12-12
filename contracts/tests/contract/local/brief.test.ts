@@ -69,6 +69,7 @@ const lotScope = {
 }
 const input = {
   schema_version: 'bench-intake-input/7',
+  session_route: 'local',
   batch_id: id(50),
   source_id: id(51),
   capture_revision: '12',
@@ -185,12 +186,15 @@ test('input /7 also seals the stage profile shared-vm-agent/4 with its provider 
   const stageProfile = {
     ...input,
     profile_id: 'shared-vm-agent/4',
+    session_route: 'bridge',
     instruction_version: 'shared-vm-agent/4',
     agent: selection,
     settings_revision: '3',
     web: { public_pages: false, prefer_datasheets: false },
   }
   validate('ProcessingInputV7', stageProfile)
+  assert.throws(() => validate('ProcessingInputV7', { ...stageProfile, session_route: 'local' }))
+  assert.throws(() => validate('ProcessingInputV7', { ...input, session_route: 'bridge' }))
   // The stage profile always seals a provider; the synthetic one never does.
   assert.throws(() =>
     validate('ProcessingInputV7', { ...stageProfile, agent: null, settings_revision: null }),

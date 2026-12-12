@@ -2383,3 +2383,15 @@ Mitch chose one check at group claim for every queue path. Every unfinished lot 
 ### Fresh-batch scope review, round 1
 
 Assigned the unfenced post-switch wake guard and restart regression to activation. Added the batch-wide pre-lead Start rule and mixed-batch and evidence-free scenarios to the stage-pipeline delta. Checked the two scenarios against the per-lot stable-identity rule and checked direct admission against the existing fence-only wake check.
+
+### Activation verification setup
+
+Mitch approved disposable launcher-entry-point tests for the drain and switch phases. A separately configured development launch is also authorized if needed for the demo. Verification uses isolated app state, PostgreSQL fixtures and owned fake inventory.
+
+The packaged effects command checks the phase and retained work before calling activation. The dev setup receives the same resolved profile, synthetic route and drain setting as its children. An earlier launcher cannot supply the switch-build marker on reload, so setup refuses before changing the effects configuration. A finished earlier VM session also needs a fence after direct admission so later chat and evidence cannot requeue it.
+
+The standalone manual Apply process fixture now explicitly selects its earlier scripted processing profile. With the new API fallback the fixture otherwise entered stage-session Match during manual preparation. The direct API replacement test clears the profile override and exercises both synthetic routes.
+
+Earlier test-switch fixtures could seal experimental `/7` manifests without a route. Those test batches and their dependent processing rows must be removed from a reused fixture database before running this build. Disposable qualification starts with fresh batches. Existing `/6` inputs remain unbound to a route.
+
+The recovery-only launcher skips effects activation. Its worker must be able to check and release retained capacity before a switch is admitted. A disposable setup regression exercises recovery, refusal with queued work and successful activation. The packaged command also refuses an explicit earlier VM profile with the drain setting off.

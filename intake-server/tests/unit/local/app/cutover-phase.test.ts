@@ -6,8 +6,8 @@ import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 const VM3 = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' }
 const VM4 = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' }
 
-test('the build ships with the drain disabled', () => {
-  assert.equal(VM_AGENT_DRAIN_ENABLED, false)
+test('the build ships with the drain enabled', () => {
+  assert.equal(VM_AGENT_DRAIN_ENABLED, true)
 })
 
 test('a disabled build refuses the drain setting and runs no admission check', () => {

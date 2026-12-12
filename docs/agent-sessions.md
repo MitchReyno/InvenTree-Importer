@@ -255,7 +255,8 @@ A full lane leaves a claimed session `queued` (`session-runner.ts:543-545`); the
 
 | Profile | Tools | Status |
 | --- | --- | --- |
-| `shared-vm-agent/3` | Intake MCP + VM built-ins + web | Current |
+| `shared-vm-agent/3` | Intake MCP + VM built-ins + web | Drain phase |
+| `shared-vm-agent/4` | Stage tools, VM built-ins and web | Current VM stage profile |
 | `shared-vm-agent/1`, `native-agent/2` | Intake MCP only | Allowed, not extended |
 | `shared-vm-agent/2` | — | Retired (`agent_profile_retired`) |
 | `synthetic-session/1` | Fixture | Tests and dev |

@@ -195,6 +195,32 @@ export async function requireDrainComplete(client: Pool | PoolClient, actorId: s
 }
 
 /**
+ * Admit a switched child after all earlier work drains. If a finished earlier session can
+ * still receive chat or evidence, fence its wakes even when the operator switched directly.
+ * The exclusive key orders admission against a /3 boundary already requeueing an attempt.
+ */
+export async function admitSwitchedChild(pool: Pool, actorId: string, child: FenceSetter) {
+  await transaction(pool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, $2))', [
+      drainKey(actorId),
+      DRAIN_FENCE_SEED,
+    ])
+    await requireDrainComplete(client, actorId)
+    await client.query(
+      `INSERT INTO public.agent_vm_drain_fence(actor_id,set_by)
+       SELECT $1::uuid,$2 WHERE EXISTS (
+         SELECT 1 FROM public.processing_attempt a JOIN public.command c ON c.id=a.command_id
+         WHERE c.actor_id=$1 AND a.profile_id=$3)
+       ON CONFLICT (actor_id) DO NOTHING`,
+      [actorId, child, DRAINED_PROFILE],
+    )
+    if (child === 'worker') {
+      await stampDrainCompleted(client, actorId)
+    }
+  })
+}
+
+/**
  * Stamps a set fence completed, once, at the first switched worker start that passed the
  * admission check. The row stays as the record. False when there was nothing to stamp.
  */

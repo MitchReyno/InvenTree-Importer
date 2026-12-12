@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { until } from '@invimport/test-kit/io'
-import { activateEffectsDeployment } from '#/operations/effects-activation.ts'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import type { EffectsActivation } from '#/operations/effects-activation.ts'
 import { manualProcess } from '../../../support/manual-process.ts'
 import { approved, prepared, recover, run, start } from '../../../support/effects-cutover.ts'
 
@@ -24,11 +27,27 @@ test(
       )
       await fixture.stopRunner()
 
-      const result = await activateEffectsDeployment(
-        fixture.db.pool,
-        { runnerConfigPath: fixture.runnerConfigPath, actorId: fixture.identity.actor },
-        { enabled: true },
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          'src/operations/effects-activation-main.ts',
+          `--runner-config=${fixture.runnerConfigPath}`,
+          `--actor=${fixture.identity.actor}`,
+        ],
+        {
+          cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
+          env: {
+            PATH: process.env.PATH,
+            INTAKE_OP_DATABASE_URL: fixture.db.url,
+            INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
+            INTAKE_VM_AGENT_DRAIN: 'false',
+          },
+        },
       )
+      const result: EffectsActivation & { event: string } = JSON.parse(stdout)
+      assert.equal(result.event, 'effects_activation_complete')
       assert.equal(result.outcome, 'activated')
       const paths = { stage: result.stageRunnerConfigPath, verify: result.verifyRunnerConfigPath }
 

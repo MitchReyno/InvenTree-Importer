@@ -176,6 +176,7 @@ export function stageInputManifest(
   const manifest = {
     ...base,
     schema_version: 'bench-intake-input/7',
+    session_route: base.profile_id === 'synthetic-session/1' ? 'local' : 'bridge',
     tool_profile_version: STAGE_TOOL_PROFILE,
     stage_instructions_sha256: stagePackDigest,
     brief,

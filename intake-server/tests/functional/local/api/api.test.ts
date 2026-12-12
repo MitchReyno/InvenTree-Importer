@@ -413,7 +413,7 @@ test('research profile configuration is explicit, server-only and carries no inv
     INTAKE_CREDENTIAL_REF: 'owned-fake',
   })
   const legacy = processingConfig(development, {})
-  assert.equal(legacy.profileId, 'synthetic-research/2')
+  assert.equal(legacy.profileId, 'synthetic-session/1')
   assert.deepEqual(legacy.approvedSourceUrls, [])
   assert.deepEqual(legacy.sourceProtectedOrigins, [])
   assert.equal('apiKey' in legacy, false)
@@ -452,11 +452,6 @@ test('research configuration refuses unqualified profiles and malformed or exces
       /unsupported_processing_profile/,
     )
   }
-  // The stage profile seals only `/7`, so until switch-on it needs the test-only switch.
-  assert.throws(
-    () => processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' }),
-    /unsupported_processing_profile/,
-  )
   for (const sourceList of [
     'null',
     '{}',

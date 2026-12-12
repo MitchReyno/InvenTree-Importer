@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionInputDto } from '@invimport/contracts'
 import { devConfig, processingConfig } from '#/config.ts'
+import { configuredInputVersion } from '#/processing/stage-policy.ts'
 import { webAccess } from '#/processing/session-policy.ts'
 import { turnPolicy } from '#/agents/shared-vm/turn-policy.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
@@ -13,26 +14,17 @@ const development = devConfig({
   INTAKE_CREDENTIAL_REF: 'owned-fake',
 })
 
-test('shared-vm-agent/4 is configurable only with the stage input switch, until switch-on', () => {
-  const stage = processingConfig(development, {
-    INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
-    INTAKE_TEST_STAGE_INPUTS: 'local',
-  })
-  assert.equal(stage.profileId, 'shared-vm-agent/4')
-  assert.equal(stage.stageInputs, 'local')
-  // `/4` seals only `/7` inputs, so without the switch it could seal nothing.
+test('the default local session and the VM stage profile seal /7, while the synthetic bridge seals /6', () => {
+  const local = processingConfig(development, {})
+  assert.equal(local.profileId, 'synthetic-session/1')
+  assert.equal(configuredInputVersion(local), 'bench-intake-input/7')
+  const bridge = processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'bridge' })
+  assert.equal(configuredInputVersion(bridge), 'bench-intake-input/6')
+  const vm = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' })
+  assert.equal(configuredInputVersion(vm), 'bench-intake-input/7')
   assert.throws(
-    () => processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' }),
-    /unsupported_processing_profile/,
-  )
-  // The switch still selects nothing for profiles that keep `/6`.
-  assert.throws(
-    () =>
-      processingConfig(development, {
-        INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
-        INTAKE_TEST_STAGE_INPUTS: 'local',
-      }),
-    /unsupported_processing_profile/,
+    () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'unknown' }),
+    /unsupported_synthetic_route/,
   )
 })
 

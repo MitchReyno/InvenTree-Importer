@@ -39,6 +39,7 @@ import {
   run,
   start,
 } from '../../../support/effects-cutover.ts'
+import { lotSession } from '../../../support/sessions.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -142,42 +143,69 @@ async function refusalCode(promise: Promise<unknown>) {
 }
 
 test(
-  'as shipped, the operator command refuses before it changes anything',
+  'the shipped operator command refuses activation during drain and with retained work before it changes anything',
   {
     timeout: 120000,
   },
   async () => {
-    assert.equal(EFFECTS_ACTIVATION_ENABLED, false, 'shipped disabled until the switch-on build')
+    assert.equal(EFFECTS_ACTIVATION_ENABLED, true)
     const fixture = await manualFixture({ records: true })
     try {
-      await settledRun(fixture)
+      const { capture } = await settledRun(fixture)
+      await lotSession(fixture, { batch: capture.batch, packetA: capture.a }, capture.b, {
+        state: 'queued',
+        profile: {
+          id: 'shared-vm-agent/3',
+          settingsRevision: '1',
+          agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+        },
+      })
       const before = await activationState(fixture)
       // The public command, as an operator runs it from the workspace root.
-      const command = await promisify(execFile)(
-        'pnpm',
-        [
-          '--silent',
-          'apply:activate-effects',
-          `--runner-config=${fixture.runnerConfigPath}`,
-          `--actor=${fixture.identity.actor}`,
-        ],
-        {
-          cwd: join(PACKAGE_ROOT, '..'),
-          env: { ...process.env, INTAKE_OP_DATABASE_URL: fixture.db.url },
-        },
-      ).then(
-        () => assert.fail('the shipped command activated'),
-        (error: { stdout: string; stderr: string }) => `${error.stdout}${error.stderr}`,
-      )
-      assert.deepEqual(
-        command.split('\n').filter((line) => line.startsWith('{')),
-        ['{"event":"effects_activation_refused","code":"effects_activation_disabled"}'],
-      )
-      assert.ok(!command.includes(fixture.root), 'no configuration path in the output')
+      for (const [drain, profile, refusal] of [
+        ['true', 'shared-vm-agent/3', 'effects_activation_during_drain'],
+        ['false', 'shared-vm-agent/3', 'effects_activation_before_switch'],
+        ['false', 'shared-vm-agent/4', 'vm_agent_drain_incomplete'],
+      ]) {
+        const command = await promisify(execFile)(
+          'pnpm',
+          [
+            '--silent',
+            'apply:activate-effects',
+            `--runner-config=${fixture.runnerConfigPath}`,
+            `--actor=${fixture.identity.actor}`,
+          ],
+          {
+            cwd: join(PACKAGE_ROOT, '..'),
+            env: {
+              ...process.env,
+              INTAKE_OP_DATABASE_URL: fixture.db.url,
+              INTAKE_VM_AGENT_DRAIN: drain,
+              INTAKE_PROCESSING_PROFILE: profile,
+            },
+          },
+        ).then(
+          () => assert.fail('the shipped command activated'),
+          (error: { stdout: string; stderr: string }) => `${error.stdout}${error.stderr}`,
+        )
+        const lines = command
+          .split('\n')
+          .filter((line) => line.startsWith('{'))
+          .map((line) => JSON.parse(line))
+        assert.deepEqual(
+          lines.find((line) => line.event === 'effects_activation_refused'),
+          {
+            event: 'effects_activation_refused',
+            code: refusal,
+          },
+        )
+        assert.ok(!command.includes(fixture.root), 'no configuration path in the output')
+        assert.deepEqual(await activationState(fixture), before)
+      }
       assert.equal(
         await refusalCode(
           activateEffectsDeployment(fixture.db.pool, activationInput(fixture), {
-            enabled: EFFECTS_ACTIVATION_ENABLED,
+            enabled: false,
           }),
         ),
         'effects_activation_disabled',

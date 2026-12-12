@@ -37,6 +37,7 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   enterDrain,
   parkStrandedAttempts,
+  admitSwitchedChild,
   requireDrainComplete,
   retainedVmWork,
   stampDrainCompleted,
@@ -894,6 +895,30 @@ test('during the drain, a newer lead whose command workflow ended is woken ahead
   }
   assert.equal((await session(fixture, lead.attempt)).session_state, 'finished')
   await requireDrainComplete(fixture.db.pool, fixture.config.actorId)
+})
+
+test('direct switched admission fences late chat and evidence for a finished VM lead across restart', async (t) => {
+  const { fixture, deps, scheduler } = await drainFixture(t)
+  const capture = await fixture.seedCapture()
+  await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Front')
+  const trigger = () => triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  assert.equal((await trigger()).created.length, 1)
+  const lead = await leadOf(fixture, capture.batch.id)
+  const scheduled = scheduler()
+  const client = scheduled.client()
+  await dispatchProcessingCommands(fixture.runner.pool, client, fixture.config)
+  assert.equal(await scheduled.run(scheduled.enqueued()[0], deps(quietTurn)), 'finished')
+  assert.deepEqual(await fenceRow(fixture), [])
+  const actor = fixture.config.actorId
+  await admitSwitchedChild(fixture.api.pool, actor, 'api')
+  await chat(fixture, lead.job)
+  await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Back')
+  assert.equal((await trigger()).notified.length, 1)
+  assert.equal(await wakePendingSessions(fixture.runner.pool, fixture.config, client), 0)
+  assert.equal(await pending(fixture, lead.job), 2)
+  await admitSwitchedChild(fixture.runner.pool, actor, 'worker')
+  await admitSwitchedChild(fixture.runner.pool, actor, 'worker')
+  await requireDrainComplete(fixture.db.pool, actor)
 })
 
 test('evidence uploaded while a drained lead’s turn runs stays pending after it settles, and queues no /3 turn', async (t) => {

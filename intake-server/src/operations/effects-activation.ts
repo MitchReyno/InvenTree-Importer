@@ -26,10 +26,9 @@ import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
 
 /**
- * Whether this build may activate a target's `/3` effects deployment. Shipped false: no target
- * crosses the `bench-effects-plan/3` boundary before the switch-on build flips it.
+ * Whether this build can activate the stage effects deployment after drain admission.
  */
-export const EFFECTS_ACTIVATION_ENABLED = false
+export const EFFECTS_ACTIVATION_ENABLED = true
 
 export interface EffectsActivationInput {
   /** The earlier runner's own retained configuration. */

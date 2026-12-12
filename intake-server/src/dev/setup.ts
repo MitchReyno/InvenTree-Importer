@@ -1,3 +1,8 @@
+import { cutoverPhase } from '#/config.ts'
+import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
+import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.ts'
+import { migrateDevEffects } from './effects-migration.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -173,6 +178,17 @@ async function localWriter(pool: Pool, root: string, state: LocalDevState) {
 }
 
 async function main() {
+  // A launcher already running when this build arrived retains its earlier child environments.
+  // Its reload must stop before setup creates state or activates effects for that earlier plan.
+  const launch = process.env.INTAKE_DEV_STAGE_CUTOVER
+  if (
+    (launch !== '1' && launch !== 'reap') ||
+    !process.env.INTAKE_PROCESSING_PROFILE ||
+    !process.env.INTAKE_SYNTHETIC_ROUTE
+  ) {
+    throw new Error('development_cutover_restart_required')
+  }
+  const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
     throw new Error('dev_state_required')
@@ -225,6 +241,15 @@ async function main() {
     await grantCaptureRead(db.pool, mediaRole)
     await db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${mediaRole}`)
     await ensureAgentWriter(db.pool, root, url.toString())
+    if (
+      state.version === 1 &&
+      launch !== 'reap' &&
+      phase !== 'drain' &&
+      EFFECTS_ACTIVATION_ENABLED
+    ) {
+      await requireDrainComplete(db.pool, state.identity.actor)
+      await migrateDevEffects(db.pool, root, { enabled: true })
+    }
     const refused = await bindRetainedRunner(db.pool, state)
     if (refused) {
       process.stderr.write(

@@ -740,7 +740,7 @@ function recording(seen: { instructions: string; tools: string[] }[]): SessionDr
 test('the claim checks the sealed stage pack and tool profile; a retained /6 input keeps its binding', async (t) => {
   const legacy = await formedBatch(t)
   // The switch turns on after the batch's attempts were sealed as `/6`.
-  legacy.fixture.config.stageInputs = 'local'
+  legacy.fixture.config.syntheticRoute = 'local'
   const seen: { instructions: string; tools: string[] }[] = []
   const deps = { ...legacy.deps, drivers: { 'synthetic-session/1': recording(seen) } }
   const { row } = await successorOf(legacy, 'led 0603 red', 'research')
@@ -761,6 +761,21 @@ test('the claim checks the sealed stage pack and tool profile; a retained /6 inp
   const stage = await formedBatch(t, { stageInputs: true })
   const stageDeps = { ...stage.deps, drivers: { 'synthetic-session/1': recording(seen) } }
   const { row: stageRow } = await successorOf(stage, 'led 0603 red', 'research')
+  // A paired synthetic worker must leave this local input and its capacity for the right worker.
+  const bridge = {
+    ...stageDeps,
+    config: { ...stageDeps.config, syntheticRoute: 'bridge' as const },
+  }
+  assert.equal(
+    await runSessionTurn(bridge, stageRow.attempt_id, new AbortController().signal),
+    'queued',
+  )
+  assert.equal(seen.length, 1)
+  const untouched = await stage.fixture.db.pool.query(
+    'SELECT turn_count::text, EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=$1) AS held FROM agent_session WHERE attempt_id=$1',
+    [stageRow.attempt_id],
+  )
+  assert.deepEqual(untouched.rows, [{ turn_count: '0', held: false }])
   assert.equal(
     await runSessionTurn(stageDeps, stageRow.attempt_id, new AbortController().signal),
     'waiting_input',
@@ -799,7 +814,7 @@ test('the claim checks the sealed stage pack and tool profile; a retained /6 inp
 test('queueing follows the lead’s sealed version: a retained /6 lead never gets /7 successors', async (t) => {
   const batch = await formedBatch(t)
   const { fixture, deps, batchId, leadJob, leadAttempt } = batch
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   // New evidence with a new item: the `/6` lead forms a lot and publishes its identity.
   // Read from the label, since a note delivered after sealing is not citable (#389).
   await seedPhoto(fixture, batchId, { width: 768, height: 512 }, '10k resistor')
@@ -820,7 +835,7 @@ test('queueing follows the lead’s sealed version: a retained /6 lead never get
 test('a legacy regroup supersedes a successor queued for a resume, and its replacement stays /6', async (t) => {
   const batch = await formedBatch(t)
   const { fixture, deps, batchId, leadJob, leadAttempt } = batch
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   const { lot: led, row: research } = await successorOf(batch, 'led 0603 red', 'research')
   assert.equal(
     await runSessionTurn(deps, research.attempt_id, new AbortController().signal),
@@ -854,7 +869,7 @@ test('a legacy regroup supersedes a successor queued for a resume, and its repla
 test('replacement follows the lead’s sealed version, not the configuration', async (t) => {
   const batch = await formedBatch(t)
   const { fixture, batchId } = batch
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   const { row } = await successorOf(batch, 'led 0603 red', 'images')
   await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
     row.attempt_id,
@@ -892,7 +907,7 @@ test('Start before a lead follows the configuration on both synthetic routes', a
     t.after(() => fixture.dispose())
     // The bridge route never has the switch: its worker refuses it, so it keeps `/6`.
     if (route === 'local') {
-      fixture.config.stageInputs = 'local'
+      fixture.config.syntheticRoute = 'local'
     }
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
@@ -1106,11 +1121,11 @@ test('Start pins the lot’s own identity, not another lot’s that cites its ob
   assert.deepEqual(manifest.pinned_proposal_ids, [ledIdentity.id])
 })
 
-test('without the switch, a /7 lead’s batch seals no new /7 input', async (t) => {
+test('on the synthetic bridge, a /7 lead’s batch seals no new /7 input', async (t) => {
   const batch = await formedBatch(t, { stageInputs: true })
   const { fixture, batchId } = batch
   const led = await batch.lot('led 0603 red')
-  delete fixture.config.stageInputs
+  fixture.config.syntheticRoute = 'bridge'
   const started = await fixture.http(`/batches/${batchId}/processing`, {
     schema_version: 'bench-intake-processing/1',
     expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
@@ -1239,7 +1254,7 @@ test('a profile that can’t run a /7 lead’s pipeline is refused before its pr
   const batch = await formedBatch(t, { stageInputs: true })
   const { fixture, batchId } = batch
   const led = await batch.lot('led 0603 red')
-  delete fixture.config.stageInputs
+  fixture.config.syntheticRoute = 'bridge'
   fixture.config.profileId = 'native-agent/2'
   const started = await fixture.http(`/batches/${batchId}/processing`, {
     schema_version: 'bench-intake-processing/1',
@@ -1353,7 +1368,7 @@ test('a /7 lead under a configuration that can’t seal /7 keeps its identity an
   const led = await batch.lot('led 0603 red')
   const before = await batch.successors(led.id)
   const [identity] = await batch.identities(led.id)
-  delete fixture.config.stageInputs
+  fixture.config.syntheticRoute = 'bridge'
   fixture.config.profileId = 'native-agent/2'
   // Provider settings can't be read at all now: both paths must decide before reading them.
   await fixture.db.pool.query(
@@ -2154,7 +2169,7 @@ test('a lineage’s first /7 attempt doesn’t inherit a /6 attempt’s pending 
   ])
   // The switch goes on, and Match, once the operator decides, queues the lineage's first `/7`
   // attempt.
-  fixture.config.stageInputs = 'local'
+  fixture.config.syntheticRoute = 'local'
   await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [capture.packetA.id] })
   await settleMatch(fixture)
   const match = (await fixture.http(`/batches/${batchId}/match`)).value as {

@@ -73,6 +73,7 @@ function agentChildEnvironment({
   return {
     ...agentWorkerSettings(resolved, settings, origins),
     INTAKE_PROCESSING_PROFILE: profile,
+    INTAKE_SYNTHETIC_ROUTE: resolved.syntheticRoute,
     ...drainSetting(resolved),
     INTAKE_AGENT_STATE_ROOT: join(root, 'agents'),
     INTAKE_AGENT_DATABASE_URL: state.processingUrl,
@@ -107,6 +108,7 @@ function apiChildEnvironment({
     INTAKE_DATABASE_URL: state.apiUrl,
     ...targetEnv,
     INTAKE_PROCESSING_PROFILE: resolved.profile,
+    INTAKE_SYNTHETIC_ROUTE: resolved.syntheticRoute,
     // Lets the connection status name the owned test target.
     INTAKE_TARGET_PROFILE: targetKind,
     INTAKE_SECRETS_DIR: secretsDir,

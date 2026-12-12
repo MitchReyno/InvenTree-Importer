@@ -1,5 +1,7 @@
-// Trusted operator command: activates a packaged target's `/3` effects deployment. It refuses,
-// changing nothing, while this build's EFFECTS_ACTIVATION_ENABLED is false.
+// Trusted operator command for the switch phase after the VM drain.
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
+import { cutoverPhase } from '#/config.ts'
+import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import { parseArgs } from 'node:util'
 import { database } from '#/db/database.ts'
 import { CutoverBlockedError } from '#/execution/cutover.ts'
@@ -29,6 +31,13 @@ async function main() {
   const db = database(databaseUrl)
   try {
     await requireOperationalDatabase(db.pool, databaseUrl)
+    if (cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED) === 'drain') {
+      throw new Error('effects_activation_during_drain')
+    }
+    if (process.env.INTAKE_PROCESSING_PROFILE === 'shared-vm-agent/3') {
+      throw new Error('effects_activation_before_switch')
+    }
+    await requireDrainComplete(db.pool, actorId)
     const result = await activateEffectsDeployment(
       db.pool,
       {

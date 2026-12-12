@@ -8,7 +8,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { freePort } from '@invimport/test-kit/io'
+import { pairedCertificates } from '../../../support/vm-pairing.ts'
 import { processingFixture } from '../../../support/processing.ts'
+import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { seedPhoto } from '../../../support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -48,7 +51,7 @@ async function workerRoot() {
 async function startWorker(
   fixture: Fixture,
   root: string,
-  stageInputs: boolean,
+  route: 'local' | 'bridge',
   extraEnv: Record<string, string> = {},
 ) {
   const stateRoot = join(root, 'state')
@@ -76,7 +79,7 @@ async function startWorker(
         INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
         INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
         INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
-        ...(stageInputs ? { INTAKE_TEST_STAGE_INPUTS: 'local' } : {}),
+        INTAKE_SYNTHETIC_ROUTE: route,
         ...extraEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -170,9 +173,9 @@ test(
     const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     own(() => fixture.dispose())
-    // The in-test API and the worker both run with the test-only switch, and the API runs Match's
+    // The in-test API and the worker both select the local synthetic route, and the API runs Match's
     // sweep as `main.ts` does, so the lot's search settles and its successors queue.
-    fixture.config.stageInputs = 'local'
+    fixture.config.syntheticRoute = 'local'
     await fixture.stop()
     await fixture.start({
       matchSweep: { reader: undefined, log: failOnWarnings() },
@@ -182,7 +185,7 @@ test(
     await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
     const root = await workerRoot()
     own(() => rm(root, { recursive: true, force: true }))
-    const worker = await startWorker(fixture, root, true)
+    const worker = await startWorker(fixture, root, 'local')
     own(() => worker.stop())
 
     // The worker's sweep starts a `/7` lead, which forms the lot. Its identity names no strong
@@ -246,7 +249,7 @@ test(
 )
 
 test(
-  'a retained /6 lead keeps queueing /6 successors after its worker restarts with the switch on',
+  'a retained /6 lead keeps queueing /6 successors after its local worker restarts',
   { timeout: 240000 },
   async (t) => {
     const own = ownedResources(t)
@@ -257,7 +260,8 @@ test(
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
-    const before = await startWorker(fixture, root, false)
+    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const before = await startWorker(fixture, root, 'local')
     own(() => before.stop())
     await before.until(
       () => successors(fixture, batchId, '16 mhz crystal'),
@@ -272,8 +276,8 @@ test(
     ])
     await before.stop()
 
-    // The worker comes back with the switch on, and new evidence reaches the retained lead.
-    fixture.config.stageInputs = 'local'
+    // The local worker restarts and new evidence reaches the retained lead.
+    fixture.config.syntheticRoute = 'local'
     // Read from the label, since a note delivered after sealing is not citable (#389).
     await seedPhoto(
       fixture,
@@ -282,7 +286,7 @@ test(
       '10k resistor',
       READY_SECONDS_AGO,
     )
-    const after = await startWorker(fixture, root, true)
+    const after = await startWorker(fixture, root, 'local')
     own(() => after.stop())
     const queued = await after.until(
       () => successors(fixture, batchId, '10k resistor'),
@@ -300,6 +304,43 @@ test(
   },
 )
 
+test('a paired synthetic worker creates /6 leads and leaves a sealed local /7 lead for its worker', async (t) => {
+  const own = ownedResources(t)
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  own(() => fixture.dispose())
+  const root = await workerRoot()
+  own(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  const local = await fixture.seedCapture()
+  await notedPhoto(fixture, local.batch.id, 'Local tray', '16 MHz crystal')
+  await triggerExamine(
+    fixture.writer.pool,
+    { ...fixture.config, syntheticRoute: 'local' },
+    { quietMs: 0 },
+  )
+  assert.equal(await leadVersion(fixture, local.batch.id), 'bench-intake-input/7')
+  const bridged = await fixture.seedCapture()
+  await notedPhoto(fixture, bridged.batch.id, 'Paired tray', '10k resistor')
+  const worker = await startWorker(fixture, root, 'bridge', {
+    INTAKE_VM_PAIR: join(root, 'bench-coordinator'),
+    INTAKE_VM_PORT: String(await freePort()),
+  })
+  own(() => worker.stop())
+  await worker.until(
+    () => leadVersion(fixture, bridged.batch.id),
+    (version) => version === 'bench-intake-input/6',
+    'paired worker sealed a bridge lead',
+  )
+  const localState = await fixture.db.pool.query(
+    `SELECT s.turn_count::text, s.session_state,
+       EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=s.attempt_id) AS held
+     FROM agent_session s JOIN processing_job j ON j.current_attempt_id=s.attempt_id
+     WHERE j.batch_id=$1 AND j.stage='examine'`,
+    [local.batch.id],
+  )
+  assert.deepEqual(localState.rows, [{ turn_count: '0', session_state: 'queued', held: false }])
+})
+
 test(
   'a worker paired to the VM bridge refuses the switch before it touches any session',
   { timeout: 120000 },
@@ -312,7 +353,7 @@ test(
     const root = await workerRoot()
     own(() => rm(root, { recursive: true, force: true }))
     // The pairing names a bridge the worker would start; the switch is refused first.
-    const worker = await startWorker(fixture, root, true, {
+    const worker = await startWorker(fixture, root, 'local', {
       INTAKE_VM_PAIR: join(root, 'pair'),
       INTAKE_VM_PORT: '45999',
     })
@@ -328,7 +369,7 @@ test(
 
     // The control: the same pairing without the switch gets past that check to the bridge,
     // which this unpaired fixture can't start, so it stops for another reason.
-    const control = await startWorker(fixture, root, false, {
+    const control = await startWorker(fixture, root, 'bridge', {
       INTAKE_VM_PAIR: join(root, 'pair'),
       INTAKE_VM_PORT: '45999',
     })
@@ -339,7 +380,7 @@ test(
 
     // The stage profile runs `/7` in the VM, so its paired worker takes the switch and also
     // stops only at the bridge this fixture can't start.
-    const stage = await startWorker(fixture, root, true, {
+    const stage = await startWorker(fixture, root, 'local', {
       INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
       INTAKE_AGENT_PROTECTED_ORIGINS: 'https://inventory.example.com',
       INTAKE_VM_PAIR: join(root, 'pair'),
