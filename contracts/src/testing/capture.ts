@@ -131,6 +131,7 @@ export function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
  * the read `create` returns for an empty batch with no creation defaults: revision 1, the creation
  * event, its note, and both defaults unset (`snapshot` in `capture/repository.ts`).
  */
+// TODO(#791): a `notes` override can drop the creation note the repository always writes.
 export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): CaptureSnapshotDto {
   checkedArgument('CaptureSnapshot', overrides)
   // The creation note takes the batch's time, so a bad time is named as the batch's own.

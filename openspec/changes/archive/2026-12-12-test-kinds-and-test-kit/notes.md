@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
+All nine tasks are done: PR-A to PR-H merged (#619, #652, #675, #733, #761, #767, #773, #782), and PR-Z (#789) archived the change.
 
 ## Changes to the plan
 
@@ -51,7 +51,15 @@ PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
 
 ## Open items
 
-A deferred limit of PR-E, owned by task 7: the builders model only the server rules they cite. See design.md, "Risks and open decisions".
+Final list, at archive. Each known issue below was open at archive, is labelled `known-issue`, and carries a `TODO(#n)` where its defect sits at one code site.
+
+Deferred limits and decisions:
+
+- **The builders model only the server rules they cite** (design.md, "Risks and open decisions"). Task 7 added what its migrations needed, each with its citation: `namesHistory`, `FakeSocket`'s refusal and `lotIssues`. The remaining derivations stay outside the builders by design, and a test that needs one sets the field by hand with a citation. The one the design named and task 7 left, `captureSnapshot({ notes: [] })` dropping the creation note, is #791 (Low, Testing). The gap where no test catches a removed guard is #772.
+- **Seeded harnesses outside the run profiles keep fixed counts** (PR-D's limit, since widened to every such harness, and to Deep's coverage of them): #788 (Low, Testing).
+- **The screenshot and masthead proofs stay outside CI, and making `End-to-end` a required check is Mitch's decision.** Both belong to BI-059, [`move-screenshot-proofs-to-e2e`](../../move-screenshot-proofs-to-e2e/). It is Blocked on that decision, which comes after the check has run for two weeks without a flaky failure.
+- **When the move PRs merge relative to other changes**: settled, since every PR merged on the day it was green.
+- **The routes journey leaves out Processing's Match step** (PR-H), because the seeded batch is not on the `/7` pipeline: #790 (Low, Testing).
 
 Known issues left in merged PR-A code, all Low:
 
@@ -63,7 +71,21 @@ Known issues left in merged PR-A code, all Low:
 - #638: the speed report decodes a character reference written in a test name.
 - #639: a Vitest case that skips itself is left out of its file's time.
 
-Known issues PR-D leaves open. Filed by PR-D:
+Filed by PR-B:
+
+- #643 (Medium, Performance): unit test files that run near or over the unit time budget. Their exemptions are in `tooling/test-budgets/allow.json`.
+- #656 (Low): some intake tests that drive the server's own listeners are filed as integration, not functional.
+- #657 (Low): the raw-output connection deadline test fakes its only seam but cannot run as a unit test.
+- #658 (Low): the logo matcher unit test also audits the shipped assets, a policy check.
+
+Filed by PR-C, all Low:
+
+- #671: frontend test files that run over or near their unit and component time budgets. Their exemptions are in `allow.json`.
+- #684: the Vitest guard probes write to a fixed `/tmp` path that a guard regression would leave behind.
+- #689: the frontend run-speed factor can stay low on a slow run, and lets report-only timings loosen budgets.
+- #673: under load, a `relay-turns` case can leave a child behind, and the tooling suite then hangs.
+
+Filed by PR-D:
 
 - #721 (Low) and #722 (Medium): defects on `main` that `deep` finds.
 - #723 (Medium): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
@@ -73,25 +95,48 @@ Known issues PR-D leaves open. Filed by PR-D:
 - #732 (Low): the `killedGroup` tests report a failed spawn twice.
 - #735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
 
-Where the code site is single and traced, it carries a `TODO(#n)`: #723, #727, #729, #732 and #735. #513 is marked at the shared differential assertion. #721 and #722 are not yet traced to one site (#721 could be the lead or the test's world model), so the change that traces them adds the TODO. #726 spans 39 files.
+#721's cause is not yet traced, but PR-F marked the generator exclusion it forces with `TODO(#721)` in `synthetic-lead-sequence.test.ts`. #722 is not yet traced to one site, so the change that traces it adds its TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
+
+Earlier issues this change did not close:
+
+- #419 (Low): full-`App` tests can time out under heavy load. Task 7 halved the App tests' time. In #773's loaded runs 3 to 5, at load averages of 36 to 47, the test it names still timed out each time, so its acceptance is unmet.
+- #715 (Medium): the `App.media` feature test can time out at 5 s in CI. It was filed from #712 and recurred during PR-E.
+- #414 (Medium): the before-and-after timing of the full tiers around the host test decoder. Task 1's per-tier measurement is a snapshot, not that comparison.
+- #390, #391, #392 and #505: flaky process and real-time tests. They moved into tiers that match what they start; their races are their own.
+- #398, #399, #400, #401, #467, #470, #482, #503, #536, #551 and #552: sequence-oracle gaps. The shared harness makes them cheaper to fix, but each needs a domain change. PR-F's review recorded further cases of #398 and #399 in the synthetic lead's sequence world.
+- #416, #421, #468, #499, #509, #524, #531 and #537: missing real-boundary tests, which the "one real test per seam" rule covers going forward.
+- #477 and #478: deployment smoke-script defects, which stay with VM qualification.
 
 Earlier issues where PR-D added a new case or symptom:
 
-- #664 (Medium): `deep` found its second case, seed 437.
 - #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
 - #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
 
-PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
 
-Known issues PR-H leaves open. Filed by PR-H:
+Filed by PR-E:
+
+- #742, #749, #750, #751, #752, #756, #757, #759 and #760 (Low, Bug): cases where a builder or the fake intake server allows a state or reply the server does not produce. Each issue names its builder rule or fake route.
+
+Filed by PR-F, both Low:
+
+- #762: no test catches the synthetic lead losing a photo found removed this turn from what it has seen removed.
+- #768: the synthetic-lead world returns one revision for every write and accepts stale citations.
+
+Filed by PR-G, all Low:
+
+- #772: no test fails when the archived-batch guards or the configured-bootstrap history check are removed.
+- #774 (Performance): the ProcessingShell deep-link feature test sits at the 4.9 s per-test budget; its file is exempt in `allow.json`.
+- #776: two App feature fixture replies disagree with the intake server (run counts and a stock-conflict recovery).
+- #777: four raw-output tests failed together once under load.
+- #778: App-mounting frontend tests open real WebSockets to `localhost:3000`.
+
+Filed by PR-H:
 
 - #783 (Medium): the media PG runner loads the development `.env`.
 - #784 (Low): a CI cancel kills the e2e fixture without its shutdown.
 - #785 (Low): a Ctrl-C during e2e teardown can kill the fixture before its database drop.
 - #786 (Low, Testing): the request-target fake answers queries the server refuses (a session cursor it cannot decode, an unchecked provider-status query).
 - #787 (Low, Testing): the Review journey cannot run twice in one end-to-end run.
-
-Each carries a `TODO(#n)` at its code site.
 
 ## Review rounds
 
@@ -3711,3 +3756,90 @@ Adversarial pass:
 
 - The mutation that writes the record before registering still fails only that case.
 - Checks run: teardown suite 14 passed; e2e typecheck, eslint, `lint:tests` and format clean.
+
+## PR-Z: sync and archive (task 9)
+
+- **9.1.** The one unchecked box outside task 9 was 4.11, "CI green; merge". PR-D merged as #733, so it is checked.
+- **9.2.** `skip_specs: true`, so there is nothing to sync. `pnpm openspec:overlap --change test-kinds-and-test-kit` passes.
+- **9.3.** `tooling/test-placement/move.cjs` and `classification.json` are deleted; nothing outside this change read them. The tier notes from 2.1 were already here ("No tier looked wrong", under PR-B). A later review (BI-032's) found one: #674, `shared-vm-terminal.test.ts` in the process tier although its cases start no worker process. The table and its corrections stay in the history of #652 and #675.
+- **9.4.** The open items above are the final list.
+  - The open items follow one rule: every open issue this change filed; every planned fix still open (#419); every earlier issue where it found a new case (#426, #513, #715); and the proposal's related issues not closed. Each set was checked against GitHub.
+  - The deferred limits that had no owner now have one: #788 for the fixed counts, #790 for the Match route, #791 for the creation-note builder gap, and BI-059 for the screenshot proofs, which waits on the decision to make `End-to-end` required.
+  - BI-041 is Done, and its index link points to the archive.
+
+### PR-Z scope, bar and adversarial pass
+
+**Scope.** The task-9 steps; BI-041's index entry; BI-059 and its scaffold; #788; and the link fixes.
+
+**Bar.** A finding blocks when:
+
+- a claim in the notes, index or PR body does not match the code, the issues or the Git history;
+- a link or anchor is broken;
+- a box is checked for work not done;
+- something still reads a deleted file.
+
+**Adversarial pass:**
+
+- Searched for any reader of the deleted tooling. None is outside the archive.
+- Checked the old path's remaining mentions. Only `test_changes_code.py` has any, as sample input that classifies the same way.
+- Checked the repointed anchor against the archived design's heading.
+- Checked each PR number in BI-041's status against `git log`.
+- Checked that every issue number the notes name and that is still an open `known-issue` appears in the open items, unless an earlier change filed it.
+- Rechecked #788's API names against `test-kit/src/profile.ts`, after its first draft named a helper that does not exist.
+
+### PR-Z review round 1 (GPT-6.2 Sol, on `5cb8fe358`)
+
+Six blocking findings, all fixed:
+
+1. Two relative links in the archived proposal and design lost a level in the move. Both are fixed. A check that resolves every relative link in the archive found no others.
+2. #673, filed by PR-C, was missing from the open items. It is listed, and its case in `relay-turns.test.cjs` carries `TODO(#673)`.
+3. #715 was filed from #712, not by PR-E. It is listed as an earlier issue seen again.
+4. The design and task 8.3 said journey 5 visits every route, but it leaves out Match. Both now say so, and #790 owns the gap.
+5. BI-059 said both proofs use a stored baseline. Only the screenshot diff does: the masthead check samples frames on each run. The entry and the scaffold now describe each check and the assertions to keep.
+6. #664 is closed, so it is no longer in the open items.
+
+### PR-Z review round 2 (GPT-6.2 Sol, on `f65836201`)
+
+Four blocking findings and one Low, all fixed:
+
+1. #790 had no `TODO` at the journey's route-list comment, and the PR body did not list it. Both are added.
+2. #419's acceptance was unmet, but it was missing from the open items.
+3. The counts given for #643 and #671 were out of date. They now point to `allow.json`.
+4. BI-059 named making `End-to-end` required as both its scope and its prerequisite, and the notes did not link it. Mitch's decision is now the prerequisite, enabling the check is the first step, and the notes link the scaffold.
+5. (Low) The scaffold now keeps the masthead check's guard that the requested theme rendered.
+
+Rounds 1 and 2 both found gaps in the open items, so the list now follows one rule instead of a search. It holds:
+
+- every open issue this change filed;
+- every planned fix still open;
+- every earlier issue where the change found a new case;
+- the proposal's related issues that were not closed.
+
+The planned fixes were checked against GitHub, and all are closed except #419.
+
+### PR-Z review round 3 (GPT-6.2 Sol, on `919fc935f`)
+
+Eight blocking findings and one Low. All are fixed in one batch:
+
+1. The open items now add the remaining 21 of the proposal's related issues that are still open. #408 has closed.
+2. #419 is set back to Backlog.
+3. #788 is rewritten as a rule. It gives a list found by search of the code, not PR-D's old list, and adds Deep's PostgreSQL matrix.
+4. The creation-note builder gap is #791, with a `TODO` at `captureSnapshot`.
+5. The PR body's "Not covered" now matches BI-059's prerequisite.
+6. The masthead description states its widths, its first-and-last-frame comparison and its threshold.
+7. BI-041's description and the notes' opening line now describe the delivered state.
+8. #721's existing `TODO` is recorded.
+9. (Low) #674 is cross-referenced from the 9.3 tier note.
+
+**Stopping decision.** Three rounds in a row have found records in the archive that drifted from GitHub or the code. Each round's fixes were right, but the inventory is large, and every pass finds older drift. None of it is code that runs. So, per the doc-drift rule, this batch ships after one delta check of these fixes, and further drift in the archived records is non-blocking.
+
+### PR-Z delta check (GPT-6.2 Sol, on `42a7629de`)
+
+This check blocked only on a wrong fix. It found one important finding and three minor ones, all fixed:
+
+- #788 said Deep runs every listed harness at its fixed depth. In fact it never runs the four PG harnesses or the turn keeper test, and it runs on a pull request only when `deep.yml` or `test-kit/**` changes. The issue now groups the harnesses by how Deep treats them, and its fix adds the missing Deep steps.
+- The other fixes:
+  - the round 3 record says "the remaining 21";
+  - the masthead details say per scenario, the wait before each frame, RGB channels and the threshold;
+  - #791 says the fixture exercises a path the server cannot produce;
+  - the open items describe #788 by its new scope.

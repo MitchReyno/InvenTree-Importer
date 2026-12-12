@@ -20,7 +20,7 @@ This change adds no runtime behaviour. Its complexity is in the size of the move
 - Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services, apart from the listed exceptions.
 - **Behaviour neutrality.** Statement text, results, locks, transaction boundaries and statement order are unchanged. The [non-goals](proposal.md#scope-and-non-goals) list what is out.
 - The lock order and the "intent, send, checkpoint" sequence stay readable in the service that runs them.
-- Tests move once, into the [test-kinds layout](../test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area), and every tier keeps the same tests.
+- Tests move once, into the [test-kinds layout](../archive/2026-12-12-test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area), and every tier keeps the same tests.
 - Each PR is reviewable as a mechanical move, and conflicts with in-flight work stay short.
 
 ## Decisions and alternatives

@@ -316,7 +316,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 4.10 Independent exact-head review; fix and re-review until clean.
 
-- [ ] 4.11 CI green; merge.
+- [x] 4.11 CI green; merge.
 
 ## 5. Contract builders, parity vectors and the fake transport
 
@@ -498,7 +498,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - [x] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 
-- [x] 8.3 Journeys 2–5.
+- [x] 8.3 Journeys 2–5. Journey 5 leaves out Processing's Match step, which needs a batch on the `/7` pipeline (#790).
 
 - [x] 8.4 The `e2e` CI job, `ci_paths.py` rules and tests, and the `deep.yml` step.
 
@@ -518,13 +518,13 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Verification: `pnpm openspec:overlap --change test-kinds-and-test-kit`; `openspec validate --strict`; no unchecked box left in `tasks.md`.
 
-- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask.
+- [x] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask.
 
-- [ ] 9.2 Run `pnpm openspec:overlap --change test-kinds-and-test-kit`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [x] 9.2 Run `pnpm openspec:overlap --change test-kinds-and-test-kit`. The change declares `skip_specs: true`, so there is nothing to sync.
 
-- [ ] 9.3 Delete `tooling/test-placement/move.cjs` and `classification.json`, which were only used for the moves. The tier notes from 2.1 move to `notes.md`.
+- [x] 9.3 Delete `tooling/test-placement/move.cjs` and `classification.json`, which were only used for the moves. The tier notes from 2.1 move to `notes.md`.
 
-- [ ] 9.4 Record the final open items in `notes.md`, archive the change, set BI-041 to Done with its evidence and update the index link to the archived path.
+- [x] 9.4 Record the final open items in `notes.md`, archive the change, set BI-041 to Done with its evidence and update the index link to the archived path.
 
 ## Delivery evidence and lifecycle follow-up
 

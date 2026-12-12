@@ -271,6 +271,7 @@ function launches(stderr) {
     .filter((entry) => entry.event === 'guest_launch')
 }
 
+// TODO(#673): a child this case starts can outlive it under load, so its directory removal fails and the file hangs.
 test('a plain-route launch is dispatched to the turn keeper under the run it records', async (t) => {
   const server = await coordinator(t, { autoStart: true, offer: 'bench-lane/1 claude plain\n' })
   const root = await mkdtemp(join(tmpdir(), 'relay-args-'))

@@ -15,7 +15,8 @@ type Route = {
 }
 
 /**
- * Each route of the app. Processing's Match step is left out: it shows only for a batch on the
+ * Each route of the app.
+ * TODO(#790): Processing's Match step is left out: it shows only for a batch on the
  * `/7` pipeline, and the seeded batch is on the Inventory one.
  */
 function routes(batch: string): Route[] {

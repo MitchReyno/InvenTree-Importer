@@ -159,7 +159,7 @@ Tests stay colocated, because the frontend guidelines and existing structure put
     - task 3 compares with the base list through its old-to-new path map;
     - task 7 compares its splits through a split map.
   - So later additions and splits pass the permanent gate.
-- **Restoration:** every project runs through the custom runner `frontend/scripts/vitest-runner.mjs`, which restores spies, stubbed globals and stubbed environment variables before each test and after its teardown, as [`frontend/TESTING.md`](../../../frontend/TESTING.md#rules) describes. It replaced the planned `restoreMocks`, `unstubGlobals` and `unstubEnvs` options, which would undo a stub an `aroundEach` hook sets before the test runs. The three files that left stubs in place were fixed in PR-A.
+- **Restoration:** every project runs through the custom runner `frontend/scripts/vitest-runner.mjs`, which restores spies, stubbed globals and stubbed environment variables before each test and after its teardown, as [`frontend/TESTING.md`](../../../../frontend/TESTING.md#rules) describes. It replaced the planned `restoreMocks`, `unstubGlobals` and `unstubEnvs` options, which would undo a stub an `aroundEach` hook sets before the test runs. The three files that left stubs in place were fixed in PR-A.
 
 ### Placement is enforced at runtime for unit and policy tests, and statically for tiers
 
@@ -421,7 +421,7 @@ New private workspace package `e2e/` (`@invimport/e2e`) with `@playwright/test`,
   2. Upload a photo and see its thumbnail, using the host test decoder.
   3. Save agent settings.
   4. Review Records, then apply them to the owned inventory fake.
-  5. Visit every route against the real bootstrap. Assert that each route's own content has mounted, including the Settings and Agents sections, and record every request the page makes.
+  5. Visit every route against the real bootstrap, except Processing's Match step, which shows only for a batch on the `/7` pipeline (#790). Assert that each route's own content has mounted, including the Settings and Agents sections, and record every request the page makes.
 - **Request targets (#497).** The required `check-request-targets.cjs` stays in `Test / Frontend` with its dev-mode checks: dev client, CSS and modulepreload. It is fixed in place by serving the synthetic bootstrap that #497 asks for, so Settings and Agents mount, and it asserts that they mounted before auditing requests. `chrome.cjs` stays because that check uses it. Journey 5 adds the same audit against the production build and the real server.
 - **Screenshot proofs stay as they are.** `check-screenshots.cjs`, its Vitest test (which the required frontend job runs) and `check-masthead-mask.cjs` are unchanged. Moving them to Playwright would need equivalent assertions in a required job before anything is removed, and the `e2e` job is not required yet. This is a deferred limit; see risks.
 - **CI:**

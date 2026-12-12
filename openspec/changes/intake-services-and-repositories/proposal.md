@@ -5,7 +5,7 @@
 The intake server's SQL is spread through its logic files, and modules query each other's tables directly. The [architecture](../../../intake-server/ARCHITECTURE.md) says modules "must coordinate … rather than query each other's SQL internals" and that "consumers do not query sibling catalogue SQL", but nothing checks it and the code has drifted:
 
 - A schema change to one module's table can need edits in several other modules, and a reviewer cannot find every statement that touches a table without searching the whole server.
-- Rules sit inside SQL-heavy files, so they can only be tested through PostgreSQL. That works against the [test kinds](../test-kinds-and-test-kit/) rule of testing each rule at the lowest kind that can observe it.
+- Rules sit inside SQL-heavy files, so they can only be tested through PostgreSQL. That works against the [test kinds](../archive/2026-12-12-test-kinds-and-test-kit/) rule of testing each rule at the lowest kind that can observe it.
 - The file named `repository.ts` holds use cases (validation, revision checks, locks, events), not data access, which is the opposite of what the name means in most TypeScript projects.
 
 The outcome sought is the common service and repository convention, with table ownership enforced by a check:
@@ -105,7 +105,7 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 ## Impact and dependencies
 
 - `intake-server/src`: every module that touches a table. About 180 files change, and `capture/repository.ts`, `review/repository.ts`, `operator-review/repository.ts`, `media/repository.ts`, `processing/repository.ts`, `media/commands.ts`, `processing/commands.ts`, `review/commands.ts` and `processing/match/commands.ts` are replaced.
-- Intake-server tests: import paths change; unit tests named after a moved module move with it, under the [test-kinds layout](../test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area). One new policy test with fixtures.
+- Intake-server tests: import paths change; unit tests named after a moved module move with it, under the [test-kinds layout](../archive/2026-12-12-test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area). One new policy test with fixtures.
 - Root `eslint.config.mjs`, a new ownership map in `intake-server`, and `intake-server/package.json`'s `test:policy`.
 - Documentation: `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, the module architecture files (`processing`, `agents`, `execution`, `research`), `docs/agent-sessions.md`, and the active plans that cite moved paths.
 - **Prerequisites.** BI-041 (`test-kinds-and-test-kit`):
