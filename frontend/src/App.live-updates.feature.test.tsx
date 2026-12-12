@@ -299,7 +299,7 @@ test('navigating between the batch list, a batch, agents and settings keeps one 
           protocol: LIVE_PROTOCOL,
           batch_id: batchId,
           stream_id: fixture.cursor.stream_id,
-          sequence: '4',
+          sequence: String(BigInt(fixture.cursor.sequence) + 1n),
           reset: false,
           topics: ['capture'],
           progress_count: 0,

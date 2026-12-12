@@ -1,26 +1,29 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { fixtureScope, render } from './test/render'
+import { render } from './test/render'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
-import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import App from './App'
-import { LIVE_PROTOCOL } from '@invimport/contracts'
+import { healthReply, liveReady } from '@invimport/contracts/testing'
 import { snapshots } from './queries/snapshots'
 import { deferred } from './test/deferred'
 import { setDebugMode } from '#/test/debug-mode'
+import { networkFailure } from './test/fake-intake'
 import {
+  appServer,
   batchId,
+  bootstrapFor,
+  bootstrapsServed,
+  fakeSockets,
+  fakeTime,
+  FakeSocket,
   fixture,
-  response,
-  warmUpBatchRoute,
-  navigationServer,
-  HandSocket,
-  sentWrites,
-  batchWithSockets,
-  pastSaveDebounce,
+  pastDebounce,
   restoredHistory,
+  retitled,
+  warmUpBatchRoute,
+  writesSent,
 } from './test/app-feature'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
@@ -38,88 +41,91 @@ afterEach(() => {
   clearUnsavedDrafts()
   snapshots.clear()
   sessionStorage.clear()
-  vi.restoreAllMocks()
+  vi.useRealTimers()
   history.replaceState(null, '', location.pathname + location.search)
 })
 
-test('until bootstrap is read the app shows a page skeleton, not a loading line', () => {
-  vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => undefined))
+/** Renders the batch page with fake sockets, once its first socket is open. */
+async function batchWithSockets() {
+  history.replaceState(null, '', `#${batchId}/batch`)
+  const server = appServer()
+  fakeSockets()
+  const view = render(<App />)
+  const title = await screen.findByLabelText('Batch title')
+  await waitFor(() => expect(FakeSocket.opened.length).toBeGreaterThan(0))
+  FakeSocket.opened.at(-1)!.open()
+  return { server, view, title }
+}
+
+/** The page notices a restart, as it does when the tab regains focus. */
+function refocus() {
+  act(() => {
+    window.dispatchEvent(new Event('focus'))
+  })
+}
+
+const setupRequired = { status: 'setup_required', csrf_token: null } as const
+
+test('until bootstrap is read the app shows a page skeleton, not a loading line', async () => {
+  const server = appServer()
+  server.on('GET /api/v1/bootstrap', () => new Promise(() => undefined))
   render(<App />)
 
   expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
   expect(screen.getByText('Loading')).toHaveAttribute('role', 'status')
+  await act(async () => undefined)
+  server.intake.abandon()
 })
 
 test('a cold-start Intake outage recovers through HTTP and retries bootstrap without reloading', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
+  fakeTime()
+  const server = appServer()
   let available = false
-  let bootstraps = 0
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-    const path = new URL(String(input)).pathname
-    if (path.endsWith('/bootstrap')) {
-      bootstraps += 1
-      if (available) {
-        return response({
-          mode: 'development-key',
-          banner: 'Single-operator development mode — not a verified human session',
-          status: 'setup_required',
-          actor_id: fixture.actor_id,
-          target_id: fixtureScope.targetId,
-          target_context_id: fixture.target_context_id,
-          mutation_enabled: false,
-          permission_gate: 'deferred_T11',
-          csrf_token: null,
-        })
-      }
-    }
-    if (available && path.endsWith('/health')) {
-      return response({ status: 'ok', api_version: 'bench-intake-app/1' })
-    }
-    throw new Error('synthetic Intake outage')
-  })
-  try {
-    render(<App />)
-    expect(await screen.findAllByText(/No connection to Intake/)).not.toHaveLength(0)
-    available = true
-    await act(async () => vi.advanceTimersByTimeAsync(5000))
-    expect(await screen.findByRole('heading', { name: 'Local setup required' })).toBeVisible()
-    expect(bootstraps).toBeGreaterThan(1)
-  } finally {
-    vi.useRealTimers()
-  }
+  server.on('GET /api/v1/bootstrap', (request) =>
+    available
+      ? bootstrapFor(request.history, { ...server.identity, ...setupRequired })
+      : networkFailure('synthetic Intake outage'),
+  )
+  server.intake.on('GET /api/v1/health', () =>
+    available ? {} : networkFailure('synthetic Intake outage'),
+  )
+  render(<App />)
+  expect(await screen.findAllByText(/No connection to Intake/)).not.toHaveLength(0)
+  available = true
+  await act(async () => vi.advanceTimersByTimeAsync(5000))
+  expect(await screen.findByRole('heading', { name: 'Local setup required' })).toBeVisible()
+  expect(bootstrapsServed()).toBeGreaterThan(1)
 })
 
 test('a server without a database is named in the page, and the page sends no write, without a reload prompt', async () => {
+  const user = fakeTime()
   history.replaceState(null, '', `#${batchId}/batch`)
-  navigationServer()
-  const serve = vi.mocked(fetch).getMockImplementation()!
-  vi.mocked(fetch).mockImplementation(async (input, init) => {
-    const response = await serve(input, init)
-    const headers = new Headers(response.headers)
-    headers.set('x-intake-history', 'none')
-    return new Response(await response.text(), { status: response.status, headers })
+  // The server is restarting: the first health probe finds nothing listening, the bootstrap is
+  // read while it has no database, and it gains one before any other read. So the bootstrap
+  // alone tells the page the server had none.
+  const server = appServer({ phase: 'no_database' })
+  let probes = 0
+  server.on('GET /api/v1/health', () =>
+    probes++ === 0 ? networkFailure('Intake is restarting') : healthReply(),
+  )
+  server.on('GET /api/v1/bootstrap', (request) => {
+    if (request.history === null) {
+      server.setPhase('online')
+    }
+    return bootstrapFor(request.history, { ...server.identity, csrf_token: server.csrf })
   })
-
-  const writes = () =>
-    vi
-      .mocked(fetch)
-      .mock.calls.filter(
-        ([, init]) => !['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase()),
-      )
-
-  const user = userEvent.setup()
+  fakeSockets()
   const view = render(<App />)
   try {
     const title = await screen.findByLabelText('Batch title')
     expect(await screen.findByText(/running without its database/)).toBeVisible()
     expect(screen.queryByText(/reload the page/)).not.toBeInTheDocument()
+    await waitFor(() => expect(title.closest('[inert]')).toBeNull())
     await user.clear(title)
     await user.type(title, 'UNSAVED without a database')
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-    })
+    await pastDebounce()
     expect(title).toHaveValue('UNSAVED without a database')
-    expect(writes()).toEqual([])
+    expect(writesSent()).toEqual([])
 
     // Connection details name no update either.
     setDebugMode(true)
@@ -134,78 +140,38 @@ test('a server without a database is named in the page, and the page sends no wr
 })
 
 test('a configured server whose bootstrap names no history is from another build: no write is sent', async () => {
+  const user = fakeTime()
   history.replaceState(null, '', `#${batchId}/batch`)
-  navigationServer()
-  const serve = vi.mocked(fetch).getMockImplementation()!
-  vi.mocked(fetch).mockImplementation(async (input, init) => {
-    const response = await serve(input, init)
-    if (!String(input).endsWith('/bootstrap')) {
-      return response
-    }
-    const { history_id: _omitted, ...legacy } = await response.json()
-    return new Response(JSON.stringify(legacy), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  })
-  const user = userEvent.setup()
+  const server = appServer()
+  server.legacy = true
   const view = render(<App />)
   try {
-    const title = await screen.findByLabelText('Batch title', undefined, { timeout: 5000 })
+    const title = await screen.findByLabelText('Batch title')
     expect(await screen.findByText(/This app needs an update/)).toBeVisible()
     await user.clear(title)
     await user.type(title, 'UNSAVED on a legacy server')
-    await pastSaveDebounce()
+    await pastDebounce()
     expect(title).toHaveValue('UNSAVED on a legacy server')
-    expect(sentWrites()).toEqual([])
+    expect(writesSent()).toEqual([])
   } finally {
     view.unmount()
   }
-}, 30_000)
+})
 
 test('a boundary whose replacement is no-database keeps discard controls available and adopts read-only', async () => {
-  const user = userEvent.setup()
-  const { view, title } = await batchWithSockets()
+  const user = fakeTime()
+  const { server, view, title } = await batchWithSockets()
   try {
     await user.clear(title)
     await user.type(title, 'UNSAVED before no-database')
-    const baseServe = vi.mocked(fetch).getMockImplementation()!
-    let switchedToNone = false
-    vi.mocked(fetch).mockImplementation(async (input, init) => {
-      const path = new URL(String(input)).pathname
-      const original = await baseServe(input, init)
-      if (path.endsWith('/bootstrap')) {
-        switchedToNone = true
-        const headers = new Headers(original.headers)
-        headers.set('x-intake-history', 'none')
-        const value = await original.json()
-        const { history_id: _omitted, ...withoutHistory } = value
-        return new Response(
-          JSON.stringify({ ...withoutHistory, status: 'setup_required', csrf_token: null }),
-          { status: 200, headers },
-        )
-      }
-      if (!switchedToNone) {
-        return original
-      }
-      const headers = new Headers(original.headers)
-      headers.set('x-intake-history', 'none')
-      return new Response(await original.text(), { status: original.status, headers })
-    })
+    // The server announced another history, then restarted without a database or configuration.
+    server.on('GET /api/v1/bootstrap', (request) =>
+      bootstrapFor(request.history, { ...server.identity, ...setupRequired }),
+    )
+    server.setPhase('no_database')
+    FakeSocket.opened.at(-1)!.receive(liveReady([fixture], { history_id: restoredHistory }))
 
-    // Announce another history first to start the boundary.
-    const ready = JSON.stringify({
-      type: 'ready',
-      protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
-      truncated: false,
-      history_id: restoredHistory,
-    })
-    act(() => HandSocket.opened.at(-1)!.onmessage?.({ data: ready }))
-
-    expect(
-      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
-    ).toBeVisible()
+    expect(await screen.findByText(/database was restored/)).toBeVisible()
     const load = await screen.findByRole('button', {
       name: 'Discard unsaved input and load the restored data',
     })
@@ -217,218 +183,125 @@ test('a boundary whose replacement is no-database keeps discard controls availab
     expect(screen.queryByText(/database was restored/)).toBeNull()
   } finally {
     view.unmount()
-    vi.unstubAllGlobals()
   }
-}, 30_000)
+})
 
 test('transitions between UUID and no-database during a dirty handoff invalidate the prepared bootstrap in both directions', async () => {
-  const user = userEvent.setup()
-  const { view, title } = await batchWithSockets()
+  const user = fakeTime()
+  const { server, view, title } = await batchWithSockets()
   try {
     await user.clear(title)
     await user.type(title, 'UNSAVED across B and none')
-    const baseServe = vi.mocked(fetch).getMockImplementation()!
-    let mode: 'b' | 'none' = 'b'
-    let holdBootstrap: ReturnType<typeof deferred<Response>> | undefined
-    vi.mocked(fetch).mockImplementation(async (input, init) => {
-      const path = new URL(String(input)).pathname
-      if (holdBootstrap && path.endsWith('/bootstrap')) {
-        const pending = holdBootstrap
-        holdBootstrap = undefined
-        return pending.promise
-      }
-      const original = await baseServe(input, init)
-      const headers = new Headers(original.headers)
-      if (mode === 'none') {
-        headers.set('x-intake-history', 'none')
-        if (path.endsWith('/bootstrap')) {
-          const { history_id: _omitted, ...withoutHistory } = await original.json()
-          return new Response(
-            JSON.stringify({ ...withoutHistory, status: 'setup_required', csrf_token: null }),
-            { status: 200, headers },
-          )
-        }
-        return new Response(await original.text(), { status: original.status, headers })
-      }
-      headers.set('x-intake-history', restoredHistory)
-      let body = await original.text()
-      try {
-        const value = JSON.parse(body)
-        if (value.history_id) {
-          value.history_id = restoredHistory
-        }
-        if (value.id === batchId && typeof value.title === 'string') {
-          value.title = 'Restored title'
-        }
-        body = JSON.stringify(value)
-      } catch {
-        // Not JSON: served as it is.
-      }
-      return new Response(body, { status: original.status, headers })
+    let hold: ReturnType<typeof deferred<void>> | undefined
+    server.on('GET /api/v1/bootstrap', async (request) => {
+      const held = hold
+      hold = undefined
+      await held?.promise
+      return request.history === null
+        ? bootstrapFor(null, { ...server.identity, ...setupRequired })
+        : bootstrapFor(request.history, { ...server.identity, csrf_token: server.csrf })
     })
+    server.batch = retitled(fixture, 'Restored title')
+    server.setPhase('online', { history: restoredHistory })
 
     // 1. Announce B, wait until B's bootstrap is prepared.
-    const readyB = JSON.stringify({
-      type: 'ready',
-      protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
-      truncated: false,
-      history_id: restoredHistory,
-    })
-    act(() => HandSocket.opened.at(-1)!.onmessage?.({ data: readyB }))
+    FakeSocket.opened.at(-1)!.receive(liveReady([fixture], { history_id: restoredHistory }))
     const load = await screen.findByRole('button', {
       name: 'Discard unsaved input and load the restored data',
     })
     await waitFor(() => expect(load).toBeEnabled())
 
     // 2. Server switches to no-database; health probe sees `none` and invalidates prepared B.
-    mode = 'none'
-    const noDbBootstrap = deferred<Response>()
-    holdBootstrap = noDbBootstrap
-    act(() => {
-      window.dispatchEvent(new Event('focus'))
-    })
-    await waitFor(() => expect(load).toBeDisabled(), { timeout: 8000 })
+    server.setPhase('no_database')
+    const noDatabaseBootstrap = deferred<void>()
+    hold = noDatabaseBootstrap
+    refocus()
+    await waitFor(() => expect(load).toBeDisabled())
 
     // Release the no-database bootstrap so `none` becomes the prepared replacement.
-    const baseBootstrap = await (await baseServe('http://127.0.0.1/api/v1/bootstrap')).json()
-    const { history_id: _omitted, ...noDbBody } = baseBootstrap
-    noDbBootstrap.resolve(
-      new Response(JSON.stringify({ ...noDbBody, status: 'setup_required', csrf_token: null }), {
-        status: 200,
-        headers: { 'content-type': 'application/json', 'x-intake-history': 'none' },
-      }),
-    )
-    await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
+    noDatabaseBootstrap.resolve()
+    await waitFor(() => expect(load).toBeEnabled())
 
     // 3. Server comes back on B with the same UUID; health probe sees B and invalidates prepared `none`.
-    mode = 'b'
-    const bAgainBootstrap = deferred<Response>()
-    holdBootstrap = bAgainBootstrap
-    act(() => {
-      window.dispatchEvent(new Event('focus'))
-    })
-    await waitFor(() => expect(load).toBeDisabled(), { timeout: 8000 })
+    server.setPhase('online', { history: restoredHistory })
+    const againBootstrap = deferred<void>()
+    hold = againBootstrap
+    refocus()
+    await waitFor(() => expect(load).toBeDisabled())
 
-    bAgainBootstrap.resolve(
-      new Response(JSON.stringify({ ...baseBootstrap, history_id: restoredHistory }), {
-        status: 200,
-        headers: { 'content-type': 'application/json', 'x-intake-history': restoredHistory },
-      }),
-    )
-    await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
+    againBootstrap.resolve()
+    await waitFor(() => expect(load).toBeEnabled())
     await user.click(load)
-    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+    expect(await screen.findByDisplayValue('Restored title')).toBe(
       screen.getByLabelText('Batch title'),
     )
     expect(screen.queryByText(/running without its database/)).toBeNull()
   } finally {
     view.unmount()
-    vi.unstubAllGlobals()
   }
-}, 30_000)
+})
 
-// TODO(#456): model the offline phase with real 404s on unregistered Capture/live routes and start dirty handoffs from a DB-backed tab.
 test('bringing the database online under a no-database dirty draft holds the boundary and keeps writes latched after adoption', async () => {
-  history.replaceState(null, '', `#${batchId}/batch`)
-  navigationServer()
-  const baseServe = vi.mocked(fetch).getMockImplementation()!
-  let dbOnline = false
-  vi.mocked(fetch).mockImplementation(async (input, init) => {
-    const response = await baseServe(input, init)
-    const path = new URL(String(input)).pathname
-    const headers = new Headers(response.headers)
-    if (!dbOnline) {
-      headers.set('x-intake-history', 'none')
-      if (path.endsWith('/bootstrap')) {
-        const value = await response.json()
-        const { history_id: _omitted, ...withoutHistory } = value
-        return new Response(JSON.stringify(withoutHistory), { status: response.status, headers })
-      }
-      return new Response(await response.text(), { status: response.status, headers })
-    }
-    headers.set('x-intake-history', restoredHistory)
-    if (path.endsWith('/bootstrap')) {
-      const value = await response.json()
-      return new Response(JSON.stringify({ ...value, history_id: restoredHistory }), {
-        status: response.status,
-        headers,
-      })
-    }
-    return new Response(await response.text(), { status: response.status, headers })
-  })
-
-  const user = userEvent.setup()
-  const view = render(<App />)
+  const user = fakeTime()
+  const { server, view, title } = await batchWithSockets()
   try {
-    const title = await screen.findByLabelText('Batch title')
-    expect(await screen.findByText(/running without its database/)).toBeVisible()
     await user.clear(title)
     await user.type(title, 'UNSAVED no-database draft')
 
-    dbOnline = true
-    act(() => {
-      window.dispatchEvent(new Event('focus'))
-    })
-
-    expect(
-      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
-    ).toBeVisible()
+    // The server restarts without its database: the draft holds the boundary.
+    server.setPhase('no_database')
+    refocus()
+    expect(await screen.findByText(/database was restored/)).toBeVisible()
     expect(screen.getByLabelText('Batch title')).toBe(title)
     expect(title).toHaveValue('UNSAVED no-database draft')
 
+    // The database comes back restored before the operator discards the draft, so only adopting
+    // the prepared no-database replacement latches writes.
     const load = await screen.findByRole('button', {
       name: 'Discard unsaved input and load the restored data',
     })
     await waitFor(() => expect(load).toBeEnabled())
+    server.batch = retitled(fixture, 'Restored title')
+    server.setPhase('online', { history: restoredHistory })
+    const adoptedAt = server.intake.requests.length
     await user.click(load)
-
     expect(await screen.findByText(/running without its database/)).toBeVisible()
     expect(screen.queryByText(/database was restored/)).toBeNull()
+
+    // The page shows a Capture read the restored server sent after adoption, not the draft's.
+    const restored = await screen.findByDisplayValue('Restored title')
+    expect(screen.getByLabelText('Batch title')).toBe(restored)
+    expect(server.intake.requests.slice(adoptedAt)).toContainEqual(
+      expect.objectContaining({ path: `/api/v1/batches/${batchId}`, history: restoredHistory }),
+    )
+    // The socket in use was opened after adoption.
+    await waitFor(() => expect(FakeSocket.opened.at(-1)!.afterRequests).toBeGreaterThan(adoptedAt))
+    FakeSocket.opened.at(-1)!.open()
+
+    expect(screen.getByText(/running without its database/)).toBeVisible()
+    await waitFor(() => expect(restored.closest('[inert]')).toBeNull())
+    await user.clear(restored)
+    await user.type(restored, 'Still read-only after adoption')
+    await pastDebounce()
+    expect(writesSent()).toEqual([])
   } finally {
     view.unmount()
-    vi.unstubAllGlobals()
   }
-}, 30_000)
+})
 
 test('a bootstrap refresh returning setup_required for a new history holds a dirty workspace behind the boundary', async () => {
-  const user = userEvent.setup()
-  const { view, title } = await batchWithSockets()
+  const user = fakeTime()
+  const { server, view, title } = await batchWithSockets()
   try {
     await user.clear(title)
     await user.type(title, 'UNSAVED before setup_required')
-    const baseServe = vi.mocked(fetch).getMockImplementation()!
-    let switchedToSetup = false
-    vi.mocked(fetch).mockImplementation(async (input, init) => {
-      const path = new URL(String(input)).pathname
-      const original = await baseServe(input, init)
-      if (path.endsWith('/bootstrap')) {
-        switchedToSetup = true
-        const value = await original.json()
-        const headers = new Headers(original.headers)
-        headers.set('x-intake-history', restoredHistory)
-        return new Response(
-          JSON.stringify({
-            ...value,
-            status: 'setup_required',
-            csrf_token: null,
-            history_id: restoredHistory,
-          }),
-          { status: 200, headers },
-        )
-      }
-      if (!switchedToSetup) {
-        return original
-      }
-      const headers = new Headers(original.headers)
-      headers.set('x-intake-history', restoredHistory)
-      return new Response(await original.text(), { status: original.status, headers })
-    })
+    server.on('GET /api/v1/bootstrap', (request) =>
+      bootstrapFor(request.history, { ...server.identity, ...setupRequired }),
+    )
+    server.setPhase('online', { history: restoredHistory })
 
-    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1006 }))
-    expect(
-      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
-    ).toBeVisible()
+    FakeSocket.opened.at(-1)!.drop(1006)
+    expect(await screen.findByText(/database was restored/)).toBeVisible()
     expect(screen.getByLabelText('Batch title')).toBe(title)
     expect(title).toHaveValue('UNSAVED before setup_required')
 
@@ -442,97 +315,83 @@ test('a bootstrap refresh returning setup_required for a new history holds a dir
     expect(screen.queryByText(/database was restored/)).toBeNull()
   } finally {
     view.unmount()
-    vi.unstubAllGlobals()
   }
-}, 30_000)
+})
 
-// TODO(#456): model the offline phase with real 404s on unregistered Capture/live routes and wait for a post-adoption socket.
 test('bringing the database online under no-database allows same-history CSRF refresh on restart while keeping writes latched', async () => {
+  const user = fakeTime()
   history.replaceState(null, '', `#${batchId}/batch`)
-  navigationServer()
-  HandSocket.opened = []
-  vi.stubGlobal('WebSocket', HandSocket)
-  const sentFrames: string[] = []
-  const sendSpy = vi.spyOn(HandSocket.prototype, 'send').mockImplementation((data?: string) => {
-    if (data) {
-      sentFrames.push(data)
+  const server = appServer({ phase: 'no_database' })
+  server.csrf = 'a'.repeat(64)
+  fakeSockets()
+  // Health probes sent while offline land after adoption, so only the bootstrap names no database.
+  const slowHealth = deferred<void>()
+  server.on('GET /api/v1/health', async (request) => {
+    if (request.history === null) {
+      await slowHealth.promise
     }
+    return healthReply()
   })
 
-  const baseServe = vi.mocked(fetch).getMockImplementation()!
-  let dbOnline = false
-  let csrfToken = 'a'.repeat(64)
-  vi.mocked(fetch).mockImplementation(async (input, init) => {
-    const response = await baseServe(input, init)
-    const path = new URL(String(input)).pathname
-    const headers = new Headers(response.headers)
-    if (!dbOnline) {
-      headers.set('x-intake-history', 'none')
-      if (path.endsWith('/bootstrap')) {
-        const value = await response.json()
-        const { history_id: _omitted, ...withoutHistory } = value
-        return new Response(JSON.stringify({ ...withoutHistory, csrf_token: csrfToken }), {
-          status: response.status,
-          headers,
-        })
-      }
-      return new Response(await response.text(), { status: response.status, headers })
-    }
-    headers.set('x-intake-history', restoredHistory)
-    if (path.endsWith('/bootstrap')) {
-      const value = await response.json()
-      return new Response(
-        JSON.stringify({ ...value, csrf_token: csrfToken, history_id: restoredHistory }),
-        { status: response.status, headers },
-      )
-    }
-    return new Response(await response.text(), { status: response.status, headers })
-  })
+  const subscribedWith = (socket: FakeSocket, token: string) =>
+    socket.sent.some((frame) => JSON.parse(frame).csrf_token === token)
 
-  const user = userEvent.setup()
   const view = render(<App />)
   try {
-    await screen.findByLabelText('Batch title')
-    expect(await screen.findByText(/running without its database/)).toBeVisible()
+    // With no database there is no Capture, and the live upgrade is refused.
+    await waitFor(() => expect(screen.getByText(/running without its database/)).toBeVisible())
+    await waitFor(() => expect(FakeSocket.opened.length).toBeGreaterThan(0))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(screen.queryByLabelText('Batch title')).toBeNull()
+    const offline = [...FakeSocket.opened]
 
-    // Bring the database online with a new token; clean tab auto-adopts UUID while staying read-only.
-    dbOnline = true
-    csrfToken = 'b'.repeat(64)
-    act(() => {
-      window.dispatchEvent(new Event('focus'))
-    })
-    await waitFor(() => expect(HandSocket.opened.length).toBeGreaterThanOrEqual(1), {
-      timeout: 8000,
-    })
-    const socket1 = HandSocket.opened.at(-1)!
-    act(() => socket1.onopen?.())
+    // The database comes online with a new token; the clean tab adopts it while staying read-only.
+    server.csrf = 'b'.repeat(64)
+    server.setPhase('online')
+    refocus()
+    // The first bootstrap the online server serves is the one the page adopts.
+    const onlineFrom = server.phases[0].requests
+
+    const adoptedAt = () =>
+      server.intake.requests.findIndex(
+        (request, index) => index >= onlineFrom && request.path === '/api/v1/bootstrap',
+      )
+
+    await waitFor(() => expect(adoptedAt()).toBeGreaterThanOrEqual(0))
     await waitFor(() =>
-      expect(sentFrames.some((frame) => frame.includes('b'.repeat(64)))).toBe(true),
+      expect(FakeSocket.opened.at(-1)!.afterRequests).toBeGreaterThan(adoptedAt()),
     )
+    const socket1 = FakeSocket.opened.at(-1)!
+    slowHealth.resolve()
+    expect(offline).not.toContain(socket1)
+    expect(offline.every((socket) => socket.refused && !socket.isOpen)).toBe(true)
+    expect(offline.flatMap((socket) => socket.sent)).toEqual([])
+    socket1.open()
+    await waitFor(() => expect(subscribedWith(socket1, 'b'.repeat(64))).toBe(true))
 
-    // Restart the web server on the same UUID with a rotated CSRF token: socket refuses 1008, then reconnects.
-    csrfToken = 'c'.repeat(64)
-    const openedBeforeRestart = HandSocket.opened.length
-    act(() => socket1.onclose?.({ code: 1008 }))
-    await waitFor(() => expect(HandSocket.opened.length).toBeGreaterThan(openedBeforeRestart), {
-      timeout: 8000,
-    })
-    const socket2 = HandSocket.opened.at(-1)!
-    act(() => socket2.onopen?.())
-    await waitFor(() =>
-      expect(sentFrames.some((frame) => frame.includes('c'.repeat(64)))).toBe(true),
+    // The web server restarts on the same history with a rotated token: the socket is refused
+    // with 1008, and the page reconnects with the new token.
+    server.csrf = 'c'.repeat(64)
+    server.setPhase('online')
+    const openedBeforeRestart = FakeSocket.opened.length
+    socket1.drop(1008)
+    await act(async () => vi.advanceTimersByTimeAsync(2_000))
+    await waitFor(() => expect(FakeSocket.opened.length).toBeGreaterThan(openedBeforeRestart))
+    const socket2 = FakeSocket.opened.at(-1)!
+    socket2.open()
+    await waitFor(() => expect(subscribedWith(socket2, 'c'.repeat(64))).toBe(true))
+    expect(new Set(server.phases.slice(1).map((phase) => phase.history))).toEqual(
+      new Set([server.history]),
     )
     expect(await screen.findByText(/running without its database/)).toBeVisible()
 
     const remountedTitle = await screen.findByLabelText('Batch title')
-    await waitFor(() => expect(remountedTitle.closest('[inert]')).toBeNull(), { timeout: 5000 })
+    await waitFor(() => expect(remountedTitle.closest('[inert]')).toBeNull())
     await user.clear(remountedTitle)
     await user.type(remountedTitle, 'Still read-only after token refresh')
-    await pastSaveDebounce()
-    expect(sentWrites()).toEqual([])
+    await pastDebounce()
+    expect(writesSent()).toEqual([])
   } finally {
-    sendSpy.mockRestore()
     view.unmount()
-    vi.unstubAllGlobals()
   }
-}, 30_000)
+})
