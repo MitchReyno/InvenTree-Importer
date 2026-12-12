@@ -109,6 +109,7 @@ export function requestTargetsApi() {
     // (agents/provider-status.ts) give it with no credential saved and no ChatGPT sign-in.
     .on('GET /api/v1/agent-settings', () => settings)
     .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
+    // TODO(#786): the query is not checked against `ProviderStatusQuery`, as the route checks it.
     .on('GET /api/v1/agents/provider-status', () => ({
       claude: { state: 'not_saved', checked_at: checkedAt, last_sign_in_failure: null },
       codex: {

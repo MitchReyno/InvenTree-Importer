@@ -3657,3 +3657,18 @@ The reviewer confirmed that Playwright, the fixture's web child and the request-
   - The five local test files that turn fake timers on (`git grep -ln "mock\.timers"`): 104 passed. None of them reaches the owned helpers; the sixth match is a PG file, which is left to CI.
   - Typechecks (e2e, intake, test-kit): pass.
   - eslint per package and every static check: clean.
+
+### PR-H review round 10 (GPT-6.2 Sol, on `785cbc04d`)
+
+**No blocking findings.** The loop has converged. Two non-blocking Low findings:
+
+1. **The fake answers provider-status queries without checking them.** This is the fixture-fidelity class, so per the bar it is folded into #786, retitled "Request-target fake answers queries the server refuses (session cursor, provider status)", with `TODO(#786)` at the provider-status handler.
+2. **The `held` record was written before the readiness listener's release was registered.** Fixed: the release is registered first, and the record is written in `finally`, so it is kept even when registration is refused because shutdown has started.
+
+Impact check: `holdReadiness`'s only caller is `start()`, and the state file's only reader is `leftovers()` and the early-orphan case. The order now matches every other acquisition, which registers before anything else can throw.
+
+Adversarial pass:
+
+- A state-file write that fails after registration: the listener is released at shutdown.
+- A registration refused after the drain: the listener is released at once by `own()`, and `held` is still recorded.
+- Checks run: teardown suite 13 passed; intake typecheck, eslint, format, readability, markdown and `test:known-issues` clean.

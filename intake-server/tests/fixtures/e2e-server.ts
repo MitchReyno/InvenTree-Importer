@@ -223,11 +223,15 @@ async function holdReadiness() {
   } catch (error) {
     throw new Error(`e2e_port_taken: ${readyPort}`, { cause: error })
   }
-  record({ held: readyPort })
-  owner.own(async () => {
-    server.closeAllConnections()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  })
+  // Registered before the record, so a failed write cannot leave the port held.
+  try {
+    owner.own(async () => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    })
+  } finally {
+    record({ held: readyPort })
+  }
 }
 
 async function main() {
