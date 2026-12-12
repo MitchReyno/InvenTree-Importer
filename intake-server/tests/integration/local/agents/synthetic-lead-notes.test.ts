@@ -266,7 +266,7 @@ test('a /6 estimate is not sent on a fallback note corrected after the identity'
       },
     }
     const { call: scripts, proposals } = scripted(
-      [batchView(), both, both, both],
+      [batchView(), both, both, both, both],
       [batchView()],
       [],
       {
