@@ -75,6 +75,7 @@ jobs:
         file:
           - tests/functional/pg/agents/session-continuation.test.ts
           - tests/functional/pg/agents/session-continuation-groups.test.ts
+          - tests/functional/pg/processing/match.test.ts
           - tests/integration/pg/agents/raw-output-storage.test.ts
     services:
       postgres:
