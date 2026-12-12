@@ -18,6 +18,7 @@ async function main(log: EventLog) {
     image,
     decoderSlots(process.env.INTAKE_MEDIA_DECODER_SLOTS),
     (pinned, packet) => launchDecoder(pinned, packet, undefined, owner),
+    log,
   )
   // The entrypoint holds flock while inspecting a stale socket and electing its replacement.
   const old = await lstat(path).catch((error: NodeJS.ErrnoException) => {

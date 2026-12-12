@@ -12,6 +12,12 @@ import { lockMediaRevision } from './commands.ts'
 import { renderIsolated } from './decoder-runner.ts'
 import { processMediaCommand } from './worker.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
+import {
+  failureRun,
+  keyedFailureRun,
+  type FailureRun,
+  type KeyedFailureRun,
+} from '#/events/failure-run.ts'
 
 /** A claim older than the decoder's outer watchdog plus grace was left by a killed worker. */
 const CLAIM_EXPIRY_MS = 2 * 60 * 1000
@@ -39,8 +45,10 @@ export interface BackfillOptions {
   now?: () => Date
   /** Test seam: runs after candidates are selected and before each claim. */
   beforeClaim?: () => Promise<void>
-  /** Where an interrupted or failed backfill is recorded with its cause. */
+  /** Where a media command's failure is recorded with its cause. */
   log?: EventLog
+  /** The backfill's failure runs, which the worker keeps across passes. */
+  runs?: BackfillRuns
 }
 
 // Previews in the worker's scope whose dimensions call for a rendition they lack, with no
@@ -189,6 +197,7 @@ export async function backfillRenditions(
 ): Promise<BackfillOutcome | null> {
   const now = options.now ?? (() => new Date())
   const ownerId = randomUUID()
+  const runs = options.runs ?? backfillRuns(options.log ?? discardLog())
   await recoverAbandoned(pool, binding, now())
   const candidates = await pool.query<Candidate>(
     `SELECT ${COLUMNS} ${ELIGIBLE} ORDER BY p.id LIMIT 10`,
@@ -198,15 +207,35 @@ export async function backfillRenditions(
     await options.beforeClaim?.()
     const outcome = await withDecoderAdmission(image, 'backfill', null, async () => {
       const held = await claim(pool, binding, candidate.id, ownerId, now())
-      return held
-        ? run(pool, store, binding, image, held, ownerId, now, options.log ?? discardLog())
-        : null
+      return held ? run(pool, store, binding, image, held, ownerId, now, runs) : null
     })
     if (outcome) {
+      runs.previews.endOfPass()
       return outcome
     }
   }
   return null
+}
+
+/** The backfill's failure runs: whole passes, and each interrupted preview. */
+export interface BackfillRuns {
+  pass: FailureRun<'rendition_backfill_failed', 'rendition_backfill_resumed'>
+  previews: KeyedFailureRun<'rendition_backfill_interrupted', 'rendition_backfill_recovered'>
+  log: EventLog
+}
+
+export function backfillRuns(log: EventLog): BackfillRuns {
+  return {
+    pass: failureRun(log, {
+      failed: 'rendition_backfill_failed',
+      recovered: 'rendition_backfill_resumed',
+    }),
+    previews: keyedFailureRun(log, {
+      failed: 'rendition_backfill_interrupted',
+      recovered: 'rendition_backfill_recovered',
+    }),
+    log,
+  }
 }
 
 async function run(
@@ -217,24 +246,26 @@ async function run(
   held: Claim,
   ownerId: string,
   now: () => Date,
-  log: EventLog,
+  runs: BackfillRuns,
 ): Promise<BackfillOutcome> {
-  const interrupted = (error: unknown) =>
-    log
-      .child({ batch_id: held.batch_id })
-      .write('rendition_backfill_interrupted', { preview_id: held.id, error })
+  const preview = { batch_id: held.batch_id, preview_id: held.id }
+
+  const interrupted = (error: unknown) => runs.previews.failed(held.id, { ...preview, error })
 
   let bytes: Buffer
   try {
     bytes = await store.read(held.digest)
   } catch (error) {
     // Corrupt bytes are permanent; any other read failure may be an outage and is retried.
-    const outcome = error instanceof BlobCorruptError ? 'skipped_mismatch' : 'interrupted'
-    if (outcome === 'interrupted') {
-      interrupted(error)
+    if (error instanceof BlobCorruptError) {
+      runs.log.write('rendition_backfill_skipped', { ...preview, error })
+      runs.previews.left(held.id, 'gone')
+      await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
+      return 'skipped_mismatch'
     }
-    await settleAlone(pool, held, ownerId, outcome, now())
-    return outcome
+    interrupted(error)
+    await settleAlone(pool, held, ownerId, 'interrupted', now())
+    return 'interrupted'
   }
   let rendered
   try {
@@ -251,11 +282,12 @@ async function run(
     return 'interrupted'
   }
   if (rendered.state !== 'ready') {
+    runs.previews.left(held.id, 'gone')
     await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
     return 'skipped_mismatch'
   }
   const renditions = rendered.renditions
-  return transaction(pool, async (client) => {
+  const outcome = await transaction(pool, async (client): Promise<BackfillOutcome> => {
     await prepareMediaTransaction(client)
     await captureInTransaction(client, binding, held.batch_id)
     await lockMediaRevision(client, held.batch_id)
@@ -287,6 +319,10 @@ async function run(
     await settle(client, held, ownerId, 'completed', now())
     return 'completed'
   })
+  if (outcome === 'completed') {
+    runs.previews.left(held.id, 'succeeded')
+  }
+  return outcome
 }
 
 export type WorkerStep = 'decoded' | BackfillOutcome | 'idle'
@@ -303,13 +339,18 @@ export async function mediaWorkerStep(
   options: BackfillOptions = {},
 ): Promise<WorkerStep> {
   const log = options.log ?? discardLog()
+  const runs = options.runs ?? backfillRuns(log)
   if (await processMediaCommand(pool, store, binding, image, { log })) {
     return 'decoded'
   }
   // A failing backfill never stops decoding; a decode failure still stops the worker, as before.
-  const outcome = await backfillRenditions(pool, store, binding, image, options).catch(
+  const outcome = await backfillRenditions(pool, store, binding, image, { ...options, runs }).then(
+    (result) => {
+      runs.pass.succeeded()
+      return result
+    },
     (error: unknown) => {
-      log.write('rendition_backfill_failed', { error })
+      runs.pass.failed({ error })
       return 'interrupted' as const
     },
   )

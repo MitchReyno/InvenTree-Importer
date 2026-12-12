@@ -30,7 +30,7 @@ import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { sessionProfiles } from '#/processing/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
-import { discardLog } from '#/events/log.ts'
+import { discardLog, recordingLog } from '#/events/log.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -383,6 +383,35 @@ test('the Examine lead session uses the examine step choice', async () => {
       authentication: 'api_key',
       model: 'gpt-6-astra',
     })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async () => {
+  const fixture = await processingFixture({ profileId: 'native-agent/2' })
+  try {
+    const capture = await fixture.seedCapture()
+    await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
+    const log = recordingLog()
+    // An earlier sweep's failure left the batch to retry.
+    const retrying = new Set([capture.batch.id])
+    const sweep = () =>
+      triggerExamine(fixture.writer.pool, fixture.config, { log, quietMs: 0, retrying })
+
+    assert.deepEqual((await sweep()).created, [])
+    assert.equal(log.records.length, 0)
+    assert.deepEqual([...retrying], [capture.batch.id])
+
+    await saveAgentSettings(fixture.api.pool, fixture.config, {
+      ...bothProviders('0'),
+      stage_selections: { examine: { provider: 'codex', model: 'gpt-6-astra' } },
+    })
+    assert.equal((await sweep()).created.length, 1)
+    assert.deepEqual(
+      log.records.map((record) => [record.event, record.batch_id]),
+      [['examine_trigger_recovered', capture.batch.id]],
+    )
   } finally {
     await fixture.dispose()
   }

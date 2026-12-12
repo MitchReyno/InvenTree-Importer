@@ -31,7 +31,7 @@ import type { LotGroupStage } from './lot-groups.ts'
 import { endUnclaimedLot, settleFailedGroup } from './lot-work.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { EventLog } from '#/events/log.ts'
-import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 
 /** A claim pass, or one batch stage's claim in it, failed; the next pass retries it. */
 export class LotClaimFailed extends IntakeError {
@@ -45,18 +45,27 @@ export class FailedGroupSettleFailed extends IntakeError {
 
 /** The claim sweep's failure runs, kept by the session worker across passes. */
 export interface LotClaimRuns {
-  claim: FailureRun<'lot_claim_retrying', 'lot_claim_recovered'>
-  settle: FailureRun<'failed_group_retrying', 'failed_group_recovered'>
+  /** Keyed by (batch, stage) pair, or `SCAN` for the read of waiting pairs. */
+  claim: KeyedFailureRun<'lot_claim_retrying', 'lot_claim_recovered'>
+  /** Keyed by attempt, or `SCAN` for the read of failed groups. */
+  settle: KeyedFailureRun<'failed_group_retrying', 'failed_group_recovered'>
 }
 
 export function lotClaimRuns(log: EventLog): LotClaimRuns {
   return {
-    claim: failureRun(log, { failed: 'lot_claim_retrying', recovered: 'lot_claim_recovered' }),
-    settle: failureRun(log, {
+    claim: keyedFailureRun(log, { failed: 'lot_claim_retrying', recovered: 'lot_claim_recovered' }),
+    settle: keyedFailureRun(log, {
       failed: 'failed_group_retrying',
       recovered: 'failed_group_recovered',
     }),
   }
+}
+
+/** The key of a sweep's own read, as opposed to one piece of work it found. */
+const SCAN = 'scan'
+
+function pairKey(pair: { batch_id: string; stage: string }) {
+  return `${pair.batch_id}:${pair.stage}`
 }
 
 /** How many (batch, stage) pairs one pass claims for, and groups per pair. */
@@ -121,12 +130,13 @@ export async function claimLotGroups(
       [config.actorId, config.targetId, config.targetContextId],
     )
   } catch (error) {
-    runs.claim.failed({ error: new LotClaimFailed('lot_claim_failed', { cause: error }) })
+    runs.claim.failed(SCAN, { error: new LotClaimFailed('lot_claim_failed', { cause: error }) })
     return 0
   }
+  runs.claim.left(SCAN, 'succeeded')
   let created = 0
-  let failed = false
   for (const pair of pairs.rows) {
+    let failed = false
     for (let round = 0; round < GROUPS_PER_PAIR; round += 1) {
       // One pair that fails is retried next pass; it never stops the others.
       try {
@@ -147,7 +157,7 @@ export async function claimLotGroups(
         }
       } catch (error) {
         failed = true
-        runs.claim.failed({
+        runs.claim.failed(pairKey(pair), {
           error: new LotClaimFailed('lot_claim_failed', {
             cause: error,
             context: { batch_id: pair.batch_id, stage: pair.stage },
@@ -156,10 +166,14 @@ export async function claimLotGroups(
         break
       }
     }
+    if (!failed) {
+      runs.claim.left(pairKey(pair), 'succeeded')
+    }
   }
-  if (!failed) {
-    runs.claim.succeeded()
-  }
+  await departMissing(runs.claim, pairs.rows.map(pairKey), (missing) =>
+    owedClaims(writerPool, missing),
+  )
+  runs.claim.endOfPass()
   return created
 }
 
@@ -441,12 +455,12 @@ async function settleFailedGroups(
       [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
     )
   } catch (error) {
-    run.failed({
+    run.failed(SCAN, {
       error: new FailedGroupSettleFailed('failed_group_settle_failed', { cause: error }),
     })
     return
   }
-  let settled = true
+  run.left(SCAN, 'succeeded')
   for (const row of failed.rows) {
     // One batch's failure is retried next pass; it never stops another's, or the claims.
     await transaction(writerPool, async (client) => {
@@ -456,19 +470,71 @@ async function settleFailedGroups(
       await appendEvent(client, capture.streamId, 'processing_changed', {
         batch_id: row.batch_id,
       })
-    }).catch((error: unknown) => {
-      settled = false
-      run.failed({
-        error: new FailedGroupSettleFailed('failed_group_settle_failed', {
-          cause: error,
-          context: { batch_id: row.batch_id, attempt_id: row.attempt_id },
+    }).then(
+      () => run.left(row.attempt_id, 'succeeded'),
+      (error: unknown) =>
+        run.failed(row.attempt_id, {
+          error: new FailedGroupSettleFailed('failed_group_settle_failed', {
+            cause: error,
+            context: { batch_id: row.batch_id, attempt_id: row.attempt_id },
+          }),
         }),
-      })
-    })
+    )
   }
-  if (settled) {
-    run.succeeded()
+  await departMissing(
+    run,
+    failed.rows.map((row) => row.attempt_id),
+    (missing) => owedSettles(writerPool, missing),
+  )
+  run.endOfPass()
+}
+
+/**
+ * Failed keys the scan no longer returned leave the run as `gone` once `owed`, a fresh read of
+ * the ones still waiting, leaves them out. Paused or archived work still waits, so its key stays.
+ * An unreadable answer leaves every key failing; the next pass asks again.
+ */
+async function departMissing(
+  run: Pick<LotClaimRuns['claim'], 'keys' | 'left'>,
+  scanned: string[],
+  owed: (missing: string[]) => Promise<Set<string>>,
+) {
+  const missing = run.keys().filter((key) => key !== SCAN && !scanned.includes(key))
+  if (!missing.length) {
+    return
   }
+  const waiting = await owed(missing).catch(() => undefined)
+  if (!waiting) {
+    return
+  }
+  for (const key of missing) {
+    if (!waiting.has(key)) {
+      run.left(key, 'gone')
+    }
+  }
+}
+
+/** The failed (batch, stage) pairs that still have a job waiting to be claimed. */
+async function owedClaims(pool: Pool, missing: string[]) {
+  const batches = [...new Set(missing.map((key) => key.split(':')[0]))]
+  const result = await pool.query<{ batch_id: string; stage: string }>(
+    `SELECT DISTINCT batch_id::text AS batch_id, stage FROM public.processing_job
+     WHERE state='unclaimed' AND batch_id::text = ANY($1::text[])`,
+    [batches],
+  )
+  return new Set(result.rows.map(pairKey))
+}
+
+/** The failed attempts still failed with an active lot: not settled by another pass, nor superseded. */
+async function owedSettles(pool: Pool, missing: string[]) {
+  const result = await pool.query<{ attempt_id: string }>(
+    `SELECT DISTINCT a.id::text AS attempt_id FROM public.processing_attempt a
+     JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.state='active'
+     JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=a.id
+     WHERE a.state='failed' AND a.id::text = ANY($1::text[])`,
+    [missing],
+  )
+  return new Set(result.rows.map((row) => row.attempt_id))
 }
 
 /** A lot whose own input is over the retained-input limits, which no group can carry. */

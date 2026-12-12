@@ -142,10 +142,11 @@ export async function triggerExamine(
   const notified: string[] = []
   const failed: string[] = []
   for (const candidate of await candidates(pool, config, quietMs, skipped)) {
-    const swept = await transaction(pool, async (client) => {
+    // 'waiting' is a batch whose lead can't start yet: it is neither done nor failed.
+    const swept = await transaction(pool, async (client): Promise<'done' | 'waiting'> => {
       const capture = await captureInTransaction(client, config, candidate.batch_id, true)
       if (capture.snapshot.archived) {
-        return
+        return 'waiting'
       }
       const existing = await executeDatabaseQuery(
         queryDatabase(client)
@@ -182,11 +183,11 @@ export async function triggerExamine(
         const settings =
           profileId === 'synthetic-session/1' ? undefined : await readAgentSettings(client, config)
         if (settings && !resolveSelection(settings, 'examine')) {
-          return
+          return 'waiting'
         }
         const media = await lockBatchMediaInputs(client, config, candidate.batch_id)
         if (!media.versions.length) {
-          return
+          return 'waiting'
         }
         const jobId = randomUUID()
         const attempt = await createSessionAttempt(
@@ -223,8 +224,9 @@ export async function triggerExamine(
       await appendEvent(client, streams[0].streamId, 'processing_changed', {
         batch_id: candidate.batch_id,
       })
+      return 'done'
     }).then(
-      () => true,
+      (outcome) => outcome === 'done',
       (error: unknown) => {
         // A concurrent sweep created the lead job first; the next sweep sees it.
         if ((error as { code?: string }).code === '23505') {

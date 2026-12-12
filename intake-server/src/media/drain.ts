@@ -2,9 +2,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { BlobStore } from './blob-store.ts'
-import { mediaWorkerStep, pauseAfter } from './backfill.ts'
+import { backfillRuns, mediaWorkerStep, pauseAfter } from './backfill.ts'
 import { processMediaCommand } from './worker.ts'
-import { renderFigureStep, sweepFigureRenders } from './figure-renders.ts'
+import { figureRenderRuns, renderFigureStep, sweepFigureRenders } from './figure-renders.ts'
 import { isolatedViewRenderer, RENDER_SWEEP_INTERVAL_MS } from './figure-render-consumer.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -22,10 +22,12 @@ export async function drainMedia(
   const failed = new AbortController()
   const stop = AbortSignal.any([signal, failed.signal])
   const render = isolatedViewRenderer(image)
+  const backfill = backfillRuns(log)
+  const renders = figureRenderRuns(log)
   let nextSweep = 0
 
   async function primaryStep() {
-    const step = await mediaWorkerStep(pool, store, binding, image, { log })
+    const step = await mediaWorkerStep(pool, store, binding, image, { log, runs: backfill })
     if (step === 'completed' || step === 'skipped_mismatch') {
       log.write(step === 'completed' ? 'renditions_backfilled' : 'renditions_skipped_mismatch', {})
     }
@@ -40,7 +42,7 @@ export async function drainMedia(
       return !pauseAfter(step)
     }
     const figure = await withDecoderAdmission(image, 'figure', 'idle' as const, () =>
-      renderFigureStep(pool, store, binding, render, undefined, log),
+      renderFigureStep(pool, store, binding, render, undefined, renders),
     )
     if (figure === 'idle') {
       return !pauseAfter(step)

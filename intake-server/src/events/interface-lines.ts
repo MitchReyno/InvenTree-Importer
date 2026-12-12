@@ -24,6 +24,7 @@ export function writeResult(
   result: Record<string, unknown>,
   redactor: LogRedactor = processRedactor(),
 ) {
+  // TODO(#780): machine values such as paths and timestamps are redacted like free text.
   const values = Object.entries(result).map(([key, value]) => [
     key,
     key === 'event' ? value : redacted(value, redactor),

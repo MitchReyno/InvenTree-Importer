@@ -30,20 +30,40 @@ function connectionLost() {
 interface PoolScript {
   failedGroups?: () => unknown[]
   pairs?: () => unknown[]
-  connect?: () => never
+  /** The failed pairs or attempts a fresh read finds still waiting. */
+  owed?: () => unknown[]
+  /** Whether a claim transaction's connection works; a working one finds the pair taken. */
+  connects?: boolean
 }
 
-/** Answers the sweep's two reads; every claim transaction's connection is refused. */
+/** A claim transaction's client that finds another pass already claiming the pair. */
+function takenPairClient() {
+  return {
+    query: async (sql: string) =>
+      sql.includes('pg_try_advisory_xact_lock') ? { rows: [{ free: false }] } : { rows: [] },
+    on: () => undefined,
+    removeListener: () => undefined,
+    release: () => undefined,
+  }
+}
+
+/** Answers the sweep's reads; a claim transaction's connection is refused unless `connects`. */
 function scriptedPool(script: () => PoolScript) {
   return {
     query: async (sql: string) => {
       const step = script()
+      if (sql.includes('= ANY(')) {
+        return { rows: step.owed ? step.owed() : [] }
+      }
       if (sql.includes("a.state='failed'")) {
         return { rows: step.failedGroups ? step.failedGroups() : [] }
       }
       return { rows: step.pairs ? step.pairs() : [] }
     },
     connect: async () => {
+      if (script().connects) {
+        return takenPairClient()
+      }
       throw connectionLost()
     },
   } as unknown as Pool
@@ -53,13 +73,13 @@ function events(records: LogRecord[]) {
   return records.map((record) => record.event)
 }
 
+const PAIR = { batch_id: BATCH, stage: 'research' }
+
 test('a failing lot claim writes one retrying record with its cause, then one recovery', async () => {
   const log = recordingLog({ role: 'session-worker' })
   const runs = lotClaimRuns(log)
   let failing = true
-  const pool = scriptedPool(() => ({
-    pairs: () => (failing ? [{ batch_id: BATCH, stage: 'research' }] : []),
-  }))
+  const pool = scriptedPool(() => ({ pairs: () => [PAIR], connects: !failing }))
 
   assert.equal(await claimLotGroups(pool, CONFIG, runs), 0)
   assert.equal(await claimLotGroups(pool, CONFIG, runs), 0)
@@ -88,28 +108,60 @@ test('a failing lot claim writes one retrying record with its cause, then one re
   })
 })
 
-test('a failed read of the waiting pairs keeps its cause', async () => {
+test('a failed pair that leaves the scan while its jobs still wait is not recovered', async () => {
   const log = recordingLog()
+  const runs = lotClaimRuns(log)
+  let phase: 'failing' | 'paused' | 'claimed elsewhere' = 'failing'
+  const other = { batch_id: '55555555-5555-4555-8555-555555555555', stage: 'images' }
   const pool = scriptedPool(() => ({
-    pairs: () => {
-      throw connectionLost()
-    },
+    pairs: () => (phase === 'failing' ? [PAIR] : [other]),
+    owed: () => (phase === 'paused' ? [PAIR] : []),
+    connects: phase !== 'failing',
   }))
 
-  await claimLotGroups(pool, CONFIG, lotClaimRuns(log))
-
+  await claimLotGroups(pool, CONFIG, runs)
+  // Paused: the scan leaves the batch out, and another pair claims, but the failed work waits.
+  phase = 'paused'
+  await claimLotGroups(pool, CONFIG, runs)
+  await claimLotGroups(pool, CONFIG, runs)
   assert.deepEqual(events(log.records), ['lot_claim_retrying'])
-  const error = log.records[0].error as { type: string; cause: { code: string } }
-  assert.equal(error.type, 'LotClaimFailed')
-  assert.equal(error.cause.code, '57P01')
+  assert.deepEqual(runs.claim.keys(), [`${BATCH}:research`])
+
+  // Its jobs were claimed by another sweep: it leaves, and the run ends without a recovery.
+  phase = 'claimed elsewhere'
+  await claimLotGroups(pool, CONFIG, runs)
+  assert.deepEqual(runs.claim.keys(), [])
+  assert.deepEqual(events(log.records), ['lot_claim_retrying'])
 })
 
-test('a failed group that cannot be settled is retried with its cause, then recovers', async () => {
+test('a second pair failing while the first still fails is recorded too', async () => {
+  const log = recordingLog()
+  const runs = lotClaimRuns(log)
+  const other = { batch_id: '55555555-5555-4555-8555-555555555555', stage: 'images' }
+  let pairs = [PAIR]
+  const pool = scriptedPool(() => ({ pairs: () => pairs, owed: () => [PAIR] }))
+
+  await claimLotGroups(pool, CONFIG, runs)
+  pairs = [other]
+  await claimLotGroups(pool, CONFIG, runs)
+  await claimLotGroups(pool, CONFIG, runs)
+
+  assert.deepEqual(events(log.records), ['lot_claim_retrying', 'lot_claim_retrying'])
+  const contexts = log.records.map((record) => (record.error as { context: unknown }).context)
+  assert.deepEqual(contexts, [PAIR, other])
+})
+
+test('a failed read of the waiting pairs keeps its cause, and its next read recovers', async () => {
   const log = recordingLog()
   const runs = lotClaimRuns(log)
   let failing = true
   const pool = scriptedPool(() => ({
-    failedGroups: () => (failing ? [{ attempt_id: 'attempt-1', batch_id: BATCH }] : []),
+    pairs: () => {
+      if (failing) {
+        throw connectionLost()
+      }
+      return []
+    },
   }))
 
   await claimLotGroups(pool, CONFIG, runs)
@@ -117,7 +169,32 @@ test('a failed group that cannot be settled is retried with its cause, then reco
   failing = false
   await claimLotGroups(pool, CONFIG, runs)
 
-  assert.deepEqual(events(log.records), ['failed_group_retrying', 'failed_group_recovered'])
+  assert.deepEqual(events(log.records), ['lot_claim_retrying', 'lot_claim_recovered'])
+  const error = log.records[0].error as { type: string; cause: { code: string } }
+  assert.equal(error.type, 'LotClaimFailed')
+  assert.equal(error.cause.code, '57P01')
+})
+
+test('a failed group that cannot be settled is retried with its cause until it is settled', async () => {
+  const log = recordingLog()
+  const runs = lotClaimRuns(log)
+  let phase: 'failing' | 'archived' | 'settled elsewhere' = 'failing'
+  const pool = scriptedPool(() => ({
+    failedGroups: () => (phase === 'failing' ? [{ attempt_id: 'attempt-1', batch_id: BATCH }] : []),
+    owed: () => (phase === 'archived' ? [{ attempt_id: 'attempt-1' }] : []),
+  }))
+
+  await claimLotGroups(pool, CONFIG, runs)
+  await claimLotGroups(pool, CONFIG, runs)
+  // Archived: the scan leaves it out, but it still waits to be settled when resumed.
+  phase = 'archived'
+  await claimLotGroups(pool, CONFIG, runs)
+  assert.deepEqual(runs.settle.keys(), ['attempt-1'])
+  phase = 'settled elsewhere'
+  await claimLotGroups(pool, CONFIG, runs)
+  assert.deepEqual(runs.settle.keys(), [])
+
+  assert.deepEqual(events(log.records), ['failed_group_retrying'])
   const error = log.records[0].error as {
     type: string
     context: unknown

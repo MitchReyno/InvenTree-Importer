@@ -231,7 +231,7 @@ Redaction is not this function's job. `log.ts` redacts each string value of the 
 
 **Accepted trade-off.** Records can hold user and agent text (a check violation's `Failing row contains (…)`), so a record can be a few kilobytes. The clipping bounds bound it.
 
-**Media stop report.** `media/stop-report.ts`'s message and stack fields now match the general rule. Its records move onto `errorRecord` with the envelope, keeping their event names.
+**Media stop report.** `media/stop-report.ts`'s fields are redacted, then clipped, as the general rule does. The development decoder's stop is a `development_decoder_stopped` record through `errorRecord`. A decoder owner's failure no longer writes its own line: it reaches the elector as `LocalDecoderOwnerFailed` with the owner's report as its cause, and the caller that waited for a decoder records it under its own event.
 
 ### Our own errors lead; library errors are their causes
 

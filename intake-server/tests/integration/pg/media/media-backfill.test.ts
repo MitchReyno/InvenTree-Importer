@@ -16,7 +16,7 @@ import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { mediaContent } from '#/media/content.ts'
-import { backfillRenditions, mediaWorkerStep } from '#/media/backfill.ts'
+import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.ts'
 import { recordingLog } from '#/events/log.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../../../support/database.ts'
@@ -286,8 +286,9 @@ test('an interrupted page is upgraded on its retry once the backoff passes', { s
     await fixture.upload('Photo', await jpeg(2400, 1600))
     await fixture.forgetRenditions()
     const log = recordingLog()
+    const runs = backfillRuns(log)
     const run = (target: string, now?: () => Date) =>
-      backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now, log })
+      backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now, runs })
     assert.equal(await run(missingImage), 'interrupted')
     const [interrupted] = log.records
     assert.equal(interrupted?.event, 'rendition_backfill_interrupted')
@@ -295,6 +296,10 @@ test('an interrupted page is upgraded on its retry once the backoff passes', { s
     assert.ok((interrupted?.error as { cause?: unknown }).cause, 'the render failure is the cause')
     assert.equal(await run(image!, later(11)), 'completed')
     assert.equal((await fixture.counts()).renditions, 3)
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['rendition_backfill_interrupted', 'rendition_backfill_recovered'],
+    )
   } finally {
     await fixture.dispose()
   }
@@ -418,10 +423,14 @@ test(
       await chmod(path(corrupt), 0o600)
       await writeFile(path(corrupt), 'not the retained page')
       await chmod(path(unreadable), 0o000)
+      const log = recordingLog()
+      const runs = backfillRuns(log)
       const outcomes: (string | null)[] = []
       for (let index = 0; index < 3; index++) {
         outcomes.push(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+            runs,
+          }),
         )
       }
       assert.deepEqual(outcomes.sort(), ['interrupted', 'skipped_mismatch', null].sort())
@@ -429,15 +438,26 @@ test(
       assert.equal(
         await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
           now: later(11),
+          runs,
         }),
         'completed',
       )
       assert.equal(
         await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
           now: later(120),
+          runs,
         }),
         null,
       )
+      // Both failures keep their cause; the corrupt page's skip is not something to recover from.
+      const warned = log.records.filter((record) => record.level === 'warn')
+      assert.deepEqual(warned.map((record) => record.event).sort(), [
+        'rendition_backfill_interrupted',
+        'rendition_backfill_skipped',
+      ])
+      const skippedRecord = warned.find((record) => record.event === 'rendition_backfill_skipped')
+      assert.equal((skippedRecord?.error as { type: string }).type, 'BlobCorruptError')
+      assert.equal(log.records.at(-1)?.event, 'rendition_backfill_recovered')
       const outcomesByWidth = await fixture.db.pool.query<{ width: number; outcome: string }>(
         `SELECT p.width, a.outcome FROM media_rendition_backfill a JOIN media_preview p ON p.id=a.preview_id
        ORDER BY p.width, a.attempt`,

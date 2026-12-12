@@ -1,5 +1,5 @@
 import { withDecoderAdmission } from './decoder-admission.ts'
-import type { EventLog } from '#/events/log.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -7,6 +7,7 @@ import type { BlobStore } from './blob-store.ts'
 import { renderViewIsolated } from './decoder-runner.ts'
 import {
   FIGURE_RENDER_CHANNEL,
+  figureRenderRuns,
   renderFigureStep,
   sweepFigureRenders,
   type RenderView,
@@ -78,6 +79,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     throw lost ?? error
   }
   let nextSweep = 0
+  const renders = figureRenderRuns(options.log ?? discardLog())
   try {
     while (!options.signal.aborted) {
       if (lost) {
@@ -95,7 +97,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
           options.binding,
           options.render,
           undefined,
-          options.log,
+          renders,
         )
 
       const outcome = options.image

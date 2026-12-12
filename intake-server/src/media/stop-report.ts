@@ -37,8 +37,8 @@ function errcodeField(value: unknown) {
 }
 
 /**
- * Name, message, code and stack only, each redacted before it is clipped. Other properties on the
- * thrown value are left out.
+ * Name, message, code and stack only; name, message and stack are redacted before they are
+ * clipped. Other properties on the thrown value are left out.
  */
 export function stopReport(error: unknown, redactor: LogRedactor = processRedactor()): StopReport {
   if (!(error instanceof Error)) {
@@ -55,6 +55,7 @@ export function stopReport(error: unknown, redactor: LogRedactor = processRedact
         ? redactedClip(error.message, MESSAGE_MAX, redactor)
         : UNREADABLE_MESSAGE,
   }
+  // TODO(#781): a string code is clipped but not redacted.
   const code = stringField('code' in error ? error.code : undefined, CODE_MAX)
   if (code) {
     report.code = code
