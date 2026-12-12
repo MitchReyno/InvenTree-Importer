@@ -1473,7 +1473,12 @@ async function publishIdentities(
     await settle(lotId, hiddenNow())
   }
 
-  for (const lotId of [...turn.state.pending]) {
+  for (const [index, lotId] of [...turn.state.pending].entries()) {
+    // /6 accepts an identity without checking its observation revisions. Review may have
+    // edited this lot's readings while the lead was publishing the preceding lot.
+    if (!stageInput && index > 0) {
+      publicationRead = await turn.readBatch()
+    }
     await publishLot(lotId)
   }
 }
