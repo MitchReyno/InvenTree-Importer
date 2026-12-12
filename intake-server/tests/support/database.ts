@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
@@ -371,6 +371,14 @@ function provisioningFor(options: { migrate?: boolean; retainedDev?: true }): Pr
  * Clones migrated databases from one template per migrations digest instead of replaying every
  * migration per database. Historical-upgrade fixtures pass `migrate: false` for an empty database.
  */
+/** Test-only: names each database a run creates, so a teardown test can check it is gone. */
+function logDatabase(name: string) {
+  const log = process.env.INTAKE_TEST_DATABASE_LOG
+  if (log) {
+    appendFileSync(log, `${name}\n`)
+  }
+}
+
 export async function isolatedDatabase(
   options: { migrate?: boolean; restore?: true; retainedDev?: true } = {},
 ) {
@@ -394,6 +402,7 @@ export async function isolatedDatabase(
   } catch (error) {
     await rethrowAfter(error, () => admin.end())
   }
+  logDatabase(name)
 
   const url = new URL(parsed)
   url.pathname = `/${name}`

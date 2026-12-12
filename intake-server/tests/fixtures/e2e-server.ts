@@ -1,0 +1,188 @@
+import { appendFileSync } from 'node:fs'
+import { createServer as createHttpServer, type Server } from 'node:http'
+import { createServer as createNetServer } from 'node:net'
+import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
+import { settlesWithin } from '@invimport/test-kit/owned'
+import { processMediaCommand } from '#/media/worker.ts'
+import { manualProcess } from '../support/manual-process.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+import { startupOwner } from '../support/startup-owner.ts'
+
+// The end-to-end layer's server: the built UI and API on one origin, a real database, the owned
+// inventory fake, the manual runner and a media consumer on the host test decoder. Playwright's
+// `webServer` starts it fresh and stops it with SIGTERM to its process group. See e2e/README.md.
+
+/** How long shutdown waits for the acquisition in flight before releasing what exists. */
+const ACQUISITION_DEADLINE_MS = 15_000
+/** How long a child gets after each signal; two children stop well inside Playwright's timeout. */
+const CHILD_GRACE_MS = 8_000
+/** How often the media consumer looks for a queued decode. */
+const MEDIA_POLL_MS = 250
+
+const appPort = requiredPort('E2E_APP_PORT')
+const readyPort = requiredPort('E2E_READY_PORT')
+/** Test-only: where the teardown test reads which children this run started. */
+const stateFile = process.env.INTAKE_E2E_STATE
+/** Test-only faults for the teardown test. */
+const fault = process.env.INTAKE_E2E_FAULT ?? ''
+
+const owner = startupOwner()
+// Installed before anything is allocated, so a signal at any point reaches the owner.
+const signalled = new Promise<NodeJS.Signals>((resolve) => {
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => resolve(signal))
+  }
+})
+
+function requiredPort(name: string) {
+  const port = Number(process.env[name])
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error(`e2e_port_required: ${name}`)
+  }
+  return port
+}
+
+function record(entry: Record<string, unknown>) {
+  if (stateFile) {
+    appendFileSync(stateFile, `${JSON.stringify(entry)}\n`)
+  }
+}
+
+function say(line: string) {
+  process.stdout.write(`e2e fixture: ${line}\n`)
+}
+
+/** Fails before anything is allocated when another server holds the app port. */
+async function requirePortFree(port: number) {
+  const probe = createNetServer()
+  probe.listen(port, '127.0.0.1')
+  try {
+    await once(probe, 'listening')
+  } catch (error) {
+    throw new Error(`e2e_port_taken: ${port}`, { cause: error })
+  }
+  await new Promise<void>((resolve) => probe.close(() => resolve()))
+}
+
+/** Holds a step until shutdown begins, for the teardown test's interrupted startups. */
+async function holdFor(name: string) {
+  if (fault === name) {
+    say(`held at ${name}`)
+    await owner.stopRequested
+  }
+}
+
+// Every allocation runs inside `owner.acquire`, which refuses to start once shutdown has begun.
+async function start() {
+  record({ fixture: process.pid })
+  await requirePortFree(appPort)
+  const fixture = await owner.acquire(async () => {
+    const own = owner.own
+    let first = true
+    // Test-only: a setup failure inside `manualFixture` once its database exists.
+    const faulty: typeof own = (release) => {
+      own(release)
+      if (first && fault === 'after-database') {
+        first = false
+        throw new Error('e2e_fault_after_database')
+      }
+      first = false
+    }
+    const made = await manualProcess(appPort, { media: true }, faulty, CHILD_GRACE_MS)
+    await holdFor('acquisition')
+    return made
+  })
+  await owner.acquire(() => fixture.startWeb())
+  record({ child: fixture.webChild?.pid })
+  // The web child's stdout is not read; keep it flowing so a full pipe cannot block it.
+  fixture.webChild?.stdout?.resume()
+  await holdFor('before-ready')
+  const capture = await owner.acquire(() => fixture.seedCapture())
+  await owner.acquire(() => fixture.startRunner())
+  record({ child: fixture.runnerChild?.pid })
+  const decoder = await owner.acquire(async () => {
+    const installed = await installHostDecoder()
+    owner.own(() => installed.restore())
+    return installed
+  })
+  await owner.acquire(async () => startMediaConsumer(fixture, decoder.image))
+  const seeds = {
+    origin: fixture.config.origin,
+    review_batch_id: capture.batch.id,
+  }
+  await owner.acquire(() => serveReadiness(seeds))
+  say(`ready at ${fixture.config.origin}`)
+}
+
+/** Decodes queued media one command at a time until shutdown, as the media worker would. */
+function startMediaConsumer(fixture: Awaited<ReturnType<typeof manualProcess>>, image: string) {
+  const store = fixture.store
+  if (!store) {
+    throw new Error('e2e_media_store_missing')
+  }
+  let stopped = false
+  const consuming = (async () => {
+    while (!stopped) {
+      const decoded = await processMediaCommand(fixture.db.pool, store, fixture.config, image).catch(
+        (error: unknown) => {
+          say(`media decode failed: ${String(error)}`)
+          return false
+        },
+      )
+      if (!decoded) {
+        await delay(MEDIA_POLL_MS)
+      }
+    }
+  })()
+  owner.own(async () => {
+    stopped = true
+    if (!(await settlesWithin(consuming, CHILD_GRACE_MS))) {
+      throw new Error('e2e_media_consumer_not_stopped')
+    }
+  })
+}
+
+/** Answers on the readiness URL Playwright waits on, with the seeds the journeys read. */
+async function serveReadiness(seeds: Record<string, string>) {
+  const server: Server = createHttpServer((request, response) => {
+    if (request.url !== '/ready') {
+      response.writeHead(404).end()
+      return
+    }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(seeds))
+  })
+  server.listen(readyPort, '127.0.0.1')
+  await once(server, 'listening')
+  owner.own(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+}
+
+async function main() {
+  const startup = start()
+  // A failed startup still releases what it made; a signal waits for the step in flight.
+  const outcome = await Promise.race([
+    startup.then(
+      () => 'ready' as const,
+      (error: unknown) => error,
+    ),
+    signalled.then((signal) => signal),
+  ])
+  if (outcome === 'ready') {
+    await signalled
+  } else if (outcome !== 'SIGTERM' && outcome !== 'SIGINT') {
+    say(`startup failed: ${outcome instanceof Error ? outcome.message : String(outcome)}`)
+    process.exitCode = 1
+  }
+  startup.catch(() => {})
+  const problems = await owner.shutdown(ACQUISITION_DEADLINE_MS)
+  for (const problem of problems) {
+    say(`shutdown problem: ${problem instanceof Error ? problem.message : String(problem)}`)
+    process.exitCode = 1
+  }
+  say('stopped')
+}
+
+await main()

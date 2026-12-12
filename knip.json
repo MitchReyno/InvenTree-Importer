@@ -49,6 +49,10 @@
         "scripts/*.cjs"
       ],
       "project": ["src/**/*.ts", "tests/**/*.ts"]
+    },
+    "e2e": {
+      "entry": ["playwright.config.ts", "journeys/**/*.ts", "tests/**/*.ts"],
+      "project": ["**/*.ts"]
     }
   },
   "ignoreWorkspaces": ["tooling/openapi-generator"],

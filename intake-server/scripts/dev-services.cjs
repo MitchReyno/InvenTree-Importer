@@ -1,4 +1,4 @@
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { mkdir, writeFile, rename } = require('node:fs/promises')
 const { resolve } = require('node:path')
 const { randomBytes } = require('node:crypto')
@@ -36,6 +36,7 @@ const TEST_ACTIONS = { test: 'test:pg', 'test:process': 'test:process' }
 const ACTIONS = [
   'start',
   'test',
+  'e2e',
   'migrate',
   'test:process',
   'preview:manual',
@@ -74,15 +75,45 @@ async function runTestTier(command, env, docker, run) {
   process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
   const result = spawnSync('pnpm', ['--filter', '@invimport/intake-server', command], {
     stdio: 'inherit',
-    env: {
-      ...env,
-      INTAKE_TEST_ADMIN_URL: adminUrl,
-      INTAKE_TEST_ALLOW_CREATE_DATABASE: 'owned-sandbox',
-      // Backup and restore tests run pg_dump and pg_restore inside the server's own container.
-      INTAKE_TEST_PG_CONTAINER: TEST_PG.container,
-    },
+    env: testPgEnvironment(env, adminUrl),
   })
   process.exitCode = result.status ?? 1
+}
+
+/** The test server's admin configuration, as every tier on it receives it. */
+function testPgEnvironment(env, adminUrl) {
+  return {
+    ...env,
+    INTAKE_TEST_ADMIN_URL: adminUrl,
+    INTAKE_TEST_ALLOW_CREATE_DATABASE: 'owned-sandbox',
+    // Backup and restore tests run pg_dump and pg_restore inside the server's own container.
+    INTAKE_TEST_PG_CONTAINER: TEST_PG.container,
+  }
+}
+
+/**
+ * Runs an end-to-end script (`test` unless one is named) against the test server. The run is
+ * spawned, not run synchronously, so a SIGTERM can be passed on and its fixture can drop its database.
+ */
+async function runEndToEnd(script, env, docker, run) {
+  const adminUrl = await ensureTestPg(env, docker, run)
+  process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
+  const child = spawn('pnpm', ['--filter', '@invimport/e2e', script], {
+    stdio: 'inherit',
+    env: testPgEnvironment(env, adminUrl),
+  })
+  // A terminal's Ctrl-C already reaches the child's group, so SIGINT only waits for it to finish.
+  const wait = () => {}
+  const forward = () => child.kill('SIGTERM')
+  process.on('SIGINT', wait)
+  process.on('SIGTERM', forward)
+  const [code, signal] = await new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('exit', (exitCode, exitSignal) => resolve([exitCode, exitSignal]))
+  })
+  process.off('SIGINT', wait)
+  process.off('SIGTERM', forward)
+  process.exitCode = code ?? (signal ? 1 : 0)
 }
 
 async function main() {
@@ -110,6 +141,10 @@ async function main() {
   if (!ACTIONS.includes(action)) throw new Error('unsupported_service_action')
   if (TEST_ACTIONS[action]) {
     await runTestTier(TEST_ACTIONS[action], env, docker, run)
+    return
+  }
+  if (action === 'e2e') {
+    await runEndToEnd(process.argv[3] ?? 'test', env, docker, run)
     return
   }
 

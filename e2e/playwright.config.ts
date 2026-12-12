@@ -1,0 +1,32 @@
+import { fileURLToPath } from 'node:url'
+import { defineConfig, devices } from '@playwright/test'
+import { appPort, readyPort } from './support/ports.ts'
+
+// One fixture server per run, started fresh on reserved ports; see README.md.
+export default defineConfig({
+  testDir: fileURLToPath(new URL('./journeys/', import.meta.url)),
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: Boolean(process.env.CI),
+  retries: 0,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  use: {
+    baseURL: `http://127.0.0.1:${appPort}`,
+    trace: 'retain-on-failure',
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: {
+    command: 'node --import tsx tests/fixtures/e2e-server.ts',
+    cwd: fileURLToPath(new URL('../intake-server/', import.meta.url)),
+    url: `http://127.0.0.1:${readyPort}/ready`,
+    reuseExistingServer: false,
+    timeout: 180_000,
+    // The fixture reaps its children and drops its database well inside this.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 60_000 },
+    env: { E2E_APP_PORT: String(appPort), E2E_READY_PORT: String(readyPort) },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  },
+})

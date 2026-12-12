@@ -494,7 +494,7 @@ Verification rows are numbered in the order of the design's verification table.
   - The stack may not start within CI limits. Journey 1 proves it first, and the finding is recorded in `notes.md` if not.
   - Whether `e2e` becomes a required check is Mitch's decision after two stable weeks.
 
-- [ ] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. `manualFixture()` and `manualProcess()` take the optional `own` registry, and their existing callers are unchanged. The fixture has one lifecycle owner that blocks new acquisitions on a signal and settles the one in flight before draining. The teardown test covers a passing run, a failed journey, a setup failure after database allocation inside `manualFixture()`, a signal during a pending acquisition, and an interrupted startup: no process left, database dropped.
+- [x] 8.1 Package scaffold, `webServer` and journey 1, with its RED and GREEN. `manualFixture()` and `manualProcess()` take the optional `own` registry, and their existing callers are unchanged. The fixture has one lifecycle owner that blocks new acquisitions on a signal and settles the one in flight before draining. The teardown test covers a passing run, a failed journey, a setup failure after database allocation inside `manualFixture()`, a signal during a pending acquisition, and an interrupted startup: no process left, database dropped.
 
 - [ ] 8.2 #497: the synthetic bootstrap and mount assertions in `check-request-targets.cjs`, with the Settings-only RED.
 

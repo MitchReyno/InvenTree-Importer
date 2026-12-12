@@ -343,10 +343,11 @@ const testServerInspect = {
   },
 }
 
-for (const [action, command] of [
-  ['test', 'test:pg'],
-  ['test:process', 'test:process'],
-]) {
+for (const [action, args] of [
+  ['test', ['--filter', '@invimport/intake-server', 'test:pg']],
+  ['test:process', ['--filter', '@invimport/intake-server', 'test:process']],
+  ['e2e', ['--filter', '@invimport/e2e', 'test']],
+] as const) {
   test(`${action} runs against the disposable test server, never the shared one`, () => {
     const h = harness()
     const pnpm = fakePnpm(h.root)
@@ -390,7 +391,7 @@ for (const [action, command] of [
 
       assert.deepEqual(pnpm.calls(), [
         {
-          args: ['--filter', '@invimport/intake-server', command],
+          args,
           adminHost: '127.0.0.1:55434/postgres',
           adminPassword: testSecret,
           sandbox: 'owned-sandbox',
