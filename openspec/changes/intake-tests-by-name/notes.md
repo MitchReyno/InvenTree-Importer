@@ -364,3 +364,17 @@ One blocking finding and one minor, both accepted. Round 18 confirmed round 17's
   - PR-B's base and head: yes, since PR-A has merged. Task 4.6.
   - PR-C's base and head: yes. Task 5.
 - **The reporter's flags** follow the JUnit pattern, so the reporter and destination counts stay equal, and the round 6 group rule covers it.
+
+### Round 19 (2026-12-13, GPT-6.2 Sol, reviewed `f6d840a0`)
+
+One blocking finding and one minor, both accepted. Round 19 confirmed round 18's fixes.
+
+1. **`all-pg` and `all-process` would both run files that move from the PostgreSQL tier to functional.** This is round 5's helper-membership case again: the round 5 fix kept `all-pg` whole but did not keep `all-process` disjoint from it.
+   - Fixed: `all-process` excludes `all-pg`'s named list.
+   - The test checks both suites against their mapped pre-move lists and checks that they share no file. Together those pin both memberships.
+2. **Minor:** the design's rehearsal list includes `pnpm test:deployment`, as task 3.4 does.
+
+### Impact check before round 20 (on the round 19 fixes)
+
+- **Other suites in `run-media-pg.cjs`** name single files, which the move rewrites. Only the two `all-` suites are derived.
+- **Later files:** a new functional file joins `all-process`, and a new integration file joins `all-pg`. The named list holds only files moved by this change.
