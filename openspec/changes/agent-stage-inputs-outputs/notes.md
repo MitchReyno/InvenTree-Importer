@@ -2393,3 +2393,7 @@ The focused checks cover the first worker turn after refusal, a later lead prese
 ### Task 19 review, round 1
 
 The first generator ended at lead creation and automatic Match settlement. It could miss a real Examine publication resetting an operator decision. The revised generator interleaves Start, photo arrival, the worker's first turn publishing an identity, a search returning a real fixture Part candidate, and the operator answering new Part. It checks the operator lot's full Match record before and after each Examine event, the publication of a separate Examine identity, the Start result, and uniqueness of jobs. All 16 CI-profile orders passed. The impact check covered the session driver and tool server, fixture cleanup, candidate matching across generated batches, and the ordering of search, answer and publication.
+
+### Task 19 review, round 2
+
+The new sequence now owns the driver turn, tool server, temporary directory and fixture through a single cleanup stack. Early termination aborts and joins the turn before it can release the server or database. The impact pass checked the shared Match fixture registration and its other callers.

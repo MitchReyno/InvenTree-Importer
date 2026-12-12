@@ -1,3 +1,4 @@
+import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { seedPhoto } from '../../../support/sessions.ts'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -10,7 +11,7 @@ import { cancelProcessing } from '#/processing/commands.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import type {
   BatchAttentionDto,
   BatchMatchDto,
@@ -78,7 +79,7 @@ const RES_0144: MatchFakeRecords = {
   ],
 }
 
-async function matchFixture(t: TestContext, records: MatchFakeRecords = {}) {
+async function matchFixture(t: { after: Own }, records: MatchFakeRecords = {}) {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   fixture.config.stageInputs = 'local'
   t.after(() => fixture.dispose())
@@ -1725,16 +1726,17 @@ for (const readySecondsAgo of [0, 60]) {
 }
 
 test('Start, an operator decision and Examine identity publication preserve fresh batch decisions in any order', async (t) => {
-  const { fixture, reader } = await matchFixture(t, RES_0144)
+  const own = ownedResources(t)
+  const { fixture, reader } = await matchFixture({ after: own }, RES_0144)
   const root = await realpath(await mkdtemp(join(tmpdir(), 'start-before-examine-')))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   const server = await startSessionToolServer({
     pool: fixture.runner.pool,
     writerPool: fixture.writer.pool,
     config: fixture.config,
     statusIntervalMs: 0,
   })
-  t.after(() => server.close())
+  own(() => server.close())
   // Each lane advances in causal order. Shuffling their turns exercises both sides of each race.
   const events = ['examine', 'examine', 'examine', 'match', 'match', 'start', 'start'] as const
   await check(
@@ -1765,21 +1767,24 @@ test('Start, an operator decision and Examine identity publication preserve fres
             assert.equal(lead.rowCount, 1)
             attempt = lead.rows[0].current_attempt_id
           } else {
-            const result = await runSessionTurn(
-              {
-                pool: fixture.runner.pool,
-                config: fixture.config,
-                toolUrl: server.url,
-                host: {
-                  stateRoot: root,
-                  codexExecutable: 'unused',
-                  claudeExecutable: 'unused',
-                  env: {},
+            const leadAttempt = attempt
+            const result = await ownedTask(own, (signal) =>
+              runSessionTurn(
+                {
+                  pool: fixture.runner.pool,
+                  config: fixture.config,
+                  toolUrl: server.url,
+                  host: {
+                    stateRoot: root,
+                    codexExecutable: 'unused',
+                    claudeExecutable: 'unused',
+                    env: {},
+                  },
+                  drivers: { 'synthetic-session/1': syntheticSessionDriver },
                 },
-                drivers: { 'synthetic-session/1': syntheticSessionDriver },
-              },
-              attempt,
-              new AbortController().signal,
+                leadAttempt,
+                signal,
+              ),
             )
             assert.equal(result, 'finished')
             const batch = await readMatch(fixture, batchId)
