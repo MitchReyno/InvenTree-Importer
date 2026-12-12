@@ -3615,3 +3615,45 @@ The reviewer confirmed that round 7's rule closes both pre-bind request paths. I
   - `check:request-targets`: passed (production 123 loads). Frontend Vitest (the fake test and the scripts): 45 passed.
   - Typechecks (e2e, intake, frontend): pass.
   - eslint per package and every static check: clean.
+
+### PR-H review round 9 (GPT-6.2 Sol, on `6299ceec9`)
+
+The reviewer confirmed that Playwright, the fixture's web child and the request-target check's Vite each wait for output from the process they started before the first request. It found three blocking issues and one non-blocking, all fixed here.
+
+1. **A Ctrl-C during the parent-killed case left its detached launcher, and so the fixture, running.**
+   - Fix: one shared `LAUNCHER` script is given its driver's PID and exits once reparented. The fixture's parent watch then stops it and drops its database.
+   - New case: a driver process (standing in for the test process) starts the launcher in its own group and is SIGKILLed once the fixture is ready. The launcher, the fixture, its children and its database must all be gone. Without the launcher's check, only that case fails.
+2. **An indirect parameter type (CODE_GUIDELINES named types).** `release` and `exitCode` now share a named `StartedRun` type.
+3. **The two deadline tests in the startup-owner unit test used the real clock (TESTING.md fake timers).**
+   - The tests now use `t.mock.timers` and advance a 15 s deadline.
+   - The suggested `timers/promises` module-object form does not work here: a probe on Node 24.22.2 showed that a mocked `timers/promises` `setTimeout` with an abort `signal` never resolves on `tick`.
+   - So `settlesWithin` (test-kit `owned.ts`) now uses the global `setTimeout` and clears it in `finally`. The behaviour is the same, and the test-kit suite still passes (39), including "a deadline that loses leaves no timer behind".
+   - The file now takes 0.24 s, down from 30 s.
+4. **A fixture that already knew its parent was gone still bound the seeds port briefly (non-blocking).**
+   - `main()` now returns before `start()` on that mismatch.
+   - `holdReadiness` records `held` in the test-only state file. The early-orphan case asserts that nothing but the fixture's own record was written. Without the early return, only that case fails.
+   - `leftovers()` now reads only the `fixture` and `child` PIDs, so the new record is not taken for a process.
+   - The `ports.ts` comment now says the port serves the seeds and that Playwright waits on stdout.
+
+#### Impact check of the round 9 fixes
+
+- **Users of `settlesWithin`.** From `git grep -n "settlesWithin("` and `git grep -ln "mock.timers\|useFakeTimers"`:
+  - Inside test-kit: `stoppable`, `ownedResources` and the join in `owned.ts`.
+  - The startup owner, and the e2e fixture's media consumer.
+  - `provider-status-channel.ts` and `model-catalog.test.ts` have their own local function of that name.
+  - The only test that turns fake timers on while reaching these helpers is the startup-owner test; the placement test's match is a fixture string.
+- **State-file readers.** Only `leftovers()` and the cases that filter for `fixture` or `child` read it.
+- **`main()`'s early return.** The stop report still records `started` and then `exited 0`. Only a fixture whose launcher is gone takes this path, so no runner reads that report.
+
+#### PR-H adversarial pass before round 10
+
+- Tried the launcher's driver PID set to the launcher's real parent (as in the parent-killed case): it stays until the test kills it, as before.
+- Tried a driver that dies before the launcher has polled: the launcher exits within 200 ms. A fixture that has not loaded yet then takes the early-orphan path; a fixture that is running stops by its watch.
+- Tried a fake clock that is left enabled: `t.mock.timers` is reset when the test ends.
+- Tried `clearTimeout(undefined)`: it is a no-op, and the timer is always set synchronously anyway.
+- Checks run on this content:
+  - Teardown suite: 13 passed. All journeys: 5 passed.
+  - Startup-owner unit test: 6 passed (0.24 s). test-kit suite: 39 passed.
+  - The five local test files that turn fake timers on (`git grep -ln "mock\.timers"`): 104 passed. None of them reaches the owned helpers; the sixth match is a PG file, which is left to CI.
+  - Typechecks (e2e, intake, test-kit): pass.
+  - eslint per package and every static check: clean.

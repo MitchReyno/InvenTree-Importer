@@ -223,6 +223,7 @@ async function holdReadiness() {
   } catch (error) {
     throw new Error(`e2e_port_taken: ${readyPort}`, { cause: error })
   }
+  record({ held: readyPort })
   owner.own(async () => {
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -234,6 +235,10 @@ async function main() {
     writeFileSync(stopReport, 'started\n')
     // Only an exit is the end: a process killed after stopping never writes it.
     process.on('exit', (code) => appendFileSync(stopReport, `exited ${code}\n`))
+  }
+  if (process.ppid !== parent) {
+    // Its launcher is already gone: nothing is started, not even the seeds port.
+    return
   }
   const startup = start()
   // A failed startup still releases what it made; a signal waits for the step in flight.

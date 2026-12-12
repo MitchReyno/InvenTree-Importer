@@ -1,6 +1,6 @@
 /** The app's port, which the fixture checks is free before it allocates anything. */
 export const appPort = port('E2E_APP_PORT', 4350)
-/** The fixture's readiness URL, which Playwright waits on. */
+/** Where the fixture serves the journeys' seeds; Playwright waits on its stdout, not this port. */
 export const readyPort = port('E2E_READY_PORT', 4351)
 
 function port(name: string, fallback: number) {

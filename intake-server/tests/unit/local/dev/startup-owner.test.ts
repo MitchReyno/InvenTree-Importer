@@ -2,6 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ShutdownStarted, startupOwner } from '../../../support/startup-owner.ts'
 
+/** The fixture's acquisition deadline, advanced on a fake clock. */
+const DEADLINE_MS = 15_000
+
 function recorder() {
   const released: string[] = []
   const release = (name: string) => async () => {
@@ -48,14 +51,17 @@ test('a signal mid-acquisition waits for it, keeps what it registers late and st
   )
 })
 
-test('an acquisition unsettled at the deadline is a problem, and the rest is still released', async () => {
+test('an acquisition unsettled at the deadline is a problem, and the rest is still released', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const owner = startupOwner()
   const { released, release } = recorder()
   void owner.acquire(async () => {
     owner.own(release('database'))
     await new Promise(() => {})
   })
-  const problems = await owner.shutdown(20)
+  const stopping = owner.shutdown(DEADLINE_MS)
+  t.mock.timers.tick(DEADLINE_MS)
+  const problems = await stopping
   assert.deepEqual(
     problems.map((problem) => (problem as Error).message),
     ['fixture_acquisition_unsettled'],
@@ -63,7 +69,8 @@ test('an acquisition unsettled at the deadline is a problem, and the rest is sti
   assert.deepEqual(released, ['database'])
 })
 
-test('a registration after the deadline and drain is released at once', async () => {
+test('a registration after the deadline and drain is released at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const owner = startupOwner()
   const { released, release } = recorder()
   let finish!: () => void
@@ -74,7 +81,9 @@ test('a registration after the deadline and drain is released at once', async ()
     await held
     owner.own(release('clone'))
   })
-  const problems = await owner.shutdown(20)
+  const stopping = owner.shutdown(DEADLINE_MS)
+  t.mock.timers.tick(DEADLINE_MS)
+  const problems = await stopping
   assert.deepEqual(
     problems.map((problem) => (problem as Error).message),
     ['fixture_acquisition_unsettled'],

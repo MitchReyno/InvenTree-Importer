@@ -24,6 +24,25 @@ const JOURNEYS = fileURLToPath(new URL('../scripts/journeys.cjs', import.meta.ur
 const TEARDOWN_CONFIG = fileURLToPath(new URL('./teardown/playwright.config.ts', import.meta.url))
 /** The command Playwright starts the fixture with, through a shell. */
 const SERVER_COMMAND = (config.webServer as { command: string }).command
+/**
+ * Starts the fixture through a shell with Playwright's command, as a runner would, and exits once
+ * its driver is gone, so a driver interrupted by Ctrl-C leaves no launcher holding the fixture.
+ */
+const LAUNCHER = [
+  "require('node:child_process').spawn(process.env.E2E_SERVER_COMMAND, {",
+  "  shell: true, stdio: 'inherit', env: { ...process.env, E2E_PARENT_PID: String(process.pid) },",
+  '})',
+  'const driver = Number(process.env.E2E_DRIVER_PID)',
+  'setInterval(() => { if (process.ppid !== driver) process.exit(0) }, 200)',
+].join('\n')
+/** A driver standing in for this test process: it starts the launcher in its own group, then waits. */
+const DRIVER = [
+  "const launcher = require('node:child_process').spawn(process.execPath, ['-e', process.env.E2E_LAUNCHER], {",
+  "  detached: true, stdio: 'inherit', env: { ...process.env, E2E_DRIVER_PID: String(process.pid) },",
+  '})',
+  'console.log(`launcher ${launcher.pid}`)',
+  'setInterval(() => {}, 60_000)',
+].join('\n')
 /** Inside Playwright's shutdown timeout, which the fixture must also meet. */
 const EXIT_DEADLINE_MS = 90_000
 
@@ -98,7 +117,9 @@ async function lines(path: string) {
 async function leftovers(files: { databaseLog: string; stateFile: string }) {
   const databases = await lines(files.databaseLog)
   const state = (await lines(files.stateFile)).map((line) => JSON.parse(line) as object)
-  const pids = state.flatMap((entry) => Object.values(entry)).filter((pid) => Number.isInteger(pid))
+  const pids = state
+    .flatMap((entry: { fixture?: number; child?: number }) => [entry.fixture, entry.child])
+    .filter((pid) => Number.isInteger(pid))
   const remainingDatabases = []
   for (const name of databases) {
     const found = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])
@@ -153,11 +174,14 @@ function started(
   }
 }
 
-async function exitCode(run: {
+/** A child `started` launched, with its exit and whether it leads its own process group. */
+type StartedRun = {
   child: ChildProcess
   exited: Promise<number | null>
   ownGroup: boolean
-}) {
+}
+
+async function exitCode(run: StartedRun) {
   const timer = setTimeout(() => {
     process.kill(run.ownGroup ? -run.child.pid! : run.child.pid!, 'SIGKILL')
   }, EXIT_DEADLINE_MS)
@@ -169,7 +193,7 @@ async function exitCode(run: {
 }
 
 /** Stops a fixture group still running when a case fails before stopping it, as Playwright would. */
-async function release(run: Parameters<typeof exitCode>[0]) {
+async function release(run: StartedRun) {
   if (run.child.exitCode === null && run.child.signalCode === null) {
     signalGroup(run.child.pid!, 'SIGTERM')
     await exitCode(run)
@@ -307,8 +331,8 @@ test(
       )
       assert.match(fixtureRun.output, /the process that started the fixture is gone/)
       assert.deepEqual(await lines(files.databaseLog), [], 'nothing was allocated')
-      const children = (await lines(files.stateFile)).filter((line) => line.includes('"child"'))
-      assert.deepEqual(children, [], 'no child was started')
+      const made = (await lines(files.stateFile)).filter((line) => !line.includes('"fixture"'))
+      assert.deepEqual(made, [], 'no port was held and no child started')
     } finally {
       await release(fixtureRun)
     }
@@ -320,11 +344,8 @@ test('a fixture whose parent is killed stops and drops its database', async () =
   // A parent that starts the fixture through a shell with Playwright's command, then waits.
   const parent = started(
     process.execPath,
-    [
-      '-e',
-      `require('node:child_process').spawn(process.env.E2E_SERVER_COMMAND, { shell: true, stdio: 'inherit', env: { ...process.env, E2E_PARENT_PID: String(process.pid) } }); setInterval(() => {}, 60_000)`,
-    ],
-    { ...files.env, E2E_SERVER_COMMAND: SERVER_COMMAND },
+    ['-e', LAUNCHER],
+    { ...files.env, E2E_SERVER_COMMAND: SERVER_COMMAND, E2E_DRIVER_PID: String(process.pid) },
     INTAKE_SERVER,
     { ownGroup: true },
   )
@@ -355,6 +376,54 @@ test('a fixture whose parent is killed stops and drops its database', async () =
   } finally {
     // A fixture still running on failure stops as Playwright would stop it, and drops its database.
     signalGroup(parent.child.pid!, 'SIGTERM')
+  }
+})
+
+test('a driver interrupted while its fixture runs leaves no launcher, fixture or database', async () => {
+  const files = await run('driver-killed')
+  const driver = started(
+    process.execPath,
+    ['-e', DRIVER],
+    { ...files.env, E2E_SERVER_COMMAND: SERVER_COMMAND, E2E_LAUNCHER: LAUNCHER },
+    INTAKE_SERVER,
+    { ownGroup: true },
+  )
+  let launcherPid: number | undefined
+  try {
+    await until(
+      'the fixture ready',
+      () => driver.output,
+      (output) => output.includes('ready at') || driver.child.exitCode !== null,
+      { timeoutMs: 120_000, intervalMs: 100 },
+    )
+    assert.equal(driver.child.exitCode, null, driver.output)
+    launcherPid = Number(/launcher (\d+)/.exec(driver.output)![1])
+    // Only the driver, as Ctrl-C ends the test process and leaves its detached launcher.
+    process.kill(driver.child.pid!, 'SIGKILL')
+    const fixturePid = (await lines(files.stateFile))
+      .map((line) => JSON.parse(line) as { fixture?: number })
+      .find((entry) => entry.fixture)!.fixture!
+    for (const [what, pid] of [
+      ['launcher', launcherPid],
+      ['fixture', fixturePid],
+    ] as const) {
+      await until(
+        `the ${what} gone`,
+        () => alive(pid),
+        (live) => !live,
+        {
+          timeoutMs: EXIT_DEADLINE_MS,
+          intervalMs: 200,
+        },
+      )
+    }
+    assert.match(driver.output, /the process that started the fixture is gone/)
+    await assertNothingLeft(files, driver.output)
+  } finally {
+    signalGroup(driver.child.pid!, 'SIGTERM')
+    if (launcherPid) {
+      signalGroup(launcherPid, 'SIGTERM')
+    }
   }
 })
 
