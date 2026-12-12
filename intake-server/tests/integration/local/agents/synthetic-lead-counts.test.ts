@@ -235,7 +235,7 @@ test("a /6 count read from an unannotated photo's label is given and published",
       },
     }
     const { call, lotCalls, proposals } = scripted(
-      [batchView(), both, both, both],
+      [batchView(), both, both, both, both],
       [batchView(), batchView()],
       [],
       {
@@ -327,7 +327,7 @@ test('a /6 lot whose older readings change one at a time still publishes its new
     )
     labels[added.versionId] = 'Photo 5: LED 0603 red ×5'
     const { call: scripts, proposals } = scripted(
-      [view('1'), ...Array.from({ length: 6 }, () => view('2'))],
+      [view('1'), ...Array.from({ length: 7 }, () => view('2'))],
       [batchView()],
       [],
       {

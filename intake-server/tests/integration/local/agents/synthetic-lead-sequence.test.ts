@@ -533,9 +533,7 @@ const SEQUENCE_STEPS = Number(process.env.SEQUENCE_STEPS ?? 8)
  */
 function runSequence(seed: number, steps: number, mode: 6 | 7 = 6, labelOnly = false) {
   // The midway draws have their own generator, so the main sequence of each seed is unchanged.
-  return runWorld(seeded(seed), seeded(seed + 1_000_003), `seed ${seed}`, steps, mode, labelOnly, {
-    midwayReadingEdits: true,
-  })
+  return runWorld(seeded(seed), seeded(seed + 1_000_003), `seed ${seed}`, steps, mode, labelOnly)
 }
 
 /** One sequence drawn from `rng`, with mid-turn Review events drawn from `midwayRng`. */
@@ -546,7 +544,6 @@ function runWorld(
   steps: number,
   mode: 6 | 7,
   labelOnly: boolean,
-  generator: { midwayReadingEdits: boolean },
 ) {
   return withCwd(async (cwd) => {
     const log: string[] = []
@@ -658,10 +655,7 @@ function runWorld(
       }
       if (mode === 6 && midwayRng.next() < 0.25) {
         world.arm(() => {
-          // TODO(#721): a reading edited mid-turn can leave its lot citing it for good.
-          const options = reviewEvents().filter(
-            (event) => generator.midwayReadingEdits || event !== 'operator',
-          )
+          const options = reviewEvents()
           if (options.length) {
             apply(midwayRng.pick(options), midwayRng, '    midway: ')
           }
@@ -739,9 +733,7 @@ for (const variant of SEQUENCE_VARIANTS) {
       variant.id,
       [TAPE, TAPE, fc.integer({ min: 1, max: TAPE_STEPS })],
       async (main, midway, steps) => {
-        await runWorld(taped(main), taped(midway), 'tape', steps, variant.mode, variant.labelOnly, {
-          midwayReadingEdits: false,
-        })
+        await runWorld(taped(main), taped(midway), 'tape', steps, variant.mode, variant.labelOnly)
       },
     )
   })
@@ -755,6 +747,8 @@ test('recorded sequences stay within the invariants', async () => {
   await runSequence(36, 8)
   // A note corrected on a settled /6 lot was never fetched, so its reading stayed cited.
   await runSequence(95, 8)
+  // Review edited a crystal reading while the lead published another lot.
+  await runSequence(197, 8, 6, true)
   // An estimate resting on a fallback note was not made stale when that note's photo was removed.
   await runSequence(1195, 16)
 })
