@@ -1,3 +1,4 @@
+import type { AgentSessionListDto } from '@invimport/contracts'
 import { bootstrapReply } from '@invimport/contracts/testing'
 import { agentSettings } from './agent-settings'
 import { sessionList } from './agent-sessions'
@@ -42,16 +43,19 @@ export function requestTargetsApi() {
         writer_username: null,
       },
     }))
-    // `registerHeader`: no batch has work, sessions or a pause.
+    // `registerHeader`: `headerWork` (header/work.ts) with no batch work, sessions or pauses
+    // sends every list, empty.
     .on('GET /api/v1/header-work', () => ({
       ...identity,
       observed_at: checkedAt,
       work: [],
       active_sessions: [],
+      batch_steps: [],
       paused_batches: [],
       paused_truncated: false,
       work_truncated: false,
       sessions_truncated: false,
+      match_batches: [],
       lane_occupied: false,
     }))
     // `registerProcessing` (processing/routes.ts), `registerManual` (review/routes.ts) and
@@ -96,6 +100,12 @@ export function requestTargetsApi() {
       read_at: checkedAt,
     }))
     .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
-    .on('GET /api/v1/agent-sessions', () => sessionList())
+    // `listAgentSessions` (agents/session/sessions.ts) echoes the filter asked for, `all` by default.
+    .on('GET /api/v1/agent-sessions', ({ query }) =>
+      sessionList({
+        filter: (query.get('filter') ?? 'all') as AgentSessionListDto['filter'],
+        paused_batch_ids: [],
+      }),
+    )
   return intake
 }

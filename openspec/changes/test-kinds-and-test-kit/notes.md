@@ -3397,3 +3397,63 @@ Five blocking and one non-blocking finding. Five are fixed. Part of the first is
   - `check:request-targets`: passed.
   - CI script tests: OK.
   - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues`, typechecks and eslint: clean.
+
+### PR-H review round 4 (GPT-6.2 Sol, on `a47ce59a3`)
+
+Three blocking findings and one non-blocking; all four are fixed. Two repeat an earlier class, so each fix closes the class instead of the single case.
+
+1. **The request-target fake still sent replies the server cannot.** This is the round 3 class again: fixture fidelity.
+   - The cases: the session list ignored the `filter` it was asked for and left out `paused_batch_ids`, and header-work left out `batch_steps` and `match_batches`. The server always sends all of them, but the contract marks them optional, so checking replies against the contract cannot catch their absence.
+   - Rule: each reply is what its handler sends for the modeled state, every field included.
+   - Instead of fixing the two cases, I audited all 14 replies against their handlers in one pass:
+     - `connection-status`: `unconfigured` in header/connection.ts.
+     - `header-work`: `headerWork` in header/work.ts; now sends every list, empty.
+     - `processing-activity`: `processingActivity` in processing/read.ts.
+     - `activity`: the review repository's `activity`.
+     - `inbox` and `inbox/identities`: inbox/projection.ts.
+     - `batches`: `listCaptureBatches`.
+     - `readiness`, `batch-defaults`, `agent-settings`, `agents/models`, `provider-status`.
+     - `sign-in-failures`: `lastSignInFailures`.
+     - `agent-sessions`: `listAgentSessions`; now echoes the filter and sends an empty `paused_batch_ids`.
+   - Every other reply already matched. `check:request-targets` passes: dev 1030 loads, production 119. Production fell from 126 because a reply that echoes the filter no longer looks like a different list.
+2. **A second SIGTERM could kill the runner while it drained.**
+   - The route: Playwright signals the fixture's whole process group (`process.kill(-pid, signal)`, playwright `lib/runner/index.js:957`), and then the runner's release sends SIGTERM again. `runner-main.ts` used `process.once`, so the repeat killed the runner by default. Its apply child could then outlive it and use the database being dropped.
+   - The fix: the runner keeps its handlers, as `worker-main` and `session-worker-main` already do.
+   - The fixture also fails its stop when the runner ended by a signal or a nonzero code (`e2e_runner_not_drained`), so every journey run checks this.
+   - The race is usually lost: a plain run passed even before the fix. A 3 s drain widens it, as an apply child's does. With that drain and the old `once`, the run fails with `e2e_runner_not_drained:SIGTERM`; with `process.on`, it passes.
+   - `tests/system/process/review/manual.test.ts`, run alone: 4 passed.
+3. **The Agents route's marker rendered without a successful read.** This is the round 1 class again: a marker that renders without a successful read.
+   - Rule: no route may pass while one of its API reads fails.
+   - The journey now records every `/api/v1` response with status 400 or more, with the document that made it, and fails on any.
+   - The Agents marker is now the "Agent sessions are not available for this setup" banner, which only a successful list renders.
+   - REDs:
+     - The session read answered 500: fails at `#agents`.
+     - `sign-in-failures` answered 503, a read no marker depends on: fails on the refused-read list.
+4. **Five subsection links were not entered directly (non-blocking).** The journey now opens Providers, Provider and model per step, Instructions, Descriptions and naming, and Tag suggestions, and checks that each focuses its heading. That makes 25 routes.
+
+#### Impact check of the round 4 fixes
+
+- **`runner-main.ts` (production).**
+  - Search: `git grep -ln "runner-main"` finds `tooling/dev.cjs`, `tooling/dev/supervisor-lock.cjs`, `tooling/deployment/host-apply.compose.yaml` and the process fixtures.
+  - `dev.cjs` sends SIGTERM to the group, then SIGKILL. Docker stop does the same after its grace period. So a runner that ignores repeats still stops on its supervisor's kill.
+  - Siblings, from `git grep -n "process.once('SIG\|process.once(signal"` in src:
+    - `main.ts` (web): left as it is. A killed web closes its connections and has no work that must finish before the database goes.
+    - `dev/media-main.ts`, `dev/processing-main.ts` and `dev/fake-main.ts`: not started by the e2e fixture.
+- **`e2e-server.ts`.** The drain check runs after `owner.shutdown`, never inside a release, so a failed check still drops the database. It applies only once the runner has started. The teardown suite passes 9 of 9; its cases stop the runner by group signal, by the parent's exit, or never start it.
+- **`routes.spec.ts`.** `response.frame()` throws only for service-worker responses, and the app registers none (`git grep serviceWorker` finds nothing). The run passes with 25 routes and no refused reads.
+- **The fake.** Its one consumer is `check-request-targets.cjs`; its Vitest file passes 3 of 3.
+- **Docs.** The e2e README's routes row and stop paragraph, and `frontend/TESTING.md`.
+
+#### PR-H adversarial pass before round 5
+
+- Tried a slowly draining runner with Playwright's group signal plus the release's: it now survives the repeat and exits 0; the old handler fails the run.
+- Tried Ctrl-C in dev, which sends SIGINT then the supervisor's SIGTERM: the runner stops as before.
+- Tried a runner that throws while stopping: it exits 1, and the run fails as it should.
+- Tried a route whose read fails behind a marker that still renders: the refused-read check fails it. A route whose marker needs the read fails earlier.
+- Tried a session filter the page might send: the echoed value is checked against the contract by the fake.
+- Checks run on the round 4 content:
+  - Typechecks (e2e, intake, frontend): pass.
+  - Request targets: pass, and its Vitest file: 3 passed.
+  - Teardown suite: 9 passed. All journeys: 5 passed.
+  - `review/manual.test.ts`: 4 passed.
+  - Format, markdown, unused, `lint:tests`, `lint:tooling`, readability, policy, `test:openspec`, `test:known-issues` and eslint: clean.

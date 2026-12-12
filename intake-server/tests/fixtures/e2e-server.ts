@@ -1,4 +1,5 @@
 import { appendFileSync, writeFileSync } from 'node:fs'
+import type { ChildProcess } from 'node:child_process'
 import { createServer as createHttpServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { once } from 'node:events'
@@ -92,6 +93,9 @@ async function holdFor(name: string) {
   }
 }
 
+/** The apply runner, so the stop can check it drained and exited by itself. */
+let runner: ChildProcess | undefined
+
 // Every allocation runs inside `owner.acquire`, which refuses to start once shutdown has begun.
 async function start() {
   record({ fixture: process.pid })
@@ -123,7 +127,8 @@ async function start() {
   await holdFor('before-ready')
   const capture = await owner.acquire(() => fixture.seedCapture())
   await owner.acquire(() => fixture.startRunner())
-  record({ child: fixture.runnerChild?.pid })
+  runner = fixture.runnerChild
+  record({ child: runner?.pid })
   const decoder = await owner.acquire(async () => {
     const installed = await installHostDecoder()
     owner.own(() => installed.restore())
@@ -213,6 +218,11 @@ async function main() {
   }
   startup.catch(() => {})
   const problems = await owner.shutdown(ACQUISITION_DEADLINE_MS)
+  // Playwright signals the whole process group and the release signals the runner again; a
+  // runner killed before it drained may leave its apply child using the dropped database.
+  if (runner && (runner.signalCode !== null || runner.exitCode !== 0)) {
+    problems.push(new Error(`e2e_runner_not_drained:${runner.signalCode ?? runner.exitCode}`))
+  }
   for (const problem of problems) {
     say(`shutdown problem: ${problem instanceof Error ? problem.message : String(problem)}`)
     process.exitCode = 1

@@ -8,6 +8,8 @@ type Route = {
   path: string
   /** An element only this route's page renders. */
   shows: (page: Page) => Locator
+  /** A Settings › Agents subsection link, which focuses its heading once the page is open. */
+  subsection?: true
   /** An API read only this route makes, for a subsection that reads only while in view. */
   reads?: string
 }
@@ -44,21 +46,39 @@ function routes(batch: string): Route[] {
     },
     { path: `${batch}/changes/ready`, shows: heading('Ready to add') },
     { path: `${batch}/changes/added`, shows: heading('Added') },
-    { path: 'agents', shows: (page) => page.getByRole('button', { name: 'About Agents' }) },
+    {
+      // The fixture's profile runs no sessions; only a successful list read says so.
+      path: 'agents',
+      shows: (page) => page.getByText('Agent sessions are not available for this setup'),
+    },
     {
       // Only the loaded settings form renders this card; a failed read shows the subsections only.
       path: 'settings/agents',
       shows: (page) => page.getByRole('region', { name: 'Default provider', exact: true }),
     },
-    // A subsection link focuses its heading once the page is open.
+    ...(
+      [
+        ['providers', 'Providers'],
+        ['models', 'Provider and model per step'],
+        ['instructions', 'Instructions'],
+        ['descriptions', 'Descriptions and naming'],
+        ['tags', 'Tag suggestions'],
+      ] as const
+    ).map(([id, name]) => ({
+      path: `settings/agents/${id}`,
+      shows: (page: Page) => page.getByRole('heading', { name, exact: true }),
+      subsection: true as const,
+    })),
     {
       path: 'settings/agents/sessions',
       shows: (page) => page.getByRole('heading', { name: 'Sessions', exact: true }),
+      subsection: true,
       reads: '/api/v1/agent-sessions',
     },
     {
       path: 'settings/agents/research',
       shows: (page) => page.getByRole('heading', { name: 'Web research', exact: true }),
+      subsection: true,
       reads: '/api/v1/readiness',
     },
     { path: 'settings/inventree', shows: heading('InvenTree') },
@@ -90,6 +110,7 @@ test('every route mounts and requests only the intake API', async ({ page, baseU
   const offending: string[] = []
   // Each API path read, with the document that read it.
   const reads: { path: string; from: string }[] = []
+  const failedReads: string[] = []
   page.on('request', (request) => {
     loads.push(request.url())
     if (request.resourceType() === 'fetch') {
@@ -97,6 +118,13 @@ test('every route mounts and requests only the intake API', async ({ page, baseU
     }
     if (outside(request.url(), SCRIPTED.has(request.resourceType()), origin)) {
       offending.push(`${request.resourceType()} ${request.url()}`)
+    }
+  })
+  // A page can mount around a failed read, so any refused API read fails the journey.
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url())
+    if (pathname.startsWith('/api/v1/') && response.status() >= 400) {
+      failedReads.push(`${response.status()} ${pathname} from ${response.frame().url()}`)
     }
   })
   page.on('websocket', (socket) => {
@@ -111,8 +139,10 @@ test('every route mounts and requests only the intake API', async ({ page, baseU
     const query = `?route=${index}`
     await page.goto(`/${query}#${route.path}`)
     await expect(route.shows(page), `the page at #${route.path}`).toBeVisible()
-    if (route.reads) {
+    if (route.subsection) {
       await expect(route.shows(page), `the subsection at #${route.path}`).toBeFocused()
+    }
+    if (route.reads) {
       await expect
         .poll(() =>
           reads.some(({ path, from }) => path === route.reads && new URL(from).search === query),
@@ -123,4 +153,5 @@ test('every route mounts and requests only the intake API', async ({ page, baseU
   }
   expect(loads.length).toBeGreaterThan(0)
   expect(offending).toEqual([])
+  expect(failedReads).toEqual([])
 })

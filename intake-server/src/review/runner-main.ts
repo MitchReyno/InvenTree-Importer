@@ -70,8 +70,10 @@ async function main() {
     systemDatabasePoolSize: 2,
   })
   let stopping = false
+  // Kept for every signal: a repeat while draining must not kill the runner before its apply child
+  // and DBOS have stopped.
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => {
+    process.on(signal, () => {
       stopping = true
     })
   }
