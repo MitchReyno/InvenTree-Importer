@@ -3090,3 +3090,9 @@ Adversarial pass on the fixes:
 - I checked that a handler error in `forThisBatch` fails the test (`fake-intake.test.ts`'s `handler threw` case).
 - The legacy path passes a `fail(...)` reply through with its status, so the 404 also holds on a legacy build.
 - Results: the four socket-using files passed (45/45). The whole feature project ran under a load average of 26–35, and four files' warm-up hooks timed out at 10 s. Rerun separately, those four files passed (46/46) and the other five passed (34/34). The ProcessingShell deep link took 5.0–5.7 s under that load; CI's time decides the budget.
+
+### PR-G CI on `46893f0db`
+
+- Frontend speed report: the ProcessingShell deep link took 4.94 s, over the 4.9 s feature per-test budget. Profiling found no real-time wait; the time is the App's render across its reads. Filed #774 (Performance, Low) rather than raise the budget. The file is exempt in `allow.json`, with `TODO(#774)` at the test.
+- Intake speed report: `log-redaction-property.test.ts` took 2.79 s against the 2.6 s unit budget. This PR does not touch it and main passed it, so it is CI variance. It joins #643's files in `allow.json`, with a comment on #643.
+- Closing references: fixed in `6ece49f75` (see round 1).

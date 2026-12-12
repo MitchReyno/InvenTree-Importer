@@ -157,6 +157,7 @@ afterEach(() => {
 })
 
 // Renders the whole app through several navigations: about 3 s alone, so 5 s is too tight under load.
+// TODO(#774): this test sits at the feature per-test budget, so the file is exempt in allow.json.
 test(
   'Processing deep link uses its own workspace and stale-input physical work remains globally occupied',
   { timeout: 15000 },
