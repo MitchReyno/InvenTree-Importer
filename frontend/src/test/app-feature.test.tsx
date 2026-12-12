@@ -90,3 +90,24 @@ test.each([
   expect(closes).toEqual([1006])
   expect(() => socket.open()).toThrow('fake_socket_refused')
 })
+
+test.each([
+  ['a fragment', `${liveUrl.href}#/batch`],
+  ['an empty fragment', `${liveUrl.href}#`],
+  ['another scheme', 'ftp://localhost/api/v1/live'],
+])('a socket URL with %s throws, as the browser’s constructor does', (_, url) => {
+  appServer()
+  const before = FakeSocket.opened.length
+
+  expect(() => new FakeSocket(url)).toThrow(expect.objectContaining({ name: 'SyntaxError' }))
+  expect(FakeSocket.opened).toHaveLength(before)
+})
+
+test.each([
+  ['a path', '/api/v1/live'],
+  ['the page scheme', new URL('/api/v1/live', location.origin).href],
+])('a socket URL given as %s resolves to the live route, as the browser resolves it', (_, url) => {
+  appServer()
+
+  expect(new FakeSocket(url).refused).toBe(false)
+})

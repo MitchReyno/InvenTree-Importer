@@ -3197,3 +3197,18 @@ Impact check:
 
 - `FakeSocket` is constructed by the stubbed `WebSocket` global and by its own tests. Every file that uses sockets passed run alone: bootstrap 9, live-updates 6, restore-boundary 15, restore-handoff 15, app-feature 9.
 - The other App feature files install no socket.
+
+### PR-G review round 6 (GPT-6.2 Sol, on `a578607c3`)
+
+Two blocking findings, both fixed, plus one non-blocking finding fixed with the first:
+
+1. `FakeSocket` accepted a live URL that a browser rejects, one with a fragment. The constructor now follows the WebSocket URL steps:
+   - it resolves the URL against the page;
+   - it maps `http(s):` to `ws(s):`, which also fixes the non-blocking finding about relative and `http:` URLs;
+   - it throws a `SyntaxError` for any other scheme or any fragment, empty ones included;
+   - only then does it apply the live-route check.
+
+   New socket tests cover each case. A mutation that builds the URL from `location.href`, keeping the route's fragment, fails five bootstrap tests, both #456 histories among them. The file was restored and checked with `cmp`.
+2. The hard-reload test still served a copied bootstrap literal, against #418. It now uses `bootstrapFor` with the test's identity and token, and the health reply uses `healthReply()`. A search of the feature files for copied bootstrap or health bodies found no others. The connection status has no builder, so that body stays a validated literal.
+
+Impact check: every file that uses sockets passed alone: bootstrap 9, live-updates 6, restore-boundary 15, restore-handoff 15, and the socket tests 14.

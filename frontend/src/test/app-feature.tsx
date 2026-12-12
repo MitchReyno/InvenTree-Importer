@@ -575,6 +575,20 @@ export const batchNotFound = () => fail(404, 'not_found', 'none', 'Batch not fou
  * upgrade is refused: as a browser does, the socket fires `error`, then `close` with 1006, and
  * never `open`.
  */
+/**
+ * The URL a browser's `WebSocket` constructor connects to: resolved against the page, with `http(s):`
+ * mapped to `ws(s):`. Like the browser, it throws a `SyntaxError` for another scheme or a fragment.
+ */
+function socketUrl(input: string | URL) {
+  const url = new URL(input, location.href)
+  url.protocol =
+    ({ 'http:': 'ws:', 'https:': 'wss:' } as Record<string, string>)[url.protocol] ?? url.protocol
+  if (!['ws:', 'wss:'].includes(url.protocol) || url.hash || String(input).includes('#')) {
+    throw new DOMException(`The URL '${String(input)}' is invalid.`, 'SyntaxError')
+  }
+  return url
+}
+
 /** The page's own origin, over the socket scheme its page scheme maps to, at the live path. */
 function isLiveRoute(url: URL) {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -599,11 +613,12 @@ export class FakeSocket {
   /** The process that took the upgrade: its token, and the restart count it ran under. */
   readonly #server = current && { csrf: current.csrf, restarts: current.phases.length }
 
-  constructor(url: string | URL) {
+  constructor(input: string | URL) {
+    const url = socketUrl(input)
     FakeSocket.opened.push(this)
     this.afterRequests = current?.intake.requests.length ?? 0
     // The server registers its live route only with a database, at one path (`live/routes.ts`).
-    this.refused = current?.phase === 'no_database' || !isLiveRoute(new URL(url))
+    this.refused = current?.phase === 'no_database' || !isLiveRoute(url)
     if (this.refused) {
       setTimeout(() => {
         this.onerror?.()

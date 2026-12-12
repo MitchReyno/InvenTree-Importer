@@ -17,7 +17,7 @@ import {
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { liveReady } from '@invimport/contracts/testing'
+import { healthReply, liveReady } from '@invimport/contracts/testing'
 import { agentSettings } from '#/test/agent-settings'
 import { builtinModelCatalog } from '#/test/model-catalog'
 import { freshReads } from './queries/fresh-reads'
@@ -363,19 +363,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     target_id: 'a0000000-0000-4000-8000-00000000000a',
     target_context_id: fixture.target_context_id,
   }
-  // A configured development server always sends `media_enabled` (`intake-server/src/config.ts:62-83`).
-  const bootstrapReply = {
-    mode: 'development-key',
-    banner: 'Single-operator development mode — not a verified human session',
-    status: 'configured',
-    ...identity,
-    mutation_enabled: false,
-    media_enabled: false,
-    permission_gate: 'deferred_T11',
-    csrf_token: 'a'.repeat(64),
-    history_id: fixtureHistory,
-  }
-  const healthReply = { status: 'ok', api_version: 'bench-intake-app/1' } // `api/server.ts:179-182`
+  const bootstrapReply = bootstrapFor(fixtureHistory, { ...identity, csrf_token: 'a'.repeat(64) })
   // A configured server probes its target (`header/routes.ts:30-41`, `header/connection.ts:194-235,284-293`);
   // only a format-2 read keeps `root_responded` (`header/routes.ts:14-21`). The URL and version are
   // free values.
@@ -519,8 +507,6 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   // (`agents/model-catalog/api.ts:78-96,108-117`).
   const settingsReply = agentSettings('0', null)
   const modelsReply = builtinModelCatalog(settingsReply)
-  validate('Bootstrap', bootstrapReply)
-  validate('Health', healthReply)
   validate('ConnectionStatus', connectionReply)
   validate('ProcessingSnapshot', liveProcessing)
   validate('OperatorReview', operatorReview)
@@ -582,7 +568,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   }
   // Each request gets its own reply once released.
   intake
-    .on('GET /api/v1/health', () => healthReply)
+    .on('GET /api/v1/health', () => healthReply())
     .on('GET /api/v1/bootstrap', async () => {
       bootstrapRequested = true
       await bootstrap.promise
