@@ -51,7 +51,14 @@ PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
 
 ## Open items
 
-A deferred limit of PR-E, owned by task 7: the builders model only the server rules they cite. See design.md, "Risks and open decisions".
+Final list, at archive. Each known issue below is open, labelled `known-issue`, and carries a `TODO(#n)` where its defect sits at one code site.
+
+Deferred limits and decisions:
+
+- **The builders model only the server rules they cite** (design.md, "Risks and open decisions"). Task 7 added what its migrations needed, each with its citation: `namesHistory`, `FakeSocket`'s refusal and `lotIssues`. The remaining derivations stay outside the builders by design, and a test that needs one sets the field by hand with a citation. The gap where no test catches a removed guard is #772.
+- **Harnesses added since the plan's base stay on fixed counts** (PR-D): #788 (Low, Testing).
+- **The screenshot and masthead proofs stay outside CI, and making `End-to-end` a required check is Mitch's decision**: both are BI-059 (`move-screenshot-proofs-to-e2e`), Blocked until the check has run for two weeks without a flaky failure.
+- **When the move PRs merge relative to other changes**: settled, since every PR merged on the day it was green.
 
 Known issues left in merged PR-A code, all Low:
 
@@ -63,7 +70,20 @@ Known issues left in merged PR-A code, all Low:
 - #638: the speed report decodes a character reference written in a test name.
 - #639: a Vitest case that skips itself is left out of its file's time.
 
-Known issues PR-D leaves open. Filed by PR-D:
+Filed by PR-B:
+
+- #643 (Medium, Performance): seven unit test files run near or over the unit time budget.
+- #656 (Low): some intake tests that drive the server's own listeners are filed as integration, not functional.
+- #657 (Low): the raw-output connection deadline test fakes its only seam but cannot run as a unit test.
+- #658 (Low): the logo matcher unit test also audits the shipped assets, a policy check.
+
+Filed by PR-C, all Low:
+
+- #671: five frontend test files run over or near their unit and component time budgets.
+- #684: the Vitest guard probes write to a fixed `/tmp` path that a guard regression would leave behind.
+- #689: the frontend run-speed factor can stay low on a slow run, and lets report-only timings loosen budgets.
+
+Filed by PR-D:
 
 - #721 (Low) and #722 (Medium): defects on `main` that `deep` finds.
 - #723 (Medium): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
@@ -73,25 +93,39 @@ Known issues PR-D leaves open. Filed by PR-D:
 - #732 (Low): the `killedGroup` tests report a failed spawn twice.
 - #735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
 
-Where the code site is single and traced, it carries a `TODO(#n)`: #723, #727, #729, #732 and #735. #513 is marked at the shared differential assertion. #721 and #722 are not yet traced to one site (#721 could be the lead or the test's world model), so the change that traces them adds the TODO. #726 spans 39 files.
+#721 and #722 are not yet traced to one site, so the change that traces them adds the TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
 
 Earlier issues where PR-D added a new case or symptom:
 
-- #664 (Medium): `deep` found its second case, seed 437.
 - #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
 - #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
+- #664 (Medium): `deep` found its second case, seed 437. It has since closed.
 
-PR-D's deferred limit: harnesses added since the plan's base stay on fixed counts.
+Filed by PR-E:
 
-Known issues PR-H leaves open. Filed by PR-H:
+- #715 (Medium): the `App.media` feature test can time out at 5 s in CI.
+- #742, #749, #750, #751, #752, #756, #757, #759 and #760 (Low, Bug): cases where a builder or the fake intake server allows a state or reply the server does not produce. Each issue names its builder rule or fake route.
+
+Filed by PR-F, both Low:
+
+- #762: no test catches the synthetic lead losing a photo found removed this turn from what it has seen removed.
+- #768: the synthetic-lead world returns one revision for every write and accepts stale citations.
+
+Filed by PR-G, all Low:
+
+- #772: no test fails when the archived-batch guards or the configured-bootstrap history check are removed.
+- #774 (Performance): the ProcessingShell deep-link feature test sits at the 4.9 s per-test budget; its file is exempt in `allow.json`.
+- #776: two App feature fixture replies disagree with the intake server (run counts and a stock-conflict recovery).
+- #777: four raw-output tests failed together once under load.
+- #778: App-mounting frontend tests open real WebSockets to `localhost:3000`.
+
+Filed by PR-H:
 
 - #783 (Medium): the media PG runner loads the development `.env`.
 - #784 (Low): a CI cancel kills the e2e fixture without its shutdown.
 - #785 (Low): a Ctrl-C during e2e teardown can kill the fixture before its database drop.
 - #786 (Low, Testing): the request-target fake answers queries the server refuses (a session cursor it cannot decode, an unchecked provider-status query).
 - #787 (Low, Testing): the Review journey cannot run twice in one end-to-end run.
-
-Each carries a `TODO(#n)` at its code site.
 
 ## Review rounds
 
@@ -3711,3 +3745,13 @@ Adversarial pass:
 
 - The mutation that writes the record before registering still fails only that case.
 - Checks run: teardown suite 14 passed; e2e typecheck, eslint, `lint:tests` and format clean.
+
+## PR-Z: sync and archive (task 9)
+
+- **9.1.** The one unchecked box outside task 9 was 4.11, "CI green; merge". PR-D merged as #733, so it is checked.
+- **9.2.** `skip_specs: true`, so there is nothing to sync. `pnpm openspec:overlap --change test-kinds-and-test-kit` passes.
+- **9.3.** `tooling/test-placement/move.cjs` and `classification.json` are deleted; nothing outside this change read them. The tier notes from 2.1 were already here ("No tier looked wrong", under PR-B). The table and its corrections stay in the history of #652 and #675.
+- **9.4.** The open items above are the final list.
+  - Every known issue this change filed is in it, checked by searching every issue number the notes name.
+  - The two deferred limits that had no owner now have one: #788 for the fixed counts, and BI-059 for the screenshot proofs and the decision to make `End-to-end` required.
+  - BI-041 is Done, and its index link points to the archive.

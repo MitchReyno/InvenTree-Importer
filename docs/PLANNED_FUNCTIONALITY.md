@@ -592,11 +592,21 @@ Separately deployed parts disagree late: a server that seals a manifest field an
 The TypeScript tests are grouped by the environment they need, not by kind. The "fast" suites mix unit tests with process and functional tests, and rules are mostly checked through large feature suites that every change has to edit. Seeded harnesses, fixtures and fakes are rebuilt file by file, and nothing runs the UI against the real server. The tests move to directories and Vitest projects by kind (unit, integration, functional, system, policy), checked by lint and a placement check, with speed budgets and run profiles. A shared test kit, contract-validated builders and a contract-checked fake transport replace the duplicates, and the largest files are split. A few Playwright journeys add an end-to-end layer.
 
 - Change: `test-kinds-and-test-kit`
-- Status: Planned
+- Status: Done — PR-A to PR-H merged in #619, #652, #675, #733, #761, #767, #773 and #782, with PR-A's known-issue markers in #640; the archive PR checks every task. The tests sit in directories by kind, checked by the placement check with enforced budgets; the test kit, builders and fake transport are in use; and the `End-to-end` job passed on #782. Known issues left open are listed in the archived notes.
 - Size: L — about 600 files moved, a test-kit package, builders and a fake transport, five large files split, and an end-to-end package, in eight delivery PRs and a final sync-and-archive PR; no product change.
 - Prerequisites: None. The move PRs rename most TypeScript test paths, so other changes' open branches pick up the renames on their next merge from `main`.
-- Follow-up: moving the local screenshot and masthead proofs into Playwright, and committing their baselines, waits until the new `e2e` check is required; the plan defers it.
-- OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
+- Follow-up: moving the local screenshot and masthead proofs into Playwright is BI-059 (`move-screenshot-proofs-to-e2e`).
+- OpenSpec: [test-kinds-and-test-kit](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/)
+
+#### BI-059 — Screenshot and masthead proofs in the end-to-end layer
+
+The screenshot-diff and masthead-mask proofs (`frontend/scripts/check-screenshots.cjs` and `check-masthead-mask.cjs`) run only by hand, against a gitignored local baseline, so CI never checks them. BI-041's design deferred moving them until its `End-to-end` check is required. This item makes that check required, then moves each proof into Playwright screenshot assertions with committed baselines, and retires the old scripts with a mapped list of their assertions.
+
+- Change: `move-screenshot-proofs-to-e2e`
+- Status: Blocked — `End-to-end` is not yet a required check. Mitch decides that once it has run for two weeks without a flaky failure, the earliest being 2026-12-26.
+- Size: M — making the check required, Playwright screenshot assertions with committed baselines and a fixed render setup, and retiring two scripts.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done (satisfied), and `End-to-end` must be a required check (not yet satisfied).
+- OpenSpec: [move-screenshot-proofs-to-e2e](../openspec/changes/move-screenshot-proofs-to-e2e/)
 
 #### BI-052 — Intake services and repositories
 
@@ -605,7 +615,7 @@ The intake server's SQL sits inside its logic files, and modules read and write 
 - Change: `intake-services-and-repositories`
 - Status: Planned
 - Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
-- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout. Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout (satisfied: BI-041 is Done). Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
 - OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
 
 #### BI-011 — Remove unused legacy code
@@ -647,5 +657,5 @@ Thirty-seven intake-server files, 21 of them in `agents`, read the time directly
 - Change: `inject-the-clock`
 - Status: Proposed
 - Size: Unknown — 37 files and 92 calls on 2026-12-11.
-- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
+- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
 - OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)
