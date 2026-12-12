@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-E (task 5) is in progress on `test/test-kinds-and-test-kit-builders`.
+All nine tasks are done: PR-A to PR-H merged (#619, #652, #675, #733, #761, #767, #773, #782), and PR-Z (#789) archived the change.
 
 ## Changes to the plan
 
@@ -55,7 +55,7 @@ Final list, at archive. Each known issue below was open at archive, is labelled 
 
 Deferred limits and decisions:
 
-- **The builders model only the server rules they cite** (design.md, "Risks and open decisions"). Task 7 added what its migrations needed, each with its citation: `namesHistory`, `FakeSocket`'s refusal and `lotIssues`. The remaining derivations stay outside the builders by design, and a test that needs one sets the field by hand with a citation. The gap where no test catches a removed guard is #772.
+- **The builders model only the server rules they cite** (design.md, "Risks and open decisions"). Task 7 added what its migrations needed, each with its citation: `namesHistory`, `FakeSocket`'s refusal and `lotIssues`. The remaining derivations stay outside the builders by design, and a test that needs one sets the field by hand with a citation. The one the design named and task 7 left, `captureSnapshot({ notes: [] })` dropping the creation note, is #791 (Low, Testing). The gap where no test catches a removed guard is #772.
 - **Harnesses added since the plan's base stay on fixed counts** (PR-D): #788 (Low, Testing).
 - **The screenshot and masthead proofs stay outside CI, and making `End-to-end` a required check is Mitch's decision.** Both belong to BI-059, [`move-screenshot-proofs-to-e2e`](../../move-screenshot-proofs-to-e2e/). It is Blocked on that decision, which comes after the check has run for two weeks without a flaky failure.
 - **When the move PRs merge relative to other changes**: settled, since every PR merged on the day it was green.
@@ -95,7 +95,7 @@ Filed by PR-D:
 - #732 (Low): the `killedGroup` tests report a failed spawn twice.
 - #735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
 
-#721 and #722 are not yet traced to one site, so the change that traces them adds the TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
+#721's cause is not yet traced, but PR-F marked the generator exclusion it forces with `TODO(#721)` in `synthetic-lead-sequence.test.ts`. #722 is not yet traced to one site, so the change that traces it adds its TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
 
 Earlier issues this change did not close:
 
@@ -103,6 +103,9 @@ Earlier issues this change did not close:
 - #715 (Medium): the `App.media` feature test can time out at 5 s in CI. It was filed from #712 and recurred during PR-E.
 - #414 (Medium): the before-and-after timing of the full tiers around the host test decoder. Task 1's per-tier measurement is a snapshot, not that comparison.
 - #390, #391, #392 and #505: flaky process and real-time tests. They moved into tiers that match what they start; their races are their own.
+- #398, #399, #400, #401, #467, #470, #482, #503, #536, #551 and #552: sequence-oracle gaps. The shared harness makes them cheaper to fix, but each needs a domain change. PR-F's review recorded further cases of #398 and #399 in the synthetic lead's sequence world.
+- #416, #421, #468, #499, #509, #524, #531 and #537: missing real-boundary tests, which the "one real test per seam" rule covers going forward.
+- #477 and #478: deployment smoke-script defects, which stay with VM qualification.
 
 Earlier issues where PR-D added a new case or symptom:
 
@@ -3758,10 +3761,10 @@ Adversarial pass:
 
 - **9.1.** The one unchecked box outside task 9 was 4.11, "CI green; merge". PR-D merged as #733, so it is checked.
 - **9.2.** `skip_specs: true`, so there is nothing to sync. `pnpm openspec:overlap --change test-kinds-and-test-kit` passes.
-- **9.3.** `tooling/test-placement/move.cjs` and `classification.json` are deleted; nothing outside this change read them. The tier notes from 2.1 were already here ("No tier looked wrong", under PR-B). The table and its corrections stay in the history of #652 and #675.
+- **9.3.** `tooling/test-placement/move.cjs` and `classification.json` are deleted; nothing outside this change read them. The tier notes from 2.1 were already here ("No tier looked wrong", under PR-B). A later review (BI-032's) found one: #674, `shared-vm-terminal.test.ts` in the process tier although its cases start no worker process. The table and its corrections stay in the history of #652 and #675.
 - **9.4.** The open items above are the final list.
   - The open items follow one rule: every open issue this change filed; every planned fix still open (#419); every earlier issue where it found a new case (#426, #513, #715); and the proposal's related issues not closed. Each set was checked against GitHub.
-  - The deferred limits that had no owner now have one: #788 for the fixed counts, #790 for the Match route, and BI-059 for the screenshot proofs, which waits on the decision to make `End-to-end` required.
+  - The deferred limits that had no owner now have one: #788 for the fixed counts, #790 for the Match route, #791 for the creation-note builder gap, and BI-059 for the screenshot proofs, which waits on the decision to make `End-to-end` required.
   - BI-041 is Done, and its index link points to the archive.
 
 ### PR-Z scope, bar and adversarial pass
@@ -3813,3 +3816,19 @@ Rounds 1 and 2 both found gaps in the open items, so the list now follows one ru
 - the proposal's related issues that were not closed.
 
 The planned fixes were checked against GitHub, and all are closed except #419.
+
+### PR-Z review round 3 (GPT-6.2 Sol, on `919fc935f`)
+
+Eight blocking findings and one Low. All are fixed in one batch:
+
+1. The open items now list the proposal's 21 related issues that are still open. #408 has closed.
+2. #419 is set back to Backlog.
+3. #788 is rewritten as a rule. It gives a list found by search of the code, not PR-D's old list, and adds Deep's PostgreSQL matrix.
+4. The creation-note builder gap is #791, with a `TODO` at `captureSnapshot`.
+5. The PR body's "Not covered" now matches BI-059's prerequisite.
+6. The masthead description states its widths, its first-and-last-frame comparison and its threshold.
+7. BI-041's description and the notes' opening line now describe the delivered state.
+8. #721's existing `TODO` is recorded.
+9. (Low) #674 is cross-referenced from the 9.3 tier note.
+
+**Stopping decision.** Three rounds in a row have found records in the archive that drifted from GitHub or the code. Each round's fixes were right, but the inventory is large, and every pass finds older drift. None of it is code that runs. So, per the doc-drift rule, this batch ships after one delta check of these fixes, and further drift in the archived records is non-blocking.
