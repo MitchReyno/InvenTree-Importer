@@ -344,3 +344,23 @@ One blocking finding and two minor, all accepted. Round 17 confirmed the runner 
 
 - **The inventory reporter** is enabled only by the baseline dispatch, so the ordinary scripts' reporter flags are unchanged in PR-A. PR-C's always-on suite check is the same module in another mode, so the reporter-group rule from round 6 applies to it.
 - **The exemption** covers one field of one file, which PR-C deletes. After PR-C, no exemption remains.
+
+### Round 18 (2026-12-13, GPT-6.2 Sol, reviewed `b2e2a446`)
+
+One blocking finding and one minor, both accepted. Round 18 confirmed round 17's fixes, and a probe confirmed the reporter sees a parent fail after a passing child.
+
+1. **Task 3.8's base runs predate the inventory reporter.** This is the baseline class of rounds 5 and 6: the measured commit lacks what the workflow expects.
+   - Fixed: the base runs compare JUnit names only, which is enough to find unstable names. The head runs compare inventories.
+   - The scripts add the reporter when `INTAKE_TEST_INVENTORY` is set, like JUnit.
+   - The verifier requires an inventory only for commits whose scripts read that variable, and refuses JUnit in its place, with a control on a checkout without the reporter.
+   - PR-B's and PR-C's bases are `main` after PR-A, so they have the reporter.
+2. **Minor:** the move rehearsal also runs `pnpm test:deployment`.
+
+### Impact check before round 19 (on the round 18 fixes)
+
+- **Commits measured, and whether each has the reporter:**
+  - PR-A's base: no. Names only, for task 3.8.
+  - PR-A's head: yes. Tasks 3.7 and 3.8.
+  - PR-B's base and head: yes, since PR-A has merged. Task 4.6.
+  - PR-C's base and head: yes. Task 5.
+- **The reporter's flags** follow the JUnit pattern, so the reporter and destination counts stay equal, and the round 6 group rule covers it.
