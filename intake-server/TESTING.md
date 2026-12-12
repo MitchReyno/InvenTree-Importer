@@ -44,7 +44,7 @@ Each shard writes a JUnit report when `INTAKE_TEST_JUNIT` is set, which CI sets.
 
 ### The test server
 
-`pnpm db:intake test` and `test:process` run against `bench-intake-test-pg`, a PostgreSQL 17 container of its own (`tooling/intake-test-pg/compose.yaml`, loopback port 55434), not the shared development server. They start it if it is not running and never recreate a running one, because another checkout's tier may be using it.
+`pnpm db:intake test` and `test:process` run against `bench-intake-test-pg`, a PostgreSQL 17 container of its own (`tooling/intake-test-pg/compose.yaml`, loopback port 55434), not the shared development server. They start it if it is not running and never recreate a running one, because another checkout's tier may be using it. Like `pnpm db:intake e2e`, they never read root `.env`.
 
 - It has 3 CPUs, 3 GiB of memory and 200 connections. Set `INTAKE_TEST_PG_CPUS` before it starts to change the CPU count; to apply a change, remove the container with `docker rm -f bench-intake-test-pg` while no tier is running.
 - Its data lives on a 2 GiB tmpfs with `fsync`, `synchronous_commit` and `full_page_writes` off. Everything on it is disposable: stopping the container loses it, and the next tier rebuilds the template.

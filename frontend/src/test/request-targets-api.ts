@@ -7,7 +7,9 @@ import { builtinModelCatalog } from './model-catalog'
 /**
  * The synthetic API `scripts/check-request-targets.cjs` answers the page with, so the home page,
  * Settings and Agents mount instead of stopping at the bootstrap error. It is the fake server, so
- * every reply is checked against the contracts; the batch lists are empty.
+ * every reply is checked against the contracts. It models one deployment: a ready local server
+ * with no inventory connection configured, no batches or runs, agent settings saved once with Claude
+ * turned on but no provider signed in, and no agent sessions. Each route names the `intake-server/src` handler whose reply it stands for.
  */
 export function requestTargetsApi() {
   const intake = fakeIntake({ check: 'manual' })
@@ -21,6 +23,8 @@ export function requestTargetsApi() {
   const checkedAt = '2026-11-24T05:00:00.000Z'
   const empty = { batches: [], truncated: false }
   intake
+    // `registerHeader` (header/routes.ts): with no target URL, `connectionStatus`'s
+    // `unconfigured()` (header/connection.ts) answers without probing.
     .on('GET /api/v1/connection-status', () => ({
       ...identity,
       target: {
@@ -32,6 +36,7 @@ export function requestTargetsApi() {
         label: null,
       },
     }))
+    // `registerHeader`: no batch has work, sessions or a pause.
     .on('GET /api/v1/header-work', () => ({
       ...identity,
       observed_at: checkedAt,
@@ -43,6 +48,8 @@ export function requestTargetsApi() {
       sessions_truncated: false,
       lane_occupied: false,
     }))
+    // `registerProcessing` (processing/routes.ts), `registerManual` (review/routes.ts) and
+    // `registerCapture` (capture/routes.ts): the lists of a database with no batches.
     .on('GET /api/v1/processing-activity', () => ({
       jobs: [],
       lane_occupied: false,
@@ -52,6 +59,8 @@ export function requestTargetsApi() {
     .on('GET /api/v1/inbox/identities', () => empty)
     .on('GET /api/v1/batches', () => empty)
     .on('GET /api/v1/inbox', () => empty)
+    // `registerReadiness` (operations/readiness.ts): ready, as for a configured target on a
+    // compatible schema; this build applies only to the owned test target.
     .on('GET /api/v1/readiness', () => ({
       status: 'ready',
       api_version: 'bench-intake-app/1',
@@ -63,7 +72,11 @@ export function requestTargetsApi() {
       apply: 'separately-supervised',
       apply_target: 'owned_test',
     }))
-    .on('GET /api/v1/batch-defaults', () => ({ revision: '1', location: null, supplier: null }))
+    // `registerCapture`: `readBatchDefaults` (capture/batch-defaults.ts) with none saved yet.
+    .on('GET /api/v1/batch-defaults', () => ({ revision: '0', location: null, supplier: null }))
+    // `registerAgents` (agents/routes.ts) for the rest: `readAgentSettings` (agents/settings.ts)
+    // after one save, and provider status as `claudeView` and `codexView`
+    // (agents/provider-status.ts) give it with no credential saved and no ChatGPT sign-in.
     .on('GET /api/v1/agent-settings', () => settings)
     .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
     .on('GET /api/v1/agents/provider-status', () => ({

@@ -3327,3 +3327,37 @@ Five blocking and two non-blocking findings. All seven are fixed.
 - Tried the RED for each fix: the parent watch disabled, the settings read refused, and the mount broken. Each failed as expected.
 - Checked whether the parent watch can stop a healthy run. The parent changes only when the starting process exits. Playwright and the driver both outlive their fixture in a normal run, and the journeys and the teardown suite pass with it.
 - Checked the Overview and Added markers against an empty batch. Added renders its heading without a run, and the routes journey passes when run alone.
+
+### PR-H review round 2 (GPT-6.2 Sol, on `972cf86d9`)
+
+Five blocking and one non-blocking finding. All six are fixed.
+
+1. **`pnpm db:intake e2e` read root `.env`.** `dev-services.cjs` loaded the development environment before dispatching every action, against `intake-server/TESTING.md`'s rule that tests never load it. The same was true of `test` and `test:process`. The test actions and `e2e` now skip it: it supplied only `INTAKE_DEV_STATE`, which those routes never use. The dev-services command test points `INTAKE_ENV_FILE` at a directory, which the loader refuses, so every test route fails if it reads the file. With the skip removed, all four test-route cases fail.
+2. **The routes journey skipped two subsections that read only while in view.** A direct link to `#settings/agents/sessions` or `#settings/agents/research` scrolls to its subsection and makes its own read (the session list, or readiness). Both routes are now in the journey, 20 in all. Each checks that its heading has focus and that the document it loaded made the read. With the research entry pointed at the Tags link, the run fails at the focus check.
+3. **Playwright exits 0 when its web server's shutdown fails.** `test:journeys` now runs `playwright test` through `e2e/scripts/journeys.mjs`. The fixture writes `started`, then `stopped <exit code>`, to the report file the script names (`E2E_STOP_REPORT`). The script fails the run when the report exists but does not end in `stopped 0`, which also covers a fixture SIGKILLed at the shutdown timeout. The script ignores SIGINT, because the terminal's Ctrl-C already reaches Playwright and a second one would make it exit at once. It passes SIGTERM and SIGHUP on. A new teardown case injects a release that fails last: the journey passes, the run exits 1 with the message, and nothing is left. With the report check removed, that case fails. Every teardown journey case now runs through the script.
+4. **A held-fixture case could strand its fixture on a failed assertion.** The two signal cases now stop the fixture's group in `finally` when it is still running.
+5. **The synthetic request-target API did not cite the server.** Each reply in `frontend/src/test/request-targets-api.ts` now names its `intake-server/src` handler. The header says which deployment the replies describe. The batch defaults reply had `revision: '1'`, but `readBatchDefaults` answers `'0'` when nothing is saved, so it is now `'0'`.
+6. **The parent-death case bypassed Playwright's shell (non-blocking).** The `webServer` command starts with `exec`, so the shell Playwright starts is replaced by the fixture. The killed-parent case now starts the fixture with the config's own command through a shell.
+
+#### Impact check of the round 2 fixes
+
+- **Env file.** Readers of `settings`: only `env.INTAKE_DEV_STATE`. `stateDirectory(env)` and `dockerPath(env)` still run for test actions. Neither the test tiers nor `e2e` use the state directory, and the Docker path comes from the process environment. `start`, `migrate`, `status`, `identity` and the rest still read the file. The existing test "the state directory can come from the selected env file" covers `start` and passes. Siblings searched with `git grep -n "developmentEnvironment(" -- intake-server/scripts tooling scripts`: `dev-services.cjs`, `run-media-pg.cjs`, and the `pnpm dev`, API, Codex sign-in, VM setup and InvenTree launchers. The launchers are not tests. `run-media-pg.cjs` is a test runner that loads the file to find the shared development server's state. It predates this change and is outside PR-H, so it is known issue #783, marked with a `TODO` at the call.
+- **Stop report.** Its writer is the fixture, and it writes only when `E2E_STOP_REPORT` is set. Its only reader is `journeys.mjs`. Each run has its own `mkdtemp` directory, which the script removes, so a report cannot outlive its run. With no report the script passes Playwright's code through, as for `--list`. Playwright exits 1 itself when no test is found or the fixture fails to start. Callers of `test:journeys`: `test`, `pnpm db:intake e2e test:journeys`, the CI job through `test`, and the teardown driver. All four now go through the script.
+- **Signals.** In a terminal, Ctrl-C reaches the group. Emulated during a teardown journey run, it left no process (the script included), no database and no `e2e-journeys-*` directory.
+- **Release fault.** It is registered before anything else, so it is released last. `shutdown` stops at the first failed release, which here is after everything else is released.
+- **Route reads.** Reads are attributed with `request.frame().url()`. The app registers no service worker, whose requests would have no frame. The query is compared exactly, so `?route=1` does not match `?route=10`.
+
+#### PR-H adversarial pass before round 3
+
+- Tried a read from the previous page landing after the next route's load starts: it is now credited only to the document that made it.
+- Tried `?route=1` against `?route=10…19` in the attribution: a prefix match would pass, so the comparison is exact.
+- Tried a second SIGINT through the script: it would make Playwright exit at once and SIGKILL the fixture's group, so the script ignores SIGINT.
+- Tried a fixture killed at Playwright's shutdown timeout: its report ends at `started`, and the script fails the run.
+- Tried a run that never starts the fixture (`--list`): no report, so Playwright's code passes through.
+- Tried a test route reading the env file: the dev-services test fails all four test routes.
+- Checks run on the round 2 content:
+  - dev-services command test: 13 passed.
+  - Teardown suite: 8 passed.
+  - All journeys through the script: 5 passed.
+  - `check:request-targets` and its Vitest file: passed.
+  - Format, markdown, unused, eslint, `lint:tests`, `lint:tooling`, `lint:readability`, `test:policy` and `test:openspec`: clean.

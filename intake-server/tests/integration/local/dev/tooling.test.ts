@@ -368,7 +368,12 @@ for (const [action, args, rest = []] of [
           volumes: [],
           inspect: { 'bench-intake-test-pg': testServerInspect },
         },
-        { action, rest, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+        {
+          action,
+          rest,
+          // A directory cannot be read as an env file: the test routes must not try.
+          env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path, INTAKE_ENV_FILE: h.root },
+        },
       )
       assert.equal(result.status, 0, result.stderr)
 

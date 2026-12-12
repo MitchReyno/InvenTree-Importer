@@ -18,7 +18,8 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'node --import tsx tests/fixtures/e2e-server.ts',
+    // `exec` replaces the shell Playwright starts it with, so the fixture's parent is Playwright.
+    command: 'exec node --import tsx tests/fixtures/e2e-server.ts',
     cwd: fileURLToPath(new URL('../intake-server/', import.meta.url)),
     url: `http://127.0.0.1:${readyPort}/ready`,
     reuseExistingServer: false,

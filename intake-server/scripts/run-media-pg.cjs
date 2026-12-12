@@ -69,6 +69,7 @@ async function main() {
     process.stdout.write(`${listed.join('\n')}\n`)
     return
   }
+  // TODO(#783): a test runner must not load root `.env`; only the state directory is needed.
   const settings = await developmentEnvironment(resolve(__dirname, '../..'))
   const url = await developmentAdmin({ INTAKE_DEV_STATE: settings.INTAKE_DEV_STATE })
   const environment = {

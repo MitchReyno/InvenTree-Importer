@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { once } from 'node:events'
@@ -26,6 +26,8 @@ const appPort = requiredPort('E2E_APP_PORT')
 const readyPort = requiredPort('E2E_READY_PORT')
 /** Test-only: where the teardown test reads which children this run started. */
 const stateFile = process.env.INTAKE_E2E_STATE
+/** Where `e2e/scripts/journeys.mjs` reads whether the fixture stopped cleanly. */
+const stopReport = process.env.E2E_STOP_REPORT
 /** Test-only faults for the teardown test. */
 const fault = process.env.INTAKE_E2E_FAULT ?? ''
 
@@ -93,6 +95,10 @@ async function holdFor(name: string) {
 // Every allocation runs inside `owner.acquire`, which refuses to start once shutdown has begun.
 async function start() {
   record({ fixture: process.pid })
+  // Test-only: a release that fails last, after everything else is released.
+  if (fault === 'release') {
+    owner.own(() => Promise.reject(new Error('e2e_fault_release')))
+  }
   await requirePortFree(appPort)
   const fixture = await owner.acquire(async () => {
     const own = owner.own
@@ -189,6 +195,9 @@ async function serveReadiness(seeds: Record<string, string>) {
 }
 
 async function main() {
+  if (stopReport) {
+    writeFileSync(stopReport, 'started\n')
+  }
   const startup = start()
   // A failed startup still releases what it made; a signal waits for the step in flight.
   const outcome = await Promise.race([
@@ -211,6 +220,9 @@ async function main() {
     process.exitCode = 1
   }
   say('stopped')
+  if (stopReport) {
+    appendFileSync(stopReport, `stopped ${process.exitCode ?? 0}\n`)
+  }
 }
 
 await main()

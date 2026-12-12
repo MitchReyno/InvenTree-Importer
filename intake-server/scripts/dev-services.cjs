@@ -118,12 +118,17 @@ async function runEndToEnd(script, rest, env, docker, run) {
 }
 
 async function main() {
-  const settings = await developmentEnvironment(resolve(__dirname, '../..'))
+  const action = process.argv[2] ?? 'status'
+  // Tests never read root `.env`; the test server keeps no checkout state to find through it.
+  const settings =
+    TEST_ACTIONS[action] || action === 'e2e'
+      ? {}
+      : await developmentEnvironment(resolve(__dirname, '../..'))
   const env = {
     ...process.env,
     ...(settings.INTAKE_DEV_STATE ? { INTAKE_DEV_STATE: settings.INTAKE_DEV_STATE } : {}),
   }
-  if (process.argv[2] === 'identity') {
+  if (action === 'identity') {
     // Docker-free and read-only: names the provisioned server, never creates it.
     process.stdout.write(`${await serverIdentity(env)}\n`)
     return
@@ -137,7 +142,6 @@ async function main() {
     `Inspected containers: ${JSON.stringify(containers.map(({ Names, Image, Status, Ports }) => ({ Names, Image, Status, Ports })))}\n`,
   )
   process.stdout.write(run('compose', 'ls'))
-  const action = process.argv[2] ?? 'status'
   if (action === 'status') return
   if (!ACTIONS.includes(action)) throw new Error('unsupported_service_action')
   if (TEST_ACTIONS[action]) {

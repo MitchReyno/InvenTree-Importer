@@ -4,11 +4,19 @@ import { seeds } from '../support/seeds.ts'
 /** Load types a page makes from script rather than from markup. */
 const SCRIPTED = new Set(['fetch', 'xhr', 'eventsource', 'ping'])
 
+type Route = {
+  path: string
+  /** An element only this route's page renders. */
+  shows: (page: Page) => Locator
+  /** An API read only this route makes, for a subsection that reads only while in view. */
+  reads?: string
+}
+
 /**
- * Each route, with an element only its own page renders. Processing's Match step is left out: it
- * shows only for a batch on the `/7` pipeline, and the seeded batch is on the Inventory one.
+ * Each route of the app. Processing's Match step is left out: it shows only for a batch on the
+ * `/7` pipeline, and the seeded batch is on the Inventory one.
  */
-function routes(batch: string): { path: string; shows: (page: Page) => Locator }[] {
+function routes(batch: string): Route[] {
   const heading = (name: string) => (page: Page) =>
     page.getByRole('main').getByRole('heading', { name, exact: true })
   return [
@@ -42,6 +50,17 @@ function routes(batch: string): { path: string; shows: (page: Page) => Locator }
       path: 'settings/agents',
       shows: (page) => page.getByRole('region', { name: 'Default provider', exact: true }),
     },
+    // A subsection link focuses its heading once the page is open.
+    {
+      path: 'settings/agents/sessions',
+      shows: (page) => page.getByRole('heading', { name: 'Sessions', exact: true }),
+      reads: '/api/v1/agent-sessions',
+    },
+    {
+      path: 'settings/agents/research',
+      shows: (page) => page.getByRole('heading', { name: 'Web research', exact: true }),
+      reads: '/api/v1/readiness',
+    },
     { path: 'settings/inventree', shows: heading('InvenTree') },
     { path: 'settings/defaults', shows: heading('Batch defaults') },
     { path: 'settings/appearance', shows: heading('Appearance') },
@@ -69,8 +88,13 @@ test('every route mounts and requests only the intake API', async ({ page, baseU
   const { review_batch_id: batch } = await seeds()
   const loads: string[] = []
   const offending: string[] = []
+  // Each API path read, with the document that read it.
+  const reads: { path: string; from: string }[] = []
   page.on('request', (request) => {
     loads.push(request.url())
+    if (request.resourceType() === 'fetch') {
+      reads.push({ path: new URL(request.url()).pathname, from: request.frame().url() })
+    }
     if (outside(request.url(), SCRIPTED.has(request.resourceType()), origin)) {
       offending.push(`${request.resourceType()} ${request.url()}`)
     }
@@ -84,8 +108,17 @@ test('every route mounts and requests only the intake API', async ({ page, baseU
 
   for (const [index, route] of routes(batch).entries()) {
     // A distinct query makes each route a fresh document load, so its own chunks are fetched.
-    await page.goto(`/?route=${index}#${route.path}`)
+    const query = `?route=${index}`
+    await page.goto(`/${query}#${route.path}`)
     await expect(route.shows(page), `the page at #${route.path}`).toBeVisible()
+    if (route.reads) {
+      await expect(route.shows(page), `the subsection at #${route.path}`).toBeFocused()
+      await expect
+        .poll(() =>
+          reads.some(({ path, from }) => path === route.reads && new URL(from).search === query),
+        )
+        .toBe(true)
+    }
     await page.waitForLoadState('networkidle')
   }
   expect(loads.length).toBeGreaterThan(0)

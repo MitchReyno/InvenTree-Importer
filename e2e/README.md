@@ -27,7 +27,7 @@ pnpm db:intake e2e test:journeys -- -g photo   # one journey by title; later arg
 pnpm db:intake e2e test:fixture            # the fixture teardown test only
 ```
 
-`test` builds the UI into `frontend/dist` first; `test:journeys` serves whatever is there. Chromium's headless shell must be installed once for the pinned Playwright: `pnpm --filter @invimport/e2e exec playwright install --only-shell chromium`. A failed journey keeps its trace in `e2e/test-results/`; open it with `pnpm --filter @invimport/e2e exec playwright show-trace <trace.zip>`.
+`test` builds the UI into `frontend/dist` first; `test:journeys` serves whatever is there. `test:journeys` runs `playwright test` through `scripts/journeys.mjs`, which also fails the run when the fixture did not stop cleanly, since Playwright exits 0 whatever its web server's shutdown does. Chromium's headless shell must be installed once for the pinned Playwright: `pnpm --filter @invimport/e2e exec playwright install --only-shell chromium`. A failed journey keeps its trace in `e2e/test-results/`; open it with `pnpm --filter @invimport/e2e exec playwright show-trace <trace.zip>`.
 
 The server listens on `E2E_APP_PORT` (default 4350) and answers readiness on `E2E_READY_PORT` (default 4351). If either port is taken, the run fails before any journey starts; it never reuses a running server.
 
@@ -39,9 +39,9 @@ The server listens on `E2E_APP_PORT` (default 4350) and answers readiness on `E2
 - starts the web server and the manual runner with the owned inventory fake, and a media consumer on the host test decoder;
 - seeds the batch, then answers on the readiness URL with the seeds.
 
-One lifecycle owner (`intake-server/tests/support/startup-owner.ts`) records each resource as it is made. On `SIGTERM` or `SIGINT`, or when the process that started it is gone, it stops new acquisitions, waits for the one in flight, then releases everything in reverse order: the readiness listener and media consumer, the decoder, the runner and web children, and last the database. Playwright stops it with `SIGTERM` to its process group.
+One lifecycle owner (`intake-server/tests/support/startup-owner.ts`) records each resource as it is made. On `SIGTERM` or `SIGINT`, or when the process that started it is gone, it stops new acquisitions, waits for the one in flight, then releases everything in reverse order: the readiness listener and media consumer, the decoder, the runner and web children, and last the database. Playwright stops it with `SIGTERM` to its process group. A release that fails stops the releases there, keeps what was acquired before it, and fails the run.
 
-`tests/fixture-teardown.test.ts` proves that: after a passing run, a failed journey, a setup failure after the database exists, a signal during an acquisition, a signal before readiness and a parent killed outright, no fixture process is left and the database is gone. A server already listening on the port receives no journey request.
+`tests/fixture-teardown.test.ts` proves that: after a passing run, a failed journey, a setup failure after the database exists, a signal during an acquisition, a signal before readiness and a parent killed outright, no fixture process is left and the database is gone. A release that fails makes a passing run fail, and a server already listening on the port receives no journey request.
 
 ## In CI
 

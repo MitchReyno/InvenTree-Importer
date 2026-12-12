@@ -10,15 +10,20 @@ import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
 import { freePort, until } from '@invimport/test-kit/io'
+import config from '../playwright.config.ts'
 
 // Every way the fixture can end leaves no fixture process and no database: a passing and a
 // failing Playwright run, a setup failure inside `manualFixture`, a signal during an acquisition,
-// a signal after the first child but before readiness, and a parent killed outright. Needs the test server's admin URL
-// (`pnpm db:intake e2e test:fixture`); see README.md.
+// a signal after the first child but before readiness, and a parent killed outright. A release
+// that fails fails the run. Needs the test server's admin URL (`pnpm db:intake e2e test:fixture`);
+// see README.md.
 
 const INTAKE_SERVER = fileURLToPath(new URL('../../intake-server/', import.meta.url))
-const PLAYWRIGHT = fileURLToPath(import.meta.resolve('@playwright/test/cli'))
+/** The `test:journeys` launcher: Playwright, then the fixture's stop report. */
+const JOURNEYS = fileURLToPath(new URL('../scripts/journeys.mjs', import.meta.url))
 const TEARDOWN_CONFIG = fileURLToPath(new URL('./teardown/playwright.config.ts', import.meta.url))
+/** The command Playwright starts the fixture with, through a shell. */
+const SERVER_COMMAND = (config.webServer as { command: string }).command
 /** Inside Playwright's shutdown timeout, which the fixture must also meet. */
 const EXIT_DEADLINE_MS = 90_000
 
@@ -136,6 +141,14 @@ async function exitCode(run: {
   }
 }
 
+/** Stops a fixture group still running when a case fails before stopping it, as Playwright would. */
+async function release(run: Parameters<typeof exitCode>[0]) {
+  if (run.child.exitCode === null && run.child.signalCode === null) {
+    signalGroup(run.child.pid!, 'SIGTERM')
+    await exitCode(run)
+  }
+}
+
 function fixture(env: NodeJS.ProcessEnv) {
   return started(
     process.execPath,
@@ -148,7 +161,7 @@ function fixture(env: NodeJS.ProcessEnv) {
 
 function playwright(env: NodeJS.ProcessEnv) {
   const e2e = fileURLToPath(new URL('..', import.meta.url))
-  return started(process.execPath, [PLAYWRIGHT, 'test', '-c', TEARDOWN_CONFIG], env, e2e, {
+  return started(process.execPath, [JOURNEYS, '-c', TEARDOWN_CONFIG], env, e2e, {
     ownGroup: false,
   })
 }
@@ -182,6 +195,17 @@ for (const outcome of ['passes', 'fails'] as const) {
   })
 }
 
+test('a release that fails fails a passing journey run', async () => {
+  const files = await run('release')
+  const playwrightRun = playwright({ ...files.env, INTAKE_E2E_FAULT: 'release' })
+  assert.equal(await exitCode(playwrightRun), 1, playwrightRun.output)
+  assert.match(playwrightRun.output, /\b1 passed\b/)
+  assert.match(playwrightRun.output, /shutdown problem: fixture_release_failed/)
+  assert.match(playwrightRun.output, /the fixture did not stop cleanly \(stopped 1\)/)
+  // The failing release runs last, so everything else was released first.
+  await assertNothingLeft(files, playwrightRun.output)
+})
+
 test('a setup failure inside manualFixture drops the database it made', async () => {
   const files = await run('after-database')
   const fixtureRun = fixture({ ...files.env, INTAKE_E2E_FAULT: 'after-database' })
@@ -197,16 +221,20 @@ for (const [fault, children] of [
   test(`a signal at ${fault} stops the fixture and drops its database`, async () => {
     const files = await run(fault)
     const fixtureRun = fixture({ ...files.env, INTAKE_E2E_FAULT: fault })
-    await until(
-      `the fixture held at ${fault}`,
-      () => fixtureRun.output,
-      (output) => output.includes(`held at ${fault}`) || fixtureRun.child.exitCode !== null,
-      { timeoutMs: 120_000, intervalMs: 100 },
-    )
-    assert.equal(fixtureRun.child.exitCode, null, fixtureRun.output)
-    // To the group, as Playwright's graceful shutdown sends it.
-    process.kill(-fixtureRun.child.pid!, 'SIGTERM')
-    assert.equal(await exitCode(fixtureRun), 0, fixtureRun.output)
+    try {
+      await until(
+        `the fixture held at ${fault}`,
+        () => fixtureRun.output,
+        (output) => output.includes(`held at ${fault}`) || fixtureRun.child.exitCode !== null,
+        { timeoutMs: 120_000, intervalMs: 100 },
+      )
+      assert.equal(fixtureRun.child.exitCode, null, fixtureRun.output)
+      // To the group, as Playwright's graceful shutdown sends it.
+      process.kill(-fixtureRun.child.pid!, 'SIGTERM')
+      assert.equal(await exitCode(fixtureRun), 0, fixtureRun.output)
+    } finally {
+      await release(fixtureRun)
+    }
     const left = await assertNothingLeft(files, fixtureRun.output)
     assert.equal(left.pids.length, 1 + children, fixtureRun.output)
   })
@@ -214,14 +242,14 @@ for (const [fault, children] of [
 
 test('a fixture whose parent is killed stops and drops its database', async () => {
   const files = await run('parent-killed')
-  // A parent that starts the fixture in its own group and then waits, as Playwright does.
+  // A parent that starts the fixture through a shell with Playwright's command, then waits.
   const parent = started(
     process.execPath,
     [
       '-e',
-      `require('node:child_process').spawn(process.execPath, ['--import', 'tsx', 'tests/fixtures/e2e-server.ts'], { stdio: 'inherit' }); setInterval(() => {}, 60_000)`,
+      `require('node:child_process').spawn(process.env.E2E_SERVER_COMMAND, { shell: true, stdio: 'inherit' }); setInterval(() => {}, 60_000)`,
     ],
-    files.env,
+    { ...files.env, E2E_SERVER_COMMAND: SERVER_COMMAND },
     INTAKE_SERVER,
     { ownGroup: true },
   )
