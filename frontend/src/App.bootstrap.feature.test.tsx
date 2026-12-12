@@ -369,17 +369,23 @@ test('bringing the database online under no-database allows same-history CSRF re
     socket1.open()
     await waitFor(() => expect(subscribedWith(socket1, 'b'.repeat(64))).toBe(true))
 
-    // The web server restarts on the same history with a rotated token: the socket is refused
-    // with 1008, and the page reconnects with the new token.
-    server.csrf = 'c'.repeat(64)
+    // The web server restarts on the same history with a rotated token. The restart terminates
+    // its sockets, the replacement refuses a subscription naming the old token with 1008, and the
+    // page refreshes its token until it subscribes with the new one.
+    const fresh = 'c'.repeat(64)
+    server.csrf = fresh
     server.setPhase('online')
-    const openedBeforeRestart = FakeSocket.opened.length
-    socket1.drop(1008)
-    await act(async () => vi.advanceTimersByTimeAsync(2_000))
-    await waitFor(() => expect(FakeSocket.opened.length).toBeGreaterThan(openedBeforeRestart))
-    const socket2 = FakeSocket.opened.at(-1)!
-    socket2.open()
-    await waitFor(() => expect(subscribedWith(socket2, 'c'.repeat(64))).toBe(true))
+    socket1.drop(1006)
+    let socket2 = socket1
+    for (let attempt = 0; attempt < 5 && !subscribedWith(socket2, fresh); attempt++) {
+      const previous = socket2
+      await act(async () => vi.advanceTimersByTimeAsync(2_000))
+      await waitFor(() => expect(FakeSocket.opened.at(-1)).not.toBe(previous))
+      socket2 = FakeSocket.opened.at(-1)!
+      socket2.open()
+      await waitFor(() => expect(socket2.sent.length).toBeGreaterThan(0))
+    }
+    expect(subscribedWith(socket2, fresh)).toBe(true)
     expect(new Set(server.phases.slice(1).map((phase) => phase.history))).toEqual(
       new Set([server.history]),
     )

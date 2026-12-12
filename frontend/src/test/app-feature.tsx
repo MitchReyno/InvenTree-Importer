@@ -97,7 +97,7 @@ function sharedBatch(): CaptureSnapshotDto {
       }),
     ],
   }))
-  const counted = nextCapture(withLot, { events: 1, batch: 1, lots: { [lotId]: 2 } }, (read) => ({
+  const counted = nextCapture(withLot, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => ({
     ...read,
     updated_at: minute(4),
     lots: [{ ...read.lots[0], quantity: { mode: 'set', value: '0.000001' } }],
@@ -408,10 +408,13 @@ export function appServer(
     })
   }
 
-  // A build from before histories sends no history, in a header or a bootstrap (`legacy`).
+  // A build from before histories sends no history, in a header or a bootstrap (`legacy`). The
+  // server holds one batch: any other batch's route is not found, as each batch route looks the
+  // batch up first (`batch` in `capture/repository.ts`).
   const on = (route: string, handler: Handler) =>
     intake.on(route, async (request) => {
-      const given = await handler(request)
+      const otherBatch = route.includes('/batches/{id}') && request.params.id !== app.batch.id
+      const given = otherBatch ? batchNotFound() : await handler(request)
       return app.legacy ? legacyReply(request, given) : given
     })
 
@@ -452,9 +455,7 @@ export function appServer(
     batches: [{ ...summaryOf(app.batch), workflow: inboxWorkflow }],
     truncated: false,
   }))
-  on('GET /api/v1/batches/{id}', (request) =>
-    request.params.id === app.batch.id ? app.batch : batchNotFound(),
-  )
+  on('GET /api/v1/batches/{id}', () => app.batch)
   on('GET /api/v1/batches/{id}/manual', () => manualWorkspace(app.batch))
   on('GET /api/v1/batches/{id}/operator-review', () => operatorReviewOf(app.batch))
   on('GET /api/v1/batches/{id}/attention', () => attentionOf(app.batch))
@@ -519,6 +520,17 @@ export const batchNotFound = () => fail(404, 'not_found', 'none', 'Batch not fou
  * upgrade is refused: as a browser does, the socket fires `error`, then `close` with 1006, and
  * never `open`.
  */
+function subscriptionToken(frame: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(frame)
+    return value && typeof value === 'object' && 'csrf_token' in value
+      ? String(value.csrf_token)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export class FakeSocket {
   static opened: FakeSocket[] = []
   onopen?: (() => void) | null
@@ -565,9 +577,18 @@ export class FakeSocket {
     act(() => this.onclose?.({ code }))
   }
 
+  /**
+   * The App sends a frame. The server refuses a subscription naming a token other than its own
+   * with 1008 (`authorizeLive` in `intake-server/src/live/routes.ts`).
+   */
   send(value?: string) {
-    if (value !== undefined) {
-      this.sent.push(value)
+    if (value === undefined) {
+      return
+    }
+    this.sent.push(value)
+    const token = subscriptionToken(value)
+    if (this.isOpen && current && token !== undefined && token !== current.csrf) {
+      setTimeout(() => this.drop(1008), 0)
     }
   }
 

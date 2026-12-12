@@ -566,8 +566,19 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     'GET /api/v1/agent-settings': () => settingsReply,
     'GET /api/v1/agents/models': () => modelsReply,
   }
+
+  // A read of any other batch is a request this page should not make; the fake fails the test.
+  const forThisBatch = (request: FakeRequest) => {
+    if (request.params.id !== undefined && request.params.id !== batchId) {
+      throw new Error(`unexpected request: ${request.method} ${request.path}`)
+    }
+  }
+
   for (const [route, reply] of Object.entries(routes)) {
-    intake.on(route, reply as never)
+    intake.on(route, (request) => {
+      forThisBatch(request)
+      return reply(request) as never
+    })
   }
   // Each request gets its own reply once released.
   intake
@@ -577,12 +588,14 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       await bootstrap.promise
       return bootstrapReply
     })
-    .on('GET /api/v1/batches/{id}', async () => {
+    .on('GET /api/v1/batches/{id}', async (request) => {
+      forThisBatch(request)
       batchRequested = true
       await batchRead.promise
       return live
     })
-    .on('GET /api/v1/batches/{id}/processing', async () => {
+    .on('GET /api/v1/batches/{id}/processing', async (request) => {
+      forThisBatch(request)
       processingRequested = true
       await processingRead.promise
       return liveProcessing

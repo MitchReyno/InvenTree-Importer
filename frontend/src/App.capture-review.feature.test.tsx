@@ -17,6 +17,7 @@ import { snapshots } from './queries/snapshots'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { captureSnapshot, nextCapture } from '@invimport/contracts/testing'
 import { fail } from './test/fake-intake'
+import { captureFrom } from './test/capture-history'
 import {
   appServer,
   batchId,
@@ -240,9 +241,23 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
     batches: retained(request.query).map((batch) => ({ ...batch, workflow: inboxWorkflow })),
     truncated: false,
   }))
+  // The server creates a fresh batch, source and stream with the submitted title and note
+  // (`create` in `intake-server/src/capture/repository.ts`).
+  const createdId = 'c1000000-0000-4000-8000-00000000000c'
   server.on('POST /api/v1/batches', (request) => {
     sent.push(request.body)
-    server.batch = retitled(fixture, 'New manually counted bag')
+    const { title, note } = request.body as { title: string; note: string }
+    server.batch = captureFrom(
+      {
+        id: createdId,
+        source_id: 'c2000000-0000-4000-8000-00000000000c',
+        actor_id: fixture.actor_id,
+        target_context_id: fixture.target_context_id,
+        stream_id: 'c3000000-0000-4000-8000-00000000000c',
+        start: Date.UTC(2026, 10, 2, 9),
+      },
+      [{ kind: 'create', title, note }],
+    )
     return server.batch
   })
   const user = userEvent.setup()
@@ -262,6 +277,7 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
   await user.type(screen.getByLabelText('Human note'), 'Counted at the bench, not inferred.')
   await user.click(screen.getByRole('button', { name: 'Create retained batch' }))
   await screen.findByRole('heading', { name: 'New manually counted bag' })
+  expect(location.hash).toContain(createdId)
   expect(sent).toEqual([
     { title: 'New manually counted bag', note: 'Counted at the bench, not inferred.' },
   ])

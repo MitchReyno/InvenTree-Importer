@@ -3064,3 +3064,29 @@ What the change does: the splits in 7.1 and 7.2, the move to the fake server, th
 - **The budget.** The per-test budget does not scale with the run's speed, so a slow runner raises every test's time while the line stays put. Before the warm-up, the deep-link test was 4.46 s on `main`'s CI. Under local load it took 6.8 s. Its time on this PR's CI decides whether it goes in `allow.json` under a Performance known issue.
 - **The warm-ups.** Each warm-up restores its `fetch` spy, unmounts, clears `sessionStorage` and resets the hash. Every render gets a fresh query client, so no read crosses into a test.
 - **The loaded runs.** Runs 3 to 5 overlapped load averages of 42 to 52 on 10 cores, from other work, and both suites failed with timeouts. They are rerun when the machine is quiet.
+
+### PR-G review round 1 (GPT-6.2 Sol, on `46893f0db`)
+
+Five findings, all fixed:
+
+1. The #456 cold boot dropped the subscribed token-B socket with 1008 after the restart. The real server terminates its sockets at shutdown (`preClose` in `live/routes.ts`) and refuses a stale token only when a new connection subscribes with it (`authorizeLive`). Now `FakeSocket.send` refuses a subscription that names a token other than the server's with 1008, the test terminates the old socket with 1006, and the test opens each new socket until one subscribes with the new token. In practice the page subscribes with the new token on its first new socket (token sequence `b|c`).
+2. The hard-reload test lost the original's exact URLs. Every route in that test now refuses a request for another batch's ID, so a stray read fails the test as a handler error.
+3. The shared edits handler accepted another batch's ID. `appServer`'s `on` wrapper now answers 404 `not_found` for any `/batches/{id}` route whose ID is not the served batch, because each batch route looks the batch up first (`batch` in `capture/repository.ts`). This replaces the one-off check on `GET /batches/{id}`.
+4. Creating a batch returned the existing batch with a new title. The create route now returns a fresh batch with new batch, source and stream IDs and the submitted title and note (`create` in `capture/repository.ts`), and the test asserts the hash names the new ID.
+5. The shared fixture raised the lot revision by 2 for one quantity edit. It is now 1 (the repository's `lot` case).
+
+Also fixed: CI's closing-references check refused `Fixes #456` because `push-agent-activity-live/notes.md` still quoted the old `TODO(#456)` marker. The line now reads "a TODO for it".
+
+Impact check of the fixes:
+
+- Readers of `FakeSocket.send`: every App feature file that opens a socket. I searched for `drop(1008)` and only the cold boot injected one. Tests that subscribe with the server's own token are unaffected. A token change while a socket is already subscribed is not refused, matching the server, which checks the token only on the subscription frame.
+- Readers of the `on` wrapper: every `appServer` route and every per-test `server.on` override. I searched for `.on('… /api/v1/batches/{id}` in the App feature files. Every override serves `server.batch`, so the rule applies to each of them unchanged. The restore-handoff inbox POST registers through `server.intake.on` and skips the rule; it posts only to the one batch the test opens.
+- The create test sets `server.batch` to the new batch, so later batch routes serve it through the same rule.
+- No test asserts the lot's revision; the change shifts only the derived revisions in the shared fixture.
+
+Adversarial pass on the fixes:
+
+- I printed the token of every subscription after the restart (`b|c`), to check that the cold boot reaches the new token rather than passing on the injected close.
+- I checked that a handler error in `forThisBatch` fails the test (`fake-intake.test.ts`'s `handler threw` case).
+- The legacy path passes a `fail(...)` reply through with its status, so the 404 also holds on a legacy build.
+- Results: the four socket-using files passed (45/45). The whole feature project ran under a load average of 26–35, and four files' warm-up hooks timed out at 10 s. Rerun separately, those four files passed (46/46) and the other five passed (34/34). The ProcessingShell deep link took 5.0–5.7 s under that load; CI's time decides the budget.
