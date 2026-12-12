@@ -1524,3 +1524,13 @@ Pre-review impact check of these fixes:
 - **Order:** within a pair's rounds, a failure after earlier progress leaves the key failing; progress followed by `idle` recovers it.
 - **State:** `gone` runs only for `idle` before progress, a corrupt or unready preview, and a render's terminal failure.
 - **Dispatcher:** the `chmod` catch closes the server, then removes the socket, then rethrows into `runEntrypoint`.
+
+### Adversarial pass before review round 3 (by hand, on `a617cfadf`)
+
+- **Claim rounds:** `ended` then `waiting` recovers, because progress was committed. `created` then a throw leaves the key failing with no recovery. `idle` on the first round forgets the key without a record. A failing pair later found `waiting` keeps its key.
+- **Scan keys:** the `scan` key recovers on the next readable scan and writes a recovery with no ids. That record means the read itself recovered.
+- **Settle:** an archived failed group keeps its key. Resumed and settled here, it recovers with its `attempt_id`. Settled elsewhere, it stays silent (the accepted limit).
+- **Backfill:** `ownedClaim` false (recovered as abandoned meanwhile) returns `interrupted` with no record and keeps the key. A later completion here recovers it.
+- **Dispatcher:** nothing is connected when `chmod` fails right after `listening`, so `close` returns at once. `rm` with `force` tolerates a socket already gone, and the original error still reaches `runEntrypoint`.
+
+Nothing found needing a change.
