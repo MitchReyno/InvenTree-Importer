@@ -894,6 +894,9 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
         )
         if flag:
             inputs[name] = selected[outputs[flag.group(1)]]
+        elif value == "${{ github.event.pull_request.draft == true }}":
+            # The runs modelled here are pushes and ready pull requests.
+            inputs[name] = False
         elif value in ("true", "false", "${{ true }}", "${{ false }}"):
             inputs[name] = "true" in value
         else:

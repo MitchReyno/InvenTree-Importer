@@ -3289,3 +3289,8 @@ What the change does since the 8.1 pass: the request-target check's synthetic AP
 - **What journey 5 cannot see.** A same-origin load of a non-API path (an asset, an image) is allowed by design, as in the required check. Requests from a service worker would not be seen; the app registers none.
 - **Selection.** Workflow and script changes select every check, `e2e` included; a comment-only app change drops it; `e2e/README.md` selects only Markdown. `ci.yml` is the only caller of `test.yml`, and it passes the new input.
 - **The README's release order** said children went before the decoder; the decoder is acquired after the children, so it is released first. Fixed.
+
+### Merging `main` with #779 (draft pull requests skip heavy CI)
+
+- `test.yml` gains #779's `draft` input beside `e2e`. `End-to-end` skips on a draft like the other suites (`inputs.e2e && !inputs.draft`), and so does its `deep.yml` copy, so a draft runs neither until it is marked ready. `test_changes_code.py` now counts four `!inputs.draft` guards in `test.yml`. The README's draft sentence names the end-to-end job among those skipped.
+- #779's process applies from here: PR-H is pushed and opened as a draft before review round 1, and marked ready after a round finds nothing new. The impact acknowledgement now records the adversarial pass too.

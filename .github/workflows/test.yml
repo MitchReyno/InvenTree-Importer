@@ -18,11 +18,16 @@ on:
       e2e:
         type: boolean
         required: true
+      # A draft pull request skips the full suites. The caller sets this from the event.
+      draft:
+        type: boolean
+        required: true
 
 jobs:
   backend:
     name: Backend
-    if: ${{ inputs.backend }}
+    # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
+    if: ${{ inputs.backend && !inputs.draft }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -55,7 +60,8 @@ jobs:
 
   frontend:
     name: Frontend
-    if: ${{ inputs.frontend }}
+    # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
+    if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
     # Sequence and property tests run the pinned ci counts.
     env:
@@ -101,7 +107,8 @@ jobs:
 
   intake:
     name: Intake contracts and HTTP
-    if: ${{ inputs.intake }}
+    # A draft skips this suite, including its deep contract run. Marking ready runs it.
+    if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     # Sequence and property tests run the pinned ci counts.
     env:
@@ -186,7 +193,8 @@ jobs:
   # Not a required check yet; see e2e/README.md.
   e2e:
     name: End-to-end
-    if: ${{ inputs.e2e }}
+    # A draft skips the journeys. Marking the pull request ready runs them, via ready_for_review.
+    if: ${{ inputs.e2e && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:

@@ -14,6 +14,9 @@ const { changedSymbols, exportedNames } = require('../impact-analysis/symbols.cj
 const ROOT = resolve(__dirname, '../..')
 const CLI = join(ROOT, 'tooling/impact-analysis/cli.cjs')
 const SUMMARY = 'Checked every importer and reference listed; callers still match the new shape.'
+const ADVERSARIAL =
+  'Tried an empty input, a renamed path and an event between the two calls; each kept the new shape.'
+const ACK = ['ack', '--summary', SUMMARY, '--adversarial', ADVERSARIAL]
 
 /** A disposable repository with one commit of `files`, isolated from the user's git config. */
 function repository(t, files) {
@@ -287,19 +290,34 @@ test('a record entry names the content before and after the change', () => {
   assert.deepEqual(uncoveredEntries(empty, odd), [{ path: '__proto__', why: 'not covered' }])
 })
 
-test('the gate passes with nothing staged and with only exempt changes', (t) => {
+test('the gate passes with nothing staged and with only a formatting change', (t) => {
   const { write, git, impact } = repository(t, BASE_FILES)
   impact(['gate'])
-  write('docs/guide.md', '# Guide\n\nPrices come from `price`, in dollars.\n')
-  write('app/tests/cart.test.ts', "import { total } from '../src/cart.js'\n\ntotal([1])\n")
-  write('openspec/changes/x/notes.md', '# Notes\n')
   write('app/src/price.ts', 'export function price(cents: number) {\n    return cents/100\n}\n')
   git('add', '-A')
   impact(['gate'])
   const status = impact(['status'])
-  assert.match(status, /exempt {2}M docs\/guide\.md: documentation/)
   assert.match(status, /exempt {2}M app\/src\/price\.ts: formatting-only/)
   assert.match(status, /No impact analysis is needed/)
+})
+
+test('an unnamed doc, plan or test skips the surface search and still needs a judgment', (t) => {
+  const { write, git, impact } = repository(t, BASE_FILES)
+  write('docs/guide.md', '# Guide\n\nPrices come from `price`, in dollars.\n')
+  write('app/tests/cart.test.ts', "import { total } from '../src/cart.js'\n\ntotal([1])\n")
+  write('openspec/changes/x/notes.md', '# Notes\n')
+  git('add', '-A')
+  const status = impact(['status'])
+  assert.match(status, /judgment M docs\/guide\.md: documentation/)
+  assert.match(status, /judgment M app\/tests\/cart\.test\.ts: test file/)
+  assert.match(status, /judgment A openspec\/changes\/x\/notes\.md: OpenSpec plan/)
+  assert.doesNotMatch(status, /No impact analysis is needed/)
+  impact(['gate'], 1)
+  const report = impact(['report'])
+  assert.match(report, /need a judgment only/)
+  assert.match(report, /adversarial pass/)
+  impact(ACK)
+  impact(['gate'])
 })
 
 test('a leaf that code names is not exempt', (t) => {
@@ -315,10 +333,12 @@ test('a leaf that code names is not exempt', (t) => {
   const refused = impact(['gate'], 1)
   assert.match(refused, /M app\/tests\/listed\.test\.ts/, 'named by its package manifest')
   assert.match(refused, /M py\/tests\/test_shared\.py/, 'imported by another test as a module')
-  assert.doesNotMatch(refused, /test_alone/)
+  assert.match(refused, /test_alone/, 'an unnamed test still needs the judgment')
   assert.match(refused, /M tests\/named\.test\.cjs/)
   assert.match(refused, /M docs\/read-by-code\.md/)
-  assert.match(impact(['status']), /docs\/read-by-code\.md \(named by tools\/load\.cjs:1\)/)
+  const status = impact(['status'])
+  assert.match(status, /judgment M py\/tests\/test_alone\.py: test file/)
+  assert.match(status, /docs\/read-by-code\.md \(named by tools\/load\.cjs:1\)/)
 })
 
 test('a named leaf is still exempt when its change is formatting only', (t) => {
@@ -340,9 +360,13 @@ test('a removed leaf is named by readers removed with it', (t) => {
   git('rm', '--quiet', 'py/tests/test_shared.py', 'py/tests/test_uses.py')
   const refused = impact(['gate'], 1)
   assert.match(refused, /D py\/tests\/test_shared\.py/)
-  assert.doesNotMatch(refused, /test_uses/, 'nothing named the removed reader')
+  const status = impact(['status'])
+  assert.match(status, /needs {3}D py\/tests\/test_shared\.py/)
+  assert.match(status, /judgment D py\/tests\/test_uses\.py: test file/)
   git('reset', '--quiet', '--hard')
   git('rm', '--quiet', 'py/tests/test_alone.py')
+  impact(['gate'], 1)
+  impact(ACK)
   impact(['gate'])
 })
 
@@ -370,7 +394,7 @@ test('a file Prettier ignores keeps its exact bytes, so reformatting it is a rea
   assert.match(impact(['status']), /needs {3}M app\/generated\/table\.ts/)
 })
 
-test('an OpenSpec delta is read by the overlap check, while plan notes stay exempt', (t) => {
+test('an OpenSpec delta is read by the overlap check, while other plan files skip only the search', (t) => {
   const { write, git, impact } = repository(t, {
     ...BASE_FILES,
     'openspec/changes/x/notes.md': '# Notes\n',
@@ -382,8 +406,11 @@ test('an OpenSpec delta is read by the overlap check, while plan notes stay exem
   write('openspec/changes/archive/old/specs/cap/spec.md', '## ADDED Requirements\n\nMore.\n')
   git('add', '-A')
   const status = impact(['status'])
-  assert.match(status, /exempt {2}M openspec\/changes\/x\/notes\.md/)
-  assert.match(status, /exempt {2}M openspec\/changes\/archive\/old\/specs\/cap\/spec\.md/)
+  assert.match(status, /judgment M openspec\/changes\/x\/notes\.md: OpenSpec plan/)
+  assert.match(
+    status,
+    /judgment M openspec\/changes\/archive\/old\/specs\/cap\/spec\.md: OpenSpec plan/,
+  )
   assert.match(
     status,
     /needs {3}M openspec\/changes\/x\/specs\/cap\/spec\.md \(read by location by tooling\/openspec\/overlap\.mjs/,
@@ -420,11 +447,18 @@ test('acknowledging needs a report of the same staged content and a real summary
   git('add', '-A')
   assert.match(impact(['ack', '--summary', SUMMARY], 1), /Run `pnpm impact report`/)
   impact(['report'])
-  assert.match(impact(['ack', '--summary', 'done'], 1), /at least 40 characters/)
+  assert.match(
+    impact(['ack', '--summary', 'done', '--adversarial', ADVERSARIAL], 1),
+    /a summary of at least 40 characters/,
+  )
+  assert.match(
+    impact(['ack', '--summary', SUMMARY, '--adversarial', 'too short'], 1),
+    /an adversarial pass of at least 40 characters/,
+  )
   const placeholder = '<what you checked, what you found and what you fixed>'
   assert.match(impact(['ack', '--summary', placeholder], 1), /Replace the example text/)
   impact(['gate'], 1)
-  assert.match(impact(['ack', '--summary', SUMMARY]), /acknowledged for 1 staged file/)
+  assert.match(impact(ACK), /acknowledged for 1 staged file/)
   impact(['gate'])
   assert.match(impact(['status']), /Acknowledged: the commit hook will pass/)
 })
@@ -446,7 +480,7 @@ test('editing a file after acknowledging it voids that acknowledgement', (t) => 
   write('app/src/cart.ts', BASE_FILES['app/src/cart.ts'].replace('items', 'lines'))
   git('add', '-A')
   impact(['report'])
-  impact(['ack', '--summary', SUMMARY])
+  impact(ACK)
   write('app/src/price.ts', 'export function price(cents: number) {\n  return cents / 10\n}\n')
   write('py/pkg/rates.py', 'RATE = 3\n\n\ndef rate():\n    return RATE\n')
   git('add', '-A')
@@ -464,7 +498,7 @@ test('an acknowledgement still covers a commit that stages fewer of its files', 
   write('app/src/cart.ts', BASE_FILES['app/src/cart.ts'].replace('items', 'lines'))
   git('add', '-A')
   impact(['report'])
-  impact(['ack', '--summary', SUMMARY])
+  impact(ACK)
   git('restore', '--staged', 'app/src/cart.ts')
   impact(['gate'])
 })
