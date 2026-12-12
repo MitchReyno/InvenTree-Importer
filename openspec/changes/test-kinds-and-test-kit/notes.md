@@ -3184,3 +3184,16 @@ Adversarial pass on the fixes:
 - Each run timed out the test #419 names, "app-wide activity navigation preserves the dirty editor instance", at 5 s. Runs 4 and 5 also timed out full-App tests in the restore-handoff and settings files.
 - The intake failures were four raw-output cases. They passed 151 of 151 three times alone, and are filed as #777 (Low).
 - **Departure from the plan.** #419's acceptance (five loaded runs with no timeout) is not met. The split halves the App tests' time, but a full-App mount still passes 5 s at this load. The PR says `Related: #419`, not `Fixes`, and #419 gets these measurements. Making full-App mounts cheaper is outside PR-G.
+
+### PR-G review round 5 (GPT-6.2 Sol, on `e8534b7bb`)
+
+Two findings, both fixed:
+
+1. The PR body on GitHub still said `Fixes #419`; only the local draft had changed. The body is now pushed with `Related: #419` and the rerun results.
+2. `FakeSocket` ignored the upgrade URL, so both #456 histories would pass if the App opened its socket at the wrong path. The fake now refuses an upgrade to anything but the page's own origin, over `ws:` or `wss:` to match the page, at `/api/v1/live` (`live/routes.ts` registers only that path). The refusal is an error, then a close with 1006, as for a missing route. Two new socket tests cover another path and another host.
+   - A mutation that moves `LiveUpdates.tsx` to `/api/v1/events` fails five bootstrap tests, both #456 histories among them. The file was restored and checked with `cmp`.
+
+Impact check:
+
+- `FakeSocket` is constructed by the stubbed `WebSocket` global and by its own tests. Every file that uses sockets passed run alone: bootstrap 9, live-updates 6, restore-boundary 15, restore-handoff 15, app-feature 9.
+- The other App feature files install no socket.

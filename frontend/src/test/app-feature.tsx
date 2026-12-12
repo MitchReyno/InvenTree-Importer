@@ -575,6 +575,12 @@ export const batchNotFound = () => fail(404, 'not_found', 'none', 'Batch not fou
  * upgrade is refused: as a browser does, the socket fires `error`, then `close` with 1006, and
  * never `open`.
  */
+/** The page's own origin, over the socket scheme its page scheme maps to, at the live path. */
+function isLiveRoute(url: URL) {
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  return url.protocol === scheme && url.host === location.host && url.pathname === '/api/v1/live'
+}
+
 export class FakeSocket {
   static opened: FakeSocket[] = []
   onopen?: (() => void) | null
@@ -593,10 +599,11 @@ export class FakeSocket {
   /** The process that took the upgrade: its token, and the restart count it ran under. */
   readonly #server = current && { csrf: current.csrf, restarts: current.phases.length }
 
-  constructor() {
+  constructor(url: string | URL) {
     FakeSocket.opened.push(this)
     this.afterRequests = current?.intake.requests.length ?? 0
-    this.refused = current?.phase === 'no_database'
+    // The server registers its live route only with a database, at one path (`live/routes.ts`).
+    this.refused = current?.phase === 'no_database' || !isLiveRoute(new URL(url))
     if (this.refused) {
       setTimeout(() => {
         this.onerror?.()

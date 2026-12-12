@@ -4,6 +4,15 @@ import { appServer, FakeSocket } from './app-feature'
 
 const stream = '10000000-0000-4000-8000-000000000001'
 
+/** Where the App opens its socket: the page's origin over `ws:`, at the live path. */
+function socketUrl(path = '/api/v1/live', origin = location.origin) {
+  const url = new URL(path, origin)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  return url
+}
+
+const liveUrl = socketUrl()
+
 function subscribe(fields: Record<string, unknown> = {}) {
   return JSON.stringify({
     type: 'subscribe',
@@ -16,7 +25,7 @@ function subscribe(fields: Record<string, unknown> = {}) {
 
 /** An open socket that has sent `frames`, and the close code it got, if any. */
 async function sent(...frames: string[]) {
-  const socket = new FakeSocket()
+  const socket = new FakeSocket(liveUrl)
   const closes: number[] = []
   socket.onclose = ({ code }) => closes.push(code)
   socket.open()
@@ -66,4 +75,18 @@ test.each([
   if (frames.length === 1) {
     expect(socket.subscription).toBeUndefined()
   }
+})
+
+test.each([
+  ['another path', socketUrl('/api/v1/events')],
+  ['another host', socketUrl('/api/v1/live', 'http://elsewhere.test')],
+])('an upgrade to %s is refused, as a missing route is', async (_, url) => {
+  appServer()
+  const socket = new FakeSocket(url)
+  const closes: number[] = []
+  socket.onclose = ({ code }) => closes.push(code)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  expect(closes).toEqual([1006])
+  expect(() => socket.open()).toThrow('fake_socket_refused')
 })
