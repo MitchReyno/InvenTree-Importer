@@ -23,6 +23,9 @@ artifacts:
       OpenSpec artifacts hold the detailed plan rather than another mutable backlog.
       Distinguish observed behavior, requested behavior and unverified assumptions.
       Identify affected application boundaries, compatibility and evidence limits.
+      Until real batches exist, keeping pre-change database rows readable is not
+      one of those limits. AGENTS.md (Database contents) states when those rows
+      are dropped.
       Decompose unrelated outcomes without splitting a cohesive end-to-end change
       into artificial subsystems.
 
@@ -116,6 +119,11 @@ artifacts:
       behavior, compatibility, security, observability and operational limits. Define
       tests at the boundaries that establish the claimed guarantees. Address migration,
       rollout, rollback and retained effects when applicable; mark exclusions with reasons.
+      Until real batches exist, a change that cannot read some pre-change rows
+      drops those affected rows, usually the batches and related data, and leaves
+      configuration and other unaffected rows in place. AGENTS.md (Database
+      contents) states the rule. Do not design a backfill, dual-read or rollback
+      that keeps the affected rows readable.
       Resolve conflicts with the proposal/specs rather than silently weakening either.
       Keep meaningful tables and diagrams, consolidate repetition, and write for a
       reviewer rather than preserving the discovery transcript verbatim.
@@ -171,7 +179,10 @@ artifacts:
       an equivalent verification strategy for that task; do not silently omit it.
       Do not require a separate RED/GREEN cycle for each checkbox or test case.
       Refactors may rely on existing and characterization coverage; docs need reference/consistency
-      checks; migrations need validation and recovery evidence. Do not require a new
+      checks; migrations need validation and recovery evidence. Until real batches
+      exist, a schema migration for a new stored shape needs no backfill and no
+      recovery path that keeps pre-change rows readable; AGENTS.md (Database
+      contents) states that rule. Do not require a new
       test for every line, a one-test-per-scenario mapping, deletion of existing work,
       or ceremonial per-test logs. Include required project checks, meaningful failure
       cases and honest manual or unavailable verification limits.
