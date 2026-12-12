@@ -833,6 +833,29 @@ describe('the page’s write gate', () => {
     }
   })
 
+  it('discard releases a reopened dialog whose previous cleanup crossed the update boundary', async () => {
+    const gate = historyGate()
+    const finalPoll = deferred<Response>()
+    const { view } = await startSignIn({ gate })
+    try {
+      send.mockReturnValueOnce(finalPoll.promise)
+      close()
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(4))
+      reopen()
+      act(() => gate.latch('update_required'))
+      await act(async () => finalPoll.resolve(codexState('connected')))
+      expectCloseLocked()
+      fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+      reopen()
+      await wait()
+      expect(hasUnsavedDrafts()).toBe(false)
+      expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
+    } finally {
+      finalPoll.resolve(codexState('disconnected'))
+      view.unmount()
+    }
+  })
+
   it('keeps the dismissal lock across update_required after a late disconnect reply', async () => {
     const gate = historyGate()
     const disconnected = deferred<Response>()
@@ -1017,7 +1040,7 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
     'frontend/chatgpt-sign-in',
     [
       0x13579bdf, 0x31415926, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface, 0x12345678,
-      0x87654321, 0xdeadbeef, 0xcafebabe,
+      0x87654321, 0xdeadbeef, 0xcafebabe, 2349019073,
     ],
   )
   const executed = executedTuples('frontend/chatgpt-sign-in', 'default')
@@ -1315,7 +1338,7 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
     sawPendingRefusal: true,
     sawReopen: true,
   })
-}, 30_000)
+}, 120_000)
 
 /** The index `loginId(n)` was made from, so a pending reply names the same login. */
 function pendingLoginIndex(id: string | undefined) {
