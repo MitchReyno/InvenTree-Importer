@@ -36,6 +36,30 @@ class TierBaselineTests(unittest.TestCase):
             write_shards(Path(directory), [SHA] * 7)
             self.assertEqual(problems(Path(directory), SHA), [])
 
+    def test_fast_report_and_inventory_follow_measured_checkout(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            shards = (*EXPECTED_SHARDS, ("test", ""))
+            write_shards(root, [SHA] * 7 + ["b" * 40], shards=shards)
+            self.assertEqual(len(problems(root, SHA, shards)), 1)
+            fast = root / "intake-shard-7" / "shard.json"
+            fast.write_text(json.dumps({"script": "test", "shard": "", "sha": SHA}))
+            self.assertEqual(problems(root, SHA, shards, inventory=False), [])
+            self.assertEqual(len(problems(root, SHA, shards, inventory=True)), 8)
+            for folder in root.iterdir():
+                (folder / "inventory.jsonl").write_text(
+                    json.dumps(
+                        {
+                            "file": "example.test.ts",
+                            "names": ["a"],
+                            "type": "case",
+                            "outcome": "pass",
+                        }
+                    )
+                    + "\n"
+                )
+            self.assertEqual(problems(root, SHA, shards, inventory=True), [])
+
     def test_a_missing_shard_fails(self):
         with TemporaryDirectory() as directory:
             write_shards(Path(directory), [SHA] * 6)
@@ -84,7 +108,7 @@ class TierBaselineTests(unittest.TestCase):
 
     def test_the_pull_request_trigger_measures_the_base(self):
         workflow = (WORKFLOWS / "tier-baseline.yml").read_text(encoding="utf-8")
-        self.assertEqual(workflow.count("github.event.pull_request.base.sha"), 2)
+        self.assertEqual(workflow.count("github.event.pull_request.base.sha"), 3)
         self.assertIn(
             "ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}",
             workflow,

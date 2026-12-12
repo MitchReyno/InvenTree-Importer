@@ -1,6 +1,12 @@
 # Implementation notes
 
-Implementation has not started. This file holds the plan's review rounds until it does.
+PR-A is in progress. The review rounds below cover planning.
+
+## Implementation decisions and open items
+
+- **2026-12-13T09:29+11:00, task 1.3.** Node passes numeric loopback binds through DNS lookup. The guard accepts those literal addresses as well as localhost. Loading SQLite through CommonJS first lets named ESM imports see the guarded constructor on the pinned Node.
+- **2026-12-13T09:37+11:00, task 3.2.1.** A local rehearsal exposed temporary descriptor writes, deletion of dangling links and a replacement HTTP socket after cancellation. The guard tracks open scratch descriptors and checks the parent of a link being removed. The HTTP fixture waits for the disconnect and the preview fixture creates its staging directory under the host temporary root.
+- **2026-12-13T09:39+11:00, PR-A.** The recording workflow needs a branch commit before the classification table exists. Record and fit are separate runs. The final head must be measured again before the move. PR-A owns #740 and #658. PR-B owns #657, #674 and #798.
 
 ## Review rounds
 

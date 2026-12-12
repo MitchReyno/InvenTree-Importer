@@ -28,9 +28,23 @@ const TIER_FILES = [
 ]
 const NOT_TESTS = ['tests/unit/local/helper.ts', 'tests/support/global-setup.ts']
 
-function tierFixture() {
+const namedFiles = ['src/a', 'tests/b'].flatMap((root) =>
+  ['x', 'x.policy', 'x.integration', 'x.functional', 'x.functional.serial'].map(
+    (name) => root + '/' + name + '.test.ts',
+  ),
+)
+const namedExpected = {
+  test: ['x', 'x.policy'],
+  'test:unit': ['x', 'x.policy'],
+  'test:policy': ['x.policy'],
+  'test:pg': ['x.integration'],
+  'test:process:parallel': ['x.functional'],
+  'test:process:serial': ['x.functional.serial'],
+}
+
+function tierFixture(named) {
   const directory = mkdtempSync(join(tmpdir(), 'test-scripts-'))
-  for (const path of [...TIER_FILES, ...NOT_TESTS]) {
+  for (const path of [...(named ? namedFiles : TIER_FILES), ...NOT_TESTS]) {
     mkdirSync(dirname(join(directory, path)), { recursive: true })
     const source = path.endsWith('.test.ts')
       ? `import test from 'node:test'\ntest(${JSON.stringify(path)}, () => {})\n`
@@ -42,16 +56,16 @@ function tierFixture() {
 
 /** The quoted file globs of a package script, in order. */
 function scriptGlobs(script) {
-  return [...script.matchAll(/'(tests\/[^']+)'/g)].map((match) => match[1])
+  return [...script.matchAll(/'((?:src|tests)\/[^']+)'/g)].map((match) => match[1])
 }
 
 /** The files a package script collects from the fixture tier, run with its own arguments. */
-function collected(pkg, name) {
+function collected(pkg, name, override) {
   const packageDirectory = join(root, pkg)
-  const script = JSON.parse(readFileSync(join(packageDirectory, 'package.json'), 'utf8')).scripts[
-    name
-  ]
-  const directory = tierFixture()
+  const script =
+    override ??
+    JSON.parse(readFileSync(join(packageDirectory, 'package.json'), 'utf8')).scripts[name]
+  const directory = tierFixture(scriptGlobs(script).some((g) => g.startsWith('src/')))
   const tsxLoader = pathToFileURL(join(packageDirectory, 'node_modules/tsx/dist/loader.mjs')).href
   const args = scriptRunnerArguments(script, packageDirectory, [
     '--test-reporter=tap',
@@ -68,10 +82,32 @@ function collected(pkg, name) {
   const run = spawnSync(runner, args, { cwd: directory, env, encoding: 'utf8', timeout: 120_000 })
   rmSync(directory, { recursive: true, force: true })
   assert.equal(run.status, 0, `${pkg} ${name}\n${run.stdout}\n${run.stderr}`)
-  return [...run.stdout.matchAll(/^ok \d+ - (tests\/\S+)$/gm)].map((match) => match[1]).sort()
+  return [...run.stdout.matchAll(/^ok \d+ - ((?:src|tests)\/\S+)$/gm)]
+    .map((match) => match[1])
+    .sort()
 }
 
 const local = (...names) => TIER_FILES.filter((path) => names.some((name) => path.includes(name)))
+
+function expectedNames(name) {
+  return namedFiles
+    .filter((file) => namedExpected[name].some((stem) => file.endsWith('/' + stem + '.test.ts')))
+    .sort()
+}
+
+for (const [name, pattern] of Object.entries({
+  test: '!(*.integration|*.functional|*.functional.serial)',
+  'test:unit': '!(*.integration|*.functional|*.functional.serial)',
+  'test:policy': '*.policy',
+  'test:pg': '*.integration',
+  'test:process:parallel': '*.functional',
+  'test:process:serial': '*.functional.serial',
+})) {
+  test('intake name patterns for ' + name, () => {
+    const script = "node --test 'src/**/" + pattern + ".test.ts' 'tests/**/" + pattern + ".test.ts'"
+    assert.deepEqual(collected('intake-server', name, script), expectedNames(name))
+  })
+}
 
 const EXPECTED = {
   'intake-server': {
@@ -100,7 +136,9 @@ const EXPECTED = {
 for (const [pkg, scripts] of Object.entries(EXPECTED)) {
   for (const [name, expected] of Object.entries(scripts)) {
     test(`${pkg} ${name} collects its tier's tests at any depth and nothing else`, () => {
-      assert.deepEqual(collected(pkg, name), [...expected].sort())
+      const actual = collected(pkg, name)
+      const byName = pkg === 'intake-server' && actual.some((file) => file.startsWith('src/'))
+      assert.deepEqual(actual, byName ? expectedNames(name) : [...expected].sort())
     })
   }
 }

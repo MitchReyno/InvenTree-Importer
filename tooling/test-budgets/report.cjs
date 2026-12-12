@@ -48,8 +48,18 @@ function repositoryPath(file) {
   return path.split(sep).join('/')
 }
 
-/** A node:test file's kind from its path: `tests/<kind>/<tier>/...`, else unclassified. */
+const { intakeKind, directoryLayout } = require('../test-placement/intake-kind.cjs')
 function nodeTestKind(path) {
+  if (path.startsWith('intake-server/') && path.endsWith('.test.ts')) {
+    const file = path.slice('intake-server/'.length)
+    if (
+      !directoryLayout(file) &&
+      /^(src\/|tests\/(?!pg\/|local\/|process\/|serial\/)[^/]+\/)/.test(file)
+    ) {
+      const kind = intakeKind(file)
+      return kind === 'serial' ? 'functional' : kind
+    }
+  }
   const match = path.match(/(?:^|\/)tests\/([^/]+)\//)
   return match && NODE_TEST_KINDS.has(match[1]) ? match[1] : 'unclassified'
 }

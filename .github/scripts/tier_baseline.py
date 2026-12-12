@@ -28,6 +28,8 @@ def problems(
     report_dir: Path,
     expected_sha: str,
     expected_shards: tuple[tuple[str, str], ...] = EXPECTED_SHARDS,
+    *,
+    inventory: bool = False,
 ) -> list[str]:
     found: Counter[tuple[str, str]] = Counter()
     issues = []
@@ -39,6 +41,21 @@ def problems(
             issues.append(f"{name} measured {shard.get('sha')!r}, not {expected_sha}")
         if not (metadata.parent / "junit.xml").is_file():
             issues.append(f"{name} has no JUnit report")
+        if inventory:
+            report = metadata.parent / "inventory.jsonl"
+            if not report.is_file() or not report.stat().st_size:
+                issues.append(f"{name} has no inventory")
+            else:
+                for line in report.read_text(encoding="utf-8").splitlines():
+                    row = json.loads(line)
+                    if not (
+                        row.get("names")
+                        and row.get("file")
+                        and row.get("type") in {"case", "suite"}
+                        and row.get("outcome") in {"pass", "fail", "skip", "todo"}
+                    ):
+                        issues.append(f"{name} has an invalid inventory")
+                        break
     expected = Counter(expected_shards)
     for key in sorted(set(expected) | set(found)):
         if found[key] != expected[key]:
@@ -51,12 +68,21 @@ def problems(
 
 def main() -> int:
     expected_sha = os.environ["EXPECTED_SHA"]
-    issues = problems(Path(os.environ["REPORT_DIR"]), expected_sha)
+    expected = EXPECTED_SHARDS
+    if os.environ.get("FAST") == "true":
+        expected = (*expected, ("test", ""))
+    package = Path(os.environ["MEASURED_PACKAGE"])
+    inventory = "INTAKE_TEST_INVENTORY" in package.read_text(encoding="utf-8")
+    if not inventory:
+        print("Older checkout. JUnit names only, no case inventory.")
+    issues = problems(
+        Path(os.environ["REPORT_DIR"]), expected_sha, expected, inventory=inventory
+    )
     for issue in issues:
         print(issue, file=sys.stderr)
     if issues:
         return 1
-    print(f"All {len(EXPECTED_SHARDS)} shard reports measured {expected_sha}.")
+    print(f"All {len(expected)} shard reports measured {expected_sha}.")
     return 0
 
 

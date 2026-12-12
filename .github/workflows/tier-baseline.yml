@@ -7,6 +7,14 @@ name: Tier baseline
 on:
   workflow_dispatch:
     inputs:
+      fast:
+        description: Include the intake fast suite
+        type: boolean
+        default: false
+      capabilities:
+        description: Record capabilities or enforce the assigned kinds
+        type: choice
+        options: [normal, record, fit]
       sha:
         description: Full commit SHA to measure
         required: true
@@ -29,23 +37,61 @@ jobs:
     uses: ./.github/workflows/intake-database.yml
     with:
       intake: true
+      baseline: true
+      capabilities: ${{ inputs.capabilities || 'normal' }}
       ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}
+
+  fast:
+    if: ${{ inputs.fast }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_PROFILE: ci
+      INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/fast/junit.xml
+      INTAKE_TEST_INVENTORY: ${{ github.workspace }}/.temp/fast/inventory.jsonl
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          mkdir -p .temp/fast
+          printf '{"script":"test","shard":"","sha":"%s"}\n' "$(git rev-parse HEAD)" > .temp/fast/shard.json
+          pnpm --filter @invimport/intake-server test
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: intake-shard-fast
+          path: .temp/fast/
+          if-no-files-found: error
 
   verify:
     name: Baseline reports
-    needs: tiers
+    needs: [tiers, fast]
     if: ${{ always() && !cancelled() && needs.tiers.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.sha || github.event.pull_request.base.sha }}
+          path: measured
+          sparse-checkout: intake-server/package.json
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v7
         continue-on-error: true
         with:
           pattern: intake-shard-*
           path: .temp/baseline-reports
-      - name: All seven reports, each from the measured commit
+      - name: All requested reports, each from the measured commit
         env:
+          FAST: ${{ inputs.fast }}
+          MEASURED_PACKAGE: measured/intake-server/package.json
           EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}
           REPORT_DIR: ${{ github.workspace }}/.temp/baseline-reports
         run: python3 .github/scripts/tier_baseline.py

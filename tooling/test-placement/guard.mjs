@@ -1,10 +1,6 @@
-// Runtime placement guard for unit and policy tests. See TESTING.md, "Placement".
-//
-// Loaded with `--import` by node:test package scripts, and in Vitest as a setup file with the
-// runner in vitest-runner.mjs. In a guarded
-// file it blocks every call that starts a process, a worker, a socket or a filesystem write,
-// whatever path the call takes. A blocked call is recorded before it throws, so the file still
-// fails when the code under test catches the error.
+// Node and Vitest preload this guard before test modules capture built-in functions.
+// Directory-based unit and policy tests deny effects by default. Intake's named tests
+// delegate decisions to intake-guard.mjs. Caught violations still fail the file.
 import childProcess from 'node:child_process'
 import cluster from 'node:cluster'
 import dgram from 'node:dgram'
@@ -13,10 +9,10 @@ import fs from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import net from 'node:net'
 import path from 'node:path'
-import sqlite from 'node:sqlite'
 import { promisify } from 'node:util'
 import workerThreads from 'node:worker_threads'
 
+import { intakePolicy } from './intake-guard.mjs'
 import allow from './allow.cjs'
 import coverage from './coverage.cjs'
 
@@ -39,7 +35,8 @@ const MODULES = {
   'node:fs': fs,
   'node:fs/promises': fs.promises,
   'node:net': net,
-  'node:sqlite': sqlite,
+  // Load through require first so named ESM imports see the patched constructor.
+  'node:sqlite': createRequire(import.meta.url)('node:sqlite'),
   'node:worker_threads': workerThreads,
 }
 
@@ -149,11 +146,11 @@ function fromToolchain() {
   return false
 }
 
-function block(state, capability, call) {
+function block(state, capability, call, args, receiver) {
   if (!state.active || state.allowed.has(capability)) {
     return
   }
-  if (fromToolchain()) {
+  if (fromToolchain() || state.policy?.permits(capability, call, args, receiver)) {
     return
   }
   const message = `test_placement_guard: ${capability} in ${state.file} (${call})`
@@ -177,9 +174,22 @@ function wrap(target, name, capability, label, shouldBlock = () => true) {
   const state = guardState()
   const guarded = function (...args) {
     if (shouldBlock(args)) {
-      block(state, capability, label)
+      block(state, capability, label, args, this)
     }
-    return Reflect.apply(original, this, args)
+    if (state.policy && label === 'fs.open' && typeof args.at(-1) === 'function') {
+      const callback = args.at(-1)
+      args[args.length - 1] = (error, fd) => {
+        if (!error) {
+          state.policy.opened(fd, args[0])
+        }
+        callback(error, fd)
+      }
+    }
+    const result = Reflect.apply(original, this, args)
+    if (label === 'fs.openSync') {
+      state.policy?.opened(result, args[0])
+    }
+    return result
   }
   const descriptors = Object.getOwnPropertyDescriptors(original)
   delete descriptors[promisify.custom]
@@ -190,7 +200,7 @@ function wrap(target, name, capability, label, shouldBlock = () => true) {
     Object.defineProperty(guarded, promisify.custom, {
       value: function (...args) {
         if (shouldBlock(args)) {
-          block(state, capability, `${label} (promisified)`)
+          block(state, capability, `${label} (promisified)`, args, this)
         }
         return Reflect.apply(promisified, this, args)
       },
@@ -208,7 +218,7 @@ function wrapClass(target, name, capability, label, shouldBlock = () => true) {
   const state = guardState()
   const check = (args) => {
     if (shouldBlock(args)) {
-      block(state, capability, label)
+      block(state, capability, label, args, this)
     }
   }
   // A proxy keeps everything else about the original: calls without `new` (`fs.ReadStream(path)`),
@@ -299,6 +309,7 @@ function installPatches() {
   const guardedOpen = fs.promises.open
   const openPatchingHandles = async function (...args) {
     const handle = await Reflect.apply(guardedOpen, this, args)
+    guardState().policy?.opened(handle, args[0])
     patchFileHandle(Object.getPrototypeOf(handle))
     return handle
   }
@@ -376,7 +387,7 @@ export function activate(file) {
   patchSharp(file)
   const source = state.originalReadFileSync.call(fs, file, 'utf8')
   state.file = path.relative(process.cwd(), file) || file
-  state.allowed = allowedCapabilities(source)
+  state.allowed = file.includes('/intake-server/') ? new Map() : allowedCapabilities(source)
   state.violations = []
   state.fileViolations = []
   state.active = true
@@ -406,6 +417,10 @@ export function takeViolations() {
 function reportAtExit() {
   guardState().verdictGiven = true
   const violations = fileViolations()
+  const failure = guardState().policy?.finish()
+  if (failure) {
+    violations.push(failure)
+  }
   if (violations.length === 0) {
     return
   }
@@ -417,7 +432,12 @@ function reportAtExit() {
 
 // node:test runs each file in its own process with the file as argv[1].
 const runningFile = process.argv[1] ? path.resolve(process.argv[1]) : null
-if (runningFile && !process.env.VITEST && isGuardedNodeTestFile(runningFile)) {
+const policy = runningFile && !process.env.VITEST ? intakePolicy(runningFile) : null
+if (runningFile && !process.env.VITEST && (policy || isGuardedNodeTestFile(runningFile))) {
+  guardState().policy = policy
+  if (policy) {
+    wrap(process, 'execve', 'process', 'process.execve')
+  }
   activate(runningFile)
   process.on('exit', reportAtExit)
 }

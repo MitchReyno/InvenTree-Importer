@@ -35,6 +35,7 @@
         "src/main.ts",
         "src/**/*-main.ts",
         "src/agents/shared-vm/tool-worker.ts",
+        "src/**/*.test.ts",
         "src/dev/setup.ts",
         "src/operations/deployment-provision.ts",
         "scripts/**/*.{ts,cjs,mjs}",

@@ -460,3 +460,17 @@ test('the checked-in budgets scale only the frontend, so node:test timings canno
   const slowFrontend = timedFiles('frontend', 25, 0.582 * 1.5)
   assert.equal(evaluate(slowFrontend, {}, budgets, []).runSpeed.frontend.toFixed(2), '1.50')
 })
+
+test('intake budgets follow the suffix in both roots', () => {
+  for (const root of ['src', 'tests']) {
+    for (const [suffix, kind] of [
+      ['', 'unit'],
+      ['.policy', 'policy'],
+      ['.integration', 'integration'],
+      ['.functional', 'functional'],
+      ['.functional.serial', 'functional'],
+    ]) {
+      assert.equal(nodeTestKind('intake-server/' + root + '/a/x' + suffix + '.test.ts'), kind)
+    }
+  }
+})

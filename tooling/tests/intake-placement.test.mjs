@@ -1,0 +1,363 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import {
+  symlinkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import test from 'node:test'
+import { checkPackages, scriptRunnerArguments } from '../test-placement/check.cjs'
+
+const intake = resolve(import.meta.dirname, '../../intake-server')
+const scripts = JSON.parse(readFileSync(join(intake, 'package.json'))).scripts
+const guard = resolve(intake, '../tooling/test-placement/guard.mjs')
+const spawn = "cp.execFileSync(process.execPath,['-e',''])"
+const directive = '// test-placement-allow: process starts an owned child'
+const old = 'tests/integration/local/a/x.test.ts'
+const unit = 'src/a/x.test.ts'
+const functional = 'tests/a/x.functional.test.ts'
+const integration = 'src/a/x.integration.test.ts'
+
+function tree(t, files) {
+  const root = mkdtempSync(join(tmpdir(), 'intake-placement-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const [path, source] of Object.entries(files)) {
+    const file = join(root, path)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, source)
+  }
+  return root
+}
+
+function run(t, file, body, { kind, record, contracts, header = '', extra = '', script } = {}) {
+  const source = `${header}
+ import {test,before} from 'node:test'
+ import fs from 'node:fs'
+ import os from 'node:os'
+ import net from 'node:net'
+ import cp from 'node:child_process'
+ import {once} from 'node:events'
+ import {DatabaseSync} from 'node:sqlite'
+ import {Worker} from 'node:worker_threads'
+ const scratch=os.tmpdir()+'/file'
+ ${extra}
+ test('probe',async t=>{${body}})
+ `
+  const root = tree(t, {
+    [(contracts ? 'contracts/' : 'intake-server/') + file]: source,
+    'intake-server/package.json': JSON.stringify({
+      name: '@invimport/intake-server',
+      type: 'module',
+    }),
+    'intake-server/tests/support/global-setup.ts': `import cp from 'node:child_process'; export function globalSetup(){${spawn}; console.log('setup ran')}`,
+    'table.json': JSON.stringify([{ from: file, kind }]),
+    'scratch/marker': '',
+    'log/marker': '',
+  })
+  const cwd = join(root, contracts ? 'contracts' : 'intake-server')
+  const env = { ...process.env, TMPDIR: join(root, 'scratch') }
+  delete env.NODE_TEST_CONTEXT
+  if (kind) {
+    env.INTAKE_TEST_KIND_TABLE = join(root, 'table.json')
+  }
+  if (record) {
+    env.INTAKE_TEST_CAPABILITY_LOG = join(root, 'log')
+  }
+  const args = script
+    ? scriptRunnerArguments(scripts[script], intake, [file]).map((arg) =>
+        arg === '--test-timeout=60000' ? '--test-timeout=150' : arg,
+      )
+    : ['--test', '--import', guard, file]
+  const result = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', timeout: 10000 })
+  assert.ifError(result.error)
+  const output = result.stdout + result.stderr
+  return { output, status: result.status, root, cwd }
+}
+
+function passes(result) {
+  assert.equal(result.status, 0, result.output)
+  assert.match(result.output, /probe/)
+}
+
+function refuses(result, reason) {
+  assert.notEqual(result.status, 0, result.output)
+  assert.match(result.output, new RegExp('test_placement_guard: ' + reason))
+}
+
+const listen = `const s=net.createServer(c=>c.end()); t.after(()=>s.close());`
+const connect = `const c=net.connect(target);await once(c,'connect');c.destroy()`
+for (const host of ['127.0.0.1', '::1', 'localhost', 'socket']) {
+  test('unit connects to its own ' + host, (t) => {
+    const socket = host === 'socket'
+    passes(
+      run(
+        t,
+        unit,
+        `${listen}s.listen(${socket ? 'scratch' : "0,'" + host + "'"}); await once(s,'listening'); const target=${socket ? 'scratch' : "{port:s.address().port,host:'" + host + "'}"};${connect}`,
+      ),
+    )
+  })
+}
+const outside = "fs.writeFileSync('outside','x')"
+const foreign = "const c=net.connect(1,'127.0.0.1');c.on('error',()=>{});c.destroy()"
+for (const [name, body, reason] of [
+  ['package write', outside, 'fs-write'],
+  ['package SQLite', "new DatabaseSync('db').close()", 'fs-write'],
+  ['another port', foreign, 'network'],
+  ['another socket', "net.connect(scratch).on('error',()=>{})", 'network'],
+  ['external host', "net.connect(1,'192.0.2.1').destroy()", 'network'],
+  ['outside socket', listen + "s.listen('outside'); await once(s,'listening')", 'network'],
+  [
+    'dns',
+    "await import('node:dns/promises').then(d=>d.lookup('invalid.invalid')).catch(()=>{})",
+    'network',
+  ],
+  ['spawn', spawn, 'process'],
+]) {
+  test('unit refuses ' + name, (t) => refuses(run(t, unit, body), reason))
+}
+test('unit writes temporary files and SQLite through real and logical paths', (t) => {
+  passes(
+    run(
+      t,
+      unit,
+      "fs.writeFileSync(scratch,'ok');new DatabaseSync(fs.realpathSync(os.tmpdir())+'/db').close()",
+    ),
+  )
+})
+test('recording counts skips and captured capabilities', (t) => {
+  const result = run(
+    t,
+    unit,
+    `${spawn};${listen}s.listen(0,'127.0.0.1');await once(s,'listening');${foreign};${outside}`,
+    { record: true, extra: "test.skip('skipped',()=>{})" },
+  )
+  passes(result)
+  const files = readdirSync(join(result.root, 'log')).filter((f) => f.endsWith('.json'))
+  assert.equal(files.length, 1)
+  const row = JSON.parse(readFileSync(join(result.root, 'log', files[0])))
+  assert.equal(row.ran, 1)
+  assert.equal(row.skipped, 1)
+  for (const field of ['processes', 'bindings', 'connections', 'writes']) {
+    assert.ok(row[field].length, field)
+  }
+})
+test('unit may remove a scratch symlink but cannot write through it into the package', (t) => {
+  const link = 'fs.symlinkSync(process.cwd(),scratch)'
+  passes(run(t, unit, link + ';fs.unlinkSync(scratch)'))
+  refuses(run(t, unit, link + ";fs.writeFileSync(scratch+'/outside','x')"), 'fs-write')
+})
+
+test('unit descriptors and handles retain the scratch file identity', (t) => {
+  passes(
+    run(
+      t,
+      unit,
+      `
+    const fd=fs.openSync(scratch,'w')
+    try {fs.writeSync(fd,'ok')} finally {fs.closeSync(fd)}
+    const handle=await fs.promises.open(scratch,'a')
+    try {await handle.writeFile('ok')} finally {await handle.close()}
+  `,
+    ),
+  )
+})
+
+test('unit UDP sends require an owned destination', (t) => {
+  const udp =
+    "const d=(await import('node:dgram')).createSocket('udp4');t.after(()=>d.close());d.bind(0,'127.0.0.1');await once(d,'listening');"
+  passes(run(t, unit, udp + "d.send('x',d.address().port,'127.0.0.1'); await once(d,'message')"))
+  refuses(run(t, unit, udp + "d.send('x',1,'127.0.0.1')"), 'network')
+})
+
+test('assigned kind overrides old layout', (t) => {
+  refuses(run(t, old, spawn, { kind: 'unit' }), 'process')
+  refuses(run(t, old, '', { kind: 'functional' }), 'functional file started no process')
+})
+test('integration permits database transport and writes but refuses a child', (t) => {
+  const pg = createRequire(join(intake, 'package.json')).resolve('pg')
+  // A PostgreSQL startup response with AuthenticationOk and ReadyForQuery.
+  const handshake = `import pg from ${JSON.stringify(pg)}
+ const server=net.createServer(socket=>socket.once('data',()=>socket.write(Buffer.from('5200000008000000005a0000000549','hex'))))
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ const client=new pg.Client({host:'127.0.0.1',port:server.address().port,user:'test',database:'test',ssl:false})
+ try {await client.connect()} finally {await client.end(); server.close()}`
+  passes(run(t, integration, outside, { extra: handshake }))
+  refuses(run(t, integration, spawn), 'process')
+})
+test('intake refuses directives even on integration tests', (t) => {
+  passes(run(t, 'tests/unit/local/x.test.ts', spawn, { contracts: true, header: directive }))
+  const result = run(t, integration, spawn, { header: directive })
+  const report = checkPackages([
+    { name: 'intake-server', directory: result.cwd, kinds: ['integration'], tiers: ['pg'] },
+  ])
+  assert.ok(report.findings.some((f) => f.rule === 'intake-allow'))
+  refuses(result, 'process')
+})
+test('functional needs a child or worker unless skipped', (t) => {
+  passes(run(t, functional, spawn))
+  passes(run(t, functional, "await once(new Worker('',{eval:true}),'exit')"))
+  passes(run(t, functional, 't.skip()'))
+  refuses(run(t, functional, ''), 'functional file started no process')
+})
+test('global setup and old process files can still spawn', (t) => {
+  const result = run(t, 'tests/system/process/a/x.test.ts', spawn, {
+    script: 'test:process:parallel',
+  })
+  passes(result)
+  assert.match(result.output, /setup ran/)
+})
+
+test('each intake selector guards its cases and hooks at 60 seconds', () => {
+  const selectors = Object.values(scripts).filter((s) => s.startsWith('tsx --test '))
+  assert.equal(selectors.length, 6)
+  for (const script of selectors) {
+    assert.match(script, /--test-timeout=60000 /)
+    assert.match(script, /--import ..\/tooling\/test-placement\/guard.mjs/)
+  }
+})
+for (const hook of [true, false]) {
+  test('parallel deadline applies to ' + (hook ? 'before' : 'case'), (t) => {
+    const wait = 'new Promise(resolve=>setTimeout(resolve,600))'
+    const result = run(t, 'tests/system/process/a/x.test.ts', hook ? '' : 'await ' + wait, {
+      script: 'test:process:parallel',
+      extra: hook ? 'before(()=>' + wait + ')' : '',
+    })
+    assert.notEqual(result.status, 0, result.output)
+    assert.match(result.output, /timed out|timeout/i)
+  })
+}
+
+const namedSelectors = {
+  test: '!(*.integration|*.functional|*.functional.serial)',
+  'test:unit': '!(*.integration|*.functional|*.functional.serial)',
+  'test:policy': '*.policy',
+  'test:pg': '*.integration',
+  'test:process:parallel': '*.functional',
+  'test:process:serial': '*.functional.serial',
+}
+const globs = (pattern) => ['src', 'tests'].map((root) => root + '/**/' + pattern + '.test.ts')
+const namedScripts = Object.fromEntries(
+  Object.entries(namedSelectors).map(([name, pattern]) => [
+    name,
+    'node --test ' +
+      globs(pattern)
+        .map((g) => "'" + g + "'")
+        .join(' '),
+  ]),
+)
+
+function checkTree(t, files, scripts = namedScripts) {
+  const directory = tree(t, {
+    'src/a/x.ts': 'export {}',
+    'package.json': JSON.stringify({ scripts, imports: { '#test/*': './tests/*' } }),
+    'tests/support/db.ts': "import pg from 'pg'; export default pg",
+    'tests/support/process.ts': "import cp from 'node:child_process'; export default cp",
+    ...files,
+  })
+  const result = checkPackages([
+    {
+      name: 'intake-server',
+      directory,
+      kinds: ['unit', 'policy', 'functional', 'integration', 'system'],
+      tiers: ['local', 'pg', 'process', 'serial'],
+    },
+  ])
+  return { directory, findings: result.findings.map((f) => [f.rule, f.file]) }
+}
+
+test('name selectors agree with Node in both roots', async (t) => {
+  const { collectors, collectedPatterns } = await import('../test-placement/check.cjs')
+  const files = {}
+  for (const root of ['src', 'tests']) {
+    for (const suffix of ['', '.policy', '.integration', '.functional', '.functional.serial']) {
+      const file = root + '/a/x' + suffix + '.test.ts'
+      files[file] =
+        (suffix === '.integration' ? "import '../../tests/support/db.ts';" : '') +
+        `import test from 'node:test';test('${file}',()=>{})`
+    }
+  }
+  const { directory, findings } = checkTree(t, files)
+  symlinkSync(join(intake, 'node_modules'), join(directory, 'node_modules'), 'dir')
+  const patterns = collectedPatterns(directory)
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  for (const name of Object.keys(namedSelectors).filter(
+    (n) => !['test:policy', 'test:unit'].includes(n),
+  )) {
+    const result = spawnSync(
+      process.execPath,
+      ['--test', '--test-reporter=tap', ...globs(namedSelectors[name])],
+      { cwd: directory, env, encoding: 'utf8' },
+    )
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const ran = [...result.stdout.matchAll(/^ok \d+ - (\S+)/gm)].map((m) => m[1]).sort()
+    assert.ok(ran.length)
+    assert.deepEqual(
+      Object.keys(files)
+        .filter((f) => collectors(patterns, f).includes(name))
+        .sort(),
+      ran,
+    )
+  }
+  assert.deepEqual(findings, [])
+})
+test('wrong collector and missing collector are reported', (t) => {
+  assert.deepEqual(checkTree(t, { [unit]: '' }, {}).findings, [['uncollected-test', unit]])
+  assert.deepEqual(checkTree(t, { [unit]: '' }, { 'test:pg': namedScripts.test }).findings, [
+    ['wrong-tier-script', unit],
+  ])
+})
+for (const root of ['src', 'tests']) {
+  for (const alias of [false, true]) {
+    test('support reach in ' + root + ' via ' + (alias ? 'alias' : 'relative path'), (t) => {
+      const prefix = alias ? '#test/' : '../../tests/'
+      const db = "import '" + prefix + "support/db.ts'"
+      const child = "import '" + prefix + "support/process.ts'"
+      const path = root + '/a/x'
+      const check = (suffix, source) =>
+        checkTree(t, { [path + suffix + '.test.ts']: source }).findings.map(([rule]) => rule)
+      assert.deepEqual(check('.integration', db), [])
+      assert.deepEqual(check('.integration', ''), ['pg-without-db'])
+      assert.ok(check('.integration', db + ';' + child).includes('integration-reaches-process'))
+      assert.ok(check('', db).includes('local-reaches-db'))
+      assert.ok(check('.policy', child).includes('unit-imports-effectful-support'))
+      assert.deepEqual(check('.functional', child), [])
+    })
+  }
+}
+
+test('inventory retains a failing parent after a passing child', (t) => {
+  const directory = tree(t, {
+    'sample.test.ts':
+      "import test from 'node:test';test('parent',async t=>{await t.test('child',()=>{});throw Error('failed')})",
+  })
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  const reporter = resolve(dirname(guard), 'inventory-reporter.mjs')
+  const result = spawnSync(
+    process.execPath,
+    ['--test', '--test-reporter=' + reporter, 'sample.test.ts'],
+    { cwd: directory, env, encoding: 'utf8' },
+  )
+  assert.equal(result.status, 1, result.stderr)
+  assert.ok(result.stdout.trim(), result.stderr)
+  assert.deepEqual(
+    result.stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line)),
+    [
+      { file: 'sample.test.ts', names: ['parent', 'child'], type: 'case', outcome: 'pass' },
+      { file: 'sample.test.ts', names: ['parent'], type: 'case', outcome: 'fail' },
+    ],
+  )
+})
