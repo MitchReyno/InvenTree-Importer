@@ -392,3 +392,19 @@ One blocking finding and one minor, both accepted.
 
 - **What the coverage check allows:** a pre-move `pg` file that becomes unit would leave both suites. It would fail the check, and the fix is to add it to the named list. A process file that becomes integration moves to `all-pg`, which is allowed.
 - **Order:** `all-process` keeps serial files last, as `suiteFiles()` does today.
+
+### Round 21 (2026-12-13, GPT-6.2 Sol, reviewed `129ca91f`)
+
+No blocking findings. Round 21 confirmed round 20's helper-suite rule.
+
+- **Minor, fixed:** the verification table's reader row names task 3.4's selected move checks, and says PR-B's CI runs the rest.
+
+The loop stops here: round 21 found nothing blocking within the agreed scope and bar. Rounds 1 to 20 found the same few classes more than once: tests that fit no kind, readers of paths and names, defaults lost when a file changes runner, and helper membership. Each time a class came back in two rounds in a row, it was closed by a gate or a rule change rather than another case fix:
+
+- the assigned-kind fit run;
+- the full rehearsal of PR-B;
+- the runtime suite reporter;
+- one deadline for every runner, with a runner test;
+- kind-derived helper suites checked for loss and overlap.
+
+Known issue filed during the loop: #798, the app-image smoke run missing the test kit, which PR-B fixes.
