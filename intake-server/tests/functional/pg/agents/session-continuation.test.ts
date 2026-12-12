@@ -221,36 +221,40 @@ async function checkSingleCase(fixture: Fixture, runner: Runner, facts: SingleCa
   }
 }
 
-test(`the continuation of a one-lot session matches its gates (seed ${SEED}, ${CASES} cases)`, async () => {
-  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-  const runner = await scriptedRunner({
-    pool: fixture.runner.pool,
-    config: fixture.config,
-    toolUrl: 'http://127.0.0.1:1/unused',
-  })
-  const random = generator(SEED)
-  const seen = new Map<string, number>()
-  let reached = 0
-  try {
-    for (let index = 0; index < CASES; index += 1) {
-      reached = index + 1
-      const facts = singleCase(random)
-      const label = `seed ${SEED} case ${index} ${JSON.stringify(facts)}`
-      try {
-        const continuation = await checkSingleCase(fixture, runner, facts, label)
-        seen.set(key(continuation), (seen.get(key(continuation)) ?? 0) + 1)
-      } catch (error) {
-        process.stderr.write(`continuation case failed: ${label}\n`)
-        throw error
+test(
+  `the continuation of a one-lot session matches its gates (seed ${SEED}, ${CASES} cases)`,
+  { timeout: process.env.TEST_PROFILE === 'deep' ? 3_000_000 : 300_000 },
+  async () => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    const runner = await scriptedRunner({
+      pool: fixture.runner.pool,
+      config: fixture.config,
+      toolUrl: 'http://127.0.0.1:1/unused',
+    })
+    const random = generator(SEED)
+    const seen = new Map<string, number>()
+    let reached = 0
+    try {
+      for (let index = 0; index < CASES; index += 1) {
+        reached = index + 1
+        const facts = singleCase(random)
+        const label = `seed ${SEED} case ${index} ${JSON.stringify(facts)}`
+        try {
+          const continuation = await checkSingleCase(fixture, runner, facts, label)
+          seen.set(key(continuation), (seen.get(key(continuation)) ?? 0) + 1)
+        } catch (error) {
+          process.stderr.write(`continuation case failed: ${label}\n`)
+          throw error
+        }
       }
+      process.stdout.write(`continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
+    } finally {
+      executedTuples('intake/continuation', 'one-lot').add(SEED, reached).report()
+      await runner.dispose()
+      await fixture.dispose()
     }
-    process.stdout.write(`continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
-  } finally {
-    executedTuples('intake/continuation', 'one-lot').add(SEED, reached).report()
-    await runner.dispose()
-    await fixture.dispose()
-  }
-})
+  },
+)
 
 /**
  * Hand-written regressions for each one-lot case review rounds 1 to 3 found, so a change to the

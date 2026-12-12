@@ -8,6 +8,11 @@ PR-A is in progress. The review rounds below cover planning.
 - **2026-12-13T09:37+11:00, task 3.2.1.** A local rehearsal exposed temporary descriptor writes, deletion of dangling links and a replacement HTTP socket after cancellation. The guard tracks open scratch descriptors and checks the parent of a link being removed. The HTTP fixture waits for the disconnect and the preview fixture creates its staging directory under the host temporary root.
 - **2026-12-13T09:39+11:00, PR-A.** The recording workflow needs a branch commit before the classification table exists. Record and fit are separate runs. The final head must be measured again before the move. PR-A owns #740 and #658. PR-B owns #657, #674 and #798.
 
+- **2026-12-13T09:52+11:00, tasks 3.2–3.5.** Several rule 1 files would overwrite each other. Qualify those names by behaviour and check for duplicate sources and destinations before moving. Two files read fixtures or open a fake pool with top-level await. Keep that setup outside the suite when wrapping them by hand.
+
+- **2026-12-13T09:58+11:00, tasks 1.3 and 3.8.** The seeded continuation tests and Match ordering case need their own deadlines. The group parent has to cover its subtests together. Keep the default elsewhere. Transport now labels its two ports by role.
+- **2026-12-13T09:58+11:00, task 3.4.** The move rehearsal confirmed the media suite walkers and the negative policy-audit fixture need their PR-B changes. Keep the fixes with the move.
+
 ## Review rounds
 
 Scope: the plan's artifacts (proposal, design, tasks) and the BI-060 and BI-052 index entries. A blocking finding is one where following the plan would fail, break a check or a run that exists today, or deliver something other than what Mitch agreed: kinds by need, the kind in the name, the three location rules, every test in a `describe()`. Wording and doc drift do not block, and nor do speed findings.

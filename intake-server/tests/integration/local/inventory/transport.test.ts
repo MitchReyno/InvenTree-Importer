@@ -39,8 +39,11 @@ test('protected loopback spellings deny before transport across ports; nearby no
       '127.1',
       '[::1]',
     ]) {
-      for (const port of [address.port, otherPort])
-        await t.test(`${hostname} protected port ${port}`, async () => {
+      for (const [role, port] of [
+        ['bound port', address.port],
+        ['different port', otherPort],
+      ] as const)
+        await t.test(`${hostname} protected ${role}`, async () => {
           transportCalls = 0
           requests = 0
           const transport = inventoryTransport(

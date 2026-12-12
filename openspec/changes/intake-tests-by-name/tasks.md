@@ -68,7 +68,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [x] 1.4 RED then GREEN for the check: suffix kinds in `src/` and `tests/`, `uncollected-test` and `wrong-tier-script` against name patterns, per-kind support reach, and the old layout still accepted for contracts. One sample tree (a plain, policy, integration, functional and serial file in each of `src/` and `tests/`) is run through the check's collector and through `node --test` with each script's patterns, and both collect the same files.
 - [x] 1.5 Update the ESLint unit ban to name-based globs and drop its `pg` entry for the intake server only, with fixture cases for a `src/` unit file and a `tests/` policy file, an intake unit file importing `pg` that lint accepts, and the existing frontend case, a unit file importing `pg`, still refused.
 - [x] 1.6 Update `test-scripts.test.mjs` so it accepts either the directory patterns or the name patterns, and add cases for the name patterns.
-- [ ] 1.7 Run `pnpm test:tooling`, `pnpm lint:tests`, `pnpm test` and `pnpm typecheck`; record the results in the PR body.
+- [x] 1.7 Run `pnpm test:tooling`, `pnpm lint:tests`, `pnpm test` and `pnpm typecheck`; record the results in the PR body.
 
 ## 2. Tests in `src` and the `#test/` alias
 
@@ -99,7 +99,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [x] 2.7 RED then GREEN: the impact tool lists `x.integration.test.ts` for `x.ts`, and follows a `#test/` import in its graph; `impact-analysis.test.cjs` updated.
 - [x] 2.10 RED then GREEN: the check's resolver follows `#test/`. An integration fixture that reaches database support only through `#test/support/…` passes `pg-without-db`, and a unit fixture that reaches database or process support only through the alias is refused, from both `src/` and `tests/`.
 - [x] 2.8 Update the import-path rule in `CODE_GUIDELINES.md`, with its two exceptions: support and fixture modules, and the VM smoke files.
-- [ ] 2.9 Run `pnpm test:tooling`, `pnpm lint`, `pnpm test:policy` and `pnpm test`; record the results.
+- [x] 2.9 Run `pnpm test:tooling`, `pnpm lint`, `pnpm test:policy` and `pnpm test`; record the results.
 
 ## 3. Classification and move tooling
 
