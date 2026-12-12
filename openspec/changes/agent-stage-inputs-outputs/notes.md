@@ -2,6 +2,12 @@
 
 Departures from the plan, surprises and decisions the design left open, recorded as the work happens. Routine verification and review outcomes are in each PR's description.
 
+## Fresh-batch cutover decision, 2026-12-12
+
+Mitch withdrew task 18 and the retained-session transition in task 19. The earlier implementation was never merged. Drain running work and confirm released capacity before switching the actor. Start fresh batches on the stage profile after the switch. The cutover preserves configuration, inventory witnesses and external-effect idempotency records. Task 19 still covers routing new batches with and without evidence.
+
+Pre-review impact check: searched the delivery map, dependency list, state table, delta scenarios and operator guidance for the old upgrade and pending handoff. Removed the retired delivery gates. Checked a drain with pending chat, a held slot after cancellation, a fresh evidence-free batch and an approval with a retained witness against the revised plan. The drain and effects admission checks still apply.
+
 ## Task 1 (PR-A): briefs, input `/7`, read tools and the stage packs scaffold
 
 ### The test-only switch

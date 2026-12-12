@@ -33,7 +33,7 @@ Mitch's decisions, 2026-11-23:
 - "add stock" takes a stock photo, and a Part photo only when the Part has none;
 - Research's identify round updates the lot's key details;
 - the gaps fill and the existing-Part image re-read the field just before writing and refuse if it's filled; the narrow overwrite window left is accepted and documented, and the effects stay enabled;
-- the cutover drains `/3` work before switching, with an upgrade action for an earlier-profile Examine lead;
+- the cutover drains earlier VM work before fresh batches start on the stage profile;
 - Research and Images sessions each serve several lots, with separate caps: "Lots per Research session" and "Lots per Images session", 1–20, defaulting to 5 and 8.
 
 The visible parts are on the canvas page "Agent stages" (v81; design log D44–D46). The brief on the session page is D43, carried over from the abandoned `lot-session-handoff` (#244).
@@ -158,7 +158,7 @@ No new third-party runtime dependency is needed: the decoder already ships `shar
 
 ## Delivery and parallel work
 
-The work is nineteen implementation PRs after the plan, then PR-Z, which syncs the specs and archives the change; Mitch split the switch-on into PR-G2a, PR-G2b and PR-G2c on 2026-12-08, and PR-G2c was split into PR-G2c1–PR-G2c4 and PR-G2c on 2026-12-11. Tasks › "Parallel work" sets out which can be built at the same time. As of 2026-12-11 every PR through PR-G2a (#510) and PR-G2b (#600) has merged, and the remaining critical path is PR-G2c1 · PR-G2c2 → PR-G2c3 → PR-G2c4 → PR-G2c → PR-Z: PR-G2c1 runs beside PR-G2c2, PR-G2c is the last implementation PR, and PR-Z follows once its live evidence is accepted.
+PR-G2c4 delivers fresh-batch routing. PR-G2c activates the stage profile and runs the live qualification. PR-Z syncs and archives the change after Mitch accepts the live evidence.
 
 History of the schedule: the plan first set out six waves, with the longest chain from PR-A seven PRs, PR-A → PR-B → PR-C → PR-D → PR-I → BI-023 PR-F → PR-G2. Mitch applied two re-carvings on 2026-11-23: the media decoder ports (PR-E1) start early, separate from the image tools and review (PR-E2); since 2026-11-24 PR-E1 waited for BI-019's PR-K, which merged before it, and the profile scaffold, packs and guides (PR-G1) land early behind the test-only switch, separate from activation and the live run (PR-G2). PR-A now waits for BI-019's early PR-D1 rather than its history read. Two further re-carvings stay proposals: splitting PR-C and PR-F, which would move Match's search core and Part confirmation earlier.
 

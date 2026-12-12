@@ -34,7 +34,7 @@ When a waiting, paused or finished session has a pending inbox item, the system 
 
 For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on its own. A current `match` item that ends the wait SHALL wake it and make the lot's earlier contiguous items deliverable in order ahead of it; the lot's stage work stays held until that `match` item is acknowledged.
 
-While an actor's cutover drain fence is set, and after it has switched to `/4`, no `/3` resume SHALL be scheduled; the item stays pending for the upgrade action.
+While an actor's cutover drain fence is set, and after it has switched to `/4`, no `/3` resume SHALL be scheduled; the item stays pending.
 
 #### Scenario: Chat with a finished session
 
@@ -52,25 +52,13 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 
 - **GIVEN** a finished `shared-vm-agent/3` lead on an actor whose drain fence is set
 - **WHEN** the operator sends it a chat message, or new evidence arrives
-- **THEN** no `/3` turn is queued, the item stays pending, and the upgrade action later carries it into the `/7` attempt.
+- **THEN** no `/3` turn is queued and the item stays pending.
 
 #### Scenario: Chat after the switch to `/4`
 
 - **GIVEN** a retained `shared-vm-agent/3` lead on an actor that now serves `/4`
 - **WHEN** a chat message or new evidence arrives for it
-- **THEN** no `/3` turn is queued and the item stays pending until the upgrade action carries it into a `/7` attempt.
-
-#### Scenario: Answer to a carried question before its next session
-
-- **GIVEN** an open question of an earlier-version Research session that the upgrade superseded, whose lot's next `/7` Research session hasn't been claimed
-- **WHEN** the operator answers it
-- **THEN** the answer is recorded once against the original question and reaches that `/7` session as an answered question with the session's other carried items, and no question is reissued; a later answer to the original is refused as already answered.
-
-#### Scenario: Answer to a carried question after its next session
-
-- **GIVEN** an open question of an earlier-version Research session that the upgrade superseded, still unanswered when its lot's next `/7` Research session was created and reissued there
-- **WHEN** the operator answers the original question
-- **THEN** the answer is refused with a pointer to the reissued question, which is the one to answer.
+- **THEN** the switched actor queues no `/3` turn.
 
 #### Scenario: Chat for a held lot
 
@@ -140,7 +128,7 @@ VM tool sessions with the web tool surface SHALL run under `shared-vm-agent/3`, 
 
 - **GIVEN** a new `/7` Research session on `shared-vm-agent/4` with public web pages allowed
 - **WHEN** it runs
-- **THEN** it has the web tool surface under `/4`, and retained `shared-vm-agent/3` attempts ran under `/3` only until the cutover's drain; after it they stay readable, and the upgrade action carries waiting or parked ones into `/7`.
+- **THEN** the new session has the web tool surface under `/4`.
 
 ### Requirement: Cancellation and recovery
 
