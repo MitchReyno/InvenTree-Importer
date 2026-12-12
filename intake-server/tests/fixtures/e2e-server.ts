@@ -25,6 +25,11 @@ const PARENT_POLL_MS = 500
 
 const appPort = requiredPort('E2E_APP_PORT')
 const readyPort = requiredPort('E2E_READY_PORT')
+/** The process that started the fixture, given at launch: one already gone would read as PID 1. */
+const parent = Number(process.env.E2E_PARENT_PID)
+if (!Number.isInteger(parent) || parent < 2) {
+  throw new Error('e2e_parent_required')
+}
 /** Test-only: where the teardown test reads which children this run started. */
 const stateFile = process.env.INTAKE_E2E_STATE
 /** Where `e2e/scripts/journeys.cjs` reads whether the fixture stopped cleanly. */
@@ -44,13 +49,14 @@ const signalled = new Promise<Stop>((resolve) => {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => resolve(signal))
   }
-  const parent = process.ppid
-  const watch = setInterval(() => {
+  const check = () => {
     if (process.ppid !== parent) {
       say('the process that started the fixture is gone')
       resolve('parent-gone')
     }
-  }, PARENT_POLL_MS)
+  }
+  check()
+  const watch = setInterval(check, PARENT_POLL_MS)
   watch.unref()
 })
 const STOPS = new Set<unknown>(['SIGTERM', 'SIGINT', 'parent-gone'])

@@ -27,7 +27,12 @@ export default defineConfig({
     timeout: 180_000,
     // The fixture reaps its children and drops its database well inside this.
     gracefulShutdown: { signal: 'SIGTERM', timeout: 60_000 },
-    env: { E2E_APP_PORT: String(appPort), E2E_READY_PORT: String(readyPort) },
+    // The runner starts the fixture; the config is read in the runner before it does.
+    env: {
+      E2E_APP_PORT: String(appPort),
+      E2E_READY_PORT: String(readyPort),
+      E2E_PARENT_PID: String(process.pid),
+    },
     stdout: 'pipe',
     stderr: 'pipe',
   },

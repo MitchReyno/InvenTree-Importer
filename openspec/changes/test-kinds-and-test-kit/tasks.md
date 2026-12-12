@@ -467,7 +467,7 @@ Verification rows are numbered in the order of the design's verification table.
 
 - Scope and approach:
   - New `e2e/` workspace package with `@playwright/test` pinned exactly.
-  - The `e2e-server.ts` fixture from the design, with its graceful `SIGTERM` teardown, and its asynchronous `pnpm db:intake e2e` route. The `e2e` workspace is registered (`pnpm-workspace.yaml`, lockfile, knip entry) and `pnpm lint:unused` passes. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits on the fixture's readiness URL.
+  - The `e2e-server.ts` fixture from the design, with its graceful `SIGTERM` teardown, and its asynchronous `pnpm db:intake e2e` route. The `e2e` workspace is registered (`pnpm-workspace.yaml`, lockfile, knip entry) and `pnpm lint:unused` passes. The UI is built into `frontend/dist` first. One `webServer` starts the fixture fresh on a reserved port, with `reuseExistingServer` off, and waits for the fixture's own `ready at` line on stdout; the fixture serves the seeds on its readiness port once ready.
   - The five journeys from the design.
   - `check-request-targets.cjs` serves a synthetic bootstrap, so every route mounts, and asserts that Settings and Agents mounted before auditing. It keeps its dev-client, CSS and modulepreload checks, and `chrome.cjs` stays.
   - The screenshot scripts stay unchanged (deferred; see the design's risks). Build the UI image if the new package changed any image input.

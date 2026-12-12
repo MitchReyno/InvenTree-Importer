@@ -36,7 +36,13 @@ export function requestTargetsApi() {
     model: 'sonnet',
   })
   const checkedAt = '2026-11-24T05:00:00.000Z'
-  const empty = { batches: [], truncated: false }
+
+  /** The inbox, identity and batch lists, each empty for an accepted capture-list query. */
+  function emptyCaptureList({ query }: { query: URLSearchParams }) {
+    accepted('CaptureListQuery', query)
+    return { batches: [], truncated: false }
+  }
+
   intake
     // `registerHeader` (header/routes.ts): with no target URL, `connectionStatus`'s
     // `unconfigured()` (header/connection.ts) answers without probing. `kind` is the fake
@@ -80,9 +86,9 @@ export function requestTargetsApi() {
       truncated: false,
     }))
     .on('GET /api/v1/activity', () => ({ runs: [], truncated: false }))
-    .on('GET /api/v1/inbox/identities', ({ query }) => (accepted('CaptureListQuery', query), empty))
-    .on('GET /api/v1/batches', ({ query }) => (accepted('CaptureListQuery', query), empty))
-    .on('GET /api/v1/inbox', ({ query }) => (accepted('CaptureListQuery', query), empty))
+    .on('GET /api/v1/inbox/identities', emptyCaptureList)
+    .on('GET /api/v1/batches', emptyCaptureList)
+    .on('GET /api/v1/inbox', emptyCaptureList)
     // `registerReadiness` (operations/readiness.ts): ready on a compatible schema, applying to the
     // same owned test deployment.
     .on('GET /api/v1/readiness', () => ({

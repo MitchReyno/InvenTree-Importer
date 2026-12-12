@@ -73,7 +73,7 @@ export async function manualProcess(
     await until(
       'web health',
       async () => {
-        if (web!.exitCode !== null) {
+        if (web!.exitCode !== null || web!.signalCode !== null) {
           throw new Error('manual_web_failed')
         }
         if (!bound) {

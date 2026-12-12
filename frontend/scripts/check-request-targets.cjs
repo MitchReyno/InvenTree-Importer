@@ -102,6 +102,9 @@ function offendingRequests(events, origin) {
   return offending
 }
 
+// eslint-disable-next-line no-control-regex -- matches terminal colour codes
+const ANSI = /\u001b\[[0-9;]*m/g
+
 function run(args, what) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [VITE, ...args], { cwd: FRONTEND, stdio: 'inherit' })
@@ -113,18 +116,37 @@ function run(args, what) {
 async function serve(args, port) {
   const server = spawn(process.execPath, [VITE, ...args, '--port', String(port), '--strictPort'], {
     cwd: FRONTEND,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'ignore'],
   })
   const origin = `http://127.0.0.1:${port}`
-  await waitFor(
-    () =>
-      fetch(origin).then(
-        (response) => response.ok,
-        () => false,
-      ),
-    60000,
-    `Vite (${args[0] ?? 'dev'})`,
-  )
+  // Only this Vite's own line says it holds the port; before it, another server could answer.
+  let bound = false
+  let tail = ''
+  server.stdout.on('data', (bytes) => {
+    tail = (tail + bytes.toString()).replace(ANSI, '').slice(-512)
+    bound ||= tail.includes(`Local:   ${origin}/`)
+  })
+  try {
+    await waitFor(
+      () => {
+        if (server.exitCode !== null || server.signalCode !== null) {
+          throw new Error(`Vite (${args[0] ?? 'dev'}) exited before it was ready`)
+        }
+        return (
+          bound &&
+          fetch(origin).then(
+            (response) => response.ok,
+            () => false,
+          )
+        )
+      },
+      60000,
+      `Vite (${args[0] ?? 'dev'})`,
+    )
+  } catch (error) {
+    await stop(server)
+    throw error
+  }
   return { server, origin }
 }
 

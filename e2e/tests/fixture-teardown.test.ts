@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
-import { freePort, until } from '@invimport/test-kit/io'
+import { until } from '@invimport/test-kit/io'
 import config from '../playwright.config.ts'
 
 // Every way the fixture can end leaves no fixture process and no database: a passing and a
@@ -48,12 +48,39 @@ async function run(name: string) {
   const stateFile = join(scratch, `${name}.state`)
   const env = {
     ...process.env,
-    E2E_APP_PORT: String(await freePort()),
-    E2E_READY_PORT: String(await freePort()),
+    ...(await testPorts()),
     INTAKE_TEST_DATABASE_LOG: databaseLog,
     INTAKE_E2E_STATE: stateFile,
   }
   return { env, databaseLog, stateFile }
+}
+
+/**
+ * Two distinct free ports below every platform's ephemeral range, so neither a second free-port
+ * lookup nor a server the fixture binds on port 0 can be handed one of them.
+ */
+async function testPorts() {
+  const ports = new Set<number>()
+  while (ports.size < 2) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000)
+    if (!ports.has(port) && (await bindable(port))) {
+      ports.add(port)
+    }
+  }
+  const [app, ready] = [...ports]
+  return { E2E_APP_PORT: String(app), E2E_READY_PORT: String(ready) }
+}
+
+async function bindable(port: number) {
+  const probe = createServer()
+  probe.listen(port, '127.0.0.1')
+  try {
+    await once(probe, 'listening')
+  } catch {
+    return false
+  }
+  await new Promise<void>((resolve) => probe.close(() => resolve()))
+  return true
 }
 
 async function lines(path: string) {
@@ -150,6 +177,7 @@ async function release(run: Parameters<typeof exitCode>[0]) {
 }
 
 function fixture(env: NodeJS.ProcessEnv) {
+  env = { E2E_PARENT_PID: String(process.pid), ...env }
   return started(
     process.execPath,
     ['--import', 'tsx', 'tests/fixtures/e2e-server.ts'],
@@ -263,6 +291,30 @@ for (const [fault, children] of [
   })
 }
 
+test(
+  'a fixture whose parent is gone before it starts watching allocates nothing',
+  { timeout: 60_000 },
+  async () => {
+    const files = await run('parent-gone-early')
+    // A launcher that died before the fixture loaded: its recorded parent is no longer its parent.
+    const fixtureRun = fixture({ ...files.env, E2E_PARENT_PID: String(process.ppid) })
+    try {
+      await until(
+        'the fixture to stop by itself',
+        () => fixtureRun.child.exitCode,
+        (code) => code !== null,
+        { timeoutMs: 30_000, intervalMs: 100 },
+      )
+      assert.match(fixtureRun.output, /the process that started the fixture is gone/)
+      assert.deepEqual(await lines(files.databaseLog), [], 'nothing was allocated')
+      const children = (await lines(files.stateFile)).filter((line) => line.includes('"child"'))
+      assert.deepEqual(children, [], 'no child was started')
+    } finally {
+      await release(fixtureRun)
+    }
+  },
+)
+
 test('a fixture whose parent is killed stops and drops its database', async () => {
   const files = await run('parent-killed')
   // A parent that starts the fixture through a shell with Playwright's command, then waits.
@@ -270,7 +322,7 @@ test('a fixture whose parent is killed stops and drops its database', async () =
     process.execPath,
     [
       '-e',
-      `require('node:child_process').spawn(process.env.E2E_SERVER_COMMAND, { shell: true, stdio: 'inherit' }); setInterval(() => {}, 60_000)`,
+      `require('node:child_process').spawn(process.env.E2E_SERVER_COMMAND, { shell: true, stdio: 'inherit', env: { ...process.env, E2E_PARENT_PID: String(process.pid) } }); setInterval(() => {}, 60_000)`,
     ],
     { ...files.env, E2E_SERVER_COMMAND: SERVER_COMMAND },
     INTAKE_SERVER,

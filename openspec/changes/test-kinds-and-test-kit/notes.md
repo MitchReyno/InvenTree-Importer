@@ -3573,3 +3573,45 @@ Two blocking findings and one non-blocking. This is the third round in a row wit
   - Process files: operations 3, review/manual 4, effects-activation 1 and effects-cutover 2, all passed.
   - Typechecks (e2e and intake): pass.
   - eslint (e2e, and the intake files) and every static check: clean.
+
+### PR-H review round 8 (GPT-6.2 Sol, on `40dcf4bd9`)
+
+The reviewer confirmed that round 7's rule closes both pre-bind request paths. It found three blocking issues and three non-blocking. All six were cheap, so all six are fixed here and nothing is filed.
+
+1. **A fixture orphaned before its first parent snapshot never noticed.**
+   - A Ctrl-C while the fixture was still loading could leave it reparented already, so it recorded PID 1 as its parent.
+   - Fix: the fixture now requires `E2E_PARENT_PID` and checks it at once, then every 500 ms.
+     - `playwright.config.ts` passes `process.pid`, because the runner reads the config and then starts the fixture.
+     - The teardown driver and the shell launcher in the parent-killed case each pass their own PID.
+   - New case: a fixture given a PID that is not its parent stops with nothing allocated and no child started. With the old `process.ppid` snapshot, only that case fails, after its 30 s bound.
+2. **The teardown driver could compete with itself for a port.**
+   - Two `freePort()` calls can return the same port, and the inventory fake's port-0 bind can be handed the app port.
+   - Fix: `testPorts()` picks two distinct, bindable ports in 20000–29999, below the Linux (32768) and macOS (49152) ephemeral ranges, so no port-0 bind is given one of them.
+3. **Comma-expression handlers (CODE_GUIDELINES readable TypeScript).** They are replaced by one named `emptyCaptureList` handler that the three list routes share.
+4. **A web child killed by a signal counted as alive (non-blocking).** `startWeb` now treats `signalCode` as an exit too.
+5. **The request-target check trusted an HTTP answer from Vite (non-blocking).**
+   - `serve()` now reads its own Vite's `Local:   <origin>/` line, with colour codes stripped, before it fetches.
+   - It fails as soon as that Vite exits, and stops it if readiness fails.
+   - The check passes, which shows the line matched (the fetch is gated on it).
+6. **The plan still described URL readiness (non-blocking).** `tasks.md` 8.x and `design.md` now say that Playwright waits on the fixture's stdout and the readiness port serves the seeds.
+
+#### Impact check of the round 8 fixes
+
+- **Who starts the fixture.** `git grep -n "fixtures/e2e-server"` finds the Playwright config (the main config and the teardown config, which spreads its `webServer`), the teardown driver's `fixture()`, the parent-killed shell launcher, and `ci_paths.py` (a path list only). Each starter now passes `E2E_PARENT_PID`.
+- **Readers of `freePort` in the teardown file.** It was used only in `run()`, so the import is removed.
+- **`emptyCaptureList`.** It replaces `empty` exactly: the same reply shape and the same query check, on the same three routes. The fake's test passes.
+- **`serve()` callers.** The dev and preview servers in `main`. The servers are still pushed to `running` and stopped in `finally`, and a failed start now stops its own server.
+
+#### PR-H adversarial pass before round 9
+
+- Tried Playwright loading the config in another process (UI mode, a worker):
+  - A worker never starts the web server.
+  - A runner in another process would make the fixture stop at once, so the journeys fail loudly rather than leak.
+- Tried a random teardown port that some other service holds: `bindable` skips it. A service could still bind it after the check; the round 7 marker checks cover that.
+- Tried a Vite release that changes the `Local:` line: the check fails after 60 s with "did not start", not silently.
+- Tried a parent-PID value that is missing, 0, 1 or text: the fixture throws `e2e_parent_required` before anything is allocated.
+- Checks run on this content:
+  - Teardown suite: 12 passed. All journeys: 5 passed.
+  - `check:request-targets`: passed (production 123 loads). Frontend Vitest (the fake test and the scripts): 45 passed.
+  - Typechecks (e2e, intake, frontend): pass.
+  - eslint per package and every static check: clean.
