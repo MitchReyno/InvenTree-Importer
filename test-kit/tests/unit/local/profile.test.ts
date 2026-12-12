@@ -46,6 +46,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
   assert.deepEqual(CI_COUNTS, {
     'intake/raw-output-property': 400,
     'intake/raw-output-property-fc': 400,
+    'intake/fresh-batch-start': 16,
     'intake/turn-error': 3000,
     'intake/child-lifecycle': 2000,
     'intake/child-differential': 600,
