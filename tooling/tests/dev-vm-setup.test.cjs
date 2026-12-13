@@ -79,8 +79,8 @@ const LATE_RUN = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 
 /** The guest's boot time, and container creation times either side of it. */
 const GUEST_BOOT_SECONDS = Date.parse('2026-12-04T02:00:00Z') / 1000
-const BEFORE_BOOT = '2026-12-03T10:00:00.123456789Z'
-const AFTER_BOOT = '2026-12-04T02:00:05.000000001Z'
+const BEFORE_BOOT = '2026-12-04T01:59:59.999999999Z'
+const AFTER_BOOT = '2026-12-04T02:00:00.000000001Z'
 
 /**
  * A fake host and guest behind the injected `exec`. Host pairing and key files are real files in a

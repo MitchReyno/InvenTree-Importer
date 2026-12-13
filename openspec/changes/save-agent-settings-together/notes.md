@@ -1151,3 +1151,11 @@ Pre-review impact checked offer ownership through startup gate expiry, reversed 
 OpenSpec strict validation passed. The overlap check reports that `catch-version-skew-early` also modifies “Relays start guests only on demand”. Both changes already named that requirement at 85b656db9. Reconcile its manifest eligibility checks with this change's per-waiter binding and cleanup budget before sync. No other change was edited or synced here.
 
 The two lane files passed 17 functional cases. The final intake unit and policy run passed 1,220 cases. Typechecking, placement, readability, tests, unused code, Markdown, formatting and known-issue checks passed. The shared VM is still occupied.
+
+## 2026-12-14 — PR-A2 review round 6 (GPT-6.2 Sol, 6948fd766)
+
+The reviewer confirmed both retry outcomes, reverse greeting ownership and the earlier fixes. The impact check had missed a disagreement between the launcher's kernel boot timestamp and the keeper's rounded uptime estimate. They could disagree on a stopped turn created just before boot. Both now use the guest's Linux `btime` and a strict comparison. A new test with a fixed kernel timestamp failed under the clock estimate, then passed with the kernel timestamp. The runbook now distinguishes an unbound TLS guest, refused without a route warning, from an old offer or missing lane greeting.
+
+Pre-review impact checked launcher selection, the keeper's second inspection, full IDs, Docker recovery and the service entry point. Only the fixture selects a different statistics file. Tested stopped turns one nanosecond before, at and one nanosecond after boot, a running turn, an unrelated name, an unreadable creation time and malformed or missing boot data. Only the stopped turn from before boot was removed, by full ID without force. Both launcher cases and the keeper case passed.
+
+The full development suite passed 475 tests and deployment passed 104. Tooling, Markdown, unused code, formatting, known issues and strict OpenSpec validation passed. No VM run.

@@ -3,7 +3,6 @@
 // reports every container of it gone and its removal record is written.
 import { existsSync, readFileSync } from 'node:fs'
 import { chown, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
-import { uptime } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -472,7 +471,7 @@ export class TurnKeeper {
   }
 
   /** Recheck a boot sweep against Docker. A replacement or a running turn must survive. */
-  async sweep(ids) {
+  async sweep(ids, procStat = '/proc/stat') {
     if (
       !Array.isArray(ids) ||
       !ids.length ||
@@ -499,9 +498,14 @@ export class TurnKeeper {
     if (listing.code !== 0 || listing.truncated) {
       throw new KeeperError('sweep_inspect_failed')
     }
-    // The launcher already checked Linux btime. Round the second check down because
-    // uptime is in whole seconds on some platforms.
-    const boot = this.now() - (uptime() + 1) * 1000
+    // Use the same kernel timestamp as createdBeforeBoot in vm-provision.cjs.
+    // Rounding uptime can put the cutoff on the wrong side of a stopped turn.
+    const stats = await readIfPresent(procStat)
+    const bootSeconds = Number(/^btime (\d+)$/m.exec(stats ?? '')?.[1])
+    if (!Number.isFinite(bootSeconds)) {
+      return { removed: 0 }
+    }
+    const boot = bootSeconds * 1000
     const eligible = []
     for (const line of listing.stdout.trim().split('\n')) {
       const [id, name, state, created] = line.split(' ')

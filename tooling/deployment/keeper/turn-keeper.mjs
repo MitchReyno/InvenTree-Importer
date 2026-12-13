@@ -29,6 +29,8 @@ const { values: options } = parseArgs({
     },
     // On disk, not /run: a tool run's reap claim must outlive a guest reboot.
     turns: { type: 'string', default: '/var/lib/bench-turn-keeper/turns' },
+    // A fixture supplies a controlled Linux boot timestamp.
+    'proc-stat': { type: 'string' },
     docker: { type: 'string', default: 'docker' },
     'restart-docker': { type: 'string', default: 'rc-service docker restart' },
     'guest-files': { type: 'string', default: 'owned' },
@@ -91,7 +93,7 @@ async function answer(request, owner, progress) {
     case 'start':
       return keeper.start(request, owner, progress)
     case 'sweep':
-      return keeper.sweep(request.ids)
+      return keeper.sweep(request.ids, options['proc-stat'])
     case 'stop':
       return keeper.stop(request.run_id)
     case 'close':

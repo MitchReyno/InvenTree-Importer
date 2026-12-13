@@ -82,13 +82,15 @@ switch (args[0]) {
     process.exit(0)
   }
   case 'inspect': {
-    const [old, running, recent, unrelated] = args.slice(5)
+    const [old, running, recent, unrelated, atBoot, unknown] = args.slice(5)
     const turn = '/bench-turn-11111111-2222-4333-8444-555555555555'
-    const before = '2000-01-01T00:00:00Z'
+    const before = '2026-12-04T01:59:59.999999999Z'
     process.stdout.write([
       [old, turn, 'exited', before],
       [running, turn, 'running', before],
-      [recent, turn, 'exited', new Date().toISOString()],
+      [recent, turn, 'exited', '2026-12-04T02:00:00.000000001Z'],
+      [atBoot, turn, 'exited', '2026-12-04T02:00:00Z'],
+      [unknown, turn, 'exited', 'unreadable'],
       [unrelated, '/bench-turn-debug', 'exited', before]
     ].map(row => row.join(' ')).join('\\n'))
     process.exit(0)
@@ -188,6 +190,7 @@ flock($lock,LOCK_EX) or die $!;
       process.execPath,
       [
         KEEPER,
+        ...(options.procStat ? ['--proc-stat', join(root, 'proc-stat')] : []),
         '--state',
         state,
         '--socket',
@@ -1090,12 +1093,21 @@ test('a start with no selector, or one its route cannot take, is refused before 
   await w.until(() => w.removed(general), 'removal')
 })
 
-test('the keeper sweeps only an exited turn by full ID without forcing removal', async (t) => {
-  const w = await openWorld(t)
+test('the keeper sweeps only stopped turns strictly before the kernel boot time by full ID', async (t) => {
+  const w = await world(t, { procStat: true })
+  const procStat = join(w.root, 'proc-stat')
+  const bootSeconds = Date.parse('2026-12-04T02:00:00Z') / 1000
+  await writeFile(procStat, `cpu  1 2 3\nbtime ${bootSeconds}\nprocesses 9\n`)
+  await w.startKeeper()
   const id = 'a'.repeat(64)
   assert.notEqual((await w.request(['sweep', 'unrelated'])).code, 0)
-  const keep = ['b', 'c', 'd'].map((hex) => hex.repeat(64))
-  assert.equal((await w.request(['sweep', id, ...keep])).code, 0)
+  const keep = ['b', 'c', 'd', 'e', 'f'].map((hex) => hex.repeat(64))
+  const sweep = () => w.request(['sweep', id, ...keep])
+  assert.deepEqual((await sweep()).answer, { ok: true, removed: 1 })
+  await writeFile(procStat, 'btime unknown\n')
+  assert.deepEqual((await sweep()).answer, { ok: true, removed: 0 })
+  await rm(procStat)
+  assert.deepEqual((await sweep()).answer, { ok: true, removed: 0 })
   const calls = (await w.calls()).filter((args) => args[0] === 'rm')
   assert.deepEqual(calls, [['rm', id]])
 })
