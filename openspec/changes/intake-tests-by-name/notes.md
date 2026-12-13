@@ -32,6 +32,12 @@ The reviewer found abbreviated old filenames in the O2 and L1 instructions, the 
 
 For round two, compared each retired basename to the destination list and checked path prefixes in the diff. Resolved collisions using the specific operation, credential and failure assertions. Left the contracts live test and historical notes alone. Tried the shorter capture name and a stale smoke selector against the inventory check. Checked guide readers, the temporary migration check and the order of its removal in PR-C. No command, test selection, state or timing changes in this correction.
 
+### PR-B review 2 on `34824702f` and pre-review impact for round 3
+
+Round two found nothing new. The first hosted inventory exposed two differences. Related: #426, the existing provider-status listener race, left for its issue. A crop test could share the decoder process another file started, making the functional guard fail even though the case passed. This is a departure from a pure rename. The case now owns a private dispatcher that launches the real pinned decoder, like media-backfill. The existing guarded crop case is the regression. There is no guard exemption.
+
+Traced `decodeQueuedMedia` through admission, local owner election and the private dispatcher. Checked siblings using the image and the shared owner. Only the crop case installs the dispatcher and its test cleanup restores the socket even after a failure. The file retains the same assertions and deadline. Tried existing-owner and skipped-run reasoning against the functional guard. Checked the two JUnit feeds and replayed the speed report against the updated gate and per-file allowances. Related: #643 tracks all eight newly over-budget files. Other packages' gates and the shared unit threshold stay unchanged.
+
 ## PR-A review scope and impact
 
 Block on a reachable placement error, an omitted or duplicated test, an unintended outcome change, a broken reader or shipping test files. Product behaviour and real VM qualification are outside PR-A. The move and wrap are rehearsals only.

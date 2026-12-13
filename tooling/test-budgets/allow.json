@@ -24,7 +24,39 @@
     "issue": 643
   },
   {
+    "file": "intake-server/src/agents/session/synthetic-lead.limits.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead.resume.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead.retries.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead.sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-credential-intent.test.ts",
+    "issue": 643
+  },
+  {
     "file": "intake-server/src/live/projection-gate.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/media/dispatcher-client.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/agents/credential-routes.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/events/request-recorder-sequence.test.ts",
     "issue": 643
   },
   {

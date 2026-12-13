@@ -27,6 +27,7 @@ import { database, transaction } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
+import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skipDecoder = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
@@ -487,7 +488,9 @@ test('removing a photo clears its crops from every lot’s current images, and r
 test(
   'the worker derives a confirmed recipe `/2` into a ready derived version',
   { skip: skipDecoder },
-  async () => {
+  async (t) => {
+    // A shared owner may already be serving another file. Launch this case's real decoder here.
+    t.after(await installPrivateDispatcher())
     const fixture = await selectionFixture()
     const name = `intake_images_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
