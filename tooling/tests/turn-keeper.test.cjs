@@ -1,11 +1,13 @@
 const nodeTest = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
 const { once } = require('node:events')
+const { constants } = require('node:fs')
 const {
   chmod,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   rm,
@@ -137,14 +139,28 @@ async function world(t, options = {}) {
   t.after(() => rm(root, { recursive: true, force: true }))
   const bin = join(root, 'bin')
   const guestDir = join(root, 'guest')
-  const state = join(root, 'state')
+  const state = join(root, 'var/lib/bench-turn-keeper')
   await mkdir(bin)
   await mkdir(join(guestDir, 'sessions'), { recursive: true })
-  await mkdir(state)
+  await mkdir(state, { recursive: true })
   // Made here, so a fake call killed before it starts still leaves the engine's state readable.
   await mkdir(join(root, 'docker/containers'), { recursive: true })
   await mkdir(join(root, 'docker/inflight'), { recursive: true })
   await mkdir(join(root, 'docker/attached'), { recursive: true })
+  // BusyBox flock locks the inherited file description. macOS has no flock command.
+  await writeFile(
+    join(bin, 'flock'),
+    `#!/usr/bin/perl
+use Fcntl qw(:flock);
+open(my $lock, ">&=$ARGV[0]") or die $!;
+if ($ARGV[0] == 8 && !flock($lock, LOCK_EX | LOCK_NB)) {
+  open(my $flag, ">", "$ENV{BENCH_TURN_KEEPER_ROOT}/waiting") or die $!;
+  close($flag);
+}
+flock($lock,LOCK_EX) or die $!;
+`,
+    { mode: 0o755 },
+  )
   await writeFile(join(bin, 'docker'), FAKE_DOCKER)
   await writeFile(join(bin, 'restart-docker'), FAKE_RESTART)
   await chmod(join(bin, 'docker'), 0o755)
@@ -303,6 +319,77 @@ test('a closed keeper refuses every start before Docker is called', async (t) =>
   assert.equal(code, EXIT_REFUSED)
   assert.match(stderr, /"closed"/)
   assert.deepEqual(await w.calls(), [])
+})
+
+test('a superseded admission request cannot open, close or drain for the new installer', async (t) => {
+  const w = await world(t)
+  await w.startKeeper()
+  await writeFile(join(w.state, 'install.claim'), 'second\n')
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'first'
+  for (const args of [['open', DIGEST], ['close'], ['drain', '0']]) {
+    assert.deepEqual((await w.request(args)).answer, { ok: false, error: 'install_superseded' })
+  }
+  assert.equal((await w.request(['status'])).answer.open, false)
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'second'
+  assert.equal((await w.request(['open', DIGEST])).code, 0)
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'first'
+  assert.equal((await w.request(['close'])).answer.error, 'install_superseded')
+  assert.equal((await w.request(['status'])).answer.open, true)
+})
+
+test('a disconnected admission handler finishes before another checkout takes ownership', async (t) => {
+  const { claimInstall } = require('../dev/vm-keeper.cjs')
+  const w = await world(t)
+  await writeFile(join(w.state, 'install.claim'), 'first')
+  await w.startKeeper()
+  const config = join(w.state, 'config.json')
+  const contents = await readFile(config)
+  await rm(config)
+  execFileSync('mkfifo', [config])
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'first'
+  const client = w.client(['open', DIGEST])
+  // Opening the writer proves that the keeper has reached the config read.
+  let writer
+  await w.until(async () => {
+    try {
+      writer = await open(config, constants.O_WRONLY | constants.O_NONBLOCK)
+      return true
+    } catch (error) {
+      if (error.code !== 'ENXIO') throw error
+      return false
+    }
+  }, 'keeper waiting on the config pipe')
+  client.kill('SIGKILL')
+  await client.done
+  const successor = spawn('sh', ['-c', claimInstall('echo claimed'), 'sh', 'second', 'first'], {
+    env: { ...w.env, BENCH_TURN_KEEPER_ROOT: w.root },
+  })
+  t.after(() => successor.kill('SIGKILL'))
+  const finished = once(successor, 'close')
+  try {
+    await w.until(
+      async () =>
+        successor.exitCode !== null ||
+        stat(join(w.root, 'waiting')).then(
+          () => true,
+          () => false,
+        ),
+      'successor waiting for handler',
+    )
+    assert.equal(successor.exitCode, null)
+    assert.equal(await readFile(join(w.state, 'install.claim'), 'utf8'), 'first')
+  } finally {
+    await writer.writeFile(contents)
+    await writer.close()
+  }
+  assert.equal((await finished)[0], 0)
+  assert.equal(await readFile(join(w.state, 'install.claim'), 'utf8'), 'second')
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'second'
+  assert.equal((await w.request(['close'])).code, 0)
+  assert.equal((await w.request(['drain', '0'])).code, 0)
+  assert.deepEqual(JSON.parse(await readFile(join(w.state, 'admission.json'), 'utf8')), {
+    open: false,
+  })
 })
 
 test('admission opens only for the installed digest, and a malformed installation is refused', async (t) => {

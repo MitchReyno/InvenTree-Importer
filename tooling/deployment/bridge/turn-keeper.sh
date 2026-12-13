@@ -24,6 +24,9 @@ if [[ -z $claim ]]; then
     install -d -m 0700 "$state"
     exec 9>>"$state/install.lock"
     flock 9
+    # As in claimInstall, wait for admission handlers whose client has exited.
+    exec 8>>"$state/admission.lock"
+    flock 8
     owner=none
     if test -f "$state/install.claim"; then owner=$(cat "$state/install.claim"); fi
     test "$owner" = "$1" || exit 1

@@ -90,7 +90,11 @@ async function main([command, ...args]) {
     return EXIT_USAGE
   }
   const keeper = await connectKeeper()
-  const answer = await keeper.request(build(args)).finally(() => keeper.socket.destroy())
+  const request = build(args)
+  if (['open', 'close', 'drain'].includes(command)) {
+    request.install_claim = process.env.BENCH_TURN_INSTALL_CLAIM
+  }
+  const answer = await keeper.request(request).finally(() => keeper.socket.destroy())
   process.stdout.write(JSON.stringify(answer) + '\n')
   return answer.ok ? 0 : 1
 }

@@ -88,11 +88,15 @@ function underInstallLock(command) {
 function claimInstall(probe) {
   return underInstallLock(
     [
+      // A timed-out bench-turn client can leave its keeper handler running.
+      'exec 8>>"$state/admission.lock"',
+      'flock 8',
       'owner=none',
       'if test -f "$state/install.claim"; then owner=$(cat "$state/install.claim"); fi',
       'if test "$owner" != "$2"; then echo "owner $owner"; exit 0; fi',
       'printf "%s" "$1" > "$state/install.claim.next"',
       'mv "$state/install.claim.next" "$state/install.claim"',
+      'exec 8>&-',
       probe,
     ].join('\n'),
   )
@@ -169,7 +173,11 @@ async function installKeeper(context) {
 // Keep the lock from the claim check through the last admission change.
 function claimedAction(command) {
   return underInstallLock(
-    ['test -n "$1" && test "$(cat "$state/install.claim")" = "$1" || exit 1', command].join('\n'),
+    [
+      'test -n "$1" && test "$(cat "$state/install.claim")" = "$1" || exit 1',
+      'export BENCH_TURN_INSTALL_CLAIM="$1"',
+      command,
+    ].join('\n'),
   )
 }
 

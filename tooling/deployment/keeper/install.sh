@@ -87,10 +87,10 @@ if [ -x "$initd" ] && [ -x "$client" ]; then
   rc bench-turn-keeper status >/dev/null 2>&1 || rc bench-turn-keeper start >/dev/null 2>&1 || true
   # TODO(#597): 120 s can cut short a slow but healthy startup recovery, which then gets fenced.
   if rc bench-turn-keeper status >/dev/null 2>&1 && keeper_answers 120; then
-    timeout 30 bench-turn close >/dev/null
+    BENCH_TURN_INSTALL_CLAIM="$6" timeout 30 bench-turn close >/dev/null
     # Past the drain's own budget (60 s, then DRAIN_REMOVAL_MS in keeper.mjs, 335 s), so a removal
     # that needs a Docker restart can finish within it.
-    timeout 480 bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
+    BENCH_TURN_INSTALL_CLAIM="$6" timeout 480 bench-turn drain 60000 >/dev/null || { echo turn_keeper_drain_failed >&2; exit 1; }
     fenced=1
   else
     # Its files are incomplete, for one: an install interrupted mid-replacement.

@@ -187,7 +187,7 @@ test(
       join(root, 'flock'),
       `#!/usr/bin/perl
 use Fcntl qw(:flock);
-open(my $lock, ">&=9") or die $!;
+open(my $lock, ">&=$ARGV[0]") or die $!;
 flock($lock,LOCK_EX) or die $!;
 `,
       { mode: 0o755 },
@@ -267,7 +267,7 @@ flock($lock,LOCK_EX) or die $!;
     // Stand in for the guest's timeout command and record any late admission change.
     await writeFile(
       join(root, 'timeout'),
-      '#!/bin/sh\necho "$*" >> "$BENCH_TURN_KEEPER_ROOT/actions"\n',
+      '#!/bin/sh\ntest "$BENCH_TURN_INSTALL_CLAIM" = second || exit 1\necho "$*" >> "$BENCH_TURN_KEEPER_ROOT/actions"\n',
       { mode: 0o755 },
     )
     assert.throws(() => execFileSync('sh', delayedFence, { env }))

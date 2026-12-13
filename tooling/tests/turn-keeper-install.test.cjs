@@ -61,6 +61,9 @@ esac
 echo "bench-turn $*" >> "$FAKE/calls.log"
 [ -f "$FAKE/running" ] && [ -f "$BENCH_TURN_KEEPER_ROOT/opt/bench-turn-keeper/bench-turn.mjs" ] || exit 1
 admission="$BENCH_TURN_KEEPER_ROOT/var/lib/bench-turn-keeper/admission.json"
+if [ "$1" = close ] || [ "$1" = drain ]; then
+  test "$BENCH_TURN_INSTALL_CLAIM" = "$(cat "$BENCH_TURN_KEEPER_ROOT/var/lib/bench-turn-keeper/install.claim")" || exit 1
+fi
 case "$1" in
   status) if grep -q '"open":true' "$admission" 2>/dev/null; then echo '{"ok":true,"open":true}'; else echo '{"ok":true,"open":false}'; fi ;;
   close) printf '{"open":false}' > "$admission" ;;
