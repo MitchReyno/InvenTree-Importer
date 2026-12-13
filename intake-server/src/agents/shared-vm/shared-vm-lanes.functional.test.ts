@@ -384,14 +384,16 @@ describe('shared-vm-lanes', () => {
     const journalProbeMs = 4500
     for (const dropAfterMs of [0, 2000]) {
       const starts: string[] = []
+      let codexStart: number | undefined
       const world = await laneWorld(
         t,
         {
-          beforeResolve: async (_route, selector) => {
+          beforeResolve: async (route, selector) => {
+            if (route === 'codex') codexStart = Date.now()
             starts.push(selector)
           },
         },
-        { startedTeardownMs, journalProbeMs },
+        { startedTeardownMs, journalProbeMs, peerWaitMs: 5000 },
       )
       world.keeper.versions.add(V1)
       world.keeper.defaults.claude = V1
@@ -417,12 +419,27 @@ describe('shared-vm-lanes', () => {
         assert.equal(await running, undefined)
         assert.deepEqual(starts, ['default', 'probe', 'probe'])
       } else {
+        // The Claude check expires inside cleanup. A waiting Codex turn must still
+        // get no start line until the same hold expires, even after Claude settles.
+        world.keeper.versions.add(V2)
+        world.keeper.defaults.codex = V2
+        await world.offer('codex', 'plain')
+        const other = laneContext(laneManifest('codex', 'plain'))
+        const otherRun = settledWith(world.bridge.driver(laneTurn, other.value))
         const result = await Promise.race([
           running,
           delay(startedTeardownMs, 'deadline extended', { ref: false }),
         ])
         assert.ok(result instanceof ResearchReapPendingError, String(result))
         assert.deepEqual(starts, ['default', 'probe'])
+        const codex = await world.started()
+        assert.ok(codexStart !== undefined && codexStart - droppedAt >= startedTeardownMs)
+        assert.equal(codex.binding.route, 'codex')
+        const guest = await rawGuest(codex)
+        assert.equal((await guest.read()).attemptId, other.value.identity.attemptId)
+        await guest.send({ done: true })
+        assert.equal(await otherRun, undefined)
+        assert.deepEqual(starts, ['default', 'probe', 'default'])
       }
       assert.deepEqual(turn.children, [{ kind: 'vm', command: JSON.stringify(command) }])
     }

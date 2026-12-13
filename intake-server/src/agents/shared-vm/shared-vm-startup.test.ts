@@ -156,7 +156,15 @@ describe('shared-vm-startup', () => {
     socket.emit('close')
     assert.equal(offers.failedStarts('claude:tools'), 1)
     assert.equal(offers.hasStarting('claude:tools'), false)
+    const other = offers.wait('codex:plain', 'default')
+    const codex = fakeOffer(5)
+    offers.add('codex:plain', codex)
+    const afterFailure = Date.now()
+    assert.equal(offers.next(other, afterFailure + 15_000), undefined)
     offers.leave(waiter)
+    assert.equal(offers.next(other, afterFailure + 29_000), undefined)
+    assert.equal(offers.next(other, afterFailure + 30_000), codex)
+    offers.leave(other)
   })
 
   test('each waiter gets one guest at a time, started with its own selector, and only for it', () => {

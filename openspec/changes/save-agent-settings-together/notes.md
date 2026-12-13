@@ -1159,3 +1159,11 @@ The reviewer confirmed both retry outcomes, reverse greeting ownership and the e
 Pre-review impact checked launcher selection, the keeper's second inspection, full IDs, Docker recovery and the service entry point. Only the fixture selects a different statistics file. Tested stopped turns one nanosecond before, at and one nanosecond after boot, a running turn, an unrelated name, an unreadable creation time and malformed or missing boot data. Only the stopped turn from before boot was removed, by full ID without force. Both launcher cases and the keeper case passed.
 
 The full development suite passed 475 tests and deployment passed 104. Tooling, Markdown, unused code, formatting, known issues and strict OpenSpec validation passed. No VM run.
+
+## 2026-12-14 — PR-A2 review round 7 (GPT-6.2 Sol, 41c434b47)
+
+Round 7 found a gap in coverage for a relay disconnect before greeting and no runtime defect. The existing cross-provider test exercised voluntary departure. The new checks queue Codex after a failed Claude probe, verify the hold survives the Claude deadline and confirm the original Codex attempt completes once cleanup ends. The runbook now describes forwarding bytes after a valid start line.
+
+Pre-review impact covered both ways of setting the shared hold, leaving the failed waiter, the original probe deadline, offer consumption and the relay's split-line handoff. Restricting the hold to Claude in memory caused an early Codex start and failed the functional test as expected. Production code was unchanged.
+
+All 17 lane and sequence cases, 1,220 unit and policy cases and 21 relay cases passed. Typechecking, placement, test and Markdown lint, formatting, known issues and strict OpenSpec validation passed. Real VM verification remains pending.
