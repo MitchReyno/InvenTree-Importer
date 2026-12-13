@@ -1115,3 +1115,22 @@ Claim writers now take the install lock then the admission lock. The keeper take
 Pre-review impact covered both claim writers, client and service, installer replacement, manual commands, keeper recovery and the release order of both locks. Tried a stale open, close and drain, killed the client while the keeper was blocked reading configuration, and checked that takeover waited and the successor's closed state persisted. The development suite passed 474 tests and deployment passed 104. After bounding the pipe wait and limiting claim propagation to the installer's two commands, 21 selected tests and tooling lint passed again. Shell syntax, formatting, Markdown and unused code lint, known issues and strict validation passed. On df3f05c87 all 1,220 intake unit and policy tests passed. Real VM verification remains pending.
 
 The complete tooling suite passed 719 tests. A separate disposable run of the standalone claim shell blocked on a held admission lock, then replaced the observed owner and refused a stale writer.
+
+## 2026-12-14 — PR-A2 review round 4 (GPT-6.2 Sol, 62cc93eaf)
+
+The previous impact pass covered both claim writers and handler lifetime. Round 4 found no further blocker there. Two gaps remained at the process boundary.
+
+- A controlled capacity run had no Claude version. The keeper correctly reported the missing default before the synthetic worker could start. The same setup serves the cancellation and provider scenarios. Seed only inert versions under the smoke run's private pairing directory, including the raw-output Codex account. Publish new Claude fixture defaults during rotation without changing the version already mounted.
+- The lane tests and process recovery tests separately covered the pieces of #498. Exercise them together by locking the batch before greeting, letting the VM command commit, killing the worker before any bytes reach the guest and restarting with only the keeper's removal record. Check the guest's actual probe and the persisted interruption.
+
+### Open items
+
+- Related: #806. A retained plain-route command without a run ID can occupy several lanes looking for a tool receipt. This predates the change and is outside the agreed blocking scope.
+
+### Pre-review impact
+
+Checked the command record and send gate, restart and recovery-only paths, slot and capability cleanup, keeper defaults and both fixture providers. Tried a worker death with the batch row locked, zero command bytes delivered and no session journal. The replacement made a credential-free probe with the retained command. The first test cleanup sometimes sent termination after the slot release but before the replacement installed signal handlers. Waiting for the supervisor's ready line before shutdown fixed that race. The assertion on the probe now checks that a frame was actually read before comparing it.
+
+The fake Lima run executed the capacity and raw-output seed through the smoke launcher. With no seed the real keeper reported a missing credential. With the seed it resolved the inert versions. A separate disposable check rotated the Claude fixture twice, verified three distinct version IDs and read back the unchanged initial version. Test placement, typechecking, readability, tooling, tests, Markdown, unused code, known issues, formatting, strict validation and all 12 smoke script syntax checks passed.
+
+The final run passed all eight stale-slot functional tests, 1,220 intake unit and policy tests, 720 tooling tests and 104 deployment tests. Real VM verification remains pending.

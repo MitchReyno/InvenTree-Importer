@@ -1040,6 +1040,7 @@ export async function startSessionBridge(
     }
     // A command that names its run is confirmed by the keeper's removal record, which any probe
     // guest of the route reads; an older one only by a tool supervisor's receipt.
+    // TODO(#806): a plain command without a run ID can occupy multiple lanes waiting for a tool receipt.
     const probe = probeConnections(command.manifest, !namesRun(command))
     try {
       const proof = await probeTerminal(
