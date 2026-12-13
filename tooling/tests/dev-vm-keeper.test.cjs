@@ -173,7 +173,7 @@ test(
   'a second checkout waits for the guest install after the first host is killed',
   { timeout: 15000 },
   async (t) => {
-    const { claimInstall } = require(KEEPER)
+    const { claimInstall, fenceTurns, openTurns } = require(KEEPER)
     const home = await limaHome(t)
     const root = home.LIMA_HOME
     const env = {
@@ -215,6 +215,25 @@ flock($lock,LOCK_EX) or die $!;
     )
     t.after(() => installer.kill('SIGKILL'))
     await once(installer.stdout, 'data')
+    // The reuse path can also have sent a fence whose guest shell hasn't run yet.
+    let delayedFence
+    await fenceTurns({
+      plan: { name: 'bench-agent-a' },
+      installClaim: 'first',
+      checkRelays: () => {},
+      exec: async (_, args) => {
+        delayedFence = args.slice(args.indexOf('sh') + 1)
+      },
+    })
+    let delayedOpen
+    await openTurns({
+      plan: { name: 'bench-agent-a' },
+      installClaim: 'first',
+      digest: 'digest',
+      exec: async (_, args) => {
+        delayedOpen = args.slice(args.indexOf('sh') + 1)
+      },
+    })
     host.kill('SIGKILL')
     let release
     await waitFor(async () => {
@@ -236,5 +255,19 @@ flock($lock,LOCK_EX) or die $!;
     installer.stdin.end('finish\n')
     assert.equal((await closed)[0], 0)
     assert.equal(observed.trim(), 'installed')
+    // Stand in for the guest's timeout command and record any late admission change.
+    await writeFile(
+      join(root, 'timeout'),
+      '#!/bin/sh\necho "$*" >> "$BENCH_TURN_KEEPER_ROOT/actions"\n',
+      { mode: 0o755 },
+    )
+    assert.throws(() => execFileSync('sh', delayedFence, { env }))
+    assert.throws(() => execFileSync('sh', delayedOpen, { env }))
+    assert.equal(require('node:fs').existsSync(join(root, 'actions')), false)
+    execFileSync('sh', [...delayedFence.slice(0, -1), 'second'], { env })
+    assert.match(
+      require('node:fs').readFileSync(join(root, 'actions'), 'utf8'),
+      /bench-turn close.*\n.*bench-turn drain/,
+    )
   },
 )

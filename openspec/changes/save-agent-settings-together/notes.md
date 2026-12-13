@@ -705,8 +705,8 @@ The final phase keeps a stall only while a lost create is unfenced. A stall that
 
 ## 2026-12-11T06:30+11:00 — PR-A0 open items
 
-- #568 (Medium): the fresh-boot sweep removes exited turn containers outside the keeper. Task 14.2.4 owns it; marked `TODO(#568)` in `vm-provision.cjs`.
-- #569 (Medium): a refresh force-quit mid-install can change the keeper under another checkout's relays. Task 14.2.5 owns it; marked `TODO(#569)` in `vm-setup.cjs`.
+- #568 (Medium): the fresh-boot sweep removes exited turn containers outside the keeper. Task 14.2.4 owns the fix in `vm-provision.cjs`.
+- #569 (Medium): a refresh force-quit mid-install can change the keeper under another checkout's relays. Task 14.2.5 owns the fix in `vm-setup.cjs`.
 - Both are set to In progress, as is every issue this change will fix: #402, #404, #475, #495, #496, #502.
 - Mixed-version non-goal (decision 10): relays from a checkout older than the keeper are not supported while a refresh runs.
 - Other plans that still cite the removed `tool-turn.sh` are updated by their own changes.
@@ -1041,7 +1041,7 @@ Departures and decisions the design didn't spell out:
 - **The binding.** The keeper passes the run's `run_id`, the selector, the version it mounted and whether the mount failed into the guest's containers as environment variables (the peer and the tool worker alike). The guest greets with `lane: { selector, route, version_id, run_id, credential_missing }`, and the coordinator admits it only on the offer it wrote that selector on, with a version consistent with it. The command's `credential` is `{ route, version_id, run_id }`, with `route` the keeper's route name (`claude`, `codex` or `none`); task 3 extends it with the method.
 - **`credential_missing`.** The keeper starts a run with nothing mounted when an explicit version is missing or retired, or `default` resolves to none. The guest greets with `credential_missing: true` and the waiting attempt settles `waiting_for_login` with nothing recorded or sent. A `none` route mounts nothing and is never missing. `probe` mounts nothing and is never missing.
 - **Probes read removal records.** A `go probe` launch mounts the keeper's `runs/` directory read-only at `/run/keeper-runs`. The directory becomes `0711` and records `0644`: a record holds only its time, and a guest can open one by its `run_id` but can't list them. A record written before this change stays `0600` and reads as absent; no command of that age carries a `run_id`. The probe reads the record before the journal, so a record means the journal is final: a terminal journal answers as recorded, a record with no terminal journal answers `worker_removed` (the attempt settles interrupted and its slot is released, as for a confirmed reap today), and neither leaves the slot pending as today. A reap probe (`requireReap`) accepts the record from any probe peer of the route, plain or tool, and still accepts a tool supervisor's `.reaped` receipt for a command recorded before this change.
-- **#498 is fixed by this.** A worker that dies between recording the command and sending it leaves a guest that never read it; its run's removal record, named by the recorded `run_id`, now confirms it gone at startup. The `TODO(#498)` goes with this change.
+- **#498 is fixed by this.** A worker that dies between recording the command and sending it leaves a guest that never read it; its run's removal record, named by the recorded `run_id`, now confirms it gone at startup. The change removes the issue marker.
 - **What "start record" means in 14.2.1.** The recorded command (`agent_slot.vm_command`) and the keeper's journal entry both carry the route and the version mounted. The per-attempt credential row (`agent_attempt_credential`) is task 4's.
 - **The worker's selector.** The driver context gains an optional `credentialVersion`; without it the coordinator writes `go default`. Task 5 sets it from the in-use row.
 
@@ -1064,10 +1064,6 @@ The paused GREEN commit typechecked. Its guest comparison discarded the equality
 
 Four failing tooling tests reproduced the boot cleanup and guest install gaps. After a fresh boot the launcher keeps its pre-boot and name filters and passes full IDs to the keeper in bounded groups. The keeper rechecks state, name, age and current ownership and removes by ID without force. It discards inspections across a Docker recovery. Managed starts now take the guest install lock before checking the keeper, including when reusing it. A delayed installer checks its claim after locking, before any service change. A force-quit test pauses the guest while a second checkout acquires the released host lock. A second test covers the opposite order at the guest lock.
 
-| State | Set and cleared | Reader and invariant |
-| --- | --- | --- |
-| Guest keeper install.claim | Replaced under install.lock on each managed start or standalone install. The next claim supersedes it. | The installer checks its claim under the same lock before fencing. A superseded installer cannot change the keeper after a new start. |
-
 Development and deployment suites and tooling lint passed. Impact review traced start, probe and setup callers, the standalone bridge, service socket and fake Docker fixtures. The sweep regression also checks a current-boot container, a running one and a lookalike.
 
 ## 2026-12-13 — PR-A2 integration and pre-review impact
@@ -1077,3 +1073,13 @@ Merged main at 97694383d. The test layout moved while this branch was paused. Th
 Impact review followed the optional version through session drivers and the new test helpers through functional, integration and process callers. Existing callers omit the version and use the guest default. Checked both startup orders, a cancellation before send, probes across a rotation and a guest that never read its command. An unreadable journal exposed a false interruption even though a terminal result might exist. The probe now distinguishes a read failure from absence or an incomplete record. The regression covers both lane kinds and closes failed guest sockets as the guest entry point does.
 
 Intake typechecking, the lane and sequence tests, the policy rerun, backend tests and development checks passed. The fast suite hit frontend hook and test timeouts and intake status and raw-output failures under load. All affected files passed with lower concurrency and unchanged timeouts. Readability, placement and test lint, unused code, tooling, Markdown, formatting, known issues and strict OpenSpec validation passed. Database checks are limited locally to turn capacity and the affected process files.
+
+## 2026-12-13 — PR-A2 review round 1 (GPT-6.2 Sol, 82406a62c)
+
+The pre-review pass above covered the merged layout. The agreed bar blocks reproducible task 14 failures, wrong credential or run selection, unsafe recovery or cleanup, install races, regressions and missing required tests. Unrelated findings are tracked separately. The drain rerun passed, as did the deployment checks. CI found three literal issue markers in the historical notes. Removed the marker syntax while keeping the issue references.
+
+- **Delayed admission changes (#569).** Reproduced a reuse fence arriving after another checkout had taken over. The guest now holds the install lock and checks the claim through close and drain, and through open for the same reason. The managed launcher carries its original claim through relay startup. The design state table now records that lifecycle.
+- **First boot with an older keeper (#568).** Reproduced the unsupported sweep before keeper installation. A fresh boot with a stale keeper defers reclamation until that keeper has been replaced, before loading the image or starting relays. A current keeper still sweeps immediately.
+- **Worker restart.** The reviewer requested settling a guest's terminal journal after an intake worker restart. The shared VM startup reap scenario asks for removal proof. The processing agent sessions requirement for a mid-turn worker restart interrupts the session, retains inbox and outbox and honours a committed Match continuation. The live coordinator can still settle a lost guest connection from its exact journal. Requested clarification before changing the restart rule.
+
+Impact after round 1 covered setup, managed refresh, the no-refresh path, admission after relay confirmation and first boot. Tried both orders at the guest lock, delayed close and open after takeover, and a keeper without sweep support. The two launcher regressions failed before the corrections. The development suite and tooling lint passed after them.

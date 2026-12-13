@@ -72,22 +72,25 @@ function keeperConfig({ guestDir, image, digest }) {
 
 // Wait out an installer that outlived its host. A delayed installer still outside the
 // lock must see this claim before it can touch the running keeper.
-function claimInstall(probe) {
+function underInstallLock(command) {
   return [
     'set -eu',
     'state=${BENCH_TURN_KEEPER_ROOT:-}/var/lib/bench-turn-keeper',
     'install -d -m 0700 "$state"',
     'exec 9>>"$state/install.lock"',
     'flock 9',
-    'printf "%s" "$1" > "$state/install.claim"',
-    probe,
+    command,
   ].join('\n')
+}
+
+function claimInstall(probe) {
+  return underInstallLock(['printf "%s" "$1" > "$state/install.claim"', probe].join('\n'))
 }
 
 /** Claim the install even on a no-refresh start, then check the installed keeper under the lock. */
 async function keeperCurrent(context) {
   const { exec, plan, env, guestDir, repository, digest } = context
-  context.installClaim = randomUUID()
+  context.installClaim ??= randomUUID()
   const output = await exec(
     'limactl',
     [
@@ -134,21 +137,45 @@ async function installKeeper(context) {
   )
 }
 
+// Keep the lock from the claim check through the last admission change.
+function claimedAction(command) {
+  return underInstallLock(
+    ['test -n "$1" && test "$(cat "$state/install.claim")" = "$1" || exit 1', command].join('\n'),
+  )
+}
+
 /** Closes admission and drains the keeper's runs, for a refresh that leaves the keeper as it is. */
-async function fenceTurns({ exec, plan, env, checkRelays = checkNoRelays }) {
+async function fenceTurns({ exec, plan, env, installClaim, checkRelays = checkNoRelays }) {
   checkRelays(plan.name)
-  await exec('limactl', ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', FENCE], {
-    timeout: INSTALL_TIMEOUT_MS,
-    env,
-  })
+  // A force-quit host may have left this shell waiting to close a successor's keeper.
+  const fence = claimedAction(FENCE)
+  await exec(
+    'limactl',
+    ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', fence, 'sh', installClaim],
+    {
+      timeout: INSTALL_TIMEOUT_MS,
+      env,
+    },
+  )
 }
 
 /** Opens admission for the runner image the relays use; the keeper refuses any other digest. */
-async function openTurns({ exec, plan, env, digest }) {
+async function openTurns({ exec, plan, env, digest, installClaim }) {
   try {
     await exec(
       'limactl',
-      ['shell', '--workdir=/', plan.name, 'sudo', 'timeout', '30', 'bench-turn', 'open', digest],
+      [
+        'shell',
+        '--workdir=/',
+        plan.name,
+        'sudo',
+        'sh',
+        '-c',
+        claimedAction('timeout 30 bench-turn open "$2"'),
+        'sh',
+        installClaim,
+        digest,
+      ],
       {
         timeout: GUEST_COMMAND_TIMEOUT_MS,
         env,
