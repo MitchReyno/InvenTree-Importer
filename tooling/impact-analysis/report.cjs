@@ -127,7 +127,7 @@ function testsFor(change, importerFiles, references, mentions, graph) {
   for (const path of graph.paths) {
     const name = posix.basename(path)
     if (
-      name.startsWith(`${stem}.test.`) ||
+      (name.startsWith(`${stem}.`) && name.includes('.test.')) ||
       name.startsWith(`${stem}.spec.`) ||
       name === `test_${stem}.py`
     ) {

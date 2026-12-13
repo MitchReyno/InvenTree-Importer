@@ -4,7 +4,7 @@
 // it. `tooling/tests/test-placement-coverage.test.mjs` checks that each export on the running Node is listed
 // exactly once, so an API added by a Node upgrade, or one missed here, fails that test.
 //
-// - blocked: always blocked.
+// - blocked: checked on every call against the active policy.
 // - openFlags: blocked when its open flags would write. The value says where Node reads them: the `argument`, or the `flag` or `flags` option.
 // - descriptorWrite: blocked unless it writes to standard output or standard error.
 // - fileDatabase: blocked unless it opens an in-memory or read-only database.
@@ -15,7 +15,7 @@
 //
 // Node's internal bindings (`process.binding`) and code that captured a function before the guard
 // loaded are out of reach: the guard places ordinary tests; it is not a sandbox.
-// TODO(#634): diagnostic writers, dgram's sync binds, `inspector.open` and `process.execve` are not covered.
+// TODO(#634): diagnostic writers, dgram's sync binds, `inspector.open` and `process.execve` outside intake are not covered.
 const COVERAGE = {
   'node:child_process': {
     capability: 'process',

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import fs, { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sha256Hex } from '@invimport/test-kit'
@@ -100,7 +101,15 @@ test('a staged preview must match the trusted listing, at most five images, with
   assert.equal((await readdir(dir)).length, before, 'a refusal stages no file before the bad image')
 })
 
-test('the guest proxy refuses a preview reply that carries a release receipt', async () => {
+test('the guest proxy refuses a preview reply that carries a release receipt', async (t) => {
+  // The guest stages under its own temporary root. Keep the host fixture under ours.
+  const create = mkdtemp
+  const staging = t.mock.method(fs, 'mkdtemp', () => create(join(tmpdir(), 'preview-')))
+  syncBuiltinESMExports()
+  t.after(() => {
+    staging.mock.restore()
+    syncBuiltinESMExports()
+  })
   const mcp = JSON.stringify({
     jsonrpc: '2.0',
     id: 8,

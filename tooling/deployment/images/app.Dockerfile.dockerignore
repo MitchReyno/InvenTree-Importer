@@ -19,6 +19,7 @@
 !intake-server/package.json
 !intake-server/src/
 !intake-server/src/**
+intake-server/src/**/*.test.ts
 !intake-server/migrations/
 !intake-server/migrations/**
 !media-decoder/

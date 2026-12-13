@@ -404,7 +404,7 @@ async function drain(
       log.push('  stopped before the resend was sent')
     }
     await invariants(f, runId, world)
-    log.push(`  -> ${(await f.snapshot(runId)).state} ${describe(await f.states(runId))}`)
+    log.push(`  -> ${(await f.snapshot(runId)).state} ${describeStates(await f.states(runId))}`)
   }
   const states = await f.states(runId)
   const settled = (await f.snapshot(runId)).state !== 'recovery_required'
@@ -415,7 +415,7 @@ async function drain(
 }
 
 /** Each step's state, for a failing seed's log. */
-function describe(states: SupportedState[]) {
+function describeStates(states: SupportedState[]) {
   return states
     .map((state) => `${state.kind}:${state.certainty}/${state.verification}/${state.conflict}`)
     .join(' ')
@@ -500,7 +500,7 @@ async function sequence(seed: number) {
       }
       await f.fixture.fake.fault(RESTING_FAULT)
       await invariants(f, runId, world)
-      log.push(`  -> ${(await f.snapshot(runId)).state} ${describe(await f.states(runId))}`)
+      log.push(`  -> ${(await f.snapshot(runId)).state} ${describeStates(await f.states(runId))}`)
     }
     const { stock } = await invariants(f, runId, world)
     if (stock.certainty === 'unknown') {

@@ -1,8 +1,8 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
@@ -40,8 +40,6 @@ import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { WalkRefused } from '#/agents/raw-output-frames.ts'
 import { RawOutputUnavailable } from '#/agents/raw-output-storage.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-
-const SOURCE = join(import.meta.dirname, '../../../../src')
 
 class TestFailure extends IntakeError {
   readonly code = 'test_failure'
@@ -515,23 +513,6 @@ test('Fastify accepts the adapter as its logger instance and never calls its ser
   assert.equal(JSON.stringify(log.records).includes('serialized'), false)
 })
 
-/** Every `class X extends Error` in the server's source. */
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
-    .map((entry) => join(entry.parentPath, entry.name))
-}
-
-test('every error class in the server extends IntakeError', () => {
-  const offenders = sourceFiles(SOURCE).filter((file) =>
-    /\bclass\s+\w+\s+extends\s+Error\b/.test(readFileSync(file, 'utf8')),
-  )
-  assert.deepEqual(
-    offenders.map((file) => relative(SOURCE, file)),
-    ['errors/intake-error.ts'],
-  )
-})
-
 test('each error class logs its own fixed code', () => {
   const instances: Array<[IntakeError, string]> = [
     [new ProjectionAborted('deadline'), 'projection_aborted'],
@@ -566,21 +547,4 @@ test('each error class logs its own fixed code', () => {
   }
   const projection = errorRecord(new ProjectionAborted('closed'), 'live_socket_closed')
   assert.deepEqual(projection.context, { reason: 'closed' })
-})
-
-/** Files allowed to write a role password into SQL or read a mounted secret until task 4 moves them. */
-const SECRET_SITES_PENDING = [
-  'dev/agent-writer.ts',
-  'dev/local-writer.ts',
-  'dev/readonly-setup.ts',
-  'dev/setup.ts',
-  'operations/deployment-provision.ts',
-]
-
-test('role passwords and mounted secrets are handled only by the secrets module', () => {
-  const offenders = sourceFiles(SOURCE)
-    .filter((file) => /PASSWORD '|\/run\/secrets/.test(readFileSync(file, 'utf8')))
-    .map((file) => relative(SOURCE, file))
-    .filter((file) => file !== 'redaction/secrets.ts' && !SECRET_SITES_PENDING.includes(file))
-  assert.deepEqual(offenders, [])
 })

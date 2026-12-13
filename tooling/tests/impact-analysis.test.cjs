@@ -613,3 +613,25 @@ test('the hook runs last, on every commit, judging the whole staged change', () 
   const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts
   assert.equal(scripts.impact, 'node tooling/impact-analysis/cli.cjs')
 })
+
+test('intake test names and support aliases reach the impact report', (t) => {
+  const { write, git, impact } = repository(t, {
+    'intake-server/package.json': JSON.stringify({
+      name: 'intake-server',
+      imports: { '#test/*': './tests/*' },
+    }),
+    'intake-server/src/x.ts': 'export const x=1',
+    'intake-server/src/x.integration.test.ts': "import '#test/support/a.ts'",
+    'intake-server/tests/support/a.ts': 'export const a=1',
+  })
+  write('intake-server/src/x.ts', 'export const x=2')
+  git('add', '-A')
+  assert.match(
+    impact(['report']),
+    /Tests that reach it:\n- intake-server\/src\/x\.integration\.test\.ts/,
+  )
+  assert.match(
+    impact(['importers', 'intake-server/tests/support/a.ts']),
+    /Direct \(1\):\n  intake-server\/src\/x\.integration\.test\.ts/,
+  )
+})

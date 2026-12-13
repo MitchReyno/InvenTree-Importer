@@ -54,21 +54,21 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Verification: `pnpm test:tooling`, `pnpm lint:tests` on the real tree (unchanged layout still passes), `pnpm test`.
 - Risks and decisions: Resolving `os.tmpdir()` symlinks (macOS `/var` and `/private/var`) before comparing paths; tested on both forms.
 
-- [ ] 1.1 Confirm on the current `main` that `tsx --test` passes extglob patterns through unchanged: run the `test` script's two patterns over a scratch tree under `tsx`, and record that exactly the plain and `.policy.test.ts` files ran.
-- [ ] 1.2 RED: add guard fixture cases and see them fail against the current guard.
-  - [ ] 1.2.1 A unit file writing under `os.tmpdir()`, or opening a SQLite file there, passes (fails today); a unit file writing or opening a SQLite file in the package fails.
-  - [ ] 1.2.2 A unit file that starts a server on `127.0.0.1`, `::1`, `localhost` or a Unix socket under `os.tmpdir()` and connects to it passes (fails today). One connecting to a loopback port or socket it did not bind fails, as does one connecting to a non-loopback address, one binding a socket outside the temporary directory, and a `dns.lookup` of any name but `localhost`.
-  - [ ] 1.2.6 With `INTAKE_TEST_CAPABILITY_LOG` set, a file that spawns, binds, connects elsewhere and writes outside the temporary directory passes, and its record lists each of those and its run and skipped case counts.
-  - [ ] 1.2.7 With `INTAKE_TEST_KIND_TABLE` set, an old-layout file is held to the kind the table gives it: a file in `tests/integration/local/` assigned unit fails when it spawns, and one assigned functional fails when it starts nothing.
-  - [ ] 1.2.3 An integration file spawning a child fails; one opening a PostgreSQL connection and writing a file passes.
-  - [ ] 1.2.8 A well-formed `test-placement-allow: process` directive in an intake integration file does not let it spawn: the guard still fails the file and the check reports the directive. The same directive in a contracts fixture still works. The existing directive fixtures in `test-placement.test.mjs` (`allowed-write`, `split-allow` and the quoted case) move to a non-intake fixture tree, so they keep testing the directive.
-  - [ ] 1.2.4 A functional file that runs a test and starts no process fails; one whose tests all skip passes; one that spawns passes, and so does one that starts only a worker.
-  - [ ] 1.2.5 With the guard loaded, a `--test-global-setup` that spawns a process still runs, and an old-layout `tests/system/process/` file that spawns still passes.
-- [ ] 1.3 GREEN: implement the guard modes and allowances, and add the guard to the PostgreSQL and process scripts, and `--test-timeout=60000` to them and `test:policy`, with a test that all six test-selecting scripts pass it. Each existing case or hook that PR-A's full-tier CI shows needing longer gets an explicit `timeout` option. A stalled `before()` hook fixture and a stalled case fixture each fail at the deadline through `test:process:parallel`. The directive keeps working in other packages and is refused for intake test files (task 1.2.8).
-- [ ] 1.4 RED then GREEN for the check: suffix kinds in `src/` and `tests/`, `uncollected-test` and `wrong-tier-script` against name patterns, per-kind support reach, and the old layout still accepted for contracts. One sample tree (a plain, policy, integration, functional and serial file in each of `src/` and `tests/`) is run through the check's collector and through `node --test` with each script's patterns, and both collect the same files.
-- [ ] 1.5 Update the ESLint unit ban to name-based globs and drop its `pg` entry for the intake server only, with fixture cases for a `src/` unit file and a `tests/` policy file, an intake unit file importing `pg` that lint accepts, and the existing frontend case, a unit file importing `pg`, still refused.
-- [ ] 1.6 Update `test-scripts.test.mjs` so it accepts either the directory patterns or the name patterns, and add cases for the name patterns.
-- [ ] 1.7 Run `pnpm test:tooling`, `pnpm lint:tests`, `pnpm test` and `pnpm typecheck`; record the results in the PR body.
+- [x] 1.1 Confirm on the current `main` that `tsx --test` passes extglob patterns through unchanged: run the `test` script's two patterns over a scratch tree under `tsx`, and record that exactly the plain and `.policy.test.ts` files ran.
+- [x] 1.2 RED: add guard fixture cases and see them fail against the current guard.
+  - [x] 1.2.1 A unit file writing under `os.tmpdir()`, or opening a SQLite file there, passes (fails today); a unit file writing or opening a SQLite file in the package fails.
+  - [x] 1.2.2 A unit file that starts a server on `127.0.0.1`, `::1`, `localhost` or a Unix socket under `os.tmpdir()` and connects to it passes (fails today). One connecting to a loopback port or socket it did not bind fails, as does one connecting to a non-loopback address, one binding a socket outside the temporary directory, and a `dns.lookup` of any name but `localhost`.
+  - [x] 1.2.6 With `INTAKE_TEST_CAPABILITY_LOG` set, a file that spawns, binds, connects elsewhere and writes outside the temporary directory passes, and its record lists each of those and its run and skipped case counts.
+  - [x] 1.2.7 With `INTAKE_TEST_KIND_TABLE` set, an old-layout file is held to the kind the table gives it: a file in `tests/integration/local/` assigned unit fails when it spawns, and one assigned functional fails when it starts nothing.
+  - [x] 1.2.3 An integration file spawning a child fails; one opening a PostgreSQL connection and writing a file passes.
+  - [x] 1.2.8 A well-formed `test-placement-allow: process` directive in an intake integration file does not let it spawn: the guard still fails the file and the check reports the directive. The same directive in a contracts fixture still works. The existing directive fixtures in `test-placement.test.mjs` (`allowed-write`, `split-allow` and the quoted case) move to a non-intake fixture tree, so they keep testing the directive.
+  - [x] 1.2.4 A functional file that runs a test and starts no process fails; one whose tests all skip passes; one that spawns passes, and so does one that starts only a worker.
+  - [x] 1.2.5 With the guard loaded, a `--test-global-setup` that spawns a process still runs, and an old-layout `tests/system/process/` file that spawns still passes.
+- [x] 1.3 GREEN: implement the guard modes and allowances, and add the guard to the PostgreSQL and process scripts, and `--test-timeout=60000` to them and `test:policy`, with a test that all six test-selecting scripts pass it. Each existing case or hook that PR-A's full-tier CI shows needing longer gets an explicit `timeout` option. A stalled `before()` hook fixture and a stalled case fixture each fail at the deadline through `test:process:parallel`. The directive keeps working in other packages and is refused for intake test files (task 1.2.8).
+- [x] 1.4 RED then GREEN for the check: suffix kinds in `src/` and `tests/`, `uncollected-test` and `wrong-tier-script` against name patterns, per-kind support reach, and the old layout still accepted for contracts. One sample tree (a plain, policy, integration, functional and serial file in each of `src/` and `tests/`) is run through the check's collector and through `node --test` with each script's patterns, and both collect the same files.
+- [x] 1.5 Update the ESLint unit ban to name-based globs and drop its `pg` entry for the intake server only, with fixture cases for a `src/` unit file and a `tests/` policy file, an intake unit file importing `pg` that lint accepts, and the existing frontend case, a unit file importing `pg`, still refused.
+- [x] 1.6 Update `test-scripts.test.mjs` so it accepts either the directory patterns or the name patterns, and add cases for the name patterns.
+- [x] 1.7 Run `pnpm test:tooling`, `pnpm lint:tests`, `pnpm test` and `pnpm typecheck`; record the results in the PR body.
 
 ## 2. Tests in `src` and the `#test/` alias
 
@@ -90,16 +90,16 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Verification: `pnpm test:tooling`, `pnpm lint`, `pnpm lint:unused`, `pnpm test:policy`, and one local build of the app image listing no `*.test.ts` under `intake-server/src`.
 - Risks and decisions: knip and TypeScript resolving `#test/`: both read `package.json` `imports`; confirmed with one converted import in the PR.
 
-- [ ] 2.1 Add the `#test/` alias and convert one support import, to show that `tsx`, `tsc` and knip resolve it.
-- [ ] 2.2 RED then GREEN: the image ignore rule, with a tooling test over a sample tree; build the app image once and record that no test file is in it.
-- [ ] 2.3 RED then GREEN: the ESLint exclusion of `src/**/*.test.ts` from source rules, and the `#test/` import refusal in non-test `src`, with fixture cases and the `fake-main.ts` exception.
-- [ ] 2.4 Add `src/**/*.test.ts` to knip's intake entries.
-- [ ] 2.5 RED then GREEN: the three source scans skip `*.test.ts`, each still asserting a non-empty file list.
-- [ ] 2.6 RED then GREEN: `report.cjs` reads the intake kind from the suffix (a `src/x.integration.test.ts` row is `integration`, not `unclassified`); `test-budgets.test.mjs` updated.
-- [ ] 2.7 RED then GREEN: the impact tool lists `x.integration.test.ts` for `x.ts`, and follows a `#test/` import in its graph; `impact-analysis.test.cjs` updated.
-- [ ] 2.10 RED then GREEN: the check's resolver follows `#test/`. An integration fixture that reaches database support only through `#test/support/…` passes `pg-without-db`, and a unit fixture that reaches database or process support only through the alias is refused, from both `src/` and `tests/`.
-- [ ] 2.8 Update the import-path rule in `CODE_GUIDELINES.md`, with its two exceptions: support and fixture modules, and the VM smoke files.
-- [ ] 2.9 Run `pnpm test:tooling`, `pnpm lint`, `pnpm test:policy` and `pnpm test`; record the results.
+- [x] 2.1 Add the `#test/` alias and convert one support import, to show that `tsx`, `tsc` and knip resolve it.
+- [x] 2.2 RED then GREEN: the image ignore rule, with a tooling test over a sample tree; build the app image once and record that no test file is in it.
+- [x] 2.3 RED then GREEN: the ESLint exclusion of `src/**/*.test.ts` from source rules, and the `#test/` import refusal in non-test `src`, with fixture cases and the `fake-main.ts` exception.
+- [x] 2.4 Add `src/**/*.test.ts` to knip's intake entries.
+- [x] 2.5 RED then GREEN: the three source scans skip `*.test.ts`, each still asserting a non-empty file list.
+- [x] 2.6 RED then GREEN: `report.cjs` reads the intake kind from the suffix (a `src/x.integration.test.ts` row is `integration`, not `unclassified`); `test-budgets.test.mjs` updated.
+- [x] 2.7 RED then GREEN: the impact tool lists `x.integration.test.ts` for `x.ts`, and follows a `#test/` import in its graph; `impact-analysis.test.cjs` updated.
+- [x] 2.10 RED then GREEN: the check's resolver follows `#test/`. An integration fixture that reaches database support only through `#test/support/…` passes `pg-without-db`, and a unit fixture that reaches database or process support only through the alias is refused, from both `src/` and `tests/`.
+- [x] 2.8 Update the import-path rule in `CODE_GUIDELINES.md`, with its two exceptions: support and fixture modules, and the VM smoke files.
+- [x] 2.9 Run `pnpm test:tooling`, `pnpm lint`, `pnpm test:policy` and `pnpm test`; record the results.
 
 ## 3. Classification and move tooling
 
@@ -126,18 +126,18 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
   - A file whose kind changes in either direction is flagged in the table for review, and so is any file with skipped cases.
   - #674's `shared-vm-terminal` is functional (its fixture starts `openssl`), and #657's test is unit.
 
-- [ ] 3.1 Record every intake test file's capability use on PR-A's head: the fast suite locally, and `test:pg` and both process scripts through `tier-baseline.yml` with the recording input. Check every file has exactly one record.
-- [ ] 3.2 Generate the table: the kind from the records, and the location from imports and names. Then review it by hand.
-  - [ ] 3.2.1 Each flagged file is resolved. A file with skipped cases has its kind confirmed from the code. A would-be unit file writing outside the temporary directory is changed in PR-A to write under it, before the fit run in task 3.7. A connection to anything but the test database is explained or the file is fixed.
-  - [ ] 3.2.2 Each PostgreSQL test the recording shows starting the host decoder only as setup is left functional, or noted to switch to pre-decoded fixtures. The `inbox` and `media-executor` cases that `host-decoder-contention` runs keep their real decodes, because that command needs both to reach the decoder.
-  - [ ] 3.2.3 Every file `smoke.sh` and `live-tools.sh` name (the `shared-vm-*` files and `session-worker`) stays under `tests/agents/`.
-  - [ ] 3.2.4 Rule 1 subjects and rule 2 areas are recorded.
-- [ ] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged. Remove the #658 TODO marker from `logo-match.test.ts` with the split, and reword the archived BI-041 notes' prose quote of that marker (it counts as a marker in both known-issue checks).
-- [ ] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree. The dry run is a rehearsal of PR-B: the script also switches the package scripts, as it will there. On the result, run the selected move checks: `pnpm test`, `pnpm test:tooling`, `pnpm test:deployment`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. The other dedicated CI checks and the database and process tiers run in PR-B's CI. Each reader that fails is added to the design's reader table and fixed in PR-B's scope.
-- [ ] 3.5 Write `intake-wrap.cjs` with tests on a scratch tree, and dry-run it after the dry-run move. It lists the files it refuses, and each of those is wrapped by hand in the dry run. It also rewrites default `node:test` imports to unrenamed named imports.
-- [ ] 3.6 Record the table's summary (counts per old and new kind, files whose kind changed) in the PR body.
-- [ ] 3.7 Prove the fit: on PR-A's head, run the fast suite locally and `test:pg` and both process scripts through `tier-baseline.yml`, with `INTAKE_TEST_KIND_TABLE` set to the table. Every file passes under its assigned kind. Fix each failure in PR-A, by changing the fixture or the kind's rule, and update the design to match.
-- [ ] 3.8 Check the comparison is stable. Two independent `tier-baseline.yml` dispatches of PR-A's base SHA, which predates the inventory reporter, show from their JUnit names which case names differ between runs, such as the `transport` subtests that name their assigned ports. Rename each in PR-A by role (`bound port`, `different port`), keeping the numbers in the assertions. Then two independent dispatches of PR-A's head SHA must give equal inventories.
+- [x] 3.1 Record every intake test file's capability use on PR-A's head: the fast suite locally, and `test:pg` and both process scripts through `tier-baseline.yml` with the recording input. Check every file has exactly one record.
+- [x] 3.2 Generate the table: the kind from the records, and the location from imports and names. Then review it by hand.
+  - [x] 3.2.1 Each flagged file is resolved. A file with skipped cases has its kind confirmed from the code. A would-be unit file writing outside the temporary directory is changed in PR-A to write under it, before the fit run in task 3.7. A connection to anything but the test database is explained or the file is fixed.
+  - [x] 3.2.2 Each PostgreSQL test the recording shows starting the host decoder only as setup is left functional, or noted to switch to pre-decoded fixtures. The `inbox` and `media-executor` cases that `host-decoder-contention` runs keep their real decodes, because that command needs both to reach the decoder.
+  - [x] 3.2.3 Every file `smoke.sh` and `live-tools.sh` name (the `shared-vm-*` files and `session-worker`) stays under `tests/agents/`.
+  - [x] 3.2.4 Rule 1 subjects and rule 2 areas are recorded.
+- [x] 3.3 Split #740's and #658's policy cases into policy files, and rename `fourth-effects-sequence`'s local `describe`. Check that the case-name multiset is unchanged. Remove the #658 TODO marker from `logo-match.test.ts` with the split, and reword the archived BI-041 notes' prose quote of that marker (it counts as a marker in both known-issue checks).
+- [x] 3.4 Write `intake-move.cjs` with tests on a scratch tree, and dry-run it on a copy of the real tree. The dry run is a rehearsal of PR-B: the script also switches the package scripts, as it will there. On the result, run the selected move checks: `pnpm test`, `pnpm test:tooling`, `pnpm test:deployment`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. The other dedicated CI checks and the database and process tiers run in PR-B's CI. Each reader that fails is added to the design's reader table and fixed in PR-B's scope.
+- [x] 3.5 Write `intake-wrap.cjs` with tests on a scratch tree, and dry-run it after the dry-run move. It lists the files it refuses, and each of those is wrapped by hand in the dry run. It also rewrites default `node:test` imports to unrenamed named imports.
+- [x] 3.6 Record the table's summary (counts per old and new kind, files whose kind changed) in the PR body.
+- [x] 3.7 Prove the fit: on PR-A's head, run the fast suite locally and `test:pg` and both process scripts through `tier-baseline.yml`, with `INTAKE_TEST_KIND_TABLE` set to the table. Every file passes under its assigned kind. Fix each failure in PR-A, by changing the fixture or the kind's rule, and update the design to match.
+- [x] 3.8 Check the comparison is stable. Two independent `tier-baseline.yml` dispatches of PR-A's base SHA, which predates the inventory reporter, show from their JUnit names which case names differ between runs, such as the `transport` subtests that name their assigned ports. Rename each in PR-A by role (`bound port`, `different port`), keeping the numbers in the assertions. Then two independent dispatches of PR-A's head SHA must give equal inventories.
 
 ## 4. The move
 

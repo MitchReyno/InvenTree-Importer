@@ -1,6 +1,35 @@
 # Implementation notes
 
-Implementation has not started. This file holds the plan's review rounds until it does.
+PR-A is in progress. The review rounds below cover planning.
+
+## Implementation decisions and open items
+
+- **2026-12-13T09:29+11:00, task 1.3.** Node passes numeric loopback binds through DNS lookup. The guard accepts those literal addresses as well as localhost. Loading SQLite through CommonJS first lets named ESM imports see the guarded constructor on the pinned Node.
+- **2026-12-13T09:37+11:00, task 3.2.1.** A local rehearsal exposed temporary descriptor writes, deletion of dangling links and a replacement HTTP socket after cancellation. The guard tracks open scratch descriptors and checks the parent of a link being removed. The HTTP fixture waits for the disconnect and the preview fixture creates its staging directory under the host temporary root.
+- **2026-12-13T09:39+11:00, PR-A.** The recording workflow needs a branch commit before the classification table exists. Record and fit are separate runs. The final head must be measured again before the move. PR-A owns #740 and #658. PR-B owns #657, #674 and #798.
+
+- **2026-12-13T09:52+11:00, tasks 3.2–3.5.** Several rule 1 files would overwrite each other. Qualify those names by behaviour and check for duplicate sources and destinations before moving. Two files read fixtures or open a fake pool with top-level await. Keep that setup outside the suite when wrapping them by hand.
+
+- **2026-12-13T09:58+11:00, tasks 1.3 and 3.8.** The seeded continuation tests and Match ordering case need their own deadlines. The group parent has to cover its subtests together. Keep the default elsewhere. Transport now labels its two ports by role.
+- **2026-12-13T09:58+11:00, task 3.4.** The move rehearsal confirmed the media suite walkers and the negative policy-audit fixture need their PR-B changes. Keep the fixes with the move.
+
+- **2026-12-13T10:15+11:00, tasks 3.1–3.5.** Discarded the partial recording after a cancelled shard. Checked every replacement record against the inventory from the same run and profile. Keep all real decoder starts, including setup. The connections besides PostgreSQL were fixture processes, fixture sockets and attempts against listeners the fixture had closed. Skipped VM smoke branches still require a guest or relay. No VM run is part of this change.
+- **2026-12-13T10:15+11:00, task 3.4.** Run tooling separately from source scans. Its temporary frontend probes disappeared while lint and typecheck were reading them. A loaded run also hit the keeper fixture and navigation deadlines.
+
+## PR-A review scope and impact
+
+Block on a reachable placement error, an omitted or duplicated test, an unintended outcome change, a broken reader or shipping test files. Product behaviour and real VM qualification are outside PR-A. The move and wrap are rehearsals only.
+
+- Searched `git grep -nE 'INTAKE_TEST_KIND_TABLE|intake-classification'` outside OpenSpec. The database workflow passes the table to the guard. The guard requires one matching row. The placement test uses its own fixture. The move and wrap scripts consume the same table in order, then PR-C removes it.
+- Checked both directory and suffix readers, the six selecting scripts, the media runner, policy inventory and the separate fast and database manifests. Only the intake package switches to suffixes. Other packages keep their directory selectors and allowances. The package keeps the old selectors during PR-A.
+- Tried duplicate destinations, missing assignments, unresolved paths, skipped cases, workers without children, a failing parent after a passing child, late socket cleanup, scratch links and stale descriptors. Checked the three seeded case deadlines against both the default and Deep counts. No persistent application state changes. Capability and inventory output belongs to one invocation and is never reused on retry.
+- Rehearsed active and archived references, relative assets, the smoke import exception and the two top-level awaits. Checked the old and new file sets for collisions. The two directory readers identified above remain PR-B work.
+
+### Implementation review 1, 2026-12-13T10:31+11:00, on `82d508a2d`
+
+- Dynamic fixture imports could pass source lint. Check literal and template prefixes under the same exclusions as static imports.
+- A failed launch counted towards functional placement. Check permission before invocation, then record a child only with a PID or a successful synchronous exec and a worker only after construction. Store whether the file started one, without counting the same child through multiple API layers.
+- Pre-review impact check for round 2. Searched `rg 'block\(state|launch\(|wrapClass\(' tooling/test-placement`. The function wrapper and class constructor enforce before calling, and observe the outcome afterwards. Promisified and ordinary asynchronous child calls share the prototype observation. FileHandle and SQLite wrappers still check before use. The workflow and assigned guard consume the kind, with no dependency on evidence counts. Searched `rg 'no-restricted-imports|no-restricted-syntax' eslint.config.mjs tooling/test-placement`. Only the production intake source block needs a dynamic fixture ban. The existing unit ban and other packages keep their scope. Tried missing executables, nonzero exits, invalid worker construction and dynamic fixture imports beside permitted source, test and fake entry-point imports. Recording state lives for one file and is discarded at exit.
 
 ## Review rounds
 

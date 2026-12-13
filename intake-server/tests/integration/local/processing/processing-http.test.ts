@@ -61,6 +61,10 @@ test('fixture response-body stall aborts with the body phase and does not replay
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
+  // Let fetch finish cancelling its socket before retiring the fixture listener.
+  const disconnected = new Promise<void>((resolve) => {
+    server.once('connection', (socket) => socket.once('close', () => resolve()))
+  })
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
   try {
@@ -80,6 +84,8 @@ test('fixture response-body stall aborts with the body phase and does not replay
         return true
       },
     )
+    await disconnected
+    await new Promise<void>((resolve) => setImmediate(resolve))
     assert.equal(posts, 1)
   } finally {
     server.closeAllConnections()

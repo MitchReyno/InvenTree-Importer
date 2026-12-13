@@ -53,7 +53,9 @@ test('every typed session failure code has a category', () => {
   const root = join(import.meta.dirname, '../../../../src/agents')
   const codes = new Set<string>()
   for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
-    if (!file.endsWith('.ts')) continue
+    if (!file.endsWith('.ts') || file.endsWith('.test.ts')) {
+      continue
+    }
     const source = readFileSync(join(root, file), 'utf8')
     for (const match of source.matchAll(/(?:NativeSessionError|this\.reject)\('([a-z_]+)'/g)) {
       codes.add(match[1])

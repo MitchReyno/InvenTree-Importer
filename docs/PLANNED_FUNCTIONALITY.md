@@ -613,7 +613,7 @@ Two visual proofs run only by hand, so CI never checks them. The screenshot diff
 An intake-server test's kind and runner are read from its directory (`tests/<kind>/<tier>/<area>/`), so a test sits far from its code and its name says nothing about what it needs. The kinds become what a test needs to run: unit (the test process only, with temporary files and loopback sockets), policy, integration (a real PostgreSQL, no child processes or workers) and functional (real child processes or workers), with `.serial` for a functional test that must run alone. The kind goes in the file name (`x.test.ts`, `x.integration.test.ts`, `x.functional.test.ts`), the runners select by name, and a test sits next to the one file it covers, in its area's directory when it covers several, or under `tests/<area>/` when it spans areas. Every test is wrapped in a `describe()`, and the placement guard and check enforce each kind's limits.
 
 - Change: `intake-tests-by-name`
-- Status: Planned
+- Status: In progress
 - Size: M — 355 test files moved by a reviewed table in one rename-only PR, the placement tooling switched to names, and a separate PR wrapping every file in a `describe()`; three delivery PRs and a sync-and-archive PR.
 - Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done (satisfied). Goes before BI-052 (`intake-services-and-repositories`), whose plan's test paths it rewrites; if BI-052 starts first, this change waits for it.
 - OpenSpec: [intake-tests-by-name](../openspec/changes/intake-tests-by-name/)

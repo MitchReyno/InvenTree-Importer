@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ShutdownStarted, startupOwner } from '../../../support/startup-owner.ts'
+import { ShutdownStarted, startupOwner } from '#test/support/startup-owner.ts'
 
 /** The fixture's acquisition deadline, advanced on a fake clock. */
 const DEADLINE_MS = 15_000
