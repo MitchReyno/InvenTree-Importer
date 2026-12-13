@@ -380,6 +380,8 @@ For concurrent cancellation qualification, build the runner Dockerfile's `contro
 
 #### Turn lifecycle scenarios
 
+Container smoke runs mount `intake-server/tests` and `test-kit` read-only. The latter is mounted as `@invimport/test-kit` under the server's `node_modules`. The smoke and live tool scripts use the functional files in `intake-server/tests/agents/`, which keep relative fixture imports so older app images can load them.
+
 Five more modes of `tests/dispatch/smoke.sh` check how turns are admitted, gated and cancelled on a real VM, and what a turn's raw output record keeps. Each mode runs from the checkout (not with a host app image), on the runner target it names, and refuses an image whose `bench.fixture-target` label differs. Build each target with the same app and tools image arguments as the personal target, load it into the VM, and run one mode at a time with `INTAKE_TEST_VM_LIFECYCLE=<mode>`, the VM name and the image:
 
 | Mode | Runner target | What it shows | Deadline per step, whole mode |

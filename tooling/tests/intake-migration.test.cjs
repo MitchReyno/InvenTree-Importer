@@ -86,3 +86,51 @@ test('wrap reports exports, top-level await and local describe bindings', async 
     assert.equal(await wrap(code + statement, row.to), null)
   }
 })
+
+test('the renamed suites cover the old tiers and no active reference names a moved file', () => {
+  const root = path.resolve(__dirname, '../..')
+  const table = require('../test-placement/intake-classification.json')
+  const old = new Set(table.map((x) => x.from))
+  function stale(file, text) {
+    if (file === 'tooling/test-placement/intake-classification.json') {
+      text = JSON.stringify(JSON.parse(text).map(({ from, ...rest }) => rest))
+    }
+    return (text.match(/tests\/[\w./-]+?\.test\.ts/g) ?? []).filter((name) => old.has(name))
+  }
+  const file = 'tooling/test-placement/intake-classification.json'
+  const from = table[0].from
+  assert.deepEqual(stale(file, JSON.stringify([{ from }])), [])
+  assert.deepEqual(stale(file, JSON.stringify([{ from, to: from }])), [from])
+  assert.deepEqual(stale('guide.md', from), [from])
+  for (const name of execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
+    .trim()
+    .split('\n')) {
+    if (name.startsWith('openspec/changes/archive/') || !fs.existsSync(path.join(root, name))) {
+      continue
+    }
+    const bytes = fs.readFileSync(path.join(root, name))
+    if (bytes.includes('tests/') && !bytes.includes(0)) {
+      assert.deepEqual(stale(name, bytes.toString()), [], name)
+    }
+  }
+  const list = (suite) =>
+    execFileSync(process.execPath, ['scripts/run-media-pg.cjs', '--list', suite], {
+      cwd: path.join(root, 'intake-server'),
+      encoding: 'utf8',
+    })
+      .trim()
+      .split('\n')
+  const pg = list('all-pg')
+  const processes = list('all-process')
+  assert.deepEqual(
+    pg.sort(),
+    table
+      .filter((x) => x.from.includes('/pg/'))
+      .map((x) => x.to)
+      .sort(),
+  )
+  assert.equal(new Set([...pg, ...processes]).size, pg.length + processes.length)
+  for (const row of table.filter((x) => /\/(process|serial)\//.test(x.from))) {
+    assert.ok(processes.includes(row.to), row.to)
+  }
+})

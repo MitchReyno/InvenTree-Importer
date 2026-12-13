@@ -4,31 +4,31 @@
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/child-lifecycle.test.ts",
+    "file": "intake-server/src/agents/child-lifecycle.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/credential-command-channel.test.ts",
+    "file": "intake-server/src/agents/credential-command-channel.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/raw-output-property.test.ts",
+    "file": "intake-server/src/agents/raw-output-property.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/raw-output-startup-check.test.ts",
+    "file": "intake-server/src/agents/raw-output-startup-check.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/raw-output.test.ts",
+    "file": "intake-server/src/agents/raw-output.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/live/projection-gate.test.ts",
+    "file": "intake-server/src/live/projection-gate.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/redaction/log-redaction-property.test.ts",
+    "file": "intake-server/tests/redaction/log-redaction-property.test.ts",
     "issue": 643
   },
   {

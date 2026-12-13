@@ -62,13 +62,13 @@ In scope, for `intake-server` only:
 
   | Kind | Needs | Name | Run by |
   | --- | --- | --- | --- |
-  | Unit | Only the test process: fakes, temporary files, loopback sockets | `x.test.ts` | `test`, the fast suite |
-  | Policy | Source or configuration read as data | `x.policy.test.ts` | `test` |
-  | Integration | A real isolated PostgreSQL; no child processes | `x.integration.test.ts` | `test:pg` |
-  | Functional | Real child processes: app workers, the decoder, Docker, agent children | `x.functional.test.ts` | `test:process:parallel` |
-  | Functional, run alone | As functional, and the machine to itself | `x.functional.serial.test.ts` | `test:process:serial` |
+  | Unit | Only the test process: fakes, temporary files, loopback sockets | `x.test.ts` | `test:unit` |
+  | Policy | Source or configuration read as data | `x.policy.test.ts` | `test:policy` |
+  | Integration | A real isolated PostgreSQL; no child processes | `x.integration.test.ts` | `test:integration` |
+  | Functional | Real child processes: app workers, the decoder, Docker, agent children | `x.functional.test.ts` | `test:functional` (parallel phase) |
+  | Functional, run alone | As functional, and the machine to itself | `x.functional.serial.test.ts` | `test:functional` (serial phase) |
 
-  The script names stay, so CI, `tier-baseline` and the root commands keep working.
+  Run each type independently. The existing database scripts remain available to shard work. Keep `test` as a convenience for unit and policy, and `TEST_PROFILE=deep` as an optional increase in seeded cases within a type.
 - **Location:**
   1. A test of one source file sits next to it.
   2. A test of several files in one area sits in that area's `src` directory.

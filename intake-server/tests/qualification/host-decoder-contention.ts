@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { findTest, caseSelector } from './decoder-selector.ts'
 import { killProcessGroup } from '../support/process-group.ts'
 
 /** Bounds the whole check, including both runs' PostgreSQL setup on a loaded host. */
@@ -23,15 +24,15 @@ assert.ok(process.env.INTAKE_TEST_ADMIN_URL, 'INTAKE_TEST_ADMIN_URL is required'
 const runs = [
   {
     checkout: fileURLToPath(new URL('../../../', import.meta.url)),
-    file: 'tests/functional/pg/inbox/inbox.test.ts',
-    name: 'inbox publishes only a ready retained original preview',
+    stem: 'inbox',
+    name: 'inbox publishes only a ready retained original preview and never sends an inventory request',
   },
   {
     checkout: resolve(otherCheckout),
-    file: 'tests/functional/pg/media/media-executor.test.ts',
-    name: 'attachment no-effect repair preserves original approval',
+    stem: 'media-executor',
+    name: 'attachment no-effect repair preserves original approval and performs no second stock POST',
   },
-]
+].map((run) => ({ ...run, file: findTest(run.checkout, run.stem) }))
 
 /** Starts one case in its checkout as the leader of its own process group. */
 function startCase(run: (typeof runs)[number], rendezvous: string) {
@@ -43,7 +44,7 @@ function startCase(run: (typeof runs)[number], rendezvous: string) {
       '--test',
       '--test-reporter=spec',
       '--test-global-setup=tests/support/global-setup.ts',
-      `--test-name-pattern=${run.name}`,
+      `--test-name-pattern=${caseSelector(run.name)}`,
       run.file,
     ],
     {

@@ -47,8 +47,10 @@ jobs:
         run: pnpm --filter @invimport/test-kit test
       - name: Test contracts at depth
         run: pnpm --filter @invimport/contracts test:deep 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
-      - name: Test intake-server's local tiers
-        run: pnpm --filter @invimport/intake-server test 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Run intake unit tests
+        run: pnpm --filter @invimport/intake-server test:unit 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Run intake policy tests
+        run: pnpm --filter @invimport/intake-server test:policy 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
         run: >-
@@ -72,11 +74,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        file:
-          - tests/functional/pg/agents/session-continuation.test.ts
-          - tests/functional/pg/agents/session-continuation-groups.test.ts
-          - tests/functional/pg/processing/match.test.ts
-          - tests/integration/pg/agents/raw-output-storage.test.ts
+        include:
+          - file: tests/agents/session-continuation.integration.test.ts
+          - file: src/agents/session-continuation-groups.integration.test.ts
+          - file: tests/processing/match.integration.test.ts
+          - file: src/agents/raw-output-storage.functional.test.ts
+          - file: src/agents/child-differential.functional.test.ts
+            timeout: 60000
     services:
       postgres:
         image: postgres:17
@@ -106,8 +110,9 @@ jobs:
         env:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           FILE: ${{ matrix.file }}
+          CASE_TIMEOUT: ${{ matrix.timeout }}
         run: >-
-          npx tsx --test --test-global-setup=tests/support/global-setup.ts "$FILE"
+          npx tsx --test ${CASE_TIMEOUT:+--test-timeout=$CASE_TIMEOUT} --test-global-setup=tests/support/global-setup.ts "$FILE"
           2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}

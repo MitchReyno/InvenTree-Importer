@@ -67,7 +67,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 4. **Callers.** Switch other modules' single-owner reads, locks and writes of `O`'s tables to `O`'s services; their joined statements follow step 5. Every task's "switch … to services" step below means this, adding pass-through service functions where needed.
 5. **Joined statements, fragments and carry-overs.** Each joined occurrence has one delivery PR: a write's is its written table's owner's PR, and a read's, locking or not, is its consumer's PR. Move the joined occurrences assigned to this PR into `O`'s repositories, and turn each legacy entry into a `joined` entry with its foreign tables, foreign constants, locks and reason. Move `O`'s fragment producers into `O`'s repositories, keeping their listed consumers. Move `O`'s single-owner statements on tables whose owners move later into `O`'s repositories unchanged, as carry-overs. Joined occurrences assigned to a later PR stay where they are under their legacy entries, even when they sit in `O`'s files.
 6. **Ownership calls.** Move Drizzle declarations whose owner the map changed into `O/schema.ts`.
-7. **Tests.** Update imports. Move unit tests named after a split module to follow its source. Change no assertion.
+7. **Tests.** Update imports. Move colocated tests of every kind named after a split module to follow its source. Change no assertion.
 8. **Configuration and docs.** Add `O` to the map's `migratedModules`, which ESLint reads. Update `O`'s architecture file, `intake-server/ARCHITECTURE.md` and every tracked document or active plan that cites a moved path.
 9. **Verify.** Run the [owner PR gates](#owner-pr-gates). Record merges, uncovered statements and any aggregate subfolder in `notes.md`.
 

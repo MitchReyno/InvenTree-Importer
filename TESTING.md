@@ -6,6 +6,8 @@ Status: the taxonomy, the placement checks, the speed report, the shared test ki
 
 ## Kinds of test
 
+**Intake server.** Use [the intake naming and placement rules](intake-server/TESTING.md#layout-and-scripts) instead of the general directory taxonomy below. A unit or policy test may use temporary files and SQLite, look up localhost and talk to its own loopback servers and temporary Unix sockets. PostgreSQL makes a test integration. Starting a worker or child makes it functional, including when setup starts it. The suffix selects the runner in both `src/` and `tests/`. Intake rejects placement allowances.
+
 A test's **kind** says how much of the system it makes real. Its **tier** says what it needs to run (a database, real processes, a serial slot). The two are separate.
 
 | Kind | What is real | What may be faked | Typical size |
@@ -39,16 +41,16 @@ Each package file says how the kind shows in a path or a file name.
 - A blocked call is recorded before it throws. The file fails at the end of its run even when the code under test catches the error: in Vitest the verdict comes from a runner hook after all of the file's teardown.
 - The message names the capability, the file and the call: `test_placement_guard: fs-write in tests/unit/local/x.test.ts (fs.writeFileSync)`.
 - The fix is to fake the seam, or to move the test to an integration tier.
-- A real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line. The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
+- Outside the intake server, a real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line. The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
 
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
-- A test sits in a known kind and tier for its package. Unit, policy and contract tests are only in `local`.
-- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, `test:deep` in the contracts job, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported. A placed file must be run by its own tier's script and no other: `local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel` and `serial` by `test:process:serial`. The one exception is a `*.deep.test.ts` file, too slow for the local loop: `test:deep` is its one collector, `test` must leave it out, and CI runs both scripts. This checks which tier's script owns a file, not how often CI runs it: CI's timing step also reruns each `node:test` package's unit and policy files, and contracts' contract files except the deep one, through `test:unit`, to time them for its elapsed gate.
+- A test sits in a known kind and tier for its package. Directory-based packages keep unit, policy and contract tests in `local`. The intake server uses suffixes in both roots.
+- Each test file has one owning CI script. For the intake server, plain unit files belong to `test:unit`, policy files to `test:policy`, integration files to `test:pg` and functional files to `test:process:parallel` or `test:process:serial` according to suffix. The aggregate `test` remains a convenience for unit and policy. Other Node packages use `test` for local files including policy, with `test:deep` the sole owner of contracts' `*.deep.test.ts` files. CI times `test:unit` separately for each package. In the intake server this measures unit files alone.
 - A `local` file reaches no database support. A `pg` file does.
-- A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
+- Unit and policy files cannot import database or process support. Outside intake, they also cannot import support that writes files or uses the network. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
-- ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed.
+- ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed. Intake also permits runtime `pg` imports for stubs.
 
 **Real waits** are not blocked, because the runners use timers themselves. Use fake timers in unit tests: `t.mock.timers` in `node:test` and `vi.useFakeTimers()` in Vitest. A real wait shows up in the speed report.
 
@@ -103,9 +105,13 @@ Run from the repository root.
 
 | Command | Runs |
 | --- | --- |
-| `pnpm test` | The frontend, the fast intake tiers and the backend's normal suite |
+| `pnpm test` | The frontend, the local intake checks and the backend's normal suite |
 | `pnpm test:frontend` | Every frontend Vitest project |
-| `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's fast tier |
+| `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's unit and policy tests |
+| `pnpm test:intake:unit` | Intake server unit files only |
+| `pnpm test:intake:policy` | Intake server source and configuration audits |
+| `pnpm test:intake:integration` | Intake PostgreSQL tests (full run in CI only) |
+| `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
 | `pnpm lint:tests` | The static placement check and its ESLint rule |

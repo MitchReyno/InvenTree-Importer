@@ -90,7 +90,7 @@ function switchScripts(manifest) {
   const fast = '!(*.integration|*.functional|*.functional.serial)'
   const patterns = {
     test: fast,
-    'test:unit': fast,
+    'test:unit': '!(*.policy|*.integration|*.functional|*.functional.serial)',
     'test:policy': '*.policy',
     'test:pg': '*.integration',
     'test:process:parallel': '*.functional',

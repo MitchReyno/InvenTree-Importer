@@ -941,9 +941,9 @@ INTAKE_TYPECHECKS = [
 SOURCE_AUDITS = "pnpm --filter @invimport/intake-server test:policy"
 # The source audits the static-only typecheck job must keep running.
 REQUIRED_AUDITS = {
-    "tests/policy/local/live/event-kinds.test.ts",
-    "tests/policy/local/agents/session-failures.test.ts",
-    "tests/policy/local/capture/capture-boundaries.test.ts",
+    "tests/live/event-kinds.policy.test.ts",
+    "src/agents/session-failures.policy.test.ts",
+    "src/capture/capture-boundaries.policy.test.ts",
 }
 
 
@@ -977,6 +977,7 @@ PLACEMENT_LINT = "pnpm lint:tests"
 TEST_COMMANDS = (
     "uv run pytest",
     FRONTEND_TESTS,
+    "pnpm --filter @invimport/intake-server test:unit",
     "pnpm --filter @invimport/intake-server test",
     'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
 )
@@ -1027,8 +1028,12 @@ class WorkflowRouteTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assert_runs(
                     ci_commands(paths, comment_only),
-                    [*INTAKE_TYPECHECKS, "pnpm --filter @invimport/intake-server test"],
-                    [SOURCE_AUDITS],
+                    [
+                        *INTAKE_TYPECHECKS,
+                        "pnpm --filter @invimport/intake-server test:unit",
+                        SOURCE_AUDITS,
+                    ],
+                    ["pnpm --filter @invimport/intake-server test"],
                 )
         self.assert_runs(
             ci_commands(["frontend/src/main.ts"]),
@@ -1071,10 +1076,10 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
 
     def test_a_policy_script_missing_an_audit_is_caught(self):
-        script = "tsx --test 'tests/policy/local/live/*.test.ts' 'tests/policy/local/capture/*.test.ts'"
+        script = "tsx --test 'tests/live/*.policy.test.ts' 'src/capture/*.policy.test.ts'"
         self.assertEqual(
             missing_audits(script),
-            ["tests/policy/local/agents/session-failures.test.ts"],
+            ["src/agents/session-failures.policy.test.ts"],
         )
 
     @needs_typescript

@@ -153,7 +153,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - TDD approach:
   - RED: a PG test provisions a development login with a stray privilege and expects setup's report to name it and leave it in place. It fails because setup reports nothing today.
   - RED: an Apply upgrade test starts from Apply runner and writer logins holding none of their grants. The upgrade gives each its kind, and the catalogue equals the matrix for both. With the writer login also holding the agent-writer marker, the upgrade refuses `access_login_marked_non_writer` and the runner login gains nothing. It fails today because `refreshApplyGrants` refuses nothing and commits the runner's grants first.
-  - Preservation regressions, passing before and after: on a deployment retained from before `0065` and migrated through it, the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation (as `tests/functional/pg/execution/effects-cutover.test.ts:1526-1543` already checks).
+  - Preservation regressions, passing before and after: on a deployment retained from before `0065` and migrated through it, the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation (as `tests/execution/effects-cutover.functional.test.ts:1526-1543` already checks).
   - GREEN with the entry-point changes. `dev-retained-grants` and `dev-agent-writer` move to the new calls and keep their assertions.
 - Verification: the PG and process tiers including `tests/system/serial/`; a manual rerun of development setup against a retained development database created with today's build, recorded on the PR with what `check` reported.
 - Risks and decisions: none beyond the design's.
@@ -265,7 +265,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - Fixtures: `tests/support/processing.ts`, `manual.ts`, `manual-process.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`, and `tests/qualification/media-load.ts`.
   - Tests that call `grant*` directly (listed in the design's [fixtures](design.md#test-fixtures-use-production-kinds) section and found with `grep -rn "grant[A-Z]" tests`): drop the hand-written `grantMedia`/`grantManual` patches the widened API kind now covers, and move deliberate narrow roles onto sets.
   - `scripts/dev-services.cjs` requests `foundation` for `intake_dev_app` as `intake_dev_migrator`. `scripts/capture-setup.cjs` requests `foundation` and `capture` on its transaction client. Neither gains a wider kind.
-  - `tests/functional/pg/execution/executor.test.ts:564` creates its apply role NOLOGIN; when it moves to sets it creates it with LOGIN, since managed entries refuse `access_login_cannot_login`.
+  - `tests/execution/executor.functional.test.ts:564` creates its apply role NOLOGIN; when it moves to sets it creates it with LOGIN, since managed entries refuse `access_login_cannot_login`.
   - Remove every `*/grants.ts` wrapper. Replace the snapshot comparison with the matrix-versus-catalogue and effective-access tests from task 2, keeping the classification test.
 - Prerequisites: tasks 4-6 merged.
 - Acceptance: the design's fixture and cost rows, and the two scripts' rows.

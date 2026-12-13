@@ -279,7 +279,7 @@ Each PR runs after its predecessors because consumers call services that earlier
 
 The change adds no product tests and changes no assertion.
 
-- A unit test named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `tests/unit/local/capture/lots.service.test.ts`.
+- A colocated test of any kind named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `tests/unit/local/capture/lots.service.test.ts`.
 - Integration and functional tests are named after a seam or feature, so they keep their names and change only imports.
 - A test that calls a function now split across a service and a repository calls the service, which does what the old function did.
 - The placement check from BI-041 rejects any test file placed under the wrong kind.
