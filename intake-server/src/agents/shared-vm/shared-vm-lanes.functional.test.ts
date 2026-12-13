@@ -21,6 +21,7 @@ import {
   laneGreeting,
   laneManifest,
   laneTurn,
+  laneRelay,
   laneWorld,
   rawGuest,
   realGuest,
@@ -45,6 +46,22 @@ describe('shared-vm-lanes', () => {
   function failureCode(error: unknown) {
     return error instanceof NativeSessionError ? error.code : error
   }
+
+  test('the relay fixture preserves guest bytes after a split start line', async (t) => {
+    // Match relay.mjs awaitStart. Stop before TLS so we can inspect the bytes it inherits.
+    const world = await laneWorld(t)
+    const relay = laneRelay(t, world, {
+      beforeResolve: async (_route, selector) => {
+        throw new Error('before_tls_' + selector)
+      },
+    })
+    const { lane, started } = await relay.offer('claude', 'plain')
+    const payload = Buffer.from([0x16, 0x03, 0x01, 0x00, 0xff])
+    lane.emit('data', Buffer.from('go pr'))
+    lane.emit('data', Buffer.concat([Buffer.from('obe\n'), payload]))
+    await assert.rejects(started, /before_tls_probe/)
+    assert.deepEqual(lane.read(), payload)
+  })
 
   test("a turn's lane starts with go default, and its command names the route, the mounted version and the keeper's run, recorded before it is sent", async (t) => {
     const world = await laneWorld(t)

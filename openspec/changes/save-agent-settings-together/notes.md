@@ -1191,3 +1191,9 @@ Pre-review impact checked recovery callers, the shared restart, overlapping crea
 No blocker. The reviewer confirmed the recovery wording and found that a pause after the relay close could move the unit test's second clock reading past the intended boundary. A test-scoped clock now fixes the close time. The check covers the last millisecond of the hold and the exact expiry.
 
 Pre-review impact checked the clock used at disconnect, waiter departure, the explicit times passed to the next offer and automatic mock restoration. A pause between the close and either assertion cannot move the fixed timestamp. The real socket and seeded functional tests retain their clocks. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 12 (GPT-6.2 Sol, aa850a6bc)
+
+No blocker. The reviewer found two differences from production. The lane fixture refused guest bytes following a valid start line in the same read. The architecture description did not distinguish a journal read error from absence. A split start line with a binary suffix reproduced the fixture failure. The fixture now pauses and returns the suffix to the socket as the relay does.
+
+Pre-review impact checked relay parsing, the fixture's callers, the TLS handoff and journal outcomes. The regression checks the probe selector and the exact bytes available before TLS. Invalid selectors still close the connection. The existing unreadable-journal case checks that a removal record does not override a read error. No runtime change.

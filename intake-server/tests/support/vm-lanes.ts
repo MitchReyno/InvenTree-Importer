@@ -288,11 +288,15 @@ export function laneRelay(
         }
         lane.off('data', read)
         const match = START_LINE.exec(received.subarray(0, end).toString('latin1'))
-        if (!match || received.length > end + 1) {
+        if (!match) {
           lane.destroy()
           return
         }
         lane.pause()
+        // As in relay.mjs awaitStart, the guest inherits everything after the line.
+        if (received.length > end + 1) {
+          lane.unshift(received.subarray(end + 1))
+        }
         settle(match[1])
       }
       lane.on('data', read)
