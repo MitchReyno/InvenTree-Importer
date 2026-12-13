@@ -1,12 +1,9 @@
-import { tracingChannel } from 'node:diagnostics_channel'
 import fs from 'node:fs'
 import { isIPv4 } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import kinds from './intake-kind.cjs'
-
-const writeRecord = fs.writeFileSync
 
 // Walk missing components too. A symlink in a parent can lead outside the scratch tree.
 function canonical(value) {
@@ -84,11 +81,10 @@ function endpoint(args, udp, bind) {
   }
 }
 
-function observeNetwork(record) {
+function observeNetwork() {
   const servers = new Set()
   return (call, args, socket) => {
     if (call.startsWith('dns')) {
-      record.dns.push(String(args[0]))
       return call.endsWith('.lookup') && loopback(args[0])
     }
     if (call === 'dgram.createSocket') {
@@ -114,7 +110,6 @@ function observeNetwork(record) {
           typeof address === 'string'
             ? { path: canonical(address) }
             : { host: address.address, port: address.port, udp }
-        record.bindings.push(entry)
         servers.add(entry)
         socket.once('close', () => servers.delete(entry))
       })
@@ -134,18 +129,11 @@ function observeNetwork(record) {
         return true
       }
     }
-    record.connections.push(target)
     return false
   }
 }
 
 function countCases(record) {
-  // Node traces declaratively skipped cases but omits their beforeEach hooks.
-  tracingChannel('node.test').start.subscribe(({ type, name }) => {
-    if (type === 'test' && name !== '<root>') {
-      record.total++
-    }
-  })
   const { beforeEach } = process.getBuiltinModule('node:test')
   beforeEach((t) => {
     record.ran++
@@ -167,37 +155,13 @@ export function intakePolicy(file) {
     return null
   }
   const relative = match[1]
-  const log = process.env.INTAKE_TEST_CAPABILITY_LOG
-  const table = process.env.INTAKE_TEST_KIND_TABLE
-  if (!log && !table && kinds.directoryLayout(relative)) {
-    return null
-  }
-  let kind = kinds.intakeKind(relative)
-  if (table) {
-    const rows = JSON.parse(fs.readFileSync(table, 'utf8')).filter((row) => row.from === relative)
-    if (
-      rows.length !== 1 ||
-      !['serial', 'functional', 'integration', 'unit', 'policy'].includes(rows[0].kind)
-    ) {
-      throw new Error('Missing or invalid intake kind for ' + relative)
-    }
-    kind = rows[0].kind
-  }
+  const kind = kinds.intakeKind(relative)
   const functional = kind === 'functional' || kind === 'serial'
-  const record = {
-    file: relative,
-    processes: [],
-    bindings: [],
-    connections: [],
-    dns: [],
-    writes: [],
-    ran: 0,
-    total: 0,
-  }
-  if (log || functional) {
+  const record = { ran: 0, launched: false }
+  if (functional) {
     countCases(record)
   }
-  const network = observeNetwork(record)
+  const network = observeNetwork()
   const handles = new WeakSet()
   const descriptors = new Map()
 
@@ -234,7 +198,7 @@ export function intakePolicy(file) {
         result = invoke()
       } catch (error) {
         if (execSync && error?.pid > 0) {
-          record.processes.push(call)
+          record.launched = true
         }
         throw error
       }
@@ -244,37 +208,24 @@ export function intakePolicy(file) {
         (call === 'ChildProcess.spawn' && receiver.pid > 0) ||
         (call === 'worker_threads.Worker' && result.threadId > 0)
       ) {
-        record.processes.push(call)
+        record.launched = true
       }
       return result
     },
     permits(capability, call, args, receiver) {
       if (capability === 'process') {
-        return Boolean(log) || functional
+        return functional
       }
-      if (!log && (functional || kind === 'integration')) {
+      if (functional || kind === 'integration') {
         return true
       }
       if (capability === 'network') {
-        return network(call, args, receiver) || Boolean(log)
+        return network(call, args, receiver)
       }
-      const targets = writeTargets(call, args, receiver)
-      const outside = targets.filter((target) => !owned(target))
-      if (outside.length === 0) {
-        return true
-      }
-      record.writes.push(...outside.map(String))
-      return Boolean(log)
+      return writeTargets(call, args, receiver).every(owned)
     },
     finish() {
-      if (log) {
-        const name = Buffer.from(relative).toString('base64url') + '.json'
-        writeRecord(
-          path.join(log, name),
-          JSON.stringify({ ...record, skipped: record.total - record.ran }),
-          { flag: 'wx' },
-        )
-      } else if (functional && record.ran > 0 && !record.processes.length) {
+      if (functional && record.ran > 0 && !record.launched) {
         return 'test_placement_guard: functional file started no process in ' + relative
       }
     },

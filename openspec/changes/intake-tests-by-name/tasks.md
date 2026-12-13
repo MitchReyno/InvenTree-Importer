@@ -166,7 +166,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [x] 4.3 Rewrite the testing guides for the new layout and kinds.
 - [x] 4.4 Keep the shared unit file budget, and add `allow.json` entries, each with an issue, for intake unit files over it. Remeasure the `intake-server test:unit` elapsed gate, which is intake's own, and update it in `budgets.json`.
 - [x] 4.5 Make the check refuse the intake server's old layout.
-- [ ] 4.6 Compare name multisets across the four owning scripts, all on Ubuntu (`test` from the fast job that `tier-baseline.yml` dispatches for each exact SHA, never the pull request's own run, which checks out a merge ref; `test:pg` and both process scripts through `tier-baseline.yml`), at the exact base and head, keyed through the rename and split map under one `TEST_PROFILE`. Cases whose outcome depends on the platform, such as the macOS ACL cases in `inventory-credential`, are compared again by running their files on macOS at both SHAs. Check `test:policy` and `test:unit` collect disjoint policy and plain unit file sets whose union equals `test`. Record both in the PR body.
+- [x] 4.6 Compare name multisets across the four owning scripts, all on Ubuntu (`test` from the fast job that `tier-baseline.yml` dispatches for each exact SHA, never the pull request's own run, which checks out a merge ref; `test:pg` and both process scripts through `tier-baseline.yml`), at the exact base and head, keyed through the rename and split map under one `TEST_PROFILE`. Cases whose outcome depends on the platform, such as the macOS ACL cases in `inventory-credential`, are compared again by running their files on macOS at both SHAs. Check `test:policy` and `test:unit` collect disjoint policy and plain unit file sets whose union equals `test`. Record both in the PR body.
 - [x] 4.7 Search for old intake test paths outside archives and record that none remain. The `from` fields of `intake-classification.json` are exempt, because the comparison maps old paths through them until PR-C deletes the file. The scan's fixture accepts an old path in a `from` field and refuses it anywhere else, including the same file's `to` field.
 - [x] 4.8 Fix #798: `smoke.sh` also mounts the checkout's `test-kit` package read-only where Node resolves it from `/app/intake-server`. Then mount this branch's `intake-server/tests` and `test-kit` as `smoke.sh` does, over an app image built from this branch and over one built from `main` before PR-A. Run the three in-container smoke files with `--test-name-pattern='(?!)'` in each, so every import resolves and no case runs (`^$` matches the root and selects every case). A fixture file that prints from its module body and from a case checks this: the module output appears, and the case output does not. Record the result.
 - [x] 4.13 Remove the #657 TODO marker from the raw output deadline test as it moves to unit, and reword the archived BI-041 notes' prose quote of that marker, and check no the #674 TODO marker, the #657 TODO marker or the #798 TODO marker remains.
@@ -194,10 +194,10 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Verification: as PR-B, with the multiset keyed on the name chain without its outer suite; `pnpm lint` on the real tree.
 - Risks and decisions: open branches merge `main` with `-Xignore-all-space`; the PR body says so.
 
-- [ ] 5.1 Run the wrap codemod, and wrap the files it lists by hand.
-- [ ] 5.1.2 Check that the selector test from task 4.2 passes on the wrapped tree, with no selector changed.
-- [ ] 5.1.1 RED then GREEN: the suite reporter, tested by running the real `test` script on fixture files: a top-level `test()`, a dynamic import and a support helper called at top level each fail the run, and a wrapped file passes. In the same task, change `scriptRunnerArguments()` in `check.cjs` to replace the script's reporter flags as a group, so `runControl()` in `test-placement.test.mjs` and `collected()` in `test-scripts.test.mjs` run fixtures with TAP alone. Controls written with top-level cases then still run, and the reporter and destination counts stay equal.
-- [ ] 5.2 RED then GREEN: the ESLint rule with fixture cases, then on the real tree. The cases are:
+- [x] 5.1 Run the wrap codemod, and wrap the files it lists by hand.
+- [x] 5.1.2 Check that the selector test from task 4.2 passes on the wrapped tree, with no selector changed.
+- [x] 5.1.1 RED then GREEN: the suite reporter, tested by running the real `test` script on fixture files: a top-level `test()`, a dynamic import and a support helper called at top level each fail the run, and a wrapped file passes. In the same task, change `scriptRunnerArguments()` in `check.cjs` to replace the script's reporter flags as a group, so `runControl()` in `test-placement.test.mjs` and `collected()` in `test-scripts.test.mjs` run fixtures with TAP alone. Controls written with top-level cases then still run, and the reporter and destination counts stay equal.
+- [x] 5.2 RED then GREEN: the ESLint rule with fixture cases, then on the real tree. The cases are:
   - a top-level `test()` refused;
   - a top-level `test.test()`, `const check = test` and `test` passed as an argument refused;
   - a `test()` in a loop inside a `describe()` accepted;
@@ -205,7 +205,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
   - a renamed, default or namespace `node:test` import refused;
   - a dynamic `import('node:test')` and a `require('node:test')` refused;
   - a local `describe` refused.
-- [ ] 5.3 Delete the one-off table and scripts, and remove old-layout support for the intake server from the guard, check, budgets and script tests.
+- [x] 5.3 Delete the one-off table and scripts, and remove old-layout support for the intake server from the guard, check, budgets and script tests.
 - [ ] 5.4 Compare name multisets as in 4.6, keyed without the outer `describe()`; record both in the PR body.
 
 ## 6. Sync and archive

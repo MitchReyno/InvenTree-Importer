@@ -11,70 +11,73 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { FIXTURES } from '#test/support/paths.ts'
+import { describe } from 'node:test'
 
-const FAKE = join(FIXTURES, 'session-agent.cjs')
+describe('shared-vm-codex-threads', () => {
+  const FAKE = join(FIXTURES, 'session-agent.cjs')
 
-/** Sends one request to the fake app-server running with `home` as `CODEX_HOME`, and answers it. */
-async function appServer(home: string, method: string, params: Record<string, unknown>) {
-  const child = spawn(process.execPath, [FAKE, 'app-server'], {
-    cwd: home,
-    env: { PATH: process.env.PATH, CODEX_HOME: home },
-    stdio: ['pipe', 'pipe', 'ignore'],
-  })
-  const lines = createInterface({ input: child.stdout })
-  child.stdin.write(JSON.stringify({ id: 1, method, params }) + '\n')
-  for await (const line of lines) {
-    const frame = JSON.parse(line) as { id?: number; result?: unknown; error?: unknown }
-    if (frame.id === 1) {
-      child.kill()
-      await once(child, 'exit')
-      return frame
+  /** Sends one request to the fake app-server running with `home` as `CODEX_HOME`, and answers it. */
+  async function appServer(home: string, method: string, params: Record<string, unknown>) {
+    const child = spawn(process.execPath, [FAKE, 'app-server'], {
+      cwd: home,
+      env: { PATH: process.env.PATH, CODEX_HOME: home },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    const lines = createInterface({ input: child.stdout })
+    child.stdin.write(JSON.stringify({ id: 1, method, params }) + '\n')
+    for await (const line of lines) {
+      const frame = JSON.parse(line) as { id?: number; result?: unknown; error?: unknown }
+      if (frame.id === 1) {
+        child.kill()
+        await once(child, 'exit')
+        return frame
+      }
+    }
+    throw new Error('no answer')
+  }
+
+  async function scratch(t: TestContext) {
+    const root = await mkdtemp(join(tmpdir(), 'codex-threads-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    return root
+  }
+
+  /** Mounts a sign-in version at the fixed home: its own files, and the thread store if given. */
+  async function mountVersion(home: string, account: string, threads?: string) {
+    await rm(home, { recursive: true, force: true })
+    await mkdir(home, { recursive: true })
+    await writeFile(join(home, 'auth.json'), JSON.stringify({ account }))
+    if (threads) {
+      await mkdir(join(threads, 'sessions'), { recursive: true })
+      await symlink(join(threads, 'sessions'), join(home, 'sessions'))
     }
   }
-  throw new Error('no answer')
-}
 
-async function scratch(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'codex-threads-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  return root
-}
-
-/** Mounts a sign-in version at the fixed home: its own files, and the thread store if given. */
-async function mountVersion(home: string, account: string, threads?: string) {
-  await rm(home, { recursive: true, force: true })
-  await mkdir(home, { recursive: true })
-  await writeFile(join(home, 'auth.json'), JSON.stringify({ account }))
-  if (threads) {
-    await mkdir(join(threads, 'sessions'), { recursive: true })
-    await symlink(join(threads, 'sessions'), join(home, 'sessions'))
+  function threadIdOf(frame: { result?: unknown }) {
+    const thread = (frame.result as { thread?: { id?: unknown } } | undefined)?.thread
+    assert.equal(typeof thread?.id, 'string', JSON.stringify(frame))
+    return thread!.id as string
   }
-}
 
-function threadIdOf(frame: { result?: unknown }) {
-  const thread = (frame.result as { thread?: { id?: unknown } } | undefined)?.thread
-  assert.equal(typeof thread?.id, 'string', JSON.stringify(frame))
-  return thread!.id as string
-}
+  test('a thread resumes after its sign-in version is replaced and the old one deleted', async (t) => {
+    const root = await scratch(t)
+    const home = join(root, 'account')
+    const threads = join(root, 'codex-threads', 'subscription')
+    await mountVersion(home, 'version-a', threads)
+    const threadId = threadIdOf(await appServer(home, 'thread/start', {}))
+    // Version A is deleted, and version B mounted at the same home with the same thread store.
+    await mountVersion(home, 'version-b', threads)
+    const resumed = await appServer(home, 'thread/resume', { threadId })
+    assert.equal(resumed.error, undefined, JSON.stringify(resumed))
+  })
 
-test('a thread resumes after its sign-in version is replaced and the old one deleted', async (t) => {
-  const root = await scratch(t)
-  const home = join(root, 'account')
-  const threads = join(root, 'codex-threads', 'subscription')
-  await mountVersion(home, 'version-a', threads)
-  const threadId = threadIdOf(await appServer(home, 'thread/start', {}))
-  // Version A is deleted, and version B mounted at the same home with the same thread store.
-  await mountVersion(home, 'version-b', threads)
-  const resumed = await appServer(home, 'thread/resume', { threadId })
-  assert.equal(resumed.error, undefined, JSON.stringify(resumed))
-})
-
-test('without the thread store, the same replacement loses the thread', async (t) => {
-  const root = await scratch(t)
-  const home = join(root, 'account')
-  await mountVersion(home, 'version-a')
-  const threadId = threadIdOf(await appServer(home, 'thread/start', {}))
-  await mountVersion(home, 'version-b')
-  const resumed = await appServer(home, 'thread/resume', { threadId })
-  assert.ok(resumed.error, 'a thread kept in the version itself is gone with it')
+  test('without the thread store, the same replacement loses the thread', async (t) => {
+    const root = await scratch(t)
+    const home = join(root, 'account')
+    await mountVersion(home, 'version-a')
+    const threadId = threadIdOf(await appServer(home, 'thread/start', {}))
+    await mountVersion(home, 'version-b')
+    const resumed = await appServer(home, 'thread/resume', { threadId })
+    assert.ok(resumed.error, 'a thread kept in the version itself is gone with it')
+  })
 })

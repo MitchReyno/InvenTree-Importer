@@ -6,7 +6,7 @@
 // See TESTING.md, "Placement".
 
 const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
-const { intakeKind, directoryLayout } = require('./intake-kind.cjs')
+const { intakeKind } = require('./intake-kind.cjs')
 const { dirname, extname, join, matchesGlob, relative, resolve, sep } = require('node:path')
 const ts = require('typescript')
 
@@ -586,10 +586,6 @@ function checkPackage(pkg, capabilitiesOf, report) {
     const relativeFile = relative(pkg.directory, file).split(sep).join('/')
     const segments = relativeFile.split('/').slice(1)
     const named = pkg.name === 'intake-server'
-    if (named && directoryLayout(relativeFile)) {
-      report.add('legacy-location', relativeFile)
-      continue
-    }
     const first = named ? intakeKind(relativeFile) : segments[0]
     const tier = named
       ? {
@@ -747,6 +743,10 @@ function scriptRunnerArguments(script, packageDirectory, files) {
   const runnerArguments = []
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]
+    // Fixtures supply their own reporter. Drop both members of every reporter pair.
+    if (/^--test-reporter(?:-destination)?=/.test(token)) {
+      continue
+    }
     if (token === '--import') {
       runnerArguments.push(token, absoluteImport(tokens[index + 1], packageDirectory))
       index += 1

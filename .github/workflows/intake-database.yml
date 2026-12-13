@@ -6,9 +6,6 @@ on:
       baseline:
         type: boolean
         default: false
-      capabilities:
-        type: string
-        default: ''
       intake:
         type: boolean
         required: true
@@ -81,19 +78,12 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Record the shard
         env:
-          CAPABILITIES: ${{ inputs.capabilities }}
           SHARD_NAME: ${{ matrix.tier.name }}
           SHARD_KEY: ${{ matrix.tier.shard }}
           TIER_SCRIPT: ${{ matrix.tier.script }}
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
         run: |
           mkdir -p "$REPORT_DIR"
-          if [[ "$CAPABILITIES" == record ]]; then
-            mkdir -p "$REPORT_DIR/capabilities"
-            echo "INTAKE_TEST_CAPABILITY_LOG=$REPORT_DIR/capabilities" >> "$GITHUB_ENV"
-          elif [[ "$CAPABILITIES" == fit ]]; then
-            echo "INTAKE_TEST_KIND_TABLE=$GITHUB_WORKSPACE/tooling/test-placement/intake-classification.json" >> "$GITHUB_ENV"
-          fi
           TESTED_SHA=$(git rev-parse HEAD)
           export TESTED_SHA
           python3 - <<'PY'

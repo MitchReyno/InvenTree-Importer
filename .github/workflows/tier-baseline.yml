@@ -11,10 +11,6 @@ on:
         description: Include the intake fast suite
         type: boolean
         default: false
-      capabilities:
-        description: Record capabilities or enforce the assigned kinds
-        type: choice
-        options: [normal, record, fit]
       sha:
         description: Full commit SHA to measure
         required: true
@@ -38,7 +34,6 @@ jobs:
     with:
       intake: true
       baseline: true
-      capabilities: ${{ inputs.capabilities || 'normal' }}
       ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}
 
   fast:

@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A merged in #801 after round two on `9377fe221` found nothing new. PR-B is in progress.
+PR-A merged in #801 after round two on `9377fe221` found nothing new. PR-B merged in #802 after round four found no new blockers on `358eadcf0`. PR-C is in progress.
 
 ## Implementation decisions and open items
 
@@ -15,6 +15,18 @@ PR-A merged in #801 after round two on `9377fe221` found nothing new. PR-B is in
 
 - **2026-12-13T10:15+11:00, tasks 3.1–3.5.** Discarded the partial recording after a cancelled shard. Checked every replacement record against the inventory from the same run and profile. Keep all real decoder starts, including setup. The connections besides PostgreSQL were fixture processes, fixture sockets and attempts against listeners the fixture had closed. Skipped VM smoke branches still require a guest or relay. No VM run is part of this change.
 - **2026-12-13T10:15+11:00, task 3.4.** Run tooling separately from source scans. Its temporary frontend probes disappeared while lint and typecheck were reading them. A loaded run also hit the keeper fixture and navigation deadlines.
+
+## PR-C review scope and impact
+
+Block lost cases, changed assertions or deadlines, incorrect registration, missed enforcement through normal runner use, fixture interference and broken workflow or placement checks. VM and real-provider qualification stay outside this change.
+
+Checked the two top-level awaits by hand. Put them inside async suite callbacks before their cases. Checked all test scripts, the hooks that count functional cases, the optional inventory and JUnit flags and their destinations. The reporter checks events independently of import style. Tried a bare case, dynamic import, a support helper and a wrapped control with both optional reports. Checked aliases, shadowed suite names and subtests. Traced the two workflows and removed the one-off recording and fit inputs together with their readers. No application lifecycle or persisted state changes.
+
+The impact pass compared each wrapped body with its parent commit by syntax tree, excluding the outer suite, the named test import and redundant parentheses. Checked hooks, timeouts, cross-checkout selectors, private dispatcher restoration, and every remaining script reference to the one-off tooling. The budget fixture exposed an old tier directory being counted as a unit area. The classifier now rejects reserved names and nested cross-area paths before reading the suffix.
+
+### PR-C implementation review 1 on `ab4a861c9`
+
+Independent review found no blockers. The separate formatting CI fixture copied the root ESLint config without its new rule. Added that rule to the fixture. For the next review, searched for each consumer of `test-placement/eslint.mjs` and checked the other config copies and dependencies. Only the formatting checkout copied the root config with this list. Tested config loading and the hook in its isolated checkout. The new rule is self-contained and has no further imports. No test command or application state changes.
 
 ## PR-B review scope and impact
 

@@ -34,6 +34,7 @@ function fixture(t, { impactGate = false } = {}) {
     'tooling/eslint/readability.mjs',
     'tooling/eslint/typed-rules.mjs',
     'tooling/test-placement/eslint.mjs',
+    'tooling/test-placement/suites.mjs',
     ...impactAnalysisFiles,
     // The typed rules need each package's TypeScript project.
     'intake-server/tsconfig.json',
