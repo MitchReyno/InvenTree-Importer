@@ -168,3 +168,73 @@ test("a keeper that accepts the probe's call but never answers reads as not read
   assert.ok(Date.now() - began < 10_000, 'the probe answered at its deadline')
   assert.deepEqual(parseKeeperProbe(output), { marker, config: '{}', ready: false })
 })
+
+test(
+  'a second checkout waits for the guest install after the first host is killed',
+  { timeout: 15000 },
+  async (t) => {
+    const { claimInstall } = require(KEEPER)
+    const home = await limaHome(t)
+    const root = home.LIMA_HOME
+    const env = {
+      ...process.env,
+      ...home,
+      BENCH_TURN_KEEPER_ROOT: root,
+      PATH: root + ':' + process.env.PATH,
+    }
+    // macOS has no flock command. Lock the same inherited file description as BusyBox flock 9.
+    await writeFile(
+      join(root, 'flock'),
+      `#!/usr/bin/perl
+use Fcntl qw(:flock);
+open(my $lock, ">&=9") or die $!;
+flock($lock,LOCK_EX) or die $!;
+`,
+      { mode: 0o755 },
+    )
+    const host = spawn(
+      process.execPath,
+      [
+        '-e',
+        `require(${JSON.stringify(KEEPER)}).claimVmLock("bench-agent-a").then(()=>{console.log("held");setInterval(()=>{},1000)})`,
+      ],
+      { env },
+    )
+    t.after(() => host.kill('SIGKILL'))
+    await once(host.stdout, 'data')
+    // The old guest is already inside the install lock. Let it finish only after takeover.
+    const installer = spawn(
+      'sh',
+      [
+        '-c',
+        claimInstall('echo paused; read reply; echo installed > "$state/marker"'),
+        'sh',
+        'first',
+      ],
+      { env },
+    )
+    t.after(() => installer.kill('SIGKILL'))
+    await once(installer.stdout, 'data')
+    host.kill('SIGKILL')
+    let release
+    await waitFor(async () => {
+      release = await claimVmLock('bench-agent-a', { env }).catch(() => undefined)
+      return Boolean(release)
+    })
+    t.after(release)
+    const successor = spawn('sh', ['-c', claimInstall('cat "$state/marker"'), 'sh', 'second'], {
+      env,
+    })
+    t.after(() => successor.kill('SIGKILL'))
+    const closed = once(successor, 'close')
+    let observed = ''
+    successor.stdout.on('data', (chunk) => {
+      observed += chunk
+    })
+    await delay(100)
+    assert.equal(successor.exitCode, null)
+    installer.stdin.end('finish\n')
+    assert.equal((await closed)[0], 0)
+    assert.equal(observed.trim(), 'installed')
+  },
+)

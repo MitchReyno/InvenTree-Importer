@@ -84,7 +84,7 @@ function laneCredential(
   if (lane.selector === 'probe' || lane.credential_missing) {
     throw new Error('credential_mismatch')
   }
-  if (!credential || (sameCredential(credential, turnCredential(lane)) && false)) {
+  if (!credential || !sameCredential(credential, turnCredential(lane))) {
     throw new Error('credential_mismatch')
   }
   return credential

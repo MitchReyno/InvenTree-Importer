@@ -186,6 +186,8 @@ async function world(t, initial = {}) {
     const [first, second] = args
     if (first === 'sudo' && second === 'sh' && args[3].includes('bench-turn-keeper')) {
       failIf('keeper probe')
+      state.installClaim = args.at(-1)
+      state.lockedProbe = args[3].includes('flock 9')
       const ready = state.keeper.marker && state.keeper.ready !== false ? 'ready' : ''
       return `${state.keeper.marker}\n${state.keeper.config}\n${ready}\n`
     }
@@ -251,6 +253,23 @@ async function world(t, initial = {}) {
     if (first === 'cat' && second === '/proc/stat') {
       return `cpu  1 2 3\nbtime ${GUEST_BOOT_SECONDS}\nprocesses 9\n`
     }
+    if (first === 'sudo' && second === 'bench-turn' && args[2] === 'sweep') {
+      const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
+      assert.ok(
+        args.slice(3).every((id) => id.length === 64 && byId.has(id.slice(0, 12))),
+        'removed by ID',
+      )
+      const names = args.slice(3).map((id) => byId.get(id.slice(0, 12)))
+      assert.ok(
+        names.every((name) => !state.turns[name]?.running),
+        'never a running turn',
+      )
+      actions.push(`keeper sweeps ${names.join(' ')}`)
+      for (const name of names) {
+        delete state.turns[name]
+      }
+      return ''
+    }
     if (first === 'sudo' && second === 'docker') {
       const rest = args.slice(2)
       if (rest[0] === 'inspect' && rest[2] === '{{.Id}} {{.Created}}') {
@@ -291,23 +310,6 @@ async function world(t, initial = {}) {
           state.guestImages.delete(id)
         }
         return `Deleted Images:\n...\nTotal reclaimed space: ${unused.length * 4.8}GB\n`
-      }
-      if (rest[0] === 'rm' && rest[1] !== '-f') {
-        const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
-        assert.ok(
-          rest.slice(1).every((id) => byId.has(id)),
-          'removed by ID',
-        )
-        const names = rest.slice(1).map((id) => byId.get(id))
-        assert.ok(
-          names.every((name) => !state.turns[name]?.running),
-          'never a running turn',
-        )
-        actions.push(`remove turns ${names.join(' ')}`)
-        for (const name of names) {
-          delete state.turns[name]
-        }
-        return ''
       }
       if (rest[0] === 'image' && rest[1] === 'inspect') {
         if (!state.guestImageId) {
@@ -539,6 +541,7 @@ async function world(t, initial = {}) {
           [plan.name, GUEST_DIR, plan.image, await DIGEST],
         )
         assert.equal(marker, await keeperMarker(REPOSITORY))
+        assert.equal(args[6], state.installClaim)
         state.keeper = { marker, config: keeperConfig({ guestDir, image, digest }) }
         state.admission = 'closed'
       } else if (script === 'guest-memory.sh') {
@@ -1267,7 +1270,7 @@ test('after its own boot, a refresh first removes turns a stopped VM left, and i
   const current = leftoverTurns(fake)
   assert.equal(await fake.refresh({ freshBoot: true }), false)
   assert.deepEqual(fake.actions, [
-    `remove turns bench-tool-${RUN} bench-tool-${RUN}-egress`,
+    `keeper sweeps bench-tool-${RUN} bench-tool-${RUN}-egress`,
     'prune 2 runner images',
   ])
   assert.deepEqual(Object.keys(fake.state.turns), [
@@ -1435,7 +1438,7 @@ test('setup removes replaced runner images but leaves turn containers to pnpm de
   fake.actions.length = 0
   await fake.setup({ plan: { keepRunning: true } })
   assert.ok(fake.actions.includes('load runner'))
-  assert.ok(!fake.actions.some((action) => action.startsWith('remove turns')))
+  assert.ok(!fake.actions.some((action) => action.startsWith('keeper sweeps')))
   // The turn container still holds the first image, so it stays.
   assert.ok(fake.state.guestImages.has(first))
   assert.deepEqual(Object.keys(fake.state.turns), [`bench-tool-${RUN}`])
@@ -1937,4 +1940,13 @@ test('the managed launcher takes the VM before anything, and a failed reopen fai
     message: 'vm_refresh_lock_held',
   })
   assert.deepEqual(refused.order, [])
+})
+
+test('a no-refresh start claims the guest install lock before reusing the keeper', async (t) => {
+  const fake = await prepared(t)
+  const prior = fake.state.installClaim
+  assert.equal(await fake.refresh(), false)
+  assert.equal(fake.state.lockedProbe, true)
+  assert.match(fake.state.installClaim, /^[a-f0-9-]{36}$/)
+  assert.notEqual(fake.state.installClaim, prior)
 })

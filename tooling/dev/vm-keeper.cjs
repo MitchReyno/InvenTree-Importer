@@ -4,7 +4,7 @@
  * relays run, and the per-VM serialisation of `pnpm vm:setup` and `pnpm dev`.
  */
 const { spawn, spawnSync } = require('node:child_process')
-const { createHash } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { mkdirSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
 const { homedir } = require('node:os')
@@ -70,13 +70,38 @@ function keeperConfig({ guestDir, image, digest }) {
   return JSON.stringify({ guest_dir: guestDir, image, digest })
 }
 
-/** Whether the VM runs this checkout's keeper, configured for this guest directory and image. */
+// Wait out an installer that outlived its host. A delayed installer still outside the
+// lock must see this claim before it can touch the running keeper.
+function claimInstall(probe) {
+  return [
+    'set -eu',
+    'state=${BENCH_TURN_KEEPER_ROOT:-}/var/lib/bench-turn-keeper',
+    'install -d -m 0700 "$state"',
+    'exec 9>>"$state/install.lock"',
+    'flock 9',
+    'printf "%s" "$1" > "$state/install.claim"',
+    probe,
+  ].join('\n')
+}
+
+/** Claim the install even on a no-refresh start, then check the installed keeper under the lock. */
 async function keeperCurrent(context) {
   const { exec, plan, env, guestDir, repository, digest } = context
+  context.installClaim = randomUUID()
   const output = await exec(
     'limactl',
-    ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', keeperProbe(), 'sh'],
-    { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
+    [
+      'shell',
+      '--workdir=/',
+      plan.name,
+      'sudo',
+      'sh',
+      '-c',
+      claimInstall(keeperProbe()),
+      'sh',
+      context.installClaim,
+    ],
+    { timeout: INSTALL_TIMEOUT_MS, env },
   )
   const { marker, config, ready } = parseKeeperProbe(output)
   return (
@@ -103,6 +128,7 @@ async function installKeeper(context) {
       plan.image,
       digest,
       await keeperMarker(repository),
+      context.installClaim,
     ],
     { timeout: INSTALL_TIMEOUT_MS, env, stderr: (line) => write?.err(`turn keeper: ${line}\n`) },
   )
@@ -233,6 +259,7 @@ module.exports = {
   KEEPER_FILES,
   VmKeeperError,
   checkNoRelays,
+  claimInstall,
   claimVmLock,
   fenceTurns,
   hostRelays,

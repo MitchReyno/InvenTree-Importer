@@ -149,7 +149,8 @@ async function ensureRunnerLoaded(context) {
  */
 async function ensureTurnKeeper(context) {
   const imageCurrent = (await guestImageDigest(context)) === context.digest
-  if (imageCurrent && (await keeperCurrent(context))) {
+  const current = await keeperCurrent(context)
+  if (imageCurrent && current) {
     await fenceTurns(context)
     return 'done'
   }
@@ -340,20 +341,19 @@ async function refreshRunner({
   checkRunnerTag(plan)
   // A pairing that doesn't match its guest would never authenticate; nothing starts on it.
   await checkPairing(context)
+  context.digest = await digestOf(repository)
+  const turnKeeperCurrent = await keeperCurrent(context)
   // Only a VM this run just booted can have no turn under way: another relay may be using one
   // that was already running. Then turn containers left by its last stop can go, with their images.
   await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
-  context.digest = await digestOf(repository)
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
   const memoryCurrent = await guestMemoryCurrent(context)
   const services = await servicesState(context)
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
-  const turnKeeperCurrent = await keeperCurrent(context)
   if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
     // Reused services may have just started, on a boot, with a keeper still open from before it.
     await awaitCredentialImport(context)
-    // TODO(#569): starts relays without the guest install lock, so an abandoned installer can still act.
     return false
   }
   // Before anything changes, admission closes and the keeper's runs drain. The managed launcher

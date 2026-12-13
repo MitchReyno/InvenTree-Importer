@@ -71,6 +71,11 @@ hard_fence() {
 install -d -m 0700 "$state"
 exec 9>>"$state/install.lock"
 flock 9
+# A host can die while its guest is staging or waiting for this lock.
+if [ "$(cat "$state/install.claim")" != "${6:?installation claim}" ]; then
+  echo install_superseded >&2
+  exit 1
+fi
 # Staging directories interrupted installs left behind. One waiting for this lock is newer.
 find "$root/opt" -maxdepth 1 -name 'bench-turn-keeper.new.*' -mmin +60 -exec rm -rf {} +
 

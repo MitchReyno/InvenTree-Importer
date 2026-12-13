@@ -97,19 +97,26 @@ async function vm(t) {
     }
     return staged
   }
-  v.install = async (marker) => {
+  v.install = async (marker, claim = marker) => {
+    const state = join(root, 'var/lib/bench-turn-keeper')
+    await mkdir(state, { recursive: true })
+    await writeFile(join(state, 'install.claim'), claim)
     const staged = await v.stage()
     await rm(join(fake, 'calls.log'), { force: true })
-    const result = spawnSync('sh', [INSTALL, staged, '/guest', 'runner:test', DIGEST, marker], {
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        FAKE: fake,
-        BENCH_TURN_KEEPER_ROOT: root,
+    const result = spawnSync(
+      'sh',
+      [INSTALL, staged, '/guest', 'runner:test', DIGEST, marker, marker],
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          FAKE: fake,
+          BENCH_TURN_KEEPER_ROOT: root,
+        },
+        encoding: 'utf8',
+        timeout: 30_000,
       },
-      encoding: 'utf8',
-      timeout: 30_000,
-    })
+    )
     const calls = await readFile(join(fake, 'calls.log'), 'utf8').catch(() => '')
     return { code: result.status, stderr: result.stderr, calls }
   }
@@ -231,4 +238,14 @@ test('a Docker that never answers ends the install unpublished, and the next ins
   const next = await v.install(MARKER_1)
   assert.equal(next.code, 0, next.stderr)
   assert.equal(await v.marker(), MARKER_1)
+})
+
+test('a stale installer reaching the lock after a successor leaves its keeper running', async (t) => {
+  const v = await vm(t)
+  assert.equal((await v.install(MARKER_2)).code, 0)
+  const result = await v.install(MARKER_1, MARKER_2)
+  assert.notEqual(result.code, 0)
+  assert.match(result.stderr, /install_superseded/)
+  assert.doesNotMatch(result.calls, /bench-turn close|rc-service/)
+  assert.equal(await v.marker(), MARKER_2)
 })

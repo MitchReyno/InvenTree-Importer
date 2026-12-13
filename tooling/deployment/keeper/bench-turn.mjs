@@ -72,6 +72,7 @@ async function launchWith(keeper, [runId, route, kind, delivery, guestDir, image
 }
 
 const REQUESTS = {
+  sweep: (ids) => ({ op: 'sweep', ids }),
   stop: ([runId]) => ({ op: 'stop', run_id: runId }),
   close: () => ({ op: 'close' }),
   open: ([digest]) => ({ op: 'open', digest }),
@@ -85,7 +86,7 @@ async function main([command, ...args]) {
   }
   const build = REQUESTS[command]
   if (!build) {
-    process.stderr.write('usage: bench-turn launch|stop|close|open|drain|status ...\n')
+    process.stderr.write('usage: bench-turn launch|stop|sweep|close|open|drain|status ...\n')
     return EXIT_USAGE
   }
   const keeper = await connectKeeper()

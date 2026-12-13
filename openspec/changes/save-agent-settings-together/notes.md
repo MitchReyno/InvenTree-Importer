@@ -1057,3 +1057,15 @@ RED added the relay, keeper and coordinator tests named in 14.2.1–14.2.3 and 1
 - **Test fakes.** `tests/support/vm-lanes.ts` adds a fake keeper (selectors resolved once as `keeper.mjs` `resolveSelector` does, removal records with the journal's modes) and a fake relay (offer and start line as `relay.mjs` writes and reads them). Existing tests whose guests connected TLS-first now offer a lane and greet once a turn or probe starts it; `fake-vm-guest.ts` greets with the lane its launch arguments name.
 
 Sequence test: each seed runs six attempts on one Claude plain route, each planned to finish, fail, drop at its record or drop during its turn, 30% naming a version. Between the coordinator's calls inside one dispatch (start line, greeting, record, send, in the turn) it injects a save, a sign-out or a retire, and holds removal records 40% of the time. Every lane is served by the real guest handler. Invariants: the recorded command's credential is exactly the keeper's run binding and never missing; the selector matches what the attempt asked for; a turn ran at most once and only on its own lane; probe lanes never run a turn; an attempt dropped at its record ran nothing; and each settlement is one its plan allows, with a pending reap later confirmed once the run is removed.
+
+## 2026-12-13 — Task 14 resumed
+
+The paused GREEN commit typechecked. Its guest comparison discarded the equality result, and the wrong-mount regression alone failed in the shared VM unit run. The guest now rejects a different route, run or version before writing the journal. The lane tests and expanded seeded sequence passed.
+
+Four failing tooling tests reproduced the boot cleanup and guest install gaps. After a fresh boot the launcher keeps its pre-boot and name filters and passes full IDs to the keeper in bounded groups. The keeper rechecks state, name, age and current ownership and removes by ID without force. It discards inspections across a Docker recovery. Managed starts now take the guest install lock before checking the keeper, including when reusing it. A delayed installer checks its claim after locking, before any service change. A force-quit test pauses the guest while a second checkout acquires the released host lock. A second test covers the opposite order at the guest lock.
+
+| State | Set and cleared | Reader and invariant |
+| --- | --- | --- |
+| Guest keeper install.claim | Replaced under install.lock on each managed start or standalone install. The next claim supersedes it. | The installer checks its claim under the same lock before fencing. A superseded installer cannot change the keeper after a new start. |
+
+Development and deployment suites and tooling lint passed. Impact review traced start, probe and setup callers, the standalone bridge, service socket and fake Docker fixtures. The sweep regression also checks a current-boot container, a running one and a lookalike.

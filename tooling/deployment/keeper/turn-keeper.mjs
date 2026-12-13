@@ -56,6 +56,8 @@ async function answer(request, owner, progress) {
   switch (request.op) {
     case 'start':
       return keeper.start(request, owner, progress)
+    case 'sweep':
+      return keeper.sweep(request.ids)
     case 'stop':
       return keeper.stop(request.run_id)
     case 'close':

@@ -3,6 +3,7 @@
 // reports every container of it gone and its removal record is written.
 import { existsSync, readFileSync } from 'node:fs'
 import { chown, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
+import { uptime } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -468,6 +469,63 @@ export class TurnKeeper {
       await delay(WORKER_SOCKET_POLL_MS)
     }
     throw new Error('worker_socket_missing')
+  }
+
+  /** Recheck a boot sweep against Docker. A replacement or a running turn must survive. */
+  async sweep(ids) {
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 50 ||
+      !ids.every((id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id))
+    ) {
+      throw new KeeperError('invalid_request')
+    }
+    const generation = this.restartGeneration
+    if (this.dockerRecovery) {
+      throw new KeeperError('docker_recovering')
+    }
+    const listing = await this.docker(
+      [
+        'inspect',
+        '--type',
+        'container',
+        '--format',
+        '{{.Id}} {{.Name}} {{.State.Status}} {{.Created}}',
+        ...ids,
+      ],
+      { timeoutMs: LIST_TIMEOUT_MS },
+    )
+    if (listing.code !== 0 || listing.truncated) {
+      throw new KeeperError('sweep_inspect_failed')
+    }
+    // The launcher already checked Linux btime. Round the second check down because
+    // uptime is in whole seconds on some platforms.
+    const boot = this.now() - (uptime() + 1) * 1000
+    const eligible = []
+    for (const line of listing.stdout.trim().split('\n')) {
+      const [id, name, state, created] = line.split(' ')
+      const run = /^\/bench-(?:tool|turn)-([0-9a-f-]+)(?:-peer|-egress)?$/.exec(name)?.[1]
+      if (
+        ids.includes(id) &&
+        RUN_ID.test(run) &&
+        !this.runs.has(run) &&
+        ['exited', 'created', 'dead'].includes(state) &&
+        Date.parse(created) < boot
+      ) {
+        eligible.push(id)
+      }
+    }
+    if (generation !== this.restartGeneration || this.dockerRecovery) {
+      throw new KeeperError('docker_recovering')
+    }
+    if (eligible.length) {
+      const removed = await this.docker(['rm', ...eligible], { timeoutMs: REMOVE_TIMEOUT_MS })
+      if (removed.code !== 0) {
+        throw new KeeperError('sweep_remove_failed')
+      }
+    }
+    return { removed: eligible.length }
   }
 
   /**
