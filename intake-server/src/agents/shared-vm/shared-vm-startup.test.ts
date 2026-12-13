@@ -147,7 +147,9 @@ describe('shared-vm-startup', () => {
     offers.leave(codex)
   })
 
-  test('a guest its relay closes before greeting is a failed start', async () => {
+  test('a relay closing before greeting counts as a failed start and holds all routes', (t) => {
+    const closedAt = 1_700_000_000_000
+    t.mock.method(Date, 'now', () => closedAt)
     const offers = new LaneOffers(8, 30_000)
     const socket = fakeOffer(4)
     offers.add('claude:tools', socket)
@@ -159,11 +161,10 @@ describe('shared-vm-startup', () => {
     const other = offers.wait('codex:plain', 'default')
     const codex = fakeOffer(5)
     offers.add('codex:plain', codex)
-    const afterFailure = Date.now()
-    assert.equal(offers.next(other, afterFailure + 15_000), undefined)
+    assert.equal(offers.next(other, closedAt + 15_000), undefined)
     offers.leave(waiter)
-    assert.equal(offers.next(other, afterFailure + 29_000), undefined)
-    assert.equal(offers.next(other, afterFailure + 30_000), codex)
+    assert.equal(offers.next(other, closedAt + 29_999), undefined)
+    assert.equal(offers.next(other, closedAt + 30_000), codex)
     offers.leave(other)
   })
 

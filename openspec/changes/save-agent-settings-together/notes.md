@@ -1185,3 +1185,9 @@ Pre-review impact compared the coordinator's abort signals, exact command check,
 No blocker. The reviewer confirmed the guide and found the same overstatement in the keeper's Docker recovery comment. Applied the agreed recovery rule there too. Docker ends the running containers. The coordinator determines the outcome.
 
 Pre-review impact checked recovery callers, the shared restart, overlapping creates, admission and the delivery of a journal result after a lost reply. The keeper's installation digest includes comments. Its source bytes therefore differ from the live setup, although the executable code is unchanged. The live result belongs to 1a4584ea2.
+
+## 2026-12-14 — PR-A2 review round 11 (GPT-6.2 Sol, b65c65427)
+
+No blocker. The reviewer confirmed the recovery wording and found that a pause after the relay close could move the unit test's second clock reading past the intended boundary. A test-scoped clock now fixes the close time. The check covers the last millisecond of the hold and the exact expiry.
+
+Pre-review impact checked the clock used at disconnect, waiter departure, the explicit times passed to the next offer and automatic mock restoration. A pause between the close and either assertion cannot move the fixed timestamp. The real socket and seeded functional tests retain their clocks. No runtime change.
