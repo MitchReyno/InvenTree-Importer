@@ -610,13 +610,13 @@ Two visual proofs run only by hand, so CI never checks them. The screenshot diff
 
 #### BI-060 — Intake tests named by kind, next to their code
 
-An intake-server test's kind and runner are read from its directory (`tests/<kind>/<tier>/<area>/`), so a test sits far from its code and its name says nothing about what it needs. The kinds become what a test needs to run: unit (the test process only, with temporary files and loopback sockets), policy, integration (a real PostgreSQL, no child processes or workers) and functional (real child processes or workers), with `.serial` for a functional test that must run alone. The kind goes in the file name (`x.test.ts`, `x.integration.test.ts`, `x.functional.test.ts`), the runners select by name, and a test sits next to the one file it covers, in its area's directory when it covers several, or under `tests/<area>/` when it spans areas. Every test is wrapped in a `describe()`, and the placement guard and check enforce each kind's limits.
+Intake server tests use filename suffixes to select unit, policy, integration and functional tests independently. Tests sit next to the code they cover or in `tests/<area>/` when they span areas. Each file groups its cases under one outer suite. CI reports results by type, and the optional deep profile expands seeded coverage.
 
 - Change: `intake-tests-by-name`
-- Status: In progress
-- Size: M — 355 test files moved by a reviewed table in one rename-only PR, the placement tooling switched to names, and a separate PR wrapping every file in a `describe()`; three delivery PRs and a sync-and-archive PR.
-- Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done (satisfied). Goes before BI-052 (`intake-services-and-repositories`), whose plan's test paths it rewrites; if BI-052 starts first, this change waits for it.
-- OpenSpec: [intake-tests-by-name](../openspec/changes/intake-tests-by-name/)
+- Status: Done — the plan merged in #794, the placement rules in #801, the moves and type jobs in #802 and suite enforcement in #804.
+- Size: M — 358 files across three delivery PRs and a separate archive PR.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done. BI-052 follows this work.
+- OpenSpec: [intake-tests-by-name](../openspec/changes/archive/2026-12-13-intake-tests-by-name/)
 
 #### BI-052 — Intake services and repositories
 
@@ -625,7 +625,7 @@ The intake server's SQL sits inside its logic files, and modules read and write 
 - Change: `intake-services-and-repositories`
 - Status: Planned
 - Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
-- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout (satisfied: BI-041 is Done). Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command. Follows BI-060 (`intake-tests-by-name`), so its owner moves carry tests that already sit next to their code; BI-060's move PR rewrites this plan's test paths.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout (satisfied: BI-041 is Done). Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command. BI-060 (`intake-tests-by-name`) is Done. Its move PR updated this plan’s test paths, so each owner move carries its colocated tests.
 - OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
 
 #### BI-011 — Remove unused legacy code

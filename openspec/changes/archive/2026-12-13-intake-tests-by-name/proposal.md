@@ -20,7 +20,7 @@ No product behaviour changes. Every test keeps its cases and assertions; files c
 ## Change identity and linked items
 
 - Change name: `intake-tests-by-name`. Branches and subjects use it, for example `test/intake-tests-by-name-rules` and `test(intake-tests-by-name): select intake tests by name`.
-- Linked item: BI-060 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked item: BI-060 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Known issues this change fixes (each delivering PR says `Fixes #n`):
   - #674: `shared-vm-terminal` tests sit in the process tier but start no worker process. Their fixture starts `openssl`, so under the new kinds, where functional means "starts any child process", the file is functional and correctly placed.
   - #657: the raw output deadline test imports `pg` only to stub it, and the unit lint refuses that import. The unit lint drops its `pg` ban, because the guard now refuses a real connect, so the test becomes unit.
@@ -37,7 +37,7 @@ No product behaviour changes. Every test keeps its cases and assertions; files c
 Measured on `main` at `6aecdb76c` (2026-12-12).
 
 - **Layout.** 355 test files: unit/local 81, policy/local 5, integration local/pg/process 71/42/1, functional local/pg 17/96, system process/serial 38/4. No test file is in `src`.
-- **Kinds and tiers.** The [root testing guide](../../../TESTING.md#kinds-of-test) defines kinds by how much is real; the [intake testing guide](../../../intake-server/TESTING.md#layout-and-scripts) defines tiers by script. "Functional" means the test file itself reaches one of the server's entry points.
+- **Kinds and tiers.** The [root testing guide](../../../../TESTING.md#kinds-of-test) defines kinds by how much is real; the [intake testing guide](../../../../intake-server/TESTING.md#layout-and-scripts) defines tiers by script. "Functional" means the test file itself reaches one of the server's entry points.
 - **Selection is by directory.** `intake-server/package.json` lines 13–19 select `tests/*/local/**`, `tests/*/pg/**`, `tests/*/process/**` and `tests/*/serial/**`. `run-media-pg.cjs` walks `tests/<kind>/<tier>/`.
 - **Placement is read from the path.**
   - `tooling/test-placement/guard.mjs:27` guards `tests/(unit|policy)/`.
@@ -98,7 +98,7 @@ The work is a layout change in an existing stack. The question is whether the ru
 | --- | --- | --- | --- | --- |
 | Node's built-in test runner (Node 24.22.2, `.node-version`) through `tsx` 4.23.15, as today, selecting by extglob | Already in use; `node --test` expands its patterns with `fs.glob`, which supports extglob, so the fast script's pattern is `!(*.integration\|*.functional\|*.functional.serial).test.ts`, which collects unit and policy files | A long pattern per script; the placement check must read it to know what each script collects | [Node test runner: running tests](https://nodejs.org/docs/latest-v24.x/api/test.html#running-tests-from-the-command-line) and [`fs.glob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), checked 2026-12-12. A probe on Node 24.22.2 ran exactly the plain `*.test.ts` files across `src/` and `tests/` and none of the suffixed ones | `tsx --test` passing the patterns through unchanged is checked in task 1 |
 | A small selector script that lists files by suffix and passes them to `tsx --test` | Simple patterns; one place for the rule | Custom code; the scripts become two-step; argument length grows with the file count | Repository scripts | Not needed if extglob works |
-| Move the intake server to Vitest projects, as the frontend uses | Projects with include and exclude lists | A runner migration for 355 files, their JUnit and budget plumbing, the guard's Node hooks and `--test-global-setup`; far outside this change | [`frontend/vitest.config.ts`](../../../frontend/vitest.config.ts) | Not pursued |
+| Move the intake server to Vitest projects, as the frontend uses | Projects with include and exclude lists | A runner migration for 355 files, their JUnit and budget plumbing, the guard's Node hooks and `--test-global-setup`; far outside this change | [`frontend/vite.config.ts`](../../../../frontend/vite.config.ts) | Not pursued |
 
 Recommendation: keep Node's runner and select by extglob. The proof above leaves only the `tsx` pass-through to confirm. No dependency is added.
 
