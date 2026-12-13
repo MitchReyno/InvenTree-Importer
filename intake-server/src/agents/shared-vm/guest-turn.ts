@@ -254,7 +254,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     // journal read after it is final.
     const runRemoved = removed !== undefined && (await recordExists(removed))
     const outcome = await recordedOutcome(path, command).catch((error: unknown) => {
-      if (runRemoved) {
+      // Removal settles a missing or incomplete outcome. A failed read could hide a
+      // terminal result, so leave that attempt pending reconciliation.
+      const absent = (error as NodeJS.ErrnoException).code === 'ENOENT'
+      const incomplete = error instanceof Error && error.message === 'turn_requires_reconciliation'
+      if (runRemoved && (absent || incomplete)) {
         return undefined
       }
       throw error

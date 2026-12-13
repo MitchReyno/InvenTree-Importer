@@ -20,6 +20,7 @@ import {
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { runs } from '@invimport/test-kit'
 
 /**
  * Shared by the continuation PG tests (`session-continuation.test.ts` for one-lot sessions,
@@ -33,8 +34,10 @@ import { submitSessionInbox } from '#/agents/tools/inbox.ts'
  * and the case.
  */
 export const SEED = Number(process.env.CONTINUATION_SEED ?? 490)
-export const CASES = Number(process.env.CONTINUATION_CASES ?? 30)
-export const GROUP_CASES = Number(process.env.CONTINUATION_GROUP_CASES ?? 4)
+export const CASES = Number(process.env.CONTINUATION_CASES ?? runs('intake/continuation'))
+export const GROUP_CASES = Number(
+  process.env.CONTINUATION_GROUP_CASES ?? runs('intake/continuation-groups'),
+)
 
 /** A small seeded generator (mulberry32), so a printed seed replays the same cases. */
 export function generator(seed: number) {

@@ -102,6 +102,7 @@ const Frame = styled.div<{ $ratio: string }>`
   }
 `
 
+// TODO(#700): the dialog's zoom toolbar covers the start of this notice.
 const Unavailable = styled.p`
   position: absolute;
   inset: auto 0 0;

@@ -9,7 +9,7 @@ import {
   type SessionHistoryEntryDto,
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
-import { serverContinuation } from './continuation'
+import { continuationFor } from '@invimport/contracts/testing'
 
 /** Fixed identities for session history fixtures, valid under the contract's ID patterns. */
 export const H = {
@@ -374,9 +374,9 @@ export function history(
       ...attempt,
       continuation:
         attempt.continuation ??
-        serverContinuation({
-          sessionState: attempt.session_state,
-          attemptState: attempt.state,
+        continuationFor({
+          session_state: attempt.session_state,
+          attempt_state: attempt.state,
           current: index === 0,
         }),
     }))

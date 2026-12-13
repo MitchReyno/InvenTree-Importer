@@ -106,8 +106,8 @@ class ShardRollupTests(unittest.TestCase):
         self.assertNotIn("fail-fast:", caller)
         nested = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("intake-pg:\n", nested)
-        self.assertIn("if: ${{ inputs.intake }}\n", nested)
-        self.assertEqual(nested.count("if: ${{ inputs.intake }}"), 2)
+        self.assertIn("if: ${{ inputs.intake && !inputs.draft }}\n", nested)
+        self.assertEqual(nested.count("if: ${{ inputs.intake && !inputs.draft }}"), 2)
         self.assertIn("intake-process:\n", nested)
 
     def test_workflow_actions_run_on_node_24(self) -> None:

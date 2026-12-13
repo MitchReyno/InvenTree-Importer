@@ -1,9 +1,13 @@
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
 import type { DevConfig } from '#/config.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
-type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'>
+type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'> & {
+  applyTarget?: ApplyTargetView
+}
 type Observation = ConnectionStatusDto['target']
 const CACHE_MS = 30000
 /** Forced checks are counted on their own, so a background poll never delays one. */
@@ -13,7 +17,9 @@ const DEADLINE_MS = CONNECTION_PROBE_TIMEOUT_MS
 const VERSION_BODY_MAX_BYTES = 16 * 1024
 const VERSION_PATTERN = /^[ -~]{1,64}$/
 
-class ProbeTimeout extends Error {}
+class ProbeTimeout extends IntakeError {
+  readonly code = 'probe_timeout'
+}
 
 export function observationFreshness(
   observedAt: number | null,
@@ -59,6 +65,7 @@ export async function probeResult(
   })
   try {
     const response = await Promise.race([probe(), timeout])
+    // Only the status and content type are read; a failed cancel cannot change the outcome.
     void response.body?.cancel().catch(() => undefined)
     if (response.status >= 300 && response.status < 400) {
       return { state: 'unavailable', failure_code: 'redirect_refused' }
@@ -100,11 +107,11 @@ async function versionResult(read: () => Promise<Response>) {
   const attempt = (async () => {
     const response = await read()
     if (!response.ok || !response.body) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return null
     }
     if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
-      await response.body.cancel()
+      await response.body.cancel().catch(() => undefined)
       return null
     }
     const bytes = await readBoundedBody(response.body, VERSION_BODY_MAX_BYTES, DEADLINE_MS)
@@ -164,6 +171,14 @@ export function connectionStatus(
   }
   const url = navigation(origin)
   const kind = binding.targetKind ?? 'configured'
+  // Where approvals write is fixed for the process: the deployment it was started with.
+  const writes = binding.applyTarget
+    ? {
+        writes: binding.applyTarget.writes,
+        write_label: binding.applyTarget.label,
+        writer_username: binding.applyTarget.writer,
+      }
+    : {}
   let completed: { at: number; value: Observation } | undefined
   let pending: Promise<void> | undefined
   let lastForced: number | undefined
@@ -186,6 +201,7 @@ export function connectionStatus(
         label: null,
         failure_code: origin ? 'invalid_configuration' : null,
         kind,
+        ...writes,
       },
     }
   }
@@ -228,6 +244,7 @@ export function connectionStatus(
           navigation_url: target.href,
           label: target.host,
           kind,
+          ...writes,
           ...source,
         },
       }
@@ -265,6 +282,7 @@ export function connectionStatus(
         navigation_url: target.href,
         label: target.host,
         kind,
+        ...writes,
         ...credential?.state(),
       },
     }

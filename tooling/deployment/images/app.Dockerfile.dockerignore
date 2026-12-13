@@ -19,6 +19,7 @@
 !intake-server/package.json
 !intake-server/src/
 !intake-server/src/**
+intake-server/src/**/*.test.ts
 !intake-server/migrations/
 !intake-server/migrations/**
 !media-decoder/
@@ -34,6 +35,10 @@
 !frontend/scripts/**
 !frontend/src/
 !frontend/src/**
+!test-kit/
+!test-kit/package.json
+!test-kit/src/
+!test-kit/src/**
 !tooling/
 !tooling/openapi-generator/
 !tooling/openapi-generator/package.json

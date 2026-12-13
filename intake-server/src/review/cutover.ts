@@ -64,7 +64,10 @@ async function queuedVerification(
 }
 
 /** The trusted switch for a manual deployment, checking its own dispatches as the runner sees them. */
-export function switchManualEffectsDeployment(pool: Pool, input: { cutoverId: string }) {
+export function switchManualEffectsDeployment(
+  pool: Pool,
+  input: { cutoverId: string; claimRoot?: string },
+) {
   return switchEffectsDeployment(pool, { ...input, activeDispatches: activeManualDispatches })
 }
 

@@ -1,0 +1,693 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
+import userEvent from '@testing-library/user-event'
+import type { BatchRecordDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { applyRecordChange, type CaptureEditDto } from '@invimport/contracts'
+import { describe, expect, it, vi } from 'vitest'
+import { fixtureScope, render } from '#/test/render'
+import { deferred } from '#/test/deferred'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import { RecordsStage } from './RecordsStage'
+import type { ProcessingClient } from '#/processing/types'
+import { CompanyDecision } from './CompanyDecision'
+import { BatchCommandsProvider, WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
+import { batchCommands } from '#/test/batch-commands'
+import { batch, context, open, partA, records } from '#/test/records-stage'
+
+/** Saves move the revision as the server does; the first save can be refused as a 412. */
+function LiveStage({
+  conflictFirst = false,
+  renamedElsewhere,
+  failReadAfterSave = false,
+  slowReadAfterSave,
+}: {
+  conflictFirst?: boolean
+  /** A name another client saves, which loading current values brings in. */
+  renamedElsewhere?: string
+  /** The records read for any revision after the first fails once. */
+  failReadAfterSave?: boolean
+  /** Holds the records read for any later revision until this promise settles. */
+  slowReadAfterSave?: Promise<void>
+}) {
+  const [failing, setFailing] = useState(failReadAfterSave)
+  const [current, setCurrent] = useState(batch)
+  const [refused, setRefused] = useState(conflictFirst)
+
+  async function edit(change: CaptureEditDto['change']) {
+    if (refused) {
+      return false
+    }
+    if (change.kind !== 'record') {
+      return false
+    }
+    const { specs } = applyRecordChange(current, change)
+    setCurrent({
+      ...current,
+      revision: String(Number(current.revision) + 1),
+      parts: current.parts.map((item) =>
+        specs.has(item.id)
+          ? { ...item, choice: { mode: 'create', spec: specs.get(item.id)! } }
+          : item,
+      ),
+    } as CaptureSnapshotDto)
+    return true
+  }
+
+  return (
+    <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+      <RecordsStage
+        batch={current}
+        client={{
+          read: vi.fn(async () => {
+            if (slowReadAfterSave && current.revision !== batch.revision) {
+              await slowReadAfterSave
+            }
+            if (failing && current.revision !== batch.revision) {
+              setFailing(false)
+              throw new Error('records read failed')
+            }
+            return { ...records, revision: current.revision }
+          }),
+        }}
+        onDirtyChange={vi.fn()}
+        reload={async () => {
+          setRefused(false)
+          setCurrent((value) => {
+            const next = { ...value, revision: String(Number(value.revision) + 1) }
+            if (!renamedElsewhere) {
+              return next
+            }
+            const { specs } = applyRecordChange(value, {
+              kind: 'record',
+              target: { kind: 'part', part_subject_id: partA },
+              operation: { op: 'set_name', value: renamedElsewhere },
+            })
+            return {
+              ...next,
+              parts: value.parts.map((item) =>
+                item.id === partA
+                  ? { ...item, choice: { mode: 'create', spec: specs.get(partA)! } }
+                  : item,
+              ),
+            } as CaptureSnapshotDto
+          })
+          return true
+        }}
+      />
+    </BatchCommandsProvider>
+  )
+}
+
+describe('RecordsStage with saves that move the revision', () => {
+  it('keeps other unsaved sections of a Part when one section saves', async () => {
+    const user = userEvent.setup()
+    render(<LiveStage />)
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const name = screen.getByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, 'Carbon resistor')
+    const description = screen.getByLabelText('Description')
+    await user.clear(description)
+    await user.type(description, 'Axial, 1/4 W')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled())
+    expect(screen.getByLabelText('Name')).toHaveValue('Carbon resistor')
+    expect(screen.getByLabelText('Description')).toHaveValue('Axial, 1/4 W')
+    expect(screen.getByRole('button', { name: 'Save description' })).toBeEnabled()
+  })
+
+  it('retries a draft after a conflict by loading current values without losing it', async () => {
+    const user = userEvent.setup()
+    render(<LiveStage conflictFirst />)
+    await open(user, /^Supplier parts/, 'S-47 · Carbon film resistor')
+    const sku = screen.getByLabelText('SKU')
+    await user.clear(sku)
+    await user.type(sku, 'S-48')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Load current values, keep this draft' }),
+    )
+    expect(screen.getByLabelText('SKU')).toHaveValue('S-48')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
+    expect(screen.getByLabelText('SKU')).toHaveValue('S-48')
+  })
+
+  it('shows tags and a description as saved once a normalised save is accepted', async () => {
+    const user = userEvent.setup()
+    render(<LiveStage />)
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const tags = screen.getByLabelText('Tags')
+    await user.clear(tags)
+    await user.type(tags, 'THT,Bin 4, THT')
+    await user.click(screen.getByRole('button', { name: 'Save tags' }))
+    await waitFor(() => expect(screen.getByLabelText('Tags')).toHaveValue('THT, Bin 4'))
+    expect(screen.getByRole('button', { name: 'Save tags' })).toBeDisabled()
+
+    const description = screen.getByLabelText('Description')
+    await user.clear(description)
+    await user.type(description, '  Axial,   1/4 W  ')
+    await user.click(screen.getByRole('button', { name: 'Save description' }))
+    await waitFor(() => expect(screen.getByLabelText('Description')).toHaveValue('Axial, 1/4 W'))
+    expect(screen.getByRole('button', { name: 'Save description' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: /^Companies/ }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('brings another client’s change into a clean field when current values load', async () => {
+    const user = userEvent.setup()
+    render(<LiveStage conflictFirst renamedElsewhere="Resistor, carbon" />)
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const tags = screen.getByLabelText('Tags')
+    await user.clear(tags)
+    await user.type(tags, 'THT')
+    await user.click(screen.getByRole('button', { name: 'Save tags' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Load current values, keep this draft' }),
+    )
+
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Resistor, carbon'))
+    expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled()
+    expect(screen.getByLabelText('Tags')).toHaveValue('THT')
+  })
+
+  it('keeps drafts when the read after a save fails, and reads again on request', async () => {
+    const user = userEvent.setup()
+    render(<LiveStage failReadAfterSave />)
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const description = screen.getByLabelText('Description')
+    await user.clear(description)
+    await user.type(description, 'Axial')
+    const name = screen.getByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, 'Carbon resistor')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+
+    expect(await screen.findByText(/Records may be out of date/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Description')).toHaveValue('Axial')
+    await user.click(screen.getByRole('button', { name: 'Load current values' }))
+    await waitFor(() =>
+      expect(screen.queryByText(/Records may be out of date/)).not.toBeInTheDocument(),
+    )
+    expect(screen.getByLabelText('Description')).toHaveValue('Axial')
+  })
+
+  it('treats a padded SKU or parameter value as saved once the trimmed value is accepted', async () => {
+    const user = userEvent.setup()
+    render(<LiveStage />)
+    await open(user, /^Supplier parts/, 'S-47 · Carbon film resistor')
+    const sku = screen.getByLabelText('SKU')
+    await user.clear(sku)
+    await user.type(sku, ' S-48 ')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByLabelText('SKU')).toHaveValue('S-48'))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await open(user, /^Parts/, 'Carbon film resistor')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const value = screen.getByLabelText('Composition')
+    await user.clear(value)
+    await user.type(value, ' Metal film ')
+    await user.click(screen.getByRole('button', { name: 'Save Composition' }))
+    await waitFor(() => expect(screen.getByLabelText('Composition')).toHaveValue('Metal film'))
+    expect(screen.getByRole('button', { name: 'Save Composition' })).toBeDisabled()
+  })
+
+  it('does not warn that records are out of date while a save’s new read arrives', async () => {
+    const user = userEvent.setup()
+
+    let arrive = () => {}
+
+    const slow = new Promise<void>((resolve) => {
+      arrive = resolve
+    })
+    render(<LiveStage slowReadAfterSave={slow} />)
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const name = screen.getByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, 'Carbon resistor')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Name')).toBeDisabled())
+    expect(screen.queryByText(/Records may be out of date/)).not.toBeInTheDocument()
+    arrive()
+    await waitFor(() => expect(screen.getByLabelText('Name')).toBeEnabled())
+  })
+
+  it('ignores an unknown record type in the route', async () => {
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: vi.fn(), observe: vi.fn(async () => null) })}
+      >
+        <RecordsStage
+          batch={batch}
+          client={{ read: vi.fn(async () => records) }}
+          onDirtyChange={vi.fn()}
+          initialType="bogus"
+        />
+      </BatchCommandsProvider>,
+    )
+    expect(await screen.findByRole('navigation', { name: 'Record types' })).toBeInTheDocument()
+  })
+})
+
+describe('CompanyDecision', () => {
+  it('offers the likely existing match with its reason and says why it can’t create one', async () => {
+    const user = userEvent.setup()
+    const useExisting = vi.fn()
+    render(
+      <CompanyDecision
+        role="manufacturer"
+        proposed={{ name: 'GCT', reason: 'Packet logo reads GCT.' }}
+        likely={{ label: 'Global Connector Technology', reason: 'GCT is its trading name.' }}
+        scope="Applies to USB-C socket, used by 1 lot."
+        onUseLikely={useExisting}
+        note="This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another."
+      />,
+    )
+    const decision = screen.getByRole('region', { name: 'Proposed new manufacturer: GCT' })
+    expect(decision).toHaveTextContent('Needs a decision')
+    expect(decision).toHaveTextContent('GCT is its trading name.')
+    expect(decision).toHaveTextContent('This deployment can’t create manufacturers')
+    expect(within(decision).queryByRole('button', { name: /^Create GCT/ })).toBeNull()
+    expect(decision).toHaveTextContent('Applies to USB-C socket, used by 1 lot.')
+    await user.click(
+      within(decision).getByRole('button', { name: 'Use Global Connector Technology' }),
+    )
+    expect(useExisting).toHaveBeenCalled()
+  })
+
+  it('a first visit shows the records’ skeleton, not a loading line, until the read lands', async () => {
+    const read = deferred<BatchRecordsDto>()
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(() => read.promise) }}
+        onDirtyChange={vi.fn()}
+      />,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    expect(screen.queryByText(/Reading records/)).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading')
+    await act(async () => {
+      read.resolve(records)
+      await read.promise
+    })
+    expect(await screen.findByRole('navigation', { name: 'Record types' })).toBeVisible()
+  })
+
+  it('a return visit shows the cached records at once, with edits waiting for the read', async () => {
+    const user = userEvent.setup()
+    const read = deferred<BatchRecordsDto>()
+    const cache = createServerQueryClient()
+    cache.setQueryData(serverQueryKey(fixtureScope, 'records', batch.id, batch.revision), records)
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(() => read.promise) }}
+        onDirtyChange={vi.fn()}
+      />,
+      { cache, commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
+    expect(within(detail).getByLabelText('Name')).toBeDisabled()
+    await act(async () => {
+      read.resolve(records)
+      await read.promise
+    })
+    await waitFor(() => expect(within(detail).getByLabelText('Name')).toBeEnabled())
+  })
+
+  it('Send waits for the records read as well as Processing’s, since it names its session from them', async () => {
+    const user = userEvent.setup()
+    const chat = vi.fn(async () => ({ id: 'inbox' }))
+    const processing = {
+      read: vi.fn(async () => ({
+        jobs: [
+          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+        ],
+      })),
+      session: vi.fn(),
+      chat,
+    } as unknown as ProcessingClient
+    const read = deferred<BatchRecordsDto>()
+    const cache = createServerQueryClient()
+    cache.setQueryData(serverQueryKey(fixtureScope, 'records', batch.id, batch.revision), records)
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(() => read.promise) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        cache,
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
+    const category = within(detail).getByRole('row', { name: 'Category as saved' })
+    await user.click(await within(category).findByRole('button', { name: 'Ask Research' }))
+    const send = within(detail).getByRole('button', { name: 'Send to Research' })
+    await waitFor(() => expect(processing.read).toHaveBeenCalled())
+    expect(send).toHaveAttribute('aria-disabled', 'true')
+    await user.click(send)
+    expect(chat).not.toHaveBeenCalled()
+
+    await act(async () => {
+      read.resolve(records)
+      await read.promise
+    })
+    await waitFor(() => expect(send).not.toHaveAttribute('aria-disabled'))
+    await user.click(send)
+    await waitFor(() => expect(chat).toHaveBeenCalledOnce())
+  })
+
+  it('sends no Ask from records read at another revision', async () => {
+    const user = userEvent.setup()
+    const chat = vi.fn(async () => ({ id: 'inbox' }))
+    const processing = {
+      read: vi.fn(async () => ({
+        jobs: [
+          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+        ],
+      })),
+      session: vi.fn(),
+      chat,
+    } as unknown as ProcessingClient
+    const newer = { ...records, revision: String(Number(batch.revision) + 1) }
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => newer) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
+    const category = within(detail).getByRole('row', { name: 'Category as saved' })
+    await user.click(await within(category).findByRole('button', { name: 'Ask Research' }))
+    const send = within(detail).getByRole('button', { name: 'Send to Research' })
+    await waitFor(() => expect(processing.read).toHaveBeenCalled())
+    await user.click(send)
+    expect(send).toHaveAttribute('aria-disabled', 'true')
+    expect(chat).not.toHaveBeenCalled()
+  })
+
+  it('requests targeted existing values only for the selected late record and visible location paths', async () => {
+    const user = userEvent.setup()
+    const sixtyCompanies: BatchRecordDto[] = Array.from({ length: 60 }, (_, index) => ({
+      key: `company:supplier:${index + 1}`,
+      type: 'company',
+      label: `Supplier ${index + 1}`,
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: `Supplier ${index + 1}`, origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk: String(index + 1) },
+    }))
+    const batchRecords: BatchRecordsDto = {
+      batch_id: batch.id,
+      revision: batch.revision,
+      counts: [
+        { type: 'company', new: 0, existing: 60, decide: 0 },
+        { type: 'part', new: 0, existing: 0, decide: 0 },
+      ],
+      records: sixtyCompanies,
+    }
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({
+        key,
+        status: 'found' as const,
+        fields: [
+          { name: 'name', value: 'Sixtieth Supplier Live' },
+          { name: 'description', value: 'Live description' },
+        ],
+      })),
+    }))
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => batchRecords), existingLookup }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+
+    expect(await screen.findByRole('button', { name: 'Supplier 60' })).toBeVisible()
+    // Empty demand on cold open makes zero targeted lookups.
+    expect(existingLookup).toHaveBeenCalledTimes(0)
+
+    // Opening the 60th mapped company requests only that key.
+    await user.click(screen.getByRole('button', { name: 'Supplier 60' }))
+    expect(await screen.findByText('Sixtieth Supplier Live')).toBeVisible()
+    expect(existingLookup).toHaveBeenCalledTimes(1)
+    expect(existingLookup).toHaveBeenCalledWith(batch.id, {
+      revision: batch.revision,
+      keys: ['company:supplier:60'],
+    })
+
+    // Switching to a filter that hides the selected company still keeps its detail demand.
+    await user.click(screen.getByRole('button', { name: /^New,/ }))
+    expect(screen.getByText('Sixtieth Supplier Live')).toBeVisible()
+    expect(existingLookup).toHaveBeenCalledTimes(1)
+  })
+
+  it('after the page needs an update, keeps values read, marked last checked, and reads no more', async () => {
+    const user = userEvent.setup()
+    const companies: BatchRecordDto[] = ['1', '2'].map((pk) => ({
+      key: `company:supplier:${pk}`,
+      type: 'company',
+      label: `Supplier ${pk}`,
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: `Supplier ${pk}`, origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk },
+    }))
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({
+        key,
+        status: 'found' as const,
+        fields: [{ name: 'name', value: `${key} live` }],
+      })),
+    }))
+    const gate = createWriteGate()
+    render(
+      <WriteGateContext.Provider value={gate}>
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({
+              batch_id: batch.id,
+              revision: batch.revision,
+              counts: [{ type: 'company' as const, new: 0, existing: 2, decide: 0 }],
+              records: companies,
+            })),
+            existingLookup,
+          }}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
+    expect(await screen.findByText('company:supplier:1 live')).toBeVisible()
+    act(() => gate.latch('update_required'))
+    expect(screen.getByText('company:supplier:1 live')).toBeVisible()
+    expect(
+      screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
+    ).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Supplier 2' }))
+    expect(
+      await screen.findByText(
+        /InvenTree can’t be read until this page is reloaded, so this record’s/,
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
+    expect(existingLookup).toHaveBeenCalledOnce()
+  })
+
+  it('after the page needs an update, labels a record read as not found with its last check', async () => {
+    const user = userEvent.setup()
+    const company: BatchRecordDto = {
+      key: 'company:supplier:1',
+      type: 'company',
+      label: 'Supplier 1',
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: 'Supplier 1', origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk: '1' },
+    }
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({ key, status: 'not_found' as const })),
+    }))
+    const gate = createWriteGate()
+    render(
+      <WriteGateContext.Provider value={gate}>
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({
+              batch_id: batch.id,
+              revision: batch.revision,
+              counts: [{ type: 'company' as const, new: 0, existing: 1, decide: 0 }],
+              records: [company],
+            })),
+            existingLookup,
+          }}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
+    expect(await screen.findByText('This record was not found in InvenTree.')).toBeVisible()
+    act(() => gate.latch('update_required'))
+    expect(screen.getByText('This record was not found in InvenTree.')).toBeVisible()
+    expect(
+      screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
+    ).toBeVisible()
+  })
+
+  it('after the page needs an update, labels a record InvenTree couldn’t give with its last check', async () => {
+    const user = userEvent.setup()
+    const company: BatchRecordDto = {
+      key: 'company:supplier:1',
+      type: 'company',
+      label: 'Supplier 1',
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: 'Supplier 1', origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk: '1' },
+    }
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({ key, status: 'unavailable' as const })),
+    }))
+    const gate = createWriteGate()
+    render(
+      <WriteGateContext.Provider value={gate}>
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({
+              batch_id: batch.id,
+              revision: batch.revision,
+              counts: [{ type: 'company' as const, new: 0, existing: 1, decide: 0 }],
+              records: [company],
+            })),
+            existingLookup,
+          }}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
+    expect(
+      await screen.findByText(/InvenTree could not be read, so this record’s current values/),
+    ).toBeVisible()
+    act(() => gate.latch('update_required'))
+    expect(
+      screen.getByText(/InvenTree could not be read, so this record’s current values/),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
+  })
+
+  it('gates Ask Processing reads on eligible details and skips them on ordinary lists and archived batches', async () => {
+    const user = userEvent.setup()
+    const processingRead = vi.fn(async () => ({
+      jobs: [
+        { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+      ],
+    }))
+    const processing = {
+      read: processingRead,
+      session: vi.fn(),
+      chat: vi.fn(async () => ({ id: 'inbox' })),
+    } as unknown as ProcessingClient
+
+    const view = render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => records) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+
+    // Cold ordinary list makes zero Processing reads for Ask.
+    await user.click(await screen.findByRole('button', { name: /^Parts/ }))
+    expect(await screen.findByRole('button', { name: 'Carbon film resistor' })).toBeVisible()
+    expect(processingRead).toHaveBeenCalledTimes(0)
+
+    // Opening a detail with an agent-attributed field triggers Processing read and shows Ask.
+    await user.click(screen.getByRole('button', { name: 'Carbon film resistor' }))
+    await waitFor(() => expect(processingRead).toHaveBeenCalledTimes(1))
+    expect((await screen.findAllByRole('button', { name: 'Ask Research' })).length).toBeGreaterThan(
+      0,
+    )
+
+    // Archived batch makes zero Processing reads even when opening the same detail.
+    view.unmount()
+    processingRead.mockClear()
+    render(
+      <RecordsStage
+        batch={{ ...batch, archived: true }}
+        client={{ read: vi.fn(async () => records) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+    await user.click(await screen.findByRole('button', { name: /^Parts/ }))
+    await user.click(await screen.findByRole('button', { name: 'Carbon film resistor' }))
+    expect(processingRead).toHaveBeenCalledTimes(0)
+    expect(screen.queryByRole('button', { name: 'Ask Research' })).not.toBeInTheDocument()
+  })
+})

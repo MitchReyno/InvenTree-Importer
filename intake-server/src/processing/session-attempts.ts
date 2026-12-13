@@ -14,6 +14,7 @@ import { processingAttempts, processingInputs } from './schema.ts'
 import { assembleBrief } from './brief.ts'
 import { claimLotWork } from './lot-work.ts'
 import { withdrawRetiredInstructions } from '#/agents/instructions.ts'
+import { drainFenced } from '#/agents/vm-drain.ts'
 import { briefPages, sealBrief, storeInputPages, type SealedBriefPage } from './brief-pages.ts'
 import {
   configuredInputVersion,
@@ -218,6 +219,13 @@ async function sealStageInput(
  * A session attempt: `/6` input, `/5` command on the session queue, and its session. The batch's
  * Examine lead job has no subject and batch-scoped media; every other stage is per lot.
  */
+/** Refuses new work for a drained profile, before the command's first write. */
+export async function refuseWhileDraining(client: PoolClient, config: ProcessingConfig) {
+  if (config.profileId && (await drainFenced(client, config.actorId, config.profileId))) {
+    fail('vm_agent_draining', 409)
+  }
+}
+
 export async function createSessionAttempt(
   client: PoolClient,
   config: ProcessingConfig,
@@ -229,6 +237,10 @@ export async function createSessionAttempt(
   parentId: string | null,
   options: SessionAttemptOptions = {},
 ) {
+  // The last check: every boundary above refuses or skips first.
+  if (await drainFenced(client, config.actorId, profileId)) {
+    fail('vm_agent_draining', 409)
+  }
   const manifest =
     options.prepared ??
     (await prepareSessionAttempt(client, config, profileId, snapshot, job, media, options))

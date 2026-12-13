@@ -42,7 +42,7 @@ Source reloads keep the gateway and serve process running, like the UI.
 
 Start by copying `.env.example` to `.env`. It sets nothing: every behavioural setting is commented out with its default, and only credentials are left to fill in, so an existing `.env` keeps working and needs no merge. An empty value counts as unset. `.env` and `.env.*` variants are gitignored; only `.env.example` is excepted. Values are parsed as dotenv data using Node24's built-in parser, never sourced as shell code. No variable expansion is performed. File changes require restarting the command and do not trigger live reload.
 
-The env-file allowlist covers full-stack options `INTAKE_DEV_PORT`, `INTAKE_DEV_TAILSCALE`, `INTAKE_DEV_TAILSCALE_PORT`, `INTAKE_APP_STATE`, `INTAKE_DEV_STATE`, `INTAKE_DEV_ADMIN_URL`, `INTAKE_MEDIA_DECODER_IMAGE`, the [settings below](#choosing-what-the-app-runs), `INTAKE_CREDENTIAL_REF`, the session-worker pairing directory and port (`INTAKE_VM_PAIR` and `INTAKE_VM_PORT`), the [agent VM launch settings](#running-the-agent-vm-with-the-app), the native executable overrides and provider API-key names documented below.
+The env-file allowlist covers full-stack options `INTAKE_DEV_PORT`, `INTAKE_DEV_TAILSCALE`, `INTAKE_DEV_TAILSCALE_PORT`, `INTAKE_APP_STATE`, `INTAKE_DEV_STATE`, `INTAKE_DEV_ADMIN_URL`, `INTAKE_MEDIA_DECODER_IMAGE`, the [settings below](#choosing-what-the-app-runs), `INTAKE_CREDENTIAL_REF`, `INTAKE_TEST_CATALOGUE_CREATION`, the session-worker pairing directory and port (`INTAKE_VM_PAIR` and `INTAKE_VM_PORT`), the [agent VM launch settings](#running-the-agent-vm-with-the-app), the native executable overrides and provider API-key names documented below.
 
 Standalone `dev:intake` takes the server's own variable names instead (`INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY`), which `pnpm dev` refuses. Keep them in a separate file, such as `.env.intake-api`, and select it with `INTAKE_ENV_FILE`. `dev:intake` additionally accepts its explicit `INTAKE_ORIGIN`, `INTAKE_DATABASE_URL`, actor/target/context IDs, blob root, deployment ID, Processing channel secret and research URL lists. The full-stack launcher continues to own its local app database/identity settings. File-provided PATH, HOME, Node process flags, Vite variables and unknown keys are ignored; Vite dotenv discovery remains disabled. The standalone API child additionally receives only its required runtime settings and basic host environment, excluding setup-admin URLs, provider keys, native executable overrides and unrelated shell secrets.
 
@@ -55,24 +55,29 @@ Each setting below is independent, and its name says what it controls. Switches 
 | `INTAKE_USE_MOCK_INVENTREE` | unset | `true` uses the built-in mock inventory even when the two settings below are set. Unset uses the mock only when neither is set; `false` requires one of them. |
 | `INTAKE_USE_LOCAL_INVENTREE` | `false` | `true` reads the [local development InvenTree](#local-development-inventree). |
 | `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN` | unset | Read an external InvenTree server with this API token. |
-| `INTAKE_INVENTREE_READ_ONLY` | `false` for the mock, `true` otherwise | `true` never writes. A read-only mock starts no apply worker, so Apply cannot run. |
+| `INTAKE_INVENTREE_READ_ONLY` | `false` for the mock, `true` otherwise | `true` never writes, and no apply worker starts, so Apply cannot run. `false` with the local switch makes the [local development InvenTree writable](#writing-to-the-local-development-inventree). `false` with an external server is refused (`inventree_writes_need_designation`): see [Designating a writable InvenTree](../tooling/deployment/README.md#designating-a-writable-inventree). |
 | `INTAKE_USE_MOCK_AI_AGENTS` | `true` | `false` uses real Claude or Codex agents. |
 | `INTAKE_USE_AGENT_SESSIONS` | `true` | `false` produces one result per stage instead of Examine sessions. |
 | `INTAKE_RUN_AGENTS_IN_VM` | `false` | `true` runs agents through the shared VM, with the pairing in `INTAKE_VM_PAIR` (default `vm-pair` in the development state directory) on `INTAKE_VM_PORT` (default 14313), and serves the VM's credential management. |
 | `INTAKE_VM_EVIDENCE_IMAGE` | `preview` | Set `original` to deliver exact stored JPEG or PNG bytes, including embedded metadata, for whole photos. Inline delivery still stops at the remaining 8 MiB run budget. File delivery does not apply that budget, and the VM relay sets no frame limit on an original, which the 20 MiB upload limit bounds; in `preview` mode every evidence reply keeps the 12 MiB frame. Crops and PDF pages use previews. Restart the coordinator after changing. |
 | `INTAKE_VM_EVIDENCE_DELIVERY` | `file` | `file` returns a temporary image path and citation metadata without inline image bytes to tool-capable VM agents. They must open the path with their image/file tool, and are told not to load it into scripts, which can exhaust the worker's memory. The 8 MiB run budget does not withhold those images. Restart the launcher after changing. Set `inline` to include the image in the tool response and keep the budget. Direct and tool-less sessions are unaffected. |
+| `INTAKE_TEST_CATALOGUE_CREATION` | unset | `owned_test` lets Review offer and create catalogue drafts before any deployment admits catalogue creation, for tests and demos. Only the mock inventory takes it; with any other inventory, or any other value, the app refuses to start. |
 | `INTAKE_VM_AGENT_TOOLS` | `true` | With real agents in the VM, `false` selects `shared-vm-agent/1`, which has no tool worker and no web access. It has no effect on scripted agents or agents on the host. |
 
 The processing switches select one of the existing profiles, which the startup output names:
 
 | Mock agents | Sessions | In the VM | Profile |
 |---|---|---|---|
-| `true` | `true` | `false` | `synthetic-session/1`, a scripted Examine lead |
-| `true` | `true` | `true` | `synthetic-session/1` through the VM bridge |
+| `true` | `true` | `false` | `synthetic-session/1`, a local scripted Examine lead with `/7` inputs |
+| `true` | `true` | `true` | `synthetic-session/1` through the VM bridge with `/6` inputs |
 | `true` | `false` | `false` | `synthetic-research/2`, scripted per-stage results |
 | `false` | `true` | `false` | `native-agent/2` |
 | `false` | `false` | `false` | `native-agent/1` |
-| `false` | `true` | `true` | `shared-vm-agent/3`, or `shared-vm-agent/1` without VM tools |
+| `false` | `true` | `true` | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools |
+
+To drain an earlier tool-capable VM deployment, start the launcher with `INTAKE_VM_AGENT_DRAIN=true`. It serves `shared-vm-agent/3` and keeps the earlier effects configuration. When the worker reports `vm_agent_drain_complete`, stop the launcher, set the drain setting to `false` and start again. The switch launch prepares the fake inventory's stage effects runner and its verify-only predecessor before starting the API and worker. Fresh batches use the stage profile. Start a new batch for new work after the switch.
+
+The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions. A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
 
 The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; VM agents without sessions; and a switch set to anything other than true or false. Errors never include a value; invalid, retired and conflicting settings are also named.
 
@@ -135,7 +140,11 @@ Close any relay you started by hand before switching to this. With `INTAKE_VM_MA
 
 ## Local development InvenTree
 
-`pnpm inventree:dev up` starts a full InvenTree 1.5.0 (API 530) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned to the `inventree/inventree:stable` image by digest. A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token. The `inventree-server` and `inventree-worker` containers start only after init succeeds. Every port binds to loopback only.
+`pnpm inventree:dev up` starts a full InvenTree 1.5.0 (API 530) at **<http://127.0.0.1:4320>**, ready and seeded. It is the Docker Compose project `bench-inventree-dev` in `tooling/inventree-dev/`, pinned to the `inventree/inventree:stable` image by digest. A one-shot `inventree-init` migrates the database and collects static files. It then runs `scripts/bootstrap.py`, which creates the `admin` superuser and the `intake-reader` (view-only) and `intake-writer` users, each with an API token. The `inventree-server`, `inventree-worker` and `inventree-proxy` containers start only after init succeeds. Every port binds to loopback only.
+
+`inventree-proxy` is the stack's front door at port 4320, as in InvenTree's own deployment: Caddy (`proxy/Caddyfile`) serves `/media/` once InvenTree's `/auth/` accepts the request's token or session, and passes everything else to gunicorn, which publishes no port. Any valid token, the reader's included, can download an attachment or Part image; no token gets 401. A stack started before the proxy existed gets it at the next `up`, which recreates `inventree-server` and then starts the proxy to take port 4320 over.
+
+**Warning:** adopting the proxy recreates `inventree-server`, which briefly interrupts every other session using the stack. Agree a time with them before the first `pnpm inventree:dev up` after updating.
 
 A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded. Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes. The file holds the image digest, a hash of the bootstrap script and the migration count, and no secrets.
 
@@ -151,7 +160,15 @@ pnpm inventree:dev down         # stop InvenTree; inventree-db keeps running
 pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 ```
 
-To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state. Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused. The app only reads from the instance, as with an external server. For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
+To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state. Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused. The app only reads from the instance unless it is made writable (below). For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
+
+### Writing to the local development InvenTree
+
+Set `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false` to let approvals add records to the instance. At startup, setup designates the local stack for the local app namespace, as `pnpm apply:designate` would: it checks the server version and that `intake-writer` is a separate user with the permissions approvals need, then records the deployment and publishes its gate under the namespace's `retained/gate`. It does this once; later starts reuse the designation. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`. The server menu, Settings › InvenTree and Changes name "Local development InvenTree" as where approvals write, and Settings names the writer user.
+
+The writer token goes only into the runner's private configuration, `retained/runner.json` (mode 0600), which setup rewrites on each writable start and removes on a read-only one. It never reaches the API's environment, `app.json`, the logs or the browser. A designated namespace started read-only again keeps its designation but starts no runner, and readiness reports `apply_target: none`.
+
+Approvals write real records to the instance, which other sessions may share; nothing in the app deletes them.
 
 Seeding first runs `invimport parameters --write` and `categories --write` with `--env-file /dev/null`, so the instance matches `backend/config/` and the root `.env` is never read. A dry-run check then fails seeding if anything is still pending. Finally it loads `tooling/inventree-dev/seed/fixtures.json` over REST: locations, companies, parts, manufacturer and supplier parts, and stock. Each seeded record carries `metadata.bench_intake_seed`, so re-runs create nothing and records seeded under another key are left alone. An untagged record that matches a fixture's natural key (name, IPN, MPN, SKU, or part and location) is adopted and tagged, which recovers from a run interrupted between create and tag.
 
@@ -177,6 +194,8 @@ An explicit `INTAKE_APP_STATE` created on the old server is refused with `develo
 Frontend source edits need a page reload: the development page has no hot reload, so it opens no socket but the intake API's live one. Server and shared-contract source edits drain and restart the owned API/workers without replacing the UI server, database or fake inventory state. Migration SQL changes run the existing migration verifier before restart; previously applied migrations remain immutable. Compiler/startup failures during a reload leave the watcher active: fixing code retries startup. An unrelated child failure stops the command for inspection.
 
 Only changed source bytes trigger application reload. Runtime state, uploads, logs, docs, tests, build output and an unchanged-byte source save do not restart the API/workers. Watch roots are `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/migrations`. Changing dependency manifests, launcher tooling (including the pure `intake-server/src/dev/target.ts` policy) or reused test-fixture implementations requires restarting the command. Vite handles its configuration and HTML files using its normal development behavior.
+
+Until real batches exist, a stored-shape change may require the affected rows to be removed before the app will run. That is usually the batches and related data. Configuration and anything the change can still read stay ([Database contents](../AGENTS.md#database-contents)). Deleting retained data to get past a startup failure is a different case; the recovery notes in this section still apply.
 
 Private state defaults to `$HOME/.local/state/bench-intake/app-<server id>`, a namespace scoped to the database server; set `INTAKE_APP_STATE` to another private directory **outside the repository** to select a separate retained app. Setup creates an `intake_dev_…` database and dedicated runtime roles. Its synthetic credentials and fixed fake-server port remain in private configuration; the shared PostgreSQL administrator credential is used only during setup/migrations. The development launchers load only the documented server settings from their selected environment file. Existing Python importer variables are not translated into target configuration.
 
@@ -207,7 +226,7 @@ To run the same check without starting the app, stop `pnpm dev` and run:
 pnpm agents:reap
 ```
 
-It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode, prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
+It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode (never a drain launch: it ignores `INTAKE_VM_AGENT_DRAIN`, whatever agents are selected), prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
 
 A partial first setup without `app.json` fails closed; inspect its retained `initializing` marker and database before recovery. Do not delete retained data to bypass a failure.
 
@@ -247,7 +266,5 @@ The authorized live qualification flow is reproducible with [the qualification d
 The fake inventory serves the same bounded Part-list GET used by the header connection probe, and an API root naming a version, so a healthy fake reports reachable with that version. Reachability does not prove write permission or real-server compatibility.
 
 On startup and source reload, dev setup migrates its owned database and reapplies the complete current API Capture/media permissions, plus the Processing/decoder grants. Retained namespaces upgraded through new Capture/evidence tables therefore receive the required read and upload/group/note privileges without reseeding data. JPEG/PNG originals are retained before preview decoding; a failed save keeps the original selected file and request key for an exact retry. After updating this launcher, restart `pnpm dev` to reconcile an older dev namespace. This does not alter a real InvenTree server.
-
-Migrations `0020_media_preview_renditions` and `0021_media_rendition_backfill` add display renditions of decoded pages. Media decoded before them is upgraded in the background after `pnpm dev` restarts: when no upload is waiting, the media worker renders one retained page at a time from its stored PNG, logging `renditions_backfilled` or `renditions_skipped_mismatch`. Until a page is upgraded, the app shows its full-resolution image. Both migrations are forward-only, and older code refuses an upgraded database at its schema compatibility gate. To be able to go back, take an archive **with the pre-change build** before starting the new one (`pnpm --filter @invimport/intake-server operations backup`; see the [intake-server README](../intake-server/README.md#coherent-archive-and-quarantined-restore)). To roll back, use the pre-change build to restore that archive into a fresh `intake_restore_*` database and point that build at it. Work done after the upgrade is not carried back.
 
 For a personal shared-VM deployment, the **Settings › Agents** sign-in dialogs send their commands through the intake API and the relays; the dev UI proxies only `/api`. The provider token is entered in the Claude card's **Subscription token…** dialog and does not belong in the development env file. See [personal Claude setup](../tooling/deployment/README.md#personal-claude-subscription).

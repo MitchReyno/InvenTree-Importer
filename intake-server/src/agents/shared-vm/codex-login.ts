@@ -22,6 +22,7 @@ import {
   type KeeperRetry,
   type RemovalEffects,
 } from './credential-intent.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
 /**
@@ -196,7 +197,9 @@ const CODEX_STATUS_OPTIONS: CodexStatusOptions = {
 
 type CheckedState = { state: 'signed_in' | 'signed_out'; at: number }
 
-class CheckTimedOut extends Error {}
+class CheckTimedOut extends IntakeError {
+  readonly code = 'check_timed_out'
+}
 
 /** One status check in progress; at most one runs at a time. */
 interface StatusCheck {

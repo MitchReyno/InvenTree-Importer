@@ -1,0 +1,5421 @@
+[
+  {
+    "from": "tests/functional/local/agents/credential-routes.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/credential-routes.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/local/agents/shared-vm-credential-command.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm/shared-vm-credential-command.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/functional/local/agents/shared-vm-credential-process.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm/shared-vm-credential-process.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/functional/local/agents/shared-vm-provider-status.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-provider-status.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 28,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/functional/local/api/api.test.ts",
+    "kind": "unit",
+    "to": "tests/api/api.test.ts",
+    "rule": 3,
+    "area": "tests/api",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/local/api/web-logging.test.ts",
+    "kind": "unit",
+    "to": "tests/api/web-logging.test.ts",
+    "rule": 3,
+    "area": "tests/api",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/local/api/web-process-logging.test.ts",
+    "kind": "functional",
+    "to": "tests/api/web-process-logging.functional.test.ts",
+    "rule": 3,
+    "area": "tests/api",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/functional/local/app/startup.test.ts",
+    "kind": "functional",
+    "to": "tests/app/startup.functional.test.ts",
+    "rule": 3,
+    "area": "tests/app",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 2,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener"]
+    }
+  },
+  {
+    "from": "tests/functional/local/attention/attention-routes.test.ts",
+    "kind": "unit",
+    "to": "tests/attention/attention-routes.test.ts",
+    "rule": 3,
+    "area": "tests/attention",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/local/capture/capture-static.test.ts",
+    "kind": "unit",
+    "to": "tests/capture/capture-static.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/local/events/request-recorder-sequence.test.ts",
+    "kind": "unit",
+    "to": "tests/events/request-recorder-sequence.test.ts",
+    "rule": 3,
+    "area": "tests/events",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/local/header/header-routes.test.ts",
+    "kind": "unit",
+    "to": "tests/header/header-routes.test.ts",
+    "rule": 3,
+    "area": "tests/header",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/local/inventory/inventory-credential.test.ts",
+    "kind": "functional",
+    "to": "tests/inventory/inventory-credential.functional.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 49,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/functional/local/media/decoder-admission.test.ts",
+    "kind": "functional",
+    "to": "src/media/decoder-admission.functional.test.ts",
+    "rule": 1,
+    "subject": "src/media/decoder-admission.ts",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["fixture socket"]
+    }
+  },
+  {
+    "from": "tests/functional/local/media/decoder-stop-report.test.ts",
+    "kind": "functional",
+    "to": "src/media/stop-report.functional.test.ts",
+    "rule": 1,
+    "subject": "src/media/stop-report.ts",
+    "evidence": {
+      "ran": 25,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/functional/local/media/media-startup.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-startup.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/functional/local/records/records-existing.test.ts",
+    "kind": "unit",
+    "to": "tests/records/records-existing.test.ts",
+    "rule": 3,
+    "area": "tests/records",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["functional to unit"]
+  },
+  {
+    "from": "tests/functional/pg/agents/agent-effort.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/agent-effort.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 47,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/agents/agent-hints.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/agent-hints.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 91,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/agent-session-rows.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/agent-session-rows.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 57,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/agent-settings-receipts.test.ts",
+    "kind": "integration",
+    "to": "src/agents/settings.integration.test.ts",
+    "rule": 1,
+    "subject": "src/agents/settings.ts",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 66,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/agents.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/agents.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 29,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/answered-questions.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/answered-questions.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 47,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/batch-activity.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/batch-activity.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 30,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/evidence-observations.test.ts",
+    "kind": "integration",
+    "to": "src/capture/evidence-observations.integration.test.ts",
+    "rule": 1,
+    "subject": "src/capture/evidence-observations.ts",
+    "evidence": {
+      "ran": 24,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 142,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/examine-lead.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/examine-lead.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 10,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/examine-trigger.test.ts",
+    "kind": "integration",
+    "to": "src/processing/examine-trigger.integration.test.ts",
+    "rule": 1,
+    "subject": "src/processing/examine-trigger.ts",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 45,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/held-capacity.test.ts",
+    "kind": "integration",
+    "to": "src/agents/held-capacity.integration.test.ts",
+    "rule": 1,
+    "subject": "src/agents/held-capacity.ts",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 77,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/image-tools.test.ts",
+    "kind": "functional",
+    "to": "src/agents/tools/image-tools.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/tools/image-tools.ts",
+    "evidence": {
+      "ran": 16,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 131,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/agents/model-catalog.test.ts",
+    "kind": "functional",
+    "to": "src/agents/model-catalog.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 33,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 191,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/agents/provider-status.test.ts",
+    "kind": "integration",
+    "to": "src/agents/provider-status.integration.test.ts",
+    "rule": 1,
+    "subject": "src/agents/provider-status.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 43,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/question-figures.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/question-figures.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 34,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 262,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/raw-output-reads.test.ts",
+    "kind": "integration",
+    "to": "src/agents/raw-output-reads.integration.test.ts",
+    "rule": 1,
+    "subject": "src/agents/raw-output-reads.ts",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 83,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/selective-rework.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/selective-rework.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 50,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-continuation-groups.test.ts",
+    "kind": "integration",
+    "to": "src/agents/session-continuation-groups.integration.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 450,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-continuation.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-continuation.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 16,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 231,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-evidence-citations.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-evidence-citations.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 41,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-failures.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-failures.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 73,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-history-brief.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-history-brief.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 54,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-history.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-history.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 71,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-photo-view-crops.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-photo-view-crops.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 21,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-photo-views.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-photo-views.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 14,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 88,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-questions.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-questions.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 18,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 135,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-schema.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-schema.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 70,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-slots.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-slots.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 32,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-tool-refusal.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-tool-refusal.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 7,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/session-tools.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-tools.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 22,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 149,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/stable-identity.test.ts",
+    "kind": "integration",
+    "to": "src/processing/stable-identity.integration.test.ts",
+    "rule": 1,
+    "subject": "src/processing/stable-identity.ts",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 122,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/vm-agent-drain-sequence.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/vm-agent-drain-sequence.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 103,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/agents/vm-agent-drain.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/vm-agent-drain.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 32,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 198,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/attention/attention.test.ts",
+    "kind": "integration",
+    "to": "tests/attention/attention.integration.test.ts",
+    "rule": 3,
+    "area": "tests/attention",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 22,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/capture/batch-defaults.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/batch-defaults.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 29,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/capture/capture-catalogue.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture-catalogue.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/capture/capture-process.test.ts",
+    "kind": "functional",
+    "to": "tests/capture/capture-process.functional.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 265,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/capture/capture-settings.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture-settings.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 27,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/capture/capture.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 23,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/dev/dev-effects-migration.test.ts",
+    "kind": "functional",
+    "to": "tests/dev/dev-effects-migration.functional.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 31,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/execution/designation.test.ts",
+    "kind": "functional",
+    "to": "src/execution/designation.functional.test.ts",
+    "rule": 1,
+    "subject": "src/execution/designation.ts",
+    "evidence": {
+      "ran": 19,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 77,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/execution/effects-cutover.test.ts",
+    "kind": "functional",
+    "to": "tests/execution/effects-cutover.functional.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 40,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 286,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/execution/executor.test.ts",
+    "kind": "functional",
+    "to": "tests/execution/executor.functional.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 138,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/execution/stage-effects.test.ts",
+    "kind": "integration",
+    "to": "tests/execution/stage-effects.integration.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 185,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/execution/supported-effects.test.ts",
+    "kind": "functional",
+    "to": "tests/execution/supported-effects.functional.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 15,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 160,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/header/header-match-work.test.ts",
+    "kind": "integration",
+    "to": "tests/header/header-match-work.integration.test.ts",
+    "rule": 3,
+    "area": "tests/header",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 30,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/header/header-stage-counts.test.ts",
+    "kind": "integration",
+    "to": "tests/header/header-stage-counts.integration.test.ts",
+    "rule": 3,
+    "area": "tests/header",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 17,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/header/header-work.test.ts",
+    "kind": "integration",
+    "to": "tests/header/header-work.integration.test.ts",
+    "rule": 3,
+    "area": "tests/header",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 26,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/inbox/inbox.test.ts",
+    "kind": "functional",
+    "to": "tests/inbox/inbox.functional.test.ts",
+    "rule": 3,
+    "area": "tests/inbox",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 19,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/inventory/fill-confirmations.test.ts",
+    "kind": "integration",
+    "to": "tests/inventory/fill-confirmations.integration.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 21,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/inventory/inventory-credential-process.test.ts",
+    "kind": "functional",
+    "to": "tests/inventory/inventory-credential-process.functional.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 104,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/inventory/match-validation-identity.test.ts",
+    "kind": "integration",
+    "to": "tests/inventory/match-validation-identity.integration.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 10,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/live/live-bounds-process.test.ts",
+    "kind": "functional",
+    "to": "tests/live/live-bounds-process.functional.test.ts",
+    "rule": 3,
+    "area": "tests/live",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 67,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/live/live.test.ts",
+    "kind": "integration",
+    "to": "tests/live/live.integration.test.ts",
+    "rule": 3,
+    "area": "tests/live",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 58,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/media/batch-settings-journey.test.ts",
+    "kind": "functional",
+    "to": "tests/media/batch-settings-journey.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/media/media-admission.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-admission.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 7,
+      "outsideWrites": 0,
+      "targets": ["fixture socket", "test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/media/media-executor.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-executor.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 15,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/media/media-removal-processing.test.ts",
+    "kind": "integration",
+    "to": "tests/media/media-removal-processing.integration.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 39,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/media/media-removal.test.ts",
+    "kind": "integration",
+    "to": "tests/media/media-removal.integration.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 43,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/media/media-renditions.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-renditions.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 40,
+      "outsideWrites": 0,
+      "targets": ["fixture socket", "test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/media/media-startup-authority.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-startup-authority.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 225,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/media/media.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 59,
+      "outsideWrites": 0,
+      "targets": ["fixture socket", "test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/media/operator-media-retirement.test.ts",
+    "kind": "integration",
+    "to": "tests/media/operator-media-retirement.integration.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/operations/effects-activation.test.ts",
+    "kind": "functional",
+    "to": "src/operations/effects-activation.functional.test.ts",
+    "rule": 1,
+    "subject": "src/operations/effects-activation.ts",
+    "evidence": {
+      "ran": 31,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 377,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/operations/operations.test.ts",
+    "kind": "functional",
+    "to": "tests/operations/operations.functional.test.ts",
+    "rule": 3,
+    "area": "tests/operations",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 29,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/operator-review/operator-retirement.test.ts",
+    "kind": "integration",
+    "to": "tests/operator-review/operator-retirement.integration.test.ts",
+    "rule": 3,
+    "area": "tests/operator-review",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 29,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/operator-review/operator-review.test.ts",
+    "kind": "integration",
+    "to": "tests/operator-review/operator-review.integration.test.ts",
+    "rule": 3,
+    "area": "tests/operator-review",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 70,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/drizzle-domain.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/drizzle-domain.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 11,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/drizzle-processing-bigint.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/drizzle-processing-bigint.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 6,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/identify.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/identify.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 24,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 175,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/lot-groups.test.ts",
+    "kind": "functional",
+    "to": "src/processing/lot-groups.functional.test.ts",
+    "rule": 1,
+    "subject": "src/processing/lot-groups.ts",
+    "evidence": {
+      "ran": 43,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 339,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/processing/match-validation.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/match-validation.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 30,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 185,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/match.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/match.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 53,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 328,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/processing-compatibility.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/processing-compatibility.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 17,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/processing-dependencies.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/processing-dependencies.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 42,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/processing-fixture-lifetime.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/processing-fixture-lifetime.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 14,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/processing-media.test.ts",
+    "kind": "functional",
+    "to": "tests/processing/processing-media.functional.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/processing/processing-suggestions.test.ts",
+    "kind": "functional",
+    "to": "tests/processing/processing-suggestions.functional.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 22,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/processing/processing.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/processing.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 28,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/server-read-optimizations.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/server-read-optimizations.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 11,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-briefs.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-briefs.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 41,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 316,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-outputs-asks.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-outputs-asks.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 25,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-outputs-publication.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-outputs-publication.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 82,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-outputs-revisions.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-outputs-revisions.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 61,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-outputs-stale-edits.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-outputs-stale-edits.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 50,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-outputs-stale-identities.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-outputs-stale-identities.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 39,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-outputs-stale-photos.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-outputs-stale-photos.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 57,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-outputs-successors.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-outputs-successors.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 30,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-preparation.test.ts",
+    "kind": "functional",
+    "to": "tests/processing/stage-preparation.functional.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 35,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 249,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/processing/stage-profile.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/stage-profile.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 75,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/records/record-edits.test.ts",
+    "kind": "integration",
+    "to": "tests/records/record-edits.integration.test.ts",
+    "rule": 3,
+    "area": "tests/records",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 48,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/records/record-effects.test.ts",
+    "kind": "functional",
+    "to": "tests/records/record-effects.functional.test.ts",
+    "rule": 3,
+    "area": "tests/records",
+    "evidence": {
+      "ran": 16,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 118,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/records/records-proposed.test.ts",
+    "kind": "integration",
+    "to": "tests/records/records-proposed.integration.test.ts",
+    "rule": 3,
+    "area": "tests/records",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 50,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/research/research.test.ts",
+    "kind": "integration",
+    "to": "tests/research/research.integration.test.ts",
+    "rule": 3,
+    "area": "tests/research",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 55,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/functional/pg/review/manual.test.ts",
+    "kind": "functional",
+    "to": "tests/review/manual.functional.test.ts",
+    "rule": 3,
+    "area": "tests/review",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 106,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["retain real process setup"]
+  },
+  {
+    "from": "tests/functional/pg/review/preparation-tree.test.ts",
+    "kind": "integration",
+    "to": "tests/review/preparation-tree.integration.test.ts",
+    "rule": 3,
+    "area": "tests/review",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 12,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["functional to integration"]
+  },
+  {
+    "from": "tests/integration/local/agents/agent-child-lifecycle.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/agent-child-lifecycle.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 37,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/agent-child.test.ts",
+    "kind": "functional",
+    "to": "src/agents/child.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/child.ts",
+    "evidence": {
+      "ran": 16,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/agents.test.ts",
+    "kind": "functional",
+    "to": "src/agents/agents.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/build-guest.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/build-guest.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 7
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/child-differential.test.ts",
+    "kind": "functional",
+    "to": "src/agents/child-differential.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/claude-session-admission.test.ts",
+    "kind": "functional",
+    "to": "src/agents/session/claude-session-admission.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/claude-session-admission.ts",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/claude-token-reader.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm/claude-token-reader.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/shared-vm/claude-token-reader.ts",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/container-memory.test.ts",
+    "kind": "unit",
+    "to": "src/agents/container-memory.test.ts",
+    "rule": 1,
+    "subject": "src/agents/container-memory.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/fake-codex-account.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/fake-codex-account.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/guest-bundle-imports.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/guest-bundle-imports.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 2
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/model-catalog-cli.test.ts",
+    "kind": "functional",
+    "to": "src/agents/model-catalog-cli.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/raw-output-capture.test.ts",
+    "kind": "functional",
+    "to": "src/agents/raw-output-capture.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 35,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/raw-output-connection-open.test.ts",
+    "kind": "unit",
+    "to": "src/agents/raw-output-storage.raw-output-connection-open.test.ts",
+    "rule": 1,
+    "subject": "src/agents/raw-output-storage.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/raw-output-events.test.ts",
+    "kind": "functional",
+    "to": "src/agents/raw-output-events.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/raw-output-events.ts",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/session-admission.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/session-admission.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/session-admission.ts",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/session-effort.test.ts",
+    "kind": "functional",
+    "to": "src/agents/session-effort.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 38,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-claude-catalog.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm-claude-catalog.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-claude-transcripts.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/claude-transcripts.test.ts",
+    "rule": 1,
+    "subject": "src/agents/shared-vm/claude-transcripts.ts",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-claude-versions-command.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/shared-vm-claude-versions-command.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-codex-catalog.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm-codex-catalog.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-codex-login.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/shared-vm-codex-login.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-codex-threads.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-codex-threads.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-credential-import.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/shared-vm-credential-import.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-credential-intent.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/shared-vm-credential-intent.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 119,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-credential-versions.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/credential-versions.test.ts",
+    "rule": 1,
+    "subject": "src/agents/shared-vm/credential-versions.ts",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-deliveries.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm-deliveries.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-evidence.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm-evidence.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-guest-claim.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm/shared-vm-guest-claim.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-journal.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/journal.test.ts",
+    "rule": 1,
+    "subject": "src/agents/shared-vm/journal.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-preview.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/shared-vm-preview.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-protected-hosts.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/shared-vm-protected-hosts.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-raw-output.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm-raw-output.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 31,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-tool-client.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm-tool-client.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-tool-images.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm-tool-images.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 12
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-turn-capacity.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm-turn-capacity.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 20,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/shared-vm-turn-end.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-turn-end.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 1,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener"]
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-checkpoints.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.checkpoints.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-counts.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.counts.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-estimates.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.estimates.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-limits.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.limits.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-notes.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.notes.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-removal.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.removal.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 24,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-resume.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.resume.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 23,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-retries.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.retries.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 21,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-sequence.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.sequence.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-stale.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead.stale.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead.ts",
+    "evidence": {
+      "ran": 17,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/agents/synthetic-lead-state.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/synthetic-lead-state.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/synthetic-lead-state.ts",
+    "evidence": {
+      "ran": 27,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/db/cancel-statement.test.ts",
+    "kind": "unit",
+    "to": "src/db/database.cancel-statement.test.ts",
+    "rule": 1,
+    "subject": "src/db/database.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/dev/dev-agent-writer.test.ts",
+    "kind": "unit",
+    "to": "src/dev/agent-writer.test.ts",
+    "rule": 1,
+    "subject": "src/dev/agent-writer.ts",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/dev/dev-docker.test.ts",
+    "kind": "functional",
+    "to": "src/dev/docker-cli.functional.test.ts",
+    "rule": 1,
+    "subject": "src/dev/docker-cli.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/dev/dev-local-inventree.test.ts",
+    "kind": "unit",
+    "to": "src/dev/dev-local-inventree.test.ts",
+    "rule": 2,
+    "area": "src/dev",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/dev/dev-pg-identity.test.ts",
+    "kind": "unit",
+    "to": "src/dev/dev-pg-identity.test.ts",
+    "rule": 2,
+    "area": "src/dev",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/dev/dev-postgres.test.ts",
+    "kind": "unit",
+    "to": "src/dev/postgres-url.test.ts",
+    "rule": 1,
+    "subject": "src/dev/postgres-url.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/dev/tooling.test.ts",
+    "kind": "functional",
+    "to": "tests/dev/tooling.functional.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/events/event-log.test.ts",
+    "kind": "unit",
+    "to": "tests/events/event-log.test.ts",
+    "rule": 3,
+    "area": "tests/events",
+    "evidence": {
+      "ran": 26,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/header/connection-status.test.ts",
+    "kind": "unit",
+    "to": "tests/header/connection-status.test.ts",
+    "rule": 3,
+    "area": "tests/header",
+    "evidence": {
+      "ran": 20,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/inventory/transport-designated.test.ts",
+    "kind": "unit",
+    "to": "src/inventory/transport.designated.test.ts",
+    "rule": 1,
+    "subject": "src/inventory/transport.ts",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/inventory/transport-single-send.test.ts",
+    "kind": "unit",
+    "to": "src/inventory/transport.single-send.test.ts",
+    "rule": 1,
+    "subject": "src/inventory/transport.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/inventory/transport.test.ts",
+    "kind": "unit",
+    "to": "src/inventory/transport.test.ts",
+    "rule": 1,
+    "subject": "src/inventory/transport.ts",
+    "evidence": {
+      "ran": 36,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/media/blob-verify.test.ts",
+    "kind": "unit",
+    "to": "src/media/blob-store.blob-verify.test.ts",
+    "rule": 1,
+    "subject": "src/media/blob-store.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/media/dispatcher-client.test.ts",
+    "kind": "unit",
+    "to": "src/media/dispatcher-client.test.ts",
+    "rule": 1,
+    "subject": "src/media/dispatcher-client.ts",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/media/host-decoder.test.ts",
+    "kind": "functional",
+    "to": "src/media/host-decoder.functional.test.ts",
+    "rule": 2,
+    "area": "src/media",
+    "evidence": {
+      "ran": 29,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 2,
+      "outsideWrites": 0,
+      "targets": ["fixture socket"]
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/media/media-blob.test.ts",
+    "kind": "unit",
+    "to": "src/media/blob-store.test.ts",
+    "rule": 1,
+    "subject": "src/media/blob-store.ts",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/media/media-view-output.test.ts",
+    "kind": "functional",
+    "to": "src/media/decoder-output.functional.test.ts",
+    "rule": 1,
+    "subject": "src/media/decoder-output.ts",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/media/region-crops.test.ts",
+    "kind": "unit",
+    "to": "src/media/region-crops.test.ts",
+    "rule": 1,
+    "subject": "src/media/region-crops.ts",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/operations/designation-input.test.ts",
+    "kind": "unit",
+    "to": "src/operations/designation-input.test.ts",
+    "rule": 2,
+    "area": "src/operations",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/operations/operations-tools.test.ts",
+    "kind": "functional",
+    "to": "src/operations/pg-tools.functional.test.ts",
+    "rule": 1,
+    "subject": "src/operations/pg-tools.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/local/processing/processing-http.test.ts",
+    "kind": "unit",
+    "to": "tests/processing/processing-http.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/research/research-source.test.ts",
+    "kind": "unit",
+    "to": "src/research/research-source.test.ts",
+    "rule": 2,
+    "area": "src/research",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/review/runner-config.test.ts",
+    "kind": "unit",
+    "to": "src/review/runner-config.test.ts",
+    "rule": 1,
+    "subject": "src/review/runner-config.ts",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to unit"]
+  },
+  {
+    "from": "tests/integration/local/support/owned-resources.test.ts",
+    "kind": "functional",
+    "to": "tests/resources/owned-resources.functional.test.ts",
+    "rule": 3,
+    "area": "tests/resources",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/integration/pg/agents/agent-settings.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/agent-settings.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 21,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 89,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/credential-commands.test.ts",
+    "kind": "integration",
+    "to": "src/agents/credential-commands.integration.test.ts",
+    "rule": 1,
+    "subject": "src/agents/credential-commands.ts",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 54,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/raw-output-connection.test.ts",
+    "kind": "integration",
+    "to": "src/agents/raw-output-connection.integration.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 27,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/raw-output-runner.test.ts",
+    "kind": "integration",
+    "to": "src/agents/raw-output-runner.integration.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 21,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/raw-output-storage.test.ts",
+    "kind": "functional",
+    "to": "src/agents/raw-output-storage.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/raw-output-storage.ts",
+    "evidence": {
+      "ran": 38,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 209,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["integration to functional", "retain real process setup"]
+  },
+  {
+    "from": "tests/integration/pg/agents/send-gate-sequence.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/send-gate-sequence.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 199,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/session-evidence-bounds.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-evidence-bounds.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 36,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/session-replacement.test.ts",
+    "kind": "integration",
+    "to": "src/processing/session-replacement.integration.test.ts",
+    "rule": 1,
+    "subject": "src/processing/session-replacement.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 26,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/session-retirement.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/session-retirement.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 16,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/startup-timeouts.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/startup-timeouts.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 41,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/supervisor-fence.test.ts",
+    "kind": "integration",
+    "to": "src/agents/supervisor-fence.integration.test.ts",
+    "rule": 1,
+    "subject": "src/agents/supervisor-fence.ts",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 109,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/agents/turn-capacity.test.ts",
+    "kind": "integration",
+    "to": "tests/agents/turn-capacity.integration.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 22,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/capture/builder-parity.test.ts",
+    "kind": "integration",
+    "to": "src/capture/repository.integration.test.ts",
+    "rule": 1,
+    "subject": "src/capture/repository.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 4,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/capture/capture-catalogue-drafts.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture-catalogue-drafts.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 92,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/capture/capture-groups.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture-groups.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 11,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/capture/capture-intent.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture-intent.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 39,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/capture/capture-locations.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture-locations.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 13,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/capture/capture-stock-details.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/capture-stock-details.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 127,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/capture/drizzle-capture-review.test.ts",
+    "kind": "integration",
+    "to": "tests/capture/drizzle-capture-review.integration.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 4,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/db/db-relax.test.ts",
+    "kind": "integration",
+    "to": "src/db/database.integration.test.ts",
+    "rule": 1,
+    "subject": "src/db/database.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 17,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/dev/dev-agent-writer.test.ts",
+    "kind": "integration",
+    "to": "src/dev/agent-writer.integration.test.ts",
+    "rule": 1,
+    "subject": "src/dev/agent-writer.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 6,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/dev/dev-connection-limit.test.ts",
+    "kind": "integration",
+    "to": "tests/dev/dev-connection-limit.integration.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 4,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/dev/dev-local-writer.test.ts",
+    "kind": "integration",
+    "to": "tests/dev/dev-local-writer.integration.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 31,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/dev/dev-retained-grants.test.ts",
+    "kind": "integration",
+    "to": "tests/dev/dev-retained-grants.integration.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 2,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/events/log-error-record.test.ts",
+    "kind": "integration",
+    "to": "tests/events/log-error-record.integration.test.ts",
+    "rule": 3,
+    "area": "tests/events",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 7,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/execution/drizzle-phase-two.test.ts",
+    "kind": "integration",
+    "to": "tests/execution/drizzle-phase-two.integration.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 8,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/execution/fourth-effects-sequence.test.ts",
+    "kind": "integration",
+    "to": "tests/execution/fourth-effects-sequence.integration.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 186,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/execution/fourth-effects.test.ts",
+    "kind": "integration",
+    "to": "tests/execution/fourth-effects.integration.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 39,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 335,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/header/connection-health.test.ts",
+    "kind": "integration",
+    "to": "tests/header/connection-health.integration.test.ts",
+    "rule": 3,
+    "area": "tests/header",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 20,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/inventory/inventory-match-fake.test.ts",
+    "kind": "integration",
+    "to": "src/inventory/inventory-match-fake.integration.test.ts",
+    "rule": 2,
+    "area": "src/inventory",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 3,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/inventory/inventree-1.5.0-fake.test.ts",
+    "kind": "integration",
+    "to": "tests/inventory/inventree-1.5.0-fake.integration.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 19,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 13,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/media/drizzle-locks.test.ts",
+    "kind": "integration",
+    "to": "tests/media/drizzle-locks.integration.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 27,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/media/host-decoder.test.ts",
+    "kind": "functional",
+    "to": "tests/media/host-decoder.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["integration to functional", "retain real process setup"]
+  },
+  {
+    "from": "tests/integration/pg/media/media-backfill.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-backfill.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 15,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 68,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["integration to functional", "retain real process setup"]
+  },
+  {
+    "from": "tests/integration/pg/media/media-busy-decoder.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-busy-decoder.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 14,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["integration to functional", "retain real process setup"]
+  },
+  {
+    "from": "tests/integration/pg/media/media-image-selection.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-image-selection.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 39,
+      "outsideWrites": 0,
+      "targets": ["fixture socket", "test PostgreSQL"]
+    },
+    "review": ["integration to functional", "retain real process setup"]
+  },
+  {
+    "from": "tests/integration/pg/media/media-input-scopes.test.ts",
+    "kind": "integration",
+    "to": "tests/media/media-input-scopes.integration.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 31,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/media/media-removal-upgrade.test.ts",
+    "kind": "integration",
+    "to": "tests/media/media-removal-upgrade.integration.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 2,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/operations/foundation.test.ts",
+    "kind": "integration",
+    "to": "tests/operations/foundation.integration.test.ts",
+    "rule": 3,
+    "area": "tests/operations",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 31,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/operations/history-identity.test.ts",
+    "kind": "integration",
+    "to": "src/operations/history-identity.integration.test.ts",
+    "rule": 1,
+    "subject": "src/operations/history-identity.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 10,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/operations/test-databases.test.ts",
+    "kind": "integration",
+    "to": "src/operations/migrate.integration.test.ts",
+    "rule": 1,
+    "subject": "src/operations/migrate.ts",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 39,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/pg/processing/step-instructions.test.ts",
+    "kind": "integration",
+    "to": "tests/processing/step-instructions.integration.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 92,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    }
+  },
+  {
+    "from": "tests/integration/process/events/log-writing.test.ts",
+    "kind": "functional",
+    "to": "tests/events/log-writing.functional.test.ts",
+    "rule": 3,
+    "area": "tests/events",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["integration to functional"]
+  },
+  {
+    "from": "tests/policy/local/agents/session-failures.test.ts",
+    "kind": "policy",
+    "to": "src/agents/session-failures.policy.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 19,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/policy/local/capture/capture-boundaries.test.ts",
+    "kind": "policy",
+    "to": "src/capture/capture-boundaries.policy.test.ts",
+    "rule": 2,
+    "area": "src/capture",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/policy/local/errors/route-id-context.test.ts",
+    "kind": "policy",
+    "to": "tests/errors/route-id-context.policy.test.ts",
+    "rule": 3,
+    "area": "tests/errors",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/policy/local/events/event-log.test.ts",
+    "kind": "policy",
+    "to": "tests/events/event-log.policy.test.ts",
+    "rule": 3,
+    "area": "tests/events",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/policy/local/live/event-kinds.test.ts",
+    "kind": "policy",
+    "to": "tests/live/event-kinds.policy.test.ts",
+    "rule": 3,
+    "area": "tests/live",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/policy/local/operations/migration-names.test.ts",
+    "kind": "policy",
+    "to": "src/operations/migration-files.policy.test.ts",
+    "rule": 1,
+    "subject": "src/operations/migration-files.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/system/process/agents/agents.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/agents.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 12,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/concurrent-relay-turns.test.ts",
+    "kind": "functional",
+    "to": "src/agents/concurrent-relay-turns.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 41,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/image-tools.test.ts",
+    "kind": "functional",
+    "to": "src/agents/tools/image-tools.dispatcher.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/tools/image-tools.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/model-catalog.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm/model-catalog.functional.test.ts",
+    "rule": 1,
+    "subject": "src/agents/shared-vm/model-catalog.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/provider-status.test.ts",
+    "kind": "functional",
+    "to": "src/agents/provider-status.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 16,
+      "outsideWrites": 0,
+      "targets": ["fixture socket", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/session-worker.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/session-worker.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 11,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/sessions.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/sessions.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 46,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 242,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-admission.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-admission.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 3,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-cancellation.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-cancellation.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 1,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-capacity.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-capacity.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 2,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-effort.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-effort.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 13,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-gate-cancel.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-gate-cancel.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 1,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-greeting-cancel.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-greeting-cancel.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 1,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-policy.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-policy.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 31,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 113,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-raw-output-vm.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-raw-output-vm.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 2,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-raw-output.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-raw-output.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 6,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-synthetic-failure.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-synthetic-failure.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 7,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-terminal.test.ts",
+    "kind": "functional",
+    "to": "src/agents/shared-vm-terminal.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 16,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm-tools.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm-tools.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 2,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/shared-vm.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/shared-vm.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "smoke": true,
+    "evidence": {
+      "ran": 0,
+      "skipped": 4,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional", "skipped", "enabled smoke mode requires the guest or relay"]
+  },
+  {
+    "from": "tests/system/process/agents/stage-briefs.test.ts",
+    "kind": "functional",
+    "to": "src/processing/stage-briefs.functional.test.ts",
+    "rule": 2,
+    "area": "src/processing",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 23,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/stage-profile-vm.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/stage-profile-vm.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 67,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/stage-replacement.test.ts",
+    "kind": "functional",
+    "to": "src/processing/stage-replacement.functional.test.ts",
+    "rule": 2,
+    "area": "src/processing",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 15,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/stale-slots.test.ts",
+    "kind": "functional",
+    "to": "src/agents/stale-slots.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 115,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/step-instructions.test.ts",
+    "kind": "functional",
+    "to": "src/agents/step-instructions.functional.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 26,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/agents/vm-agent-drain.test.ts",
+    "kind": "functional",
+    "to": "tests/agents/vm-agent-drain-workers.functional.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 89,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/dev/scheduler-owner.test.ts",
+    "kind": "functional",
+    "to": "src/dev/scheduler-owner.functional.test.ts",
+    "rule": 1,
+    "subject": "src/dev/scheduler-owner.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 7,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/dev/stage-cutover.test.ts",
+    "kind": "functional",
+    "to": "tests/dev/stage-cutover.functional.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 4,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/execution/effects-cutover.test.ts",
+    "kind": "functional",
+    "to": "tests/execution/effects-cutover-scheduler.functional.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 16,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/execution/executor.test.ts",
+    "kind": "functional",
+    "to": "tests/execution/executor-dbos.functional.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 33,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/media/figure-renders.test.ts",
+    "kind": "functional",
+    "to": "tests/media/figure-renders.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 14,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/media/media-decoder.test.ts",
+    "kind": "functional",
+    "to": "src/media/decoder-runner.functional.test.ts",
+    "rule": 1,
+    "subject": "src/media/decoder-runner.ts",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/media/media-removal.test.ts",
+    "kind": "functional",
+    "to": "tests/media/media-removal-session.functional.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 5,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/operations/effects-activation.test.ts",
+    "kind": "functional",
+    "to": "tests/operations/effects-activation.functional.test.ts",
+    "rule": 3,
+    "area": "tests/operations",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/operations/operations.test.ts",
+    "kind": "functional",
+    "to": "tests/operations/operations-recovery.functional.test.ts",
+    "rule": 3,
+    "area": "tests/operations",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 29,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/processing/processing.test.ts",
+    "kind": "functional",
+    "to": "tests/processing/processing-worker.functional.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 17,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/research/research-child.test.ts",
+    "kind": "functional",
+    "to": "tests/research/research-child.functional.test.ts",
+    "rule": 3,
+    "area": "tests/research",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/research/research-processing.test.ts",
+    "kind": "functional",
+    "to": "tests/research/research-processing.functional.test.ts",
+    "rule": 3,
+    "area": "tests/research",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 14,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/review/manual.test.ts",
+    "kind": "functional",
+    "to": "tests/review/manual-runner.functional.test.ts",
+    "rule": 3,
+    "area": "tests/review",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 40,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/process/workers/dbos.test.ts",
+    "kind": "functional",
+    "to": "tests/workers/dbos.functional.test.ts",
+    "rule": 3,
+    "area": "tests/workers",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 9,
+      "outsideWrites": 0,
+      "targets": ["test PostgreSQL"]
+    },
+    "review": ["system to functional"]
+  },
+  {
+    "from": "tests/system/serial/dev/dev-environment.test.ts",
+    "kind": "serial",
+    "to": "tests/dev/dev-environment.functional.serial.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 24,
+      "outsideWrites": 0,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to serial"]
+  },
+  {
+    "from": "tests/system/serial/dev/dev-stack.test.ts",
+    "kind": "serial",
+    "to": "tests/dev/dev-stack.functional.serial.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 122,
+      "outsideWrites": 4,
+      "targets": ["closed fixture listener", "test PostgreSQL"]
+    },
+    "review": ["system to serial"]
+  },
+  {
+    "from": "tests/system/serial/media/host-decoder-supervisor.test.ts",
+    "kind": "serial",
+    "to": "tests/media/host-decoder-supervisor.functional.serial.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 0
+    },
+    "review": ["system to serial"]
+  },
+  {
+    "from": "tests/system/serial/media/media-resources.test.ts",
+    "kind": "serial",
+    "to": "tests/media/media-resources.functional.serial.test.ts",
+    "rule": 3,
+    "area": "tests/media",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": true,
+      "connections": 0,
+      "outsideWrites": 8
+    },
+    "review": ["system to serial"]
+  },
+  {
+    "from": "tests/unit/local/agents/agent-database-urls.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/database-urls.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/database-urls.ts",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/agent-selection.test.ts",
+    "kind": "unit",
+    "to": "src/agents/resolve-selection.test.ts",
+    "rule": 1,
+    "subject": "src/agents/resolve-selection.ts",
+    "evidence": {
+      "ran": 8,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/agent-sessions-supported.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/agent-sessions-supported.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/brief-read-context.test.ts",
+    "kind": "unit",
+    "to": "src/agents/tools/brief-read.test.ts",
+    "rule": 1,
+    "subject": "src/agents/tools/brief-read.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/child-lifecycle.test.ts",
+    "kind": "unit",
+    "to": "src/agents/child-lifecycle.test.ts",
+    "rule": 1,
+    "subject": "src/agents/child-lifecycle.ts",
+    "evidence": {
+      "ran": 32,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/continuation-vectors.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/continuation.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/continuation.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/credential-command-channel.test.ts",
+    "kind": "unit",
+    "to": "src/agents/credential-command-channel.test.ts",
+    "rule": 1,
+    "subject": "src/agents/credential-command-channel.ts",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/credential-command-locks.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/credential-command-locks.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/driving-turns.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/driving-turns.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/driving-turns.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/group-opening.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/group-opening.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/group-opening.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/held-capacity.test.ts",
+    "kind": "unit",
+    "to": "src/agents/held-capacity.test.ts",
+    "rule": 1,
+    "subject": "src/agents/held-capacity.ts",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/model-catalog-normalise.test.ts",
+    "kind": "unit",
+    "to": "src/agents/model-catalog-normalise.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 22,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/provider-status-channel.test.ts",
+    "kind": "unit",
+    "to": "src/agents/provider-status-channel.test.ts",
+    "rule": 1,
+    "subject": "src/agents/provider-status-channel.ts",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/qualification-chat.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/qualification-chat.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/qualification-trace.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/qualification-trace.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/raw-output-grants.test.ts",
+    "kind": "unit",
+    "to": "src/processing/grants.test.ts",
+    "rule": 1,
+    "subject": "src/processing/grants.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/raw-output-logging.test.ts",
+    "kind": "unit",
+    "to": "src/agents/raw-output-storage.raw-output-logging.test.ts",
+    "rule": 1,
+    "subject": "src/agents/raw-output-storage.ts",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/raw-output-property.test.ts",
+    "kind": "unit",
+    "to": "src/agents/raw-output-property.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/raw-output-serialize.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/raw-output-serialize.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/raw-output-startup-check.test.ts",
+    "kind": "unit",
+    "to": "src/agents/raw-output-startup-check.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/raw-output-writer.test.ts",
+    "kind": "unit",
+    "to": "src/agents/raw-output-storage.raw-output-writer.test.ts",
+    "rule": 1,
+    "subject": "src/agents/raw-output-storage.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/raw-output.test.ts",
+    "kind": "unit",
+    "to": "src/agents/raw-output.test.ts",
+    "rule": 1,
+    "subject": "src/agents/raw-output.ts",
+    "evidence": {
+      "ran": 106,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/relay-launches.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/relay-launches.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/session-continuation.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/session-continuation.test.ts",
+    "rule": 2,
+    "area": "src/agents/session",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/session-resume-ended.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session-resume-ended.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/shared-vm-claude-token-check.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/claude-token-check.test.ts",
+    "rule": 1,
+    "subject": "src/agents/shared-vm/claude-token-check.ts",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/shared-vm-credential.test.ts",
+    "kind": "unit",
+    "to": "src/agents/environment.test.ts",
+    "rule": 1,
+    "subject": "src/agents/environment.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/shared-vm-frames.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/frames.test.ts",
+    "rule": 1,
+    "subject": "src/agents/shared-vm/frames.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/shared-vm-native-outcome.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/shared-vm-native-outcome.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/shared-vm-startup.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm/shared-vm-startup.test.ts",
+    "rule": 2,
+    "area": "src/agents/shared-vm",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/shared-vm-turn-end-codec.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm-turn-end-codec.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/shared-vm-worker-outcome.test.ts",
+    "kind": "unit",
+    "to": "src/agents/shared-vm-worker-outcome.test.ts",
+    "rule": 2,
+    "area": "src/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/stage-profile-admission.test.ts",
+    "kind": "unit",
+    "to": "tests/agents/stage-profile-admission.test.ts",
+    "rule": 3,
+    "area": "tests/agents",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/supervisor-fence.test.ts",
+    "kind": "unit",
+    "to": "src/agents/supervisor-fence.test.ts",
+    "rule": 1,
+    "subject": "src/agents/supervisor-fence.ts",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/agents/turn-error.test.ts",
+    "kind": "unit",
+    "to": "src/agents/session/turn-error.test.ts",
+    "rule": 1,
+    "subject": "src/agents/session/turn-error.ts",
+    "evidence": {
+      "ran": 24,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/app/cutover-phase.test.ts",
+    "kind": "unit",
+    "to": "tests/app/cutover-phase.test.ts",
+    "rule": 3,
+    "area": "tests/app",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/attention/attention-projection.test.ts",
+    "kind": "unit",
+    "to": "src/attention/projection.test.ts",
+    "rule": 1,
+    "subject": "src/attention/projection.ts",
+    "evidence": {
+      "ran": 16,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/capture/capture-read.test.ts",
+    "kind": "unit",
+    "to": "tests/capture/capture-read.test.ts",
+    "rule": 3,
+    "area": "tests/capture",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/capture/catalogue.test.ts",
+    "kind": "unit",
+    "to": "src/capture/catalogue.test.ts",
+    "rule": 1,
+    "subject": "src/capture/catalogue.ts",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/db/db-prewarm.test.ts",
+    "kind": "unit",
+    "to": "src/db/database.db-prewarm.test.ts",
+    "rule": 1,
+    "subject": "src/db/database.ts",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/dev/config-target-kind.test.ts",
+    "kind": "unit",
+    "to": "src/config.test.ts",
+    "rule": 1,
+    "subject": "src/config.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/dev/dev-listen.test.ts",
+    "kind": "unit",
+    "to": "src/dev/listen.test.ts",
+    "rule": 1,
+    "subject": "src/dev/listen.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/dev/dev-target.test.ts",
+    "kind": "unit",
+    "to": "src/dev/target.test.ts",
+    "rule": 1,
+    "subject": "src/dev/target.ts",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/dev/startup-owner.test.ts",
+    "kind": "unit",
+    "to": "tests/dev/startup-owner.test.ts",
+    "rule": 3,
+    "area": "tests/dev",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/events/settled.test.ts",
+    "kind": "unit",
+    "to": "tests/events/settled.test.ts",
+    "rule": 3,
+    "area": "tests/events",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/execution/capability-gates.test.ts",
+    "kind": "unit",
+    "to": "src/execution/effects/effects-capability.test.ts",
+    "rule": 1,
+    "subject": "src/execution/effects/effects-capability.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/execution/effects-plan.test.ts",
+    "kind": "unit",
+    "to": "src/execution/effects/effects-plan.test.ts",
+    "rule": 1,
+    "subject": "src/execution/effects/effects-plan.ts",
+    "evidence": {
+      "ran": 12,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/execution/executor-plan.test.ts",
+    "kind": "unit",
+    "to": "tests/execution/executor-plan.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/execution/fourth-effects-plan.test.ts",
+    "kind": "unit",
+    "to": "tests/execution/fourth-effects-plan.test.ts",
+    "rule": 3,
+    "area": "tests/execution",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/execution/part-attachment-wire.test.ts",
+    "kind": "unit",
+    "to": "src/execution/attachments/part-attachment-wire.test.ts",
+    "rule": 1,
+    "subject": "src/execution/attachments/part-attachment-wire.ts",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/execution/record-gone.test.ts",
+    "kind": "unit",
+    "to": "src/execution/response.test.ts",
+    "rule": 1,
+    "subject": "src/execution/response.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/execution/stage-effects-plan.test.ts",
+    "kind": "unit",
+    "to": "src/execution/effects/stage-effects-plan.test.ts",
+    "rule": 1,
+    "subject": "src/execution/effects/stage-effects-plan.ts",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/inventory/complete-list.test.ts",
+    "kind": "unit",
+    "to": "src/inventory/complete-list.test.ts",
+    "rule": 1,
+    "subject": "src/inventory/complete-list.ts",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/inventory/datasheet-presence.test.ts",
+    "kind": "unit",
+    "to": "src/inventory/datasheet.test.ts",
+    "rule": 1,
+    "subject": "src/inventory/datasheet.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/inventory/inventory-match-reads.test.ts",
+    "kind": "unit",
+    "to": "src/inventory/inventory-match-reads.test.ts",
+    "rule": 2,
+    "area": "src/inventory",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/inventory/inventree-1.5.0-parity-recordings.test.ts",
+    "kind": "unit",
+    "to": "tests/inventory/inventree-1.5.0-parity-recordings.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 18,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/inventory/inventree-1.5.0-recordings.test.ts",
+    "kind": "unit",
+    "to": "tests/inventory/inventree-1.5.0-recordings.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 18,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/inventory/tag-key.test.ts",
+    "kind": "unit",
+    "to": "src/inventory/tags.test.ts",
+    "rule": 1,
+    "subject": "src/inventory/tags.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/inventory/transport-fourth.test.ts",
+    "kind": "unit",
+    "to": "tests/inventory/transport-fourth.test.ts",
+    "rule": 3,
+    "area": "tests/inventory",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/live/live-frames.test.ts",
+    "kind": "unit",
+    "to": "src/live/frames.test.ts",
+    "rule": 1,
+    "subject": "src/live/frames.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/live/projection-gate.test.ts",
+    "kind": "unit",
+    "to": "src/live/projection-gate.test.ts",
+    "rule": 1,
+    "subject": "src/live/projection-gate.ts",
+    "evidence": {
+      "ran": 10,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/media/media-renditions.test.ts",
+    "kind": "unit",
+    "to": "src/media/media-renditions.test.ts",
+    "rule": 2,
+    "area": "src/media",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/operations/operations-manifest.test.ts",
+    "kind": "unit",
+    "to": "src/operations/archive-model.test.ts",
+    "rule": 1,
+    "subject": "src/operations/archive-model.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/operator-review/operator-review-model.test.ts",
+    "kind": "unit",
+    "to": "tests/operator-review/operator-review-model.test.ts",
+    "rule": 3,
+    "area": "tests/operator-review",
+    "evidence": {
+      "ran": 9,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/answer-summary.test.ts",
+    "kind": "unit",
+    "to": "src/processing/answer-summary.test.ts",
+    "rule": 1,
+    "subject": "src/processing/answer-summary.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/match-rules.test.ts",
+    "kind": "unit",
+    "to": "src/processing/match-rules.test.ts",
+    "rule": 2,
+    "area": "src/processing",
+    "evidence": {
+      "ran": 15,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/match-work.test.ts",
+    "kind": "unit",
+    "to": "src/processing/match/work.test.ts",
+    "rule": 1,
+    "subject": "src/processing/match/work.ts",
+    "evidence": {
+      "ran": 11,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/processing-catalogue.test.ts",
+    "kind": "unit",
+    "to": "tests/processing/processing-catalogue.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 7,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/processing-model.test.ts",
+    "kind": "unit",
+    "to": "tests/processing/processing-model.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 16,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/processing-provenance.test.ts",
+    "kind": "unit",
+    "to": "tests/processing/processing-provenance.test.ts",
+    "rule": 3,
+    "area": "tests/processing",
+    "evidence": {
+      "ran": 6,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/processing-steps.test.ts",
+    "kind": "unit",
+    "to": "src/processing/steps.test.ts",
+    "rule": 1,
+    "subject": "src/processing/steps.ts",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/processing/vocabulary.test.ts",
+    "kind": "unit",
+    "to": "src/processing/vocabulary.test.ts",
+    "rule": 1,
+    "subject": "src/processing/vocabulary.ts",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/records/record-effects-plan.test.ts",
+    "kind": "unit",
+    "to": "tests/records/record-effects-plan.test.ts",
+    "rule": 3,
+    "area": "tests/records",
+    "evidence": {
+      "ran": 3,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/records/record-media-closure.test.ts",
+    "kind": "unit",
+    "to": "tests/records/record-media-closure.test.ts",
+    "rule": 3,
+    "area": "tests/records",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/redaction/log-redaction-property.test.ts",
+    "kind": "unit",
+    "to": "tests/redaction/log-redaction-property.test.ts",
+    "rule": 3,
+    "area": "tests/redaction",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/research/research-broker.test.ts",
+    "kind": "unit",
+    "to": "src/research/research-broker.test.ts",
+    "rule": 2,
+    "area": "src/research",
+    "evidence": {
+      "ran": 5,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/research/research-inventory-adapter.test.ts",
+    "kind": "unit",
+    "to": "tests/research/research-inventory-adapter.test.ts",
+    "rule": 3,
+    "area": "tests/research",
+    "evidence": {
+      "ran": 1,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/research/research-model.test.ts",
+    "kind": "unit",
+    "to": "src/processing/research-model.test.ts",
+    "rule": 2,
+    "area": "src/processing",
+    "evidence": {
+      "ran": 2,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/research/research-protocol.test.ts",
+    "kind": "unit",
+    "to": "tests/research/research-protocol.test.ts",
+    "rule": 3,
+    "area": "tests/research",
+    "evidence": {
+      "ran": 18,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/review/preparation-tree.test.ts",
+    "kind": "unit",
+    "to": "src/review/preparation-tree.test.ts",
+    "rule": 1,
+    "subject": "src/review/preparation-tree.ts",
+    "evidence": {
+      "ran": 13,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  },
+  {
+    "from": "tests/unit/local/review/review-vectors.test.ts",
+    "kind": "unit",
+    "to": "tests/review/review-vectors.test.ts",
+    "rule": 3,
+    "area": "tests/review",
+    "evidence": {
+      "ran": 4,
+      "skipped": 0,
+      "startedChildOrWorker": false,
+      "connections": 0,
+      "outsideWrites": 0
+    }
+  }
+]

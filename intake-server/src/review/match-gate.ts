@@ -238,6 +238,7 @@ export function journalledReader(
 
   function tracked<T>(work: Promise<T>) {
     pending.add(work)
+    // Callers hold `work` and see its rejection; this derived promise only must not go unhandled.
     void work.finally(() => pending.delete(work)).catch(() => undefined)
     return work
   }

@@ -222,7 +222,110 @@ function jsonRecord(line) {
   }
   const fields = fieldsFrom(Object.keys(value), value, usedAsMessage)
   const explicit = normalizeLevel(value.level ?? value.lvl)
-  return { level: explicit ?? inferLevel(event ?? '', fields), message, fields }
+  // Only the server's envelope gets its own clock, a hidden role and error rendering; every
+  // other JSON line renders as it always has.
+  const envelope = isEnvelope(value, event, explicit)
+  const errors = []
+  if (envelope) {
+    for (const [key, field] of Object.entries(fields)) {
+      if (isErrorRecord(field)) {
+        errors.push(field)
+        fields[key] = errorSummary(field)
+      }
+    }
+    // The service label already names the process, so an envelope's role adds nothing.
+    delete fields.role
+  }
+  return {
+    level: explicit ?? inferLevel(event ?? '', fields),
+    message,
+    fields,
+    time: envelope ? recordTime(value.time) : null,
+    errors,
+  }
+}
+
+/** The server's log envelope: an event, a known level and a role. */
+// TODO(#706): checks a normalized level, so a legacy `lvl` line passes as an envelope.
+function isEnvelope(value, event, level) {
+  return event !== null && level !== null && typeof value.role === 'string'
+}
+
+/** A record's own ISO time, or null when it has none. */
+function recordTime(value) {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const time = new Date(value)
+  return Number.isNaN(time.getTime()) ? null : time
+}
+
+/** An error record as the server's log layer writes one. */
+function isErrorRecord(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof value.type === 'string'
+  )
+}
+
+/** `Type code: message`, the one line an error gets beside its record. */
+function errorSummary(error) {
+  const identity = error.code === undefined ? error.type : `${error.type} ${error.code}`
+  return typeof error.message === 'string' ? `${identity}: ${error.message}` : identity
+}
+
+/** Lines of `text` after the first, indented to start under it. */
+function continued(prefix, text) {
+  const [first, ...rest] = String(text).split('\n')
+  const pad = ' '.repeat(prefix.length)
+  return [`${prefix}${first}`, ...rest.map((line) => `${pad}${line}`)]
+}
+
+/** The deepest error on the main `cause` chain that carries a stack; not always where it began. */
+function deepestStack(error) {
+  let found = typeof error.stack === 'string' ? error : null
+  for (let node = error.cause; isErrorRecord(node); node = node.cause) {
+    if (typeof node.stack === 'string') {
+      found = node
+    }
+  }
+  return found
+}
+
+/**
+ * The lines shown under an error record: its context and detail, then each aggregate error and
+ * each cause in turn, one step deeper, and the stack of the deepest error in the main chain.
+ */
+function errorLines(error) {
+  const lines = []
+  const withStack = deepestStack(error)
+  const walk = (node, depth, label) => {
+    const indent = ' '.repeat(4 + depth * 2)
+    if (label !== null) {
+      lines.push(`${indent.slice(2)}${label}: ${errorSummary(node)}`)
+    }
+    if (node.context && typeof node.context === 'object') {
+      lines.push(`${indent}context: ${renderFields(node.context)}`)
+    }
+    if (typeof node.detail === 'string') {
+      lines.push(...continued(`${indent}detail: `, node.detail))
+    }
+    if (node === withStack) {
+      lines.push(...continued(`${indent}stack: `, node.stack))
+    }
+    const children = Array.isArray(node.errors) ? node.errors.filter(isErrorRecord) : []
+    children.forEach((child, index) => walk(child, depth + 1, `error ${index + 1}`))
+    if (typeof node.more_errors === 'number' && node.more_errors > 0) {
+      lines.push(`${indent}and ${node.more_errors} more errors`)
+    }
+    if (isErrorRecord(node.cause)) {
+      walk(node.cause, depth + 1, 'cause')
+    }
+  }
+  walk(error, 0, null)
+  return lines.map(flattenMessage)
 }
 
 function proseRecord(line) {
@@ -284,6 +387,7 @@ function escapeField(text) {
     .replaceAll('"', '\\"')
 }
 
+// TODO(#719): other decoded control characters, such as ESC, reach the terminal unescaped.
 /** The message column is not quoted, so a carriage return there would erase the prefix. */
 function flattenMessage(text) {
   return text.replaceAll('\r', '\\r').replaceAll('\n', '\\n')
@@ -327,15 +431,22 @@ function formatLogLine(line, { service, color = false, now = () => new Date() } 
   const fields = renderFields(record.fields)
   const fieldText = fields.length > 0 ? `  ${paint(fields, '2', color)}` : ''
   const head = [
-    paint(formatClock(now()), '2', color),
+    paint(formatClock(record.time ?? now()), '2', color),
     `${paint(levelName, LEVEL_COLOR[levelName], color)}${levelPad}`,
     `${paint(service, `1;${SERVICE_COLOR[service] ?? '37'}`, color)}${servicePad}`,
   ].join(' ')
-  return `${head} ${flattenMessage(record.message)}${fieldText}`
+  const detail = (record.errors ?? []).flatMap(errorLines)
+  return [`${head} ${flattenMessage(record.message)}${fieldText}`, ...detail].join('\n')
 }
 
-/** Holds a chunk that ends mid-line. A line with no newline is shown once the stream ends. */
-function createLineWriter(onLine, { maxPending = 8192 } = {}) {
+/** The server's largest record, in bytes (`MAX_RECORD_BYTES` in intake-server/src/events/log.ts). */
+const MAX_RECORD_BYTES = 64 * 1024
+
+/**
+ * Holds a chunk that ends mid-line, so a record up to the server's cap renders whole however the
+ * pipe splits it. A line with no newline is shown once the stream ends.
+ */
+function createLineWriter(onLine, { maxPending = MAX_RECORD_BYTES } = {}) {
   let pending = ''
   function take(line) {
     if (line.length > 0) {

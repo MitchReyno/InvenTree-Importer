@@ -2,8 +2,9 @@ import type { TestContext } from 'node:test'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { freePort } from '@invimport/test-kit/io'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from './processing.ts'
-import { freePort } from './manual-process.ts'
 import { pairedCertificates } from './vm-pairing.ts'
 import { laneGuest } from './vm-lanes.ts'
 import { lotSession } from './sessions.ts'
@@ -40,8 +41,9 @@ export async function guestTurn(
     rawOutput?: boolean
   } = {},
 ) {
+  const own = ownedResources(t)
   const root = await mkdtemp(join(tmpdir(), 'bench-vm-effort-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  own(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   const executable = join(root, 'provider.cjs')
   const source = await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')
@@ -54,7 +56,7 @@ export async function guestTurn(
   const fixture = await processingFixture({
     profileId: runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1',
   })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   const capture = await fixture.seedCapture()
   const { job, attempt } = await lotSession(fixture, capture, capture.packetA, {
     state: 'queued',
@@ -81,28 +83,38 @@ export async function guestTurn(
     config: fixture.config,
     statusIntervalMs: 0,
   })
-  t.after(() => tools.close())
+  own(() => tools.close())
   const port = await freePort()
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-  t.after(() => bridge.close())
+  own(async () => {
+    bridge.close()
+  })
   const writer = rawOutput
     ? startRawOutputWriter(fixture.runner.pool, AbortSignal.timeout(60_000))
     : undefined
-  const session = runSessionTurn(
-    {
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-      toolUrl: tools.url,
-      drivers: { [runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1']: bridge.driver },
-      ...(writer ? { rawOutputWriter: writer } : {}),
-    },
-    attempt,
-    AbortSignal.timeout(30_000),
+  // Released after the turn that writes through it, and before the fixture.
+  own(async () => {
+    await writer?.close()
+  })
+  const session = ownedTask(own, (signal) =>
+    runSessionTurn(
+      {
+        pool: fixture.runner.pool,
+        config: fixture.config,
+        host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
+        toolUrl: tools.url,
+        drivers: { [runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1']: bridge.driver },
+        ...(writer ? { rawOutputWriter: writer } : {}),
+      },
+      attempt,
+      AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    ),
   )
   // The general relay's guest, started for this turn.
   const { socket, binding } = await laneGuest(t, { port, root }, 'none', 'plain')
-  t.after(() => socket.destroy())
+  own(async () => {
+    socket.destroy()
+  })
   // A refused guest has its connection closed, so its side may fail too.
   const [served, outcome] = await Promise.allSettled([
     serveGuestTurn(socket, {

@@ -100,7 +100,7 @@ Backup and restore SHALL require a valid private external activation file that d
 
 ### Requirement: Operations coherent archive
 
-Backup SHALL capture one consistent cut of the application and scheduler database and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
+Backup SHALL capture one consistent cut of the application and scheduler database, without the rows of `agent_session_raw_output`, and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
 
 #### Scenario: Successful backup
 
@@ -125,6 +125,12 @@ Backup SHALL capture one consistent cut of the application and scheduler databas
 - **GIVEN** apply externally disabled
 - **WHEN** backup runs
 - **THEN** it share-locks every table in one repeatable-read transaction, verifies schema compatibility, size-checks and copies every blob, dumps the exported snapshot, and records the dump digest, external binding digest, media store ID, blob and migration digests with `credentials: excluded` and `activation: externally-disabled`.
+
+#### Scenario: Raw agent output is not archived
+
+- **GIVEN** stored raw agent output records
+- **WHEN** backup runs and the archive is later restored
+- **THEN** the dump keeps the `agent_session_raw_output` table and none of its rows, and the restored table is empty.
 
 ### Requirement: Operations quarantined restore
 
@@ -160,10 +166,22 @@ A restored archive SHALL remain bound to the external witnesses preserved outsid
 
 ### Requirement: Operations web drain
 
-On SIGTERM or SIGINT the web process SHALL log `web_draining`, terminate its live-update sockets, close its database pool and exit normally. Startup, drain and refusal records SHALL be structured fixed event codes that never contain raw errors, SQL, paths, keys or connection strings.
+On SIGTERM or SIGINT the web process SHALL log `web_draining`, terminate its live-update sockets, close its database pool and exit normally. Startup, drain and refusal records SHALL be structured records with fixed event codes. A startup refusal record MAY also carry the refusing error's full record, with auth tokens, keys and connection-string passwords redacted, as the `server-logging` capability defines.
 
 #### Scenario: Shutdown with an open socket
 
 - **GIVEN** a running web process with an open live-update socket
 - **WHEN** it receives SIGTERM
 - **THEN** the socket closes and the process exits with code 0.
+
+#### Scenario: Startup refused with its cause
+
+- **GIVEN** a database URL whose server refuses the connection
+- **WHEN** the web process starts
+- **THEN** it writes `web_startup_refused` with its fixed code and the record of the refusing connection error, not only the code, and the process exits non-zero
+
+#### Scenario: A startup error that quotes the database URL
+
+- **GIVEN** a startup failure whose message quotes the database URL with its password
+- **WHEN** `web_startup_refused` is written
+- **THEN** the URL appears with its password replaced by a marker and the rest of the URL kept

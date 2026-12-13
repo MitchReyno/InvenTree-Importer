@@ -6,12 +6,15 @@ COPY contracts/package.json contracts/package.json
 COPY intake-server/package.json intake-server/package.json
 COPY media-decoder/package.json media-decoder/package.json
 COPY frontend/package.json frontend/package.json
+COPY test-kit/package.json test-kit/package.json
 COPY tooling/openapi-generator/package.json tooling/openapi-generator/package.json
 
 FROM workspace AS ui
 RUN pnpm --filter @invimport/frontend... install --frozen-lockfile
 COPY contracts/src contracts/src
 COPY contracts/generated contracts/generated
+# The build typechecks the frontend's tests, which import the test kit.
+COPY test-kit/src test-kit/src
 COPY frontend frontend
 RUN pnpm --filter @invimport/frontend build
 

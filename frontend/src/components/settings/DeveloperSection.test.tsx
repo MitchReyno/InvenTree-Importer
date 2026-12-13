@@ -12,7 +12,8 @@ const readiness = {
   web: 'unavailable',
   media: 'configured',
   updates: 'websocket-with-polling-fallback',
-  apply: 'separately-supervised-owned-fake-only',
+  apply: 'separately-supervised',
+  apply_target: 'owned_test',
 }
 
 function readinessTransport(ok = true, overrides: Partial<typeof readiness> = {}) {

@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
 import {
   Button,
@@ -9,16 +9,16 @@ import {
   MinusIcon,
   ModalFrame,
   ModalTitle,
-  panCursor,
+  PanZoomStage,
   PlusIcon,
-  ratioStyle,
   Switch,
   VisuallyHidden,
+  type PanZoomHandle,
 } from '#/components/ui'
 import type { QuestionFigureSize } from '#/media/types'
-import { usePanZoom } from '#/media/usePanZoom'
-import { useSettledZoom } from '#/media/useSettledZoom'
-import { stepZoom } from '#/media/zoom'
+import type { Size } from '#/media/photo-frame'
+import { useKeyedState } from '#/media/useKeyedState'
+import { pixelBox } from '#/media/zoom'
 import { batchHref } from '#/navigation/batch-route'
 import { figureAspect, figureShownLine, markText, pageBadge } from '#/processing/question-figures'
 import {
@@ -51,6 +51,23 @@ const ZOOM_RANGE = { min: FIT, max: ZOOM_LEVELS[ZOOM_LEVELS.length - 1] }
 /** The stage's height; a fitted picture is as large as fits in it. */
 const STAGE_HEIGHT = 'min(60vh, 560px)'
 
+/** The zoom of one picture; another picture starts again at Fit. */
+interface ZoomState {
+  shown: number
+  settled: number
+}
+
+const AT_FIT: ZoomState = { shown: FIT, settled: FIT }
+
+/** The largest box of the picture's shape that fits the stage. */
+function fitted(stage: Size, ratio: number): Size | null {
+  if (stage.width <= 0 || stage.height <= 0) {
+    return null
+  }
+  const width = Math.min(stage.width, stage.height * ratio)
+  return { width, height: width / ratio }
+}
+
 /**
  * A larger view of a question's pictures: zoom, Fit and the whole page, previous and next with
  * the thumbnails and the arrow keys, the agent's marks on or off, why it shows the picture, its
@@ -70,9 +87,9 @@ export function QuestionFigureDialog({
   const [index, setIndex] = useState(initial)
   // Kept while moving between pictures, so hidden marks stay hidden.
   const [showMarks, setShowMarks] = useState(true)
-  const [zoom, setZoom] = useState(FIT)
+  const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 })
   const [whole, setWhole] = useState(false)
-  const stage = useRef<HTMLDivElement>(null)
+  const stage = useRef<PanZoomHandle>(null)
   const count = figures.length
   const shown = Math.min(index, count - 1)
   const figure = figures[shown]
@@ -84,39 +101,41 @@ export function QuestionFigureDialog({
     : figureAspect(figure)
   const marks = figure.marks ?? []
   const page = pageBadge(figure)
-  const percent = Math.round(zoom * 100)
-  const announced = Math.round(useSettledZoom(zoom) * 100)
-  const holdStage = useCallback((element: HTMLElement | null) => {
-    stage.current = element instanceof HTMLDivElement ? element : null
-  }, [])
-  const panZoom = usePanZoom({
-    zoom,
-    onZoom: setZoom,
-    range: ZOOM_RANGE,
-    contentKey: `${shown}:${whole}`,
-    alsoRef: holdStage,
-  })
+  const content = fitted(stageSize, aspect.width / aspect.height)
+  // Each picture's stage starts at Fit, so its zoom does too, even on a picture shown before; so
+  // does a stage that lost its box and got it back.
+  const [zoom, setZoom] = useKeyedState(`${shown}:${pixelBox(content) !== null}`, AT_FIT)
+  const percent = Math.round(zoom.shown * 100)
+  const announced = Math.round(zoom.settled * 100)
+  const zoomed = zoom.shown > FIT
+
+  function showZoom(next: number) {
+    setZoom((current) => ({ ...current, shown: next }))
+  }
+
+  function settleZoom(next: number) {
+    setZoom((current) => ({ ...current, settled: next }))
+  }
 
   function show(next: number) {
     if (next < 0 || next >= count) {
       return
     }
     setIndex(next)
-    setZoom(FIT)
     setWhole(false)
   }
 
-  function zoomBy(direction: 1 | -1) {
-    setZoom(stepZoom(zoom, ZOOM_LEVELS, direction))
-  }
-
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    // The thumbnail strip handles its own arrows.
+    // The thumbnail strip handles its own arrows, and the stage those it pans by.
     if (event.defaultPrevented) {
       return
     }
-    // A zoomed picture keeps its arrows for panning while it has focus.
-    if (zoom !== FIT && event.target === stage.current) {
+    const arrow = event.key.startsWith('Arrow')
+    // A zoomed picture's arrows belong to it, even at an edge it can't pan past.
+    const onStage =
+      event.target instanceof HTMLElement && event.target.hasAttribute('data-pan-zoom-stage')
+    if (arrow && zoomed && onStage) {
+      event.preventDefault()
       return
     }
     if (event.key === 'ArrowLeft') {
@@ -153,17 +172,24 @@ export function QuestionFigureDialog({
           <Main>
             <StageFrame>
               <Stage
-                ref={panZoom}
+                ref={stage}
                 data-testid="figure-stage"
-                tabIndex={zoom === FIT ? -1 : 0}
+                tabIndex={zoomed ? 0 : -1}
                 role="region"
-                aria-label={
-                  zoom === FIT
-                    ? 'Picture'
-                    : `Picture at ${percent}%; drag or use the arrow keys to move around it`
+                label={
+                  zoomed
+                    ? `Picture at ${percent}%; drag or use the arrow keys to move around it`
+                    : 'Picture'
                 }
+                range={ZOOM_RANGE}
+                levels={ZOOM_LEVELS}
+                content={content}
+                contentKey={String(shown)}
+                onResize={setStageSize}
+                onZoom={showZoom}
+                onSettle={settleZoom}
               >
-                <Canvas $ratio={aspect.width / aspect.height} style={ratioStyle('--zoom', zoom)}>
+                <Canvas>
                   {whole ? (
                     <FigureWholePage figure={figure} batchId={batchId} />
                   ) : (
@@ -198,8 +224,8 @@ export function QuestionFigureDialog({
                 <Tool
                   type="button"
                   aria-label="Zoom out"
-                  aria-disabled={zoom === FIT}
-                  onClick={() => zoomBy(-1)}
+                  aria-disabled={!zoomed}
+                  onClick={() => stage.current?.step(-1)}
                 >
                   <MinusIcon />
                 </Tool>
@@ -208,8 +234,8 @@ export function QuestionFigureDialog({
                 <Tool
                   type="button"
                   aria-label="Zoom in"
-                  aria-disabled={zoom >= ZOOM_RANGE.max}
-                  onClick={() => zoomBy(1)}
+                  aria-disabled={zoom.shown >= ZOOM_RANGE.max}
+                  onClick={() => stage.current?.step(1)}
                 >
                   <PlusIcon />
                 </Tool>
@@ -217,7 +243,7 @@ export function QuestionFigureDialog({
                   type="button"
                   $text
                   aria-label="Fit to the window"
-                  onClick={() => setZoom(FIT)}
+                  onClick={() => stage.current?.fit()}
                 >
                   Fit
                 </Tool>
@@ -349,25 +375,17 @@ const StageFrame = styled.div`
   background: ${color.photoStage};
 `
 
-const Stage = styled.div`
-  display: flex;
+const Stage = styled(PanZoomStage)`
   height: ${STAGE_HEIGHT};
-  overflow: auto;
   &:focus-visible {
     outline: ${ring.width} solid ${color.accent};
     outline-offset: calc(-1 * ${ring.width});
   }
-  ${panCursor}
 `
 
-/**
- * Auto margins centre a fitted picture and keep every edge of a zoomed one scrollable. Zoom comes
- * in as `--zoom` so a smooth zoom doesn't generate a class per value.
- */
-const Canvas = styled.div<{ $ratio: number }>`
-  flex: none;
-  margin: auto;
-  width: calc(min(100%, ${STAGE_HEIGHT} * ${({ $ratio }) => $ratio}) * var(--zoom));
+const Canvas = styled.div`
+  width: 100%;
+  height: 100%;
   user-select: none;
 `
 

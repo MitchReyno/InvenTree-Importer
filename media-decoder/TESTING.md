@@ -4,9 +4,10 @@ The [root testing guide](../TESTING.md) owns the kinds of test, where a test goe
 
 ## Layout and commands
 
-The tests are in `tests/*.test.ts`. A later pull request of [`test-kinds-and-test-kit`](../openspec/changes/test-kinds-and-test-kit/) moves them into `tests/unit/local/` and `tests/integration/local/`. Until then the placement guard loads with them but acts on nothing. A policy test goes in `tests/policy/local/`; the `test` script and `test:policy` both run it.
+The tests are in `tests/unit/local/` and `tests/functional/local/`, with no area folders. `functional/local/decoder-main.test.ts` drives the decoder's own entry point through its stdin and stdout protocol. A test of one real seam, such as the filesystem, goes in `tests/integration/local/`, which holds none yet. A policy test goes in `tests/policy/local/`; `test`, `test:unit` and `test:policy` all run it.
 
 - `pnpm --filter @invimport/media-decoder test` runs every test. `pnpm test:intake` runs it with the contracts and the intake server's fast tier.
+- `pnpm --filter @invimport/media-decoder test:unit` runs the unit and policy tests alone.
 - `pnpm typecheck:intake` type-checks it with the contracts and the intake server.
 
 The decoder's container, its resource limits and its dispatch are tested in the intake server's PostgreSQL and process tiers, as [its testing guide](../intake-server/TESTING.md#which-decoder-a-test-uses) describes.
@@ -16,6 +17,6 @@ The decoder's container, its resource limits and its dispatch are tested in the 
 The crop, grid, montage, logo-match and lit-view code ports the Python scripts of the image skills. `tests/fixtures/parity/` holds what those scripts produce, and the TypeScript ports are tested against it:
 
 - `generate.py` draws a synthetic bench photo and runs the skills' own scripts on it. It writes the inputs, the scripts' outputs, ground-truth renders and `expected.json`. Its docstring gives the command, run from the repository root.
-- `tests/support/parity.ts` loads `expected.json` and the fixture images, hashes bytes and turns any image into an 8-bit RGB raster for pixel comparison.
+- `tests/support/parity.ts` loads `expected.json` and the fixture images and turns any image into an 8-bit RGB raster for pixel comparison. Tests hash bytes with `sha256Hex` from [`@invimport/test-kit`](../test-kit/README.md).
 
 The fixtures come from the Python scripts, never from the code under test. Regenerate them only when a skill script changes, and review the changed images before committing them.

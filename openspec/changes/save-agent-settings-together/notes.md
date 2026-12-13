@@ -1069,3 +1069,11 @@ Four failing tooling tests reproduced the boot cleanup and guest install gaps. A
 | Guest keeper install.claim | Replaced under install.lock on each managed start or standalone install. The next claim supersedes it. | The installer checks its claim under the same lock before fencing. A superseded installer cannot change the keeper after a new start. |
 
 Development and deployment suites and tooling lint passed. Impact review traced start, probe and setup callers, the standalone bridge, service socket and fake Docker fixtures. The sweep regression also checks a current-boot container, a running one and a lookalike.
+
+## 2026-12-13 — PR-A2 integration and pre-review impact
+
+Merged main at 97694383d. The test layout moved while this branch was paused. The two lane files now run as local integration tests. The moved fixtures use the shared test kit. A tool policy case sharing one coordinator ran into the 30-second teardown hold after refusing the first guest. Each refusal now has its own bridge and checks that no command was recorded. Three drain cases still greeted before a lane had started. Their guest now offers a lane and waits for the worker to start it, including on restart.
+
+Impact review followed the optional version through session drivers and the new test helpers through functional, integration and process callers. Existing callers omit the version and use the guest default. Checked both startup orders, a cancellation before send, probes across a rotation and a guest that never read its command. An unreadable journal exposed a false interruption even though a terminal result might exist. The probe now distinguishes a read failure from absence or an incomplete record. The regression covers both lane kinds and closes failed guest sockets as the guest entry point does.
+
+Intake typechecking, the lane and sequence tests, the policy rerun, backend tests and development checks passed. The fast suite hit frontend hook and test timeouts and intake status and raw-output failures under load. All affected files passed with lower concurrency and unchanged timeouts. Readability, placement and test lint, unused code, tooling, Markdown, formatting, known issues and strict OpenSpec validation passed. Database checks are limited locally to turn capacity and the affected process files.

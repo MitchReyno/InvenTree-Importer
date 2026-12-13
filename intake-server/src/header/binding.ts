@@ -1,3 +1,5 @@
+import { failureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
 import { eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -6,11 +8,12 @@ import { fail } from '#/capture/model.ts'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
 import { connectionStatus, type TargetProbe } from './connection.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>
 
-/** A header binding plus whether its target is the owned test fake. */
-type StatusBinding = Binding & Pick<DevConfig, 'targetKind'>
+/** A header binding plus whether its target is the owned test fake and where approvals write. */
+type StatusBinding = Binding & Pick<DevConfig, 'targetKind'> & { applyTarget?: ApplyTargetView }
 
 export async function requireHeaderContext(client: Pool | PoolClient, binding: Binding) {
   const rows = await executeDatabaseQuery(
@@ -31,6 +34,26 @@ export function statusBinding(binding: StatusBinding) {
     targetId: binding.targetId,
     targetContextId: binding.targetContextId,
     targetKind: binding.targetKind,
+    applyTarget: binding.applyTarget,
+  }
+}
+
+/**
+ * Logs each health poll's outcome, and a failed scope read as a failure run: one warning with
+ * its cause when reads start failing, and one recovery once a read works again.
+ */
+export function targetHealthReport(log: EventLog) {
+  const scopeRead = failureRun(log, {
+    failed: 'target_health_scope_failed',
+    recovered: 'target_health_scope_recovered',
+  })
+  return (outcome: string, elapsedMs: number, scopeError?: unknown) => {
+    if (scopeError === undefined) {
+      scopeRead.succeeded()
+    } else {
+      scopeRead.failed({ error: scopeError })
+    }
+    log.write('target_health', { outcome, elapsedMs })
   }
 }
 
@@ -42,7 +65,8 @@ export function scopedConnectionStatus(
   version?: TargetProbe,
   /** The read token the probes use; only its source is reported, never the token. */
   credential?: { state: () => InventoryCredentialDto; current: () => string },
-  report?: (outcome: string, elapsedMs: number) => void,
+  /** Each poll's outcome; `scopeError` is set when the scope read itself failed. */
+  report?: (outcome: string, elapsedMs: number, scopeError?: unknown) => void,
 ) {
   const scope = statusBinding(binding)
   const status = connectionStatus(scope, origin, probe, Date.now, version, undefined, credential)
@@ -76,17 +100,19 @@ export function scopedConnectionStatus(
     const start = performance.now()
     let outcome = 'scope_unavailable'
     let next = 4000 + Math.random() * 500
+    let scopeError: unknown
     try {
       const result = await refresh()
       outcome = result.target.failure_code ?? result.target.state
       if (result.target.state === 'reachable' || result.target.failure_code === 'unauthorized') {
         next = 30_000
       }
-    } catch {
-      // A failed scope read cannot establish a target failure.
+    } catch (error) {
+      // A failed scope read cannot establish a target failure; the caller logs its cause.
+      scopeError = error ?? new Error('scope_read_failed')
     } finally {
       if (started === epoch) {
-        report?.(outcome, Math.round(performance.now() - start))
+        report?.(outcome, Math.round(performance.now() - start), scopeError)
         schedule(next)
       }
     }

@@ -152,7 +152,7 @@ Reusing `agent_vm_unavailable` was rejected: its guidance says the VM connection
 
 ### The client level is tied to a ledger of effective write contracts
 
-A contracts test, `contracts/tests/client-level.test.ts`, reads `contracts/generated/openapi.json` and computes a SHA-256 over a canonical projection of every operation whose method is not GET, HEAD or OPTIONS. For each operation the projection holds:
+A contracts test, `contracts/tests/contract/local/client-level.test.ts`, reads `contracts/generated/openapi.json` and computes a SHA-256 over a canonical projection of every operation whose method is not GET, HEAD or OPTIONS. For each operation the projection holds:
 
 - the method and path template;
 - the effective parameters: the path item's parameters merged with the operation's, an operation parameter replacing a path-item one with the same `name` and `in`, each with `required` and its schema;

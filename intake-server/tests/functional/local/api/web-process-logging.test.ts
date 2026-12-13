@@ -1,0 +1,145 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { recordingLog } from '#/events/log.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
+import { LogRedactor } from '#/redaction/log-redaction.ts'
+import { environmentSecrets } from '#/redaction/secrets.ts'
+
+const MAIN = fileURLToPath(new URL('../../../../src/main.ts', import.meta.url))
+const DATABASE_PASSWORD = 'web-process-database-password-7'
+
+async function freePort() {
+  const reservation = createServer()
+  reservation.listen(0, '127.0.0.1')
+  await once(reservation, 'listening')
+  const address = reservation.address()
+  assert(address && typeof address !== 'string')
+  await new Promise<void>((resolve) => reservation.close(() => resolve()))
+  return address.port
+}
+
+/** The real web entry point, with stdout and stderr kept apart, reaped however the test ends. */
+function web(t: TestContext, env: Record<string, string>) {
+  const child = spawn(process.execPath, ['--import', 'tsx', MAIN], {
+    env: {
+      PATH: process.env.PATH,
+      INTAKE_CREDENTIAL_REF: 'web-logging-fixture',
+      INTAKE_DEV_API_KEY: 'fake-process-only',
+      ...env,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit')
+      child.kill('SIGKILL')
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000))])
+    }
+  })
+  const output = { stdout: '', stderr: '' }
+  child.stdout.on('data', (bytes) => (output.stdout += String(bytes)))
+  child.stderr.on('data', (bytes) => (output.stderr += String(bytes)))
+  return { child, output }
+}
+
+const records = (text: string) =>
+  text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+
+test(
+  'an unknown log level refuses startup with exactly one record',
+  { timeout: 70000 },
+  async (t) => {
+    // An empty assignment is a value too, so it refuses as an unknown one does.
+    for (const level of ['loud', '']) {
+      const { child, output } = web(t, {
+        INTAKE_LOG_LEVEL: level,
+        INTAKE_ORIGIN: 'http://127.0.0.1:4399',
+      })
+      const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
+      assert.equal(code, 1, JSON.stringify(level))
+      assert.equal(output.stdout, '')
+      const written = records(output.stderr)
+      assert.equal(written.length, 1)
+      assert.equal(written[0]!.event, 'web_startup_refused')
+      assert.equal(written[0]!.code, 'invalid_log_level')
+      assert.equal(written[0]!.role, 'web')
+    }
+  },
+)
+
+test(
+  'the web process at level error still writes web_draining on SIGTERM and exits 0',
+  { timeout: 60000 },
+  async (t) => {
+    const port = await freePort()
+    const { child, output } = web(t, {
+      INTAKE_LOG_LEVEL: 'error',
+      // A short key that occurs inside the ready line's fixed text.
+      INTAKE_DEV_API_KEY: 'local',
+      INTAKE_ORIGIN: `http://127.0.0.1:${port}`,
+    })
+    const deadline = Date.now() + 30000
+    while (!output.stdout.includes('"web_ready"')) {
+      assert.equal(child.exitCode, null, `web exited before readiness: ${output.stderr}`)
+      assert(Date.now() < deadline, 'web readiness timeout')
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    // The ready line is fixed text, unchanged even when a credential collides with it.
+    assert.equal(
+      output.stdout,
+      '{"event":"web_ready","mode":"restricted_local","web":"unavailable"}\n',
+    )
+    child.kill('SIGTERM')
+    const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
+    assert.equal(code, 0)
+    const events = records(output.stderr).map((record) => record.event)
+    assert.deepEqual(events, ['web_draining'])
+  },
+)
+
+test(
+  'a refused database connection refuses startup with its cause, and never the password',
+  { timeout: 60000 },
+  async (t) => {
+    const port = await freePort()
+    const databaseUrl = `postgresql://intake_web:${DATABASE_PASSWORD}@127.0.0.1:${port}/intake`
+    const { child, output } = web(t, {
+      INTAKE_ORIGIN: `http://127.0.0.1:${await freePort()}`,
+      INTAKE_DATABASE_URL: databaseUrl,
+    })
+    const [code] = await once(child, 'close', { signal: AbortSignal.timeout(45000) })
+    assert.equal(code, 1)
+    const refused = records(output.stderr).filter(
+      (record) => record.event === 'web_startup_refused',
+    )
+    assert.equal(refused.length, 1, output.stderr)
+    const error = refused[0]!.error as ErrorRecord
+    assert.equal(error.type, 'WebStartupRefused')
+    assert.equal(error.code, refused[0]!.code)
+    assert.match(JSON.stringify(error.cause), /ECONNREFUSED/)
+    for (const text of [output.stdout, output.stderr]) {
+      assert.equal(text.includes(DATABASE_PASSWORD), false)
+    }
+  },
+)
+
+test('an error quoting the database URL is written with the password redacted', () => {
+  const databaseUrl = `postgresql://intake_web:${DATABASE_PASSWORD}@db.internal:5432/intake`
+  const redactor = new LogRedactor(environmentSecrets({ INTAKE_DATABASE_URL: databaseUrl }))
+  const log = recordingLog({ role: 'web', redactor })
+  log.write('web_startup_refused', {
+    code: 'web_startup_refused',
+    error: new Error(`could not connect to ${databaseUrl}`),
+  })
+  const line = log.lines.join('\n')
+  assert.equal(line.includes(DATABASE_PASSWORD), false)
+  assert.match(line, /db\.internal/)
+  assert.match(line, /\[redacted: /)
+})

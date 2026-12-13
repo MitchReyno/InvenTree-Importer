@@ -17,6 +17,8 @@ import {
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { InventoryCredentialReplace, MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import type { SavedCredential } from './credential.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 
 /** The saved read token with the target it was checked against, alone in its file. */
 export const CREDENTIAL_FILE = 'inventory-read-token'
@@ -49,7 +51,7 @@ export type SecretStoreFailure =
   /** Another running server already owns this store. */
   | 'secret_store_in_use'
 
-export class SecretStoreError extends Error {
+export class SecretStoreError extends IntakeError {
   readonly code: SecretStoreFailure
 
   constructor(code: SecretStoreFailure, options?: ErrorOptions) {
@@ -157,6 +159,7 @@ export async function requireStableAncestors(directory: string | undefined) {
   let ancestor = dirname(directory)
   for (;;) {
     // Ancestors that don't exist yet are created later, top-down, each checked as it is made.
+    // TODO(#697): any lstat error, not only ENOENT, is taken as an ancestor not yet made.
     if (await lstat(ancestor).catch(() => undefined)) {
       await requireStableAncestor(ancestor)
     }
@@ -515,6 +518,7 @@ export async function servesOutside(directory: string | undefined) {
 function parseSaved(text: string, savedAt: string) {
   let value: unknown
   try {
+    // TODO(#692): the parser error, which quotes the input, can carry part of an unregistered token.
     value = JSON.parse(text)
   } catch (error) {
     throw new SecretStoreError('secret_file_invalid', { cause: error })
@@ -530,6 +534,7 @@ function parseSaved(text: string, savedAt: string) {
   if (!wellFormed) {
     throw new SecretStoreError('secret_file_invalid')
   }
+  registerSecret(token, 'inventory token')
   return { saved: { token, savedAt }, binding: { origin, targetContextId } }
 }
 
@@ -628,6 +633,7 @@ export async function saveCredential(
     }
     await rename(temporary, target)
   } catch (error) {
+    // The save already failed with its own cause; a leftover temporary file is harmless.
     await rm(temporary, { force: true }).catch(() => undefined)
     if (error instanceof SecretStoreError) {
       throw error

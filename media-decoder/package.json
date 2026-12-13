@@ -8,8 +8,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test --import ../tooling/test-placement/guard.mjs ${TEST_JUNIT:+--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$TEST_JUNIT} tests/*.test.ts 'tests/policy/**/*.test.ts'",
-    "test:policy": "tsx --test --import ../tooling/test-placement/guard.mjs 'tests/policy/**/*.test.ts'"
+    "test": "tsx --test --import ../tooling/test-placement/guard.mjs ${TEST_JUNIT:+--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$TEST_JUNIT} 'tests/*/local/**/*.test.ts'",
+    "test:policy": "tsx --test --import ../tooling/test-placement/guard.mjs 'tests/policy/**/*.test.ts'",
+    "test:unit": "tsx --test --import ../tooling/test-placement/guard.mjs 'tests/unit/**/*.test.ts' 'tests/policy/**/*.test.ts'"
   },
   "dependencies": {
     "@invimport/contracts": "workspace:*",
@@ -18,6 +19,7 @@
     "sharp": "0.35.5"
   },
   "devDependencies": {
+    "@invimport/test-kit": "workspace:*",
     "@types/node": "24.19.2",
     "tsx": "4.23.15",
     "typescript": "6.0.3"

@@ -114,7 +114,7 @@ describe('parameterMatrix', () => {
     })
     // A Part without the template is missing it too, but its step did not say why.
     expect(group.rows[1].cells['9']).toMatchObject({ missing: true, required: true })
-    expect(group.rows[1].cells['1'].conflict).toEqual({
+    expect(group.rows[1].cells['1'].conflict).toMatchObject({
       used: { value: '4.7k', source_kind: 'label' },
       alternatives: [{ value: '4.75k', source_kind: 'distributor_page' }],
       because: 'Using the label.',

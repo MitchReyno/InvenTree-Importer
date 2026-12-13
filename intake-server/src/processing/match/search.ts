@@ -33,6 +33,7 @@ import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
 import { competingLots, contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { verdictOf, type MatchResult } from './outcome.ts'
 import type { MatchRequest } from './state.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /**
  * Rows one read returns, the transport's largest page. A key matching more can't be proved
@@ -77,7 +78,9 @@ function detailed(scope: CandidateScope, partPk: string) {
 }
 
 /** A read that failed: the whole search settles as couldn't search. */
-class Unavailable extends Error {}
+class Unavailable extends IntakeError {
+  readonly code = 'match_search_unavailable'
+}
 
 interface Hit {
   part: MatchPart

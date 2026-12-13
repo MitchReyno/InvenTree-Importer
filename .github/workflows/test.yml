@@ -15,11 +15,19 @@ on:
       intake:
         type: boolean
         required: true
+      e2e:
+        type: boolean
+        required: true
+      # A draft pull request skips the full suites. The caller sets this from the event.
+      draft:
+        type: boolean
+        required: true
 
 jobs:
   backend:
     name: Backend
-    if: ${{ inputs.backend }}
+    # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
+    if: ${{ inputs.backend && !inputs.draft }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -52,8 +60,12 @@ jobs:
 
   frontend:
     name: Frontend
-    if: ${{ inputs.frontend }}
+    # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
+    if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -95,8 +107,12 @@ jobs:
 
   intake:
     name: Intake contracts and HTTP
-    if: ${{ inputs.intake }}
+    # A draft skips this suite, including its deep contract run. Marking ready runs it.
+    if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -113,12 +129,18 @@ jobs:
         run: pnpm --filter @invimport/media-decoder typecheck
       - name: Typecheck server
         run: pnpm --filter @invimport/intake-server typecheck
+      - name: Typecheck test kit
+        run: pnpm --filter @invimport/test-kit typecheck
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Test contracts
         run: pnpm --filter @invimport/contracts test
         env:
           TEST_JUNIT: ${{ runner.temp }}/test-reports/contracts.xml
+      - name: Test contracts at depth
+        run: pnpm --filter @invimport/contracts test:deep
+        env:
+          TEST_JUNIT: ${{ runner.temp }}/test-reports/contracts-deep.xml
       - name: Test tooling and development supervisor policies
         run: pnpm test:tooling
       - name: Install the qualified OpenSpec CLI
@@ -127,6 +149,10 @@ jobs:
         run: pnpm test:openspec
       - name: Test guest egress policy
         run: pnpm test:deployment
+      - name: Test the test kit
+        run: pnpm --filter @invimport/test-kit test
+        env:
+          TEST_JUNIT: ${{ runner.temp }}/test-reports/test-kit.xml
       - name: Test media decoder
         run: pnpm --filter @invimport/media-decoder test
         env:
@@ -135,13 +161,24 @@ jobs:
         run: pnpm --filter @invimport/intake-server test
         env:
           INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-server.xml
+      # JUnit times cases only; each unit run is timed whole for its elapsed gate.
+      - name: Time each package's unit run
+        run: >-
+          node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
+          "contracts test:unit=pnpm --filter @invimport/contracts test:unit"
+          "media-decoder test:unit=pnpm --filter @invimport/media-decoder test:unit"
+          "test-kit test:unit=pnpm --filter @invimport/test-kit test:unit"
+          "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts.xml"
+          --junit "contracts=$RUNNER_TEMP/test-reports/contracts-deep.xml"
           --junit "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.xml"
+          --junit "test-kit=$RUNNER_TEMP/test-reports/test-kit.xml"
           --junit "intake-server=$RUNNER_TEMP/test-reports/intake-server.xml"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
@@ -151,4 +188,52 @@ jobs:
           name: test-speed-intake
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
+          retention-days: 14
+
+  # Not a required check yet; see e2e/README.md.
+  e2e:
+    name: End-to-end
+    # A draft skips the journeys. Marking the pull request ready runs them, via ready_for_review.
+    if: ${{ inputs.e2e && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-owned-disposable-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
+      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter @invimport/e2e typecheck
+      - name: Install the pinned Chromium headless shell
+        run: pnpm --filter @invimport/e2e exec playwright install --with-deps --only-shell chromium
+      - name: Journeys and fixture teardown
+        env:
+          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        # TODO(#784): a cancel signals this shell only, so the fixture is killed without its shutdown.
+        run: pnpm --filter @invimport/e2e test
+      - name: Keep the failure traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-traces
+          path: e2e/test-results/
+          if-no-files-found: ignore
           retention-days: 14

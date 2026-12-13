@@ -571,11 +571,13 @@ function runControl(file) {
   if (guardRuns.has(file)) {
     return guardRuns.get(file)
   }
+  const directive = /(?:allowed-write|split-allow|quoted-allow)\.test/.test(file)
+  const pkg = directive ? join(root, 'contracts') : intake
   const directory = fixture({ [file]: GUARD_CONTROLS[file] })
   // The package's dependencies, such as Sharp, resolve from the fixture as from the package.
   symlinkSync(join(intake, 'node_modules'), join(directory, 'node_modules'), 'dir')
-  const script = JSON.parse(readFileSync(join(intake, 'package.json'), 'utf8')).scripts.test
-  const args = scriptRunnerArguments(script, intake, ['--test-reporter=tap', 'tests/**/*.test.ts'])
+  const script = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).scripts.test
+  const args = scriptRunnerArguments(script, pkg, ['--test-reporter=tap', 'tests/**/*.test.ts'])
   const env = { ...process.env }
   // A nested node:test run skips its files while it sees the parent's context.
   delete env.NODE_TEST_CONTEXT
@@ -720,11 +722,54 @@ function rules(result) {
   return result.findings.map((finding) => `${finding.rule} ${finding.file}`)
 }
 
+const DEEP_FILES = {
+  'pkg/tests/unit/local/quick.test.ts': 'export {}\n',
+  'pkg/tests/unit/local/area/slow.deep.test.ts': 'export {}\n',
+}
+const LOCAL_WITHOUT_DEEP = "tsx --test 'tests/*/local/**/!(*.deep).test.ts'"
+const DEEP_ONLY = "tsx --test 'tests/*/local/**/*.deep.test.ts'"
+
+test('a deep test collected only by the deep command passes, and test leaves it out', () => {
+  const result = checkFixture({
+    ...DEEP_FILES,
+    'pkg/package.json': JSON.stringify({
+      scripts: { test: LOCAL_WITHOUT_DEEP, 'test:deep': DEEP_ONLY },
+    }),
+  })
+  assert.deepEqual(rules(result), [])
+})
+
+test('a deep test that test also collects is reported', () => {
+  const result = checkFixture({
+    ...DEEP_FILES,
+    'pkg/package.json': JSON.stringify({
+      scripts: { test: "tsx --test 'tests/*/local/**/*.test.ts'", 'test:deep': DEEP_ONLY },
+    }),
+  })
+  assert.deepEqual(rules(result), ['wrong-tier-script tests/unit/local/area/slow.deep.test.ts'])
+})
+
+test('a deep test no CI command collects is reported', () => {
+  const result = checkFixture({
+    ...DEEP_FILES,
+    'pkg/package.json': JSON.stringify({ scripts: { test: LOCAL_WITHOUT_DEEP } }),
+  })
+  assert.deepEqual(rules(result), ['uncollected-test tests/unit/local/area/slow.deep.test.ts'])
+})
+
 test('a local file reaching database support fails', () => {
   const result = checkFixture({
     'pkg/tests/integration/local/capture/lots.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nformedBatch()\n`,
   })
   assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/capture/lots.test.ts'])
+})
+
+test('a local file may import the driver itself to stub it; reaching database support fails', () => {
+  const result = checkFixture({
+    'pkg/tests/integration/local/db/stub.test.ts': `import pg from 'pg'\npg.Client.prototype.connect = () => {}\n`,
+    'pkg/tests/integration/local/db/reach.test.ts': `import { formedBatch } from '../../../support/lot-pipeline.ts'\nimport pg from 'pg'\nformedBatch(pg)\n`,
+  })
+  assert.deepEqual(rules(result), ['local-reaches-db tests/integration/local/db/reach.test.ts'])
 })
 
 test('a pg file without database support fails', () => {
@@ -742,6 +787,14 @@ test('a unit file importing process support fails before it runs', () => {
     'local-reaches-db tests/unit/local/capture/start.test.ts',
     'unit-imports-effectful-support tests/unit/local/capture/start.test.ts',
   ])
+})
+
+test('a unit file may import the test kit and its fake pool, but not its I/O export', () => {
+  const result = checkFixture({
+    'pkg/tests/unit/local/pure.test.ts': `import { sha256Hex, runs } from '@invimport/test-kit'\nimport { fakePool } from '@invimport/test-kit/fake-pool'\nimport { ownedResources } from '@invimport/test-kit/owned'\nsha256Hex; runs; fakePool; ownedResources\n`,
+    'pkg/tests/unit/local/io.test.ts': `import { freePort } from '@invimport/test-kit/io'\nfreePort\n`,
+  })
+  assert.deepEqual(rules(result), ['unit-imports-effectful-support tests/unit/local/io.test.ts'])
 })
 
 test('a type-only re-export carries no capability; a value re-export does', () => {
@@ -1014,9 +1067,8 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
     .join('\n')
   for (const script of CI_TEST_SCRIPTS) {
     const named =
-      script === 'test'
-        ? /pnpm --filter @invimport\/[\w-]+ test$/m.test(workflows)
-        : workflows.includes(`script: '${script}'`)
+      new RegExp(`pnpm --filter @invimport/[\\w-]+ ${script}$`, 'm').test(workflows) ||
+      workflows.includes(`script: '${script}'`)
     assert.ok(named, script)
   }
 })
@@ -1180,6 +1232,32 @@ test('ESLint leaves an intake integration file alone', async () => {
   assert.ok(!rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
 })
 
+test('intake unit and policy files allow pg stubs and refuse child imports by name', async () => {
+  for (const file of ['intake-server/src/a/x.test.ts', 'intake-server/tests/a/x.policy.test.ts']) {
+    const lint = (source) => lintAt(root, join(root, 'eslint.config.mjs'), join(root, file), source)
+    assert.deepEqual(await lint(RUNTIME_SPAWN), ['@typescript-eslint/no-restricted-imports'])
+    assert.deepEqual(await lint("import pg from 'pg'; export const client=pg"), [])
+  }
+})
+
+test('intake source rules exclude colocated tests and reserve the fixture alias', async () => {
+  const config = join(root, 'eslint.config.mjs')
+  const lint = (file, source = "import '#test/fixtures/x.ts'") =>
+    lintAt(root, config, join(intake, file), source)
+  assert.deepEqual(await lint('src/a/x.integration.test.ts'), [])
+  assert.ok((await lint('src/main.ts')).includes('no-restricted-imports'))
+  assert.deepEqual(await lint('src/dev/fake-main.ts'), [])
+  for (const source of [
+    "void import('#test/support/paths.ts')",
+    'void import(`#test/fixtures/${name}`)',
+  ]) {
+    assert.ok((await lint('src/main.ts', source)).includes('no-restricted-syntax'))
+    assert.deepEqual(await lint('src/a/x.integration.test.ts', source), [])
+    assert.deepEqual(await lint('src/dev/fake-main.ts', source), [])
+  }
+  assert.deepEqual(await lint('src/main.ts', "void import('#/config.ts')"), [])
+})
+
 // Typed linting needs a file on disk in the frontend project, so each probe writes its own.
 async function lintFrontendUnit(t, source) {
   const frontend = join(root, 'frontend')
@@ -1262,7 +1340,8 @@ test('an unexpectedly empty project fails, a declared empty one passes', () => {
 function runVitestProbe(source, { project = 'unit' } = {}) {
   const frontend = join(root, 'frontend')
   const scripts = project === 'scripts'
-  const suffix = scripts ? 'test.mjs' : project === 'unit-dom' ? 'dom.test.ts' : 'test.ts'
+  const suffixes = { scripts: 'test.mjs', 'unit-dom': 'dom.test.ts', policy: 'policy.test.ts' }
+  const suffix = suffixes[project] ?? 'test.ts'
   const name = `placement-probe-${process.pid}-${Date.now()}.${suffix}`
   const relativeFile = `${scripts ? 'scripts' : 'src'}/${name}`
   const file = join(frontend, relativeFile)
@@ -1316,6 +1395,42 @@ test('swallows a blocked write', () => {
   assert.equal(report.numTotalTests, 1, output)
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: fs-write/)
+})
+
+test('Vitest policy files fail on a file write, and may read source', () => {
+  const write = runVitestProbe(
+    `
+import { test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+test('writes', () => {
+  try {
+    writeFileSync('/tmp/placement-probe-should-not-exist', 'x')
+  } catch {
+    // swallowed on purpose
+  }
+})
+`,
+    { project: 'policy' },
+  )
+  assert.equal(write.report.numTotalTests, 1, write.output)
+  assert.notEqual(write.status, 0, write.output)
+  assert.match(write.output, /test_placement_guard: fs-write/)
+
+  const read = runVitestProbe(
+    `
+import { expect, test } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+test('reads the page', () => {
+  expect(readFileSync(join(__dirname, '..', 'index.html'), 'utf8')).toContain('<script')
+})
+`,
+    { project: 'policy' },
+  )
+  assert.equal(read.status, 0, read.output)
+  assert.equal(read.report.numPassedTests, 1, read.output)
 })
 
 test('Vitest unit files fail on a socket', () => {

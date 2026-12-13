@@ -1,5 +1,8 @@
 import { effectsCapable } from '#/execution/effects/effects-plan.ts'
-import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
+import {
+  catalogueCreationAdmitted,
+  stageEffectsAdmitted,
+} from '#/execution/effects/effects-capability.ts'
 import { and, desc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { manualReviews } from './schema.ts'
@@ -58,6 +61,15 @@ export async function deploymentBinding(
 export function stageEffectsDeployed(config: ManualConfig) {
   return async (client: PoolClient) =>
     stageEffectsAdmitted((await deploymentBinding(client, config))?.capability)
+}
+
+/**
+ * Whether this deployment can create catalogue drafts; until `/5` none can. `testSwitch` is
+ * `catalogueCreationSwitch`, which only the owned test fake takes.
+ */
+export function catalogueDraftsDeployed(config: ManualConfig, testSwitch = false) {
+  return async (client: PoolClient) =>
+    testSwitch || catalogueCreationAdmitted((await deploymentBinding(client, config))?.capability)
 }
 
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {

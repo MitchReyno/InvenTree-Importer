@@ -23,12 +23,12 @@ assert.ok(process.env.INTAKE_TEST_ADMIN_URL, 'INTAKE_TEST_ADMIN_URL is required'
 const runs = [
   {
     checkout: fileURLToPath(new URL('../../../', import.meta.url)),
-    file: 'tests/pg/inbox.test.ts',
+    file: 'tests/functional/pg/inbox/inbox.test.ts',
     name: 'inbox publishes only a ready retained original preview',
   },
   {
     checkout: resolve(otherCheckout),
-    file: 'tests/pg/media-executor.test.ts',
+    file: 'tests/functional/pg/media/media-executor.test.ts',
     name: 'attachment no-effect repair preserves original approval',
   },
 ]
