@@ -91,7 +91,17 @@ test('the renamed suites cover the old tiers and no active reference names a mov
   const root = path.resolve(__dirname, '../..')
   const table = require('../test-placement/intake-classification.json')
   const old = new Set(table.map((x) => x.from))
+  const retired = new Set(table.map(({ from }) => path.basename(from)))
+  for (const { to } of table) retired.delete(path.basename(to))
   function stale(file, text) {
+    if (
+      file.endsWith('.md') &&
+      (file.startsWith('intake-server/') || file.startsWith('tooling/deployment/'))
+    ) {
+      const names = text.match(/[\w.-]+\.test\.ts/g) ?? []
+      const missing = names.filter((name) => retired.has(name))
+      if (missing.length) return missing
+    }
     if (file === 'tooling/test-placement/intake-classification.json') {
       text = JSON.stringify(JSON.parse(text).map(({ from, ...rest }) => rest))
     }
@@ -102,6 +112,8 @@ test('the renamed suites cover the old tiers and no active reference names a mov
   assert.deepEqual(stale(file, JSON.stringify([{ from }])), [])
   assert.deepEqual(stale(file, JSON.stringify([{ from, to: from }])), [from])
   assert.deepEqual(stale('guide.md', from), [from])
+  const [removed] = retired
+  assert.deepEqual(stale('tooling/deployment/README.md', removed), [removed])
   for (const name of execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
     .trim()
     .split('\n')) {
@@ -109,7 +121,7 @@ test('the renamed suites cover the old tiers and no active reference names a mov
       continue
     }
     const bytes = fs.readFileSync(path.join(root, name))
-    if (bytes.includes('tests/') && !bytes.includes(0)) {
+    if (bytes.includes('.test.ts') && !bytes.includes(0)) {
       assert.deepEqual(stale(name, bytes.toString()), [], name)
     }
   }

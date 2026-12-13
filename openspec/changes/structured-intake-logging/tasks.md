@@ -113,7 +113,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 - Risks and decisions: if `logController` doesn't behave as its source reads, use the `onResponse` fallback and record it.
 
-- [ ] 3.1 Baseline: run the web API's HTTP tests and `startup.test.ts`.
+- [ ] 3.1 Baseline: run the web API's HTTP tests and `startup.functional.test.ts`.
 - [x] 3.2 RED:
   - [x] 3.2.1 A route throwing a database error answers 500, and exactly one `request_failed` shares its `correlation_id`.
   - [x] 3.2.2 A 409 refusal writes only `request_completed`.
@@ -151,9 +151,9 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - TDD approach: per site group, switch the existing tests that replace `process.stderr.write` to `recordingLog` and add a failing case asserting the cause's error record (for example `lot_claim_retrying` with the `pg` message and `code`). Readiness and result tests are the characterization guard and must pass unchanged, apart from the stream.
 - Verification:
   - Fast suite.
-  - Individually: `tests/media/figure-renders.functional.test.ts`, `designation` (PG), `media-startup`, `dbos.test.ts`, `tests/support/processing-process.ts` users, and `raw-output-grants.test.ts`.
+  - Individually: `tests/media/figure-renders.functional.test.ts`, `designation` (PG), `media-startup`, `dbos.functional.test.ts`, `tests/support/processing-process.ts` users, and `grants.test.ts`.
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
-- Risks and decisions: an exact-string test (for example `raw-output-grants.test.ts:40`, designation JSON) may encode a record that is really a result. Classify it per the design and say which in the PR.
+- Risks and decisions: an exact-string test (for example `grants.test.ts:40`, designation JSON) may encode a record that is really a result. Classify it per the design and say which in the PR.
 
 - [ ] 4.1 Record the catch search over this task's directories and every match's class (absorbed work, propagated, deliberate refusal or cleanup), and the credential-source search with each source's registration point, in `notes.md`.
 - [ ] 4.2 RED: add failing cause assertions for each absorbed-work site group (lot claim, examine trigger, media drain and render, execution worker exit).

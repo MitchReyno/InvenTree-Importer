@@ -26,6 +26,12 @@ Block ordinary missing or duplicate tests, wrong runner or deadline, changed ass
 
 - **Type selection impact.** Searched for `test:unit`, `test:policy`, `INTAKE_TEST_JUNIT` and `collectedPatterns`. Traced each root command to the server and each CI step to its report. Checked that a combined local script cannot mask a missing owner, that a policy script collecting unit files fails placement, and that the serial phase follows a successful parallel run. Checked both profile settings against the same selectors. The workflow routing tests distinguish policy-only comment changes from code changes running both commands. Historical inventories retain the combined entry point.
 
+### PR-B implementation review 1 on `b77ef8a10`
+
+The reviewer found abbreviated old filenames in the O2 and L1 instructions, the capture guide and the session architecture. The original search covered full paths. Added a regression for retired basenames in intake and deployment guides, then corrected the guides and active plan references. Historical notes and fixtures keep their examples.
+
+For round two, compared each retired basename to the destination list and checked path prefixes in the diff. Resolved collisions using the specific operation, credential and failure assertions. Left the contracts live test and historical notes alone. Tried the shorter capture name and a stale smoke selector against the inventory check. Checked guide readers, the temporary migration check and the order of its removal in PR-C. No command, test selection, state or timing changes in this correction.
+
 ## PR-A review scope and impact
 
 Block on a reachable placement error, an omitted or duplicated test, an unintended outcome change, a broken reader or shipping test files. Product behaviour and real VM qualification are outside PR-A. The move and wrap are rehearsals only.

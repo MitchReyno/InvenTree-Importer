@@ -174,7 +174,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - [x] 4.9 Widen root `lint:tests` to the intake server's new test roots, and show that it lints a test file in `src/` and one in `tests/<area>/`.
 - [ ] 4.10 Add every seeded harness that leaves the fast suite to `deep.yml`'s named list, and show from one dispatched Deep run that each still runs under `TEST_PROFILE=deep` with its tuples reported. Entries moved from Deep's fast run carry a 60-second `timeout` in the matrix, and existing entries keep none. Give `run-media-pg.cjs` `--test-timeout=60000`. Add the runner test from the design, which finds every `--test` runner of intake test files and fails on one missing from the design's list. It also checks the arguments each runner builds: a moved Deep entry's invocation passes `--test-timeout=60000`, an existing entry's passes none, and a negative control that drops the flag from a moved entry fails. PR-B's change to `deep.yml` triggers Deep on the PR, which runs the moved entries under the new invocation.
 - [x] 4.11 Widen BI-052's standard owner move step to every colocated kind.
-- [ ] 4.12 List in the PR body each moved file whose enabled branch CI skips (the VM smoke files' VM and controlled modes) as moved but not run from its new path, since a real VM run needs Mitch's approval and is outside this change.
+- [x] 4.12 List in the PR body each moved file whose enabled branch CI skips (the VM smoke files' VM and controlled modes) as moved but not run from its new path, since a real VM run needs Mitch's approval and is outside this change.
 
 ## 5. Every test inside a `describe()`
 
