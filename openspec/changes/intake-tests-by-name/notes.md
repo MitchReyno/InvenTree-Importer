@@ -24,6 +24,10 @@ Checked the two top-level awaits by hand. Put them inside async suite callbacks 
 
 The impact pass compared each wrapped body with its parent commit by syntax tree, excluding the outer suite, the named test import and redundant parentheses. Checked hooks, timeouts, cross-checkout selectors, private dispatcher restoration, and every remaining script reference to the one-off tooling. The budget fixture exposed an old tier directory being counted as a unit area. The classifier now rejects reserved names and nested cross-area paths before reading the suffix.
 
+### PR-C implementation review 1 on `ab4a861c9`
+
+Independent review found no blockers. The separate formatting CI fixture copied the root ESLint config without its new rule. Added that rule to the fixture. For the next review, searched for each consumer of `test-placement/eslint.mjs` and checked the other config copies and dependencies. Only the formatting checkout copied the root config with this list. Tested config loading and the hook in its isolated checkout. The new rule is self-contained and has no further imports. No test command or application state changes.
+
 ## PR-B review scope and impact
 
 Block ordinary missing or duplicate tests, wrong runner or deadline, changed assertions, imports or case outcomes, broken mounts and selectors. The outer suite and its enforcement belong to PR-C. Enabled VM runs remain outside this change.
