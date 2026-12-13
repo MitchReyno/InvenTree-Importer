@@ -84,6 +84,43 @@ describe('shared-vm-lanes', () => {
     assert.equal(await running, undefined)
   })
 
+  test('two waiting turns keep their own runs when the later version greets first', async (t) => {
+    const world = await laneWorld(t, {}, { startupHoldMs: 500, peerWaitMs: 5000 })
+    world.keeper.versions.add(V1).add(V2)
+    world.keeper.defaults.claude = V1
+    await world.offer('claude', 'plain')
+    await world.offer('claude', 'plain')
+    const manifest = laneManifest('claude', 'plain')
+    const first = laneContext(manifest)
+    const firstRun = settledWith(world.bridge.driver(laneTurn, first.value))
+    const firstLane = await world.started()
+    // Keep A waiting for its greeting. Only the startup hold expiring can let B start.
+    world.keeper.defaults.claude = V2
+    const second = laneContext(manifest)
+    const secondRun = settledWith(world.bridge.driver(laneTurn, second.value))
+    const secondLane = await world.started()
+    assert.notEqual(firstLane.binding.run_id, secondLane.binding.run_id)
+    for (const [turn, lane, version] of [
+      [second, secondLane, V2],
+      [first, firstLane, V1],
+    ] as const) {
+      assert.deepEqual(turn.children, [])
+      assert.equal(lane.selector, 'default')
+      assert.equal(lane.binding.version_id, version)
+      const guest = await rawGuest(lane)
+      const command = await guest.read()
+      assert.equal(command.attemptId, turn.value.identity.attemptId)
+      assert.deepEqual(command.credential, {
+        route: 'claude',
+        version_id: version,
+        run_id: lane.binding.run_id,
+      })
+      assert.deepEqual(turn.children, [{ kind: 'vm', command: JSON.stringify(command) }])
+      await guest.send({ done: true })
+    }
+    assert.deepEqual(await Promise.all([firstRun, secondRun]), [undefined, undefined])
+  })
+
   test('two attempts of one route across a credential save each run on a lane of their own version', async (t) => {
     const world = await laneWorld(t)
     world.keeper.versions.add(V1).add(V2).add(V3)
@@ -337,6 +374,57 @@ describe('shared-vm-lanes', () => {
       )
       await prober.send({ terminalOutcome: 'done' })
       assert.equal(await running, undefined, kind)
+    }
+  })
+
+  test('a probe lost before greeting spends its teardown hold inside the journal budget', async (t) => {
+    // Scale the production 30 s hold and 45 s deadline together. A failure at 20 s
+    // leaves too little time to start another guest, even with an offer waiting.
+    const startedTeardownMs = 3000
+    const journalProbeMs = 4500
+    for (const dropAfterMs of [0, 2000]) {
+      const starts: string[] = []
+      const world = await laneWorld(
+        t,
+        {
+          beforeResolve: async (_route, selector) => {
+            starts.push(selector)
+          },
+        },
+        { startedTeardownMs, journalProbeMs },
+      )
+      world.keeper.versions.add(V1)
+      world.keeper.defaults.claude = V1
+      for (let i = 0; i < 3; i++) {
+        await world.offer('claude', 'plain')
+      }
+      const turn = laneContext(laneManifest('claude', 'plain'))
+      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+      const lane = await world.started()
+      const command = await (await rawGuest(lane)).read()
+      await journal(world.sessionsRoot, command, 'done')
+      lane.socket.destroy()
+      const first = await world.started()
+      assert.equal(first.selector, 'probe')
+      await delay(dropAfterMs)
+      const droppedAt = Date.now()
+      first.socket.destroy()
+      if (dropAfterMs === 0) {
+        const retry = await world.started()
+        assert.ok(Date.now() - droppedAt >= startedTeardownMs)
+        assert.equal(retry.selector, 'probe')
+        await realGuest(world, retry)
+        assert.equal(await running, undefined)
+        assert.deepEqual(starts, ['default', 'probe', 'probe'])
+      } else {
+        const result = await Promise.race([
+          running,
+          delay(startedTeardownMs, 'deadline extended', { ref: false }),
+        ])
+        assert.ok(result instanceof ResearchReapPendingError, String(result))
+        assert.deepEqual(starts, ['default', 'probe'])
+      }
+      assert.deepEqual(turn.children, [{ kind: 'vm', command: JSON.stringify(command) }])
     }
   })
 

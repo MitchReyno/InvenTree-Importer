@@ -478,9 +478,17 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 
 - **GIVEN** a turn with a recorded command and a lost terminal reply
 - **WHEN** a probe disconnects before answering
-- **THEN** the coordinator asks another probe with the same recorded command within the original 45-second budget and starts no provider
+- **THEN** the coordinator retries the same recorded command on another available probe within the original 45-second budget, subject to the cleanup hold below, and starts no provider
 - **AND** an exact terminal journal settles the turn as recorded, while a removal record without a terminal result confirms interruption
 - **AND** if the budget expires without an answer, the existing interruption and reap checks apply
+
+#### Scenario: A probe disconnects before greeting
+
+- **GIVEN** a live coordinator checking a lost terminal result with another relay offer available
+- **WHEN** its probe disconnects before the guest greets
+- **THEN** the coordinator holds new guest starts on all routes for 30 seconds to allow cleanup, counting that time against the original 45-second budget
+- **AND** if time remains after cleanup, it requests a replacement probe for the same command
+- **AND** if the budget expires during cleanup, it starts no replacement for that check and follows the existing pending-reap path
 
 #### Scenario: Startup reap check
 

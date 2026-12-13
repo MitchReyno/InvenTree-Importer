@@ -2,7 +2,7 @@
 // Credential saves, sign-outs, retirements, dropped connections and held removals are injected
 // between the coordinator's calls inside one dispatch: after the start line and before the
 // keeper resolves it, before the guest greets, inside `recordChild`, in the send gate, and
-// before a probe lane starts or greets. Every lane is served by the real guest turn handler.
+// before a probe lane starts or greets. Lanes that greet use the real guest turn handler.
 // Invariants are checked after every attempt; a failure prints its seed and events.
 // `LANE_SEQUENCE_SEEDS` widens the search, `LANE_SEQUENCE_FIRST_SEED` starts it later and
 // `LANE_SEQUENCE_TRACE=1` prints each passing seed's events, to check what the search reaches.
@@ -73,6 +73,7 @@ describe('shared-vm-lane-sequence', () => {
     const lanes: StartedLane[] = []
     const guests: Promise<unknown>[] = []
     // The event injected at a point inside a dispatch; `busy` keeps injections from nesting.
+    let droppedProbe = false
     let busy = false
     let checks = 0
 
@@ -148,31 +149,43 @@ describe('shared-vm-lane-sequence', () => {
         }
       }
 
-    const world = await laneWorld(t, {
-      beforeResolve: (_route, selector) => inject(`start(${selector.slice(0, 7)})`),
-      beforeGreet: async (binding) => {
-        await inject(`greet(${binding.selector.slice(0, 7)})`)
-        // A held removal lands before the probe reads, or not at all.
-        if (binding.selector === 'probe' && world.keeper.holdRemovals && random.chance(0.5)) {
-          world.keeper.holdRemovals = false
-          for (const attempt of attempts.values()) {
-            const run = runOf(attempt)
-            if (run && attempt.hold) {
-              await world.keeper.remove(run)
-              trace.push('removal_landed')
+    const world = await laneWorld(
+      t,
+      {
+        beforeResolve: (_route, selector) => inject(`start(${selector.slice(0, 7)})`),
+        beforeGreet: async (binding) => {
+          await inject(`greet(${binding.selector.slice(0, 7)})`)
+          // A held removal lands before the probe reads, or not at all.
+          if (binding.selector === 'probe' && world.keeper.holdRemovals && random.chance(0.5)) {
+            world.keeper.holdRemovals = false
+            for (const attempt of attempts.values()) {
+              const run = runOf(attempt)
+              if (run && attempt.hold) {
+                await world.keeper.remove(run)
+                trace.push('removal_landed')
+              }
             }
           }
-        }
-      },
-      serve: (lane) => {
-        lanes.push(lane)
-        guests.push(
-          realGuest(world, lane, runNativeFor(lane)).catch(() => {
+        },
+        serve: (lane) => {
+          lanes.push(lane)
+          // A relay can lose its first probe before greeting. Leave a later probe
+          // available after cleanup, including for the startup removal check.
+          if (lane.selector === 'probe' && !droppedProbe && random.chance(0.4)) {
+            droppedProbe = true
+            trace.push('probe_lost_before_greeting')
             lane.socket.destroy()
-          }),
-        )
+            return
+          }
+          guests.push(
+            realGuest(world, lane, runNativeFor(lane)).catch(() => {
+              lane.socket.destroy()
+            }),
+          )
+        },
       },
-    })
+      { startedTeardownMs: 200 },
+    )
     for (const id of known) {
       world.keeper.versions.add(id)
     }
@@ -181,6 +194,7 @@ describe('shared-vm-lane-sequence', () => {
     await world.offer('claude', 'tools')
 
     for (let index = 0; index < ATTEMPTS_PER_SEED; index++) {
+      droppedProbe = false
       const kind = random.pick(['plain', 'tools'] as const)
       const plan = random.pick(['done', 'done', 'fail', 'drop_at_record', 'drop_in_turn'] as const)
       const named = random.chance(0.3) ? random.pick(known) : undefined

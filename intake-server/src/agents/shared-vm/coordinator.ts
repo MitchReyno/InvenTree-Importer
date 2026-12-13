@@ -167,6 +167,8 @@ export interface TurnTiming {
   startedIdleMs: number
   /** One budget for all attempts to read a lost terminal result. */
   journalProbeMs?: number
+  /** Time reserved for relay cleanup after a start fails before greeting. */
+  startedTeardownMs?: number
 }
 
 const TURN_TIMING: TurnTiming = {
@@ -271,7 +273,10 @@ export async function startSessionBridge(
     catalog: new Set(),
     command: new Set(),
   }
-  const offers = new LaneOffers(MAX_LANE_OFFERS, STARTED_TEARDOWN_MS)
+  const offers = new LaneOffers(
+    MAX_LANE_OFFERS,
+    turnTiming.startedTeardownMs ?? STARTED_TEARDOWN_MS,
+  )
   // Each admitted turn connection's lane: the waiter it was started for and what its guest mounted.
   const lanes = new WeakMap<TLSSocket, { waiter: LaneWaiter; binding: LaneBinding }>()
   // Routes already reported for an outdated relay or guest during this coordinator's lifetime.
