@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A is in progress. The review rounds below cover planning.
+PR-A merged in #801 after round two on `9377fe221` found nothing new. PR-B is in progress.
 
 ## Implementation decisions and open items
 
@@ -15,6 +15,34 @@ PR-A is in progress. The review rounds below cover planning.
 
 - **2026-12-13T10:15+11:00, tasks 3.1–3.5.** Discarded the partial recording after a cancelled shard. Checked every replacement record against the inventory from the same run and profile. Keep all real decoder starts, including setup. The connections besides PostgreSQL were fixture processes, fixture sockets and attempts against listeners the fixture had closed. Skipped VM smoke branches still require a guest or relay. No VM run is part of this change.
 - **2026-12-13T10:15+11:00, task 3.4.** Run tooling separately from source scans. Its temporary frontend probes disappeared while lint and typecheck were reading them. A loaded run also hit the keeper fixture and navigation deadlines.
+
+## PR-B review scope and impact
+
+Block ordinary missing or duplicate tests, wrong runner or deadline, changed assertions, imports or case outcomes, broken mounts and selectors. The outer suite and its enforcement belong to PR-C. Enabled VM runs remain outside this change.
+
+- **2026-12-13T18:52+11:00.** The base still had the same 358 tests. The move recomputes relative assets and retains smoke-relative imports. Searched active files for all old paths, including fragments without the tests prefix. Updated abbreviated references in the intake guide and three active changes. The archive keeps historical paths. Only the comparison table retains full source paths.
+- Checked each named runner with a repository search for `--test`. Deep adds child-differential with the old fast timeout. The media helper keeps the historical PG journeys disjoint from the process list. The two smoke scripts and the mixed-checkout contention runner retain their watchdogs. Tested a missing Deep flag, wrapped and unwrapped name chains, disjoint tier lists and a missing policy audit. Each contention checkout resolves its own source before launch.
+- Tried the old directory shape, stale destination references, duplicate destinations, the empty smoke selector and a pre-alias package image. The impossible selector loads the module and skips its cases. The added read-only mount supplies the checkout's test kit. Support, startup, assertions, application state, retries and persistent storage do not change.
+
+- **Type selection impact.** Searched for `test:unit`, `test:policy`, `INTAKE_TEST_JUNIT` and `collectedPatterns`. Traced each root command to the server and each CI step to its report. Checked that a combined local script cannot mask a missing owner, that a policy script collecting unit files fails placement, and that the serial phase follows a successful parallel run. Checked both profile settings against the same selectors. The workflow routing tests distinguish policy-only comment changes from code changes running both commands. Historical inventories retain the combined entry point.
+
+### PR-B implementation review 1 on `b77ef8a10`
+
+The reviewer found abbreviated old filenames in the O2 and L1 instructions, the capture guide and the session architecture. The original search covered full paths. Added a regression for retired basenames in intake and deployment guides, then corrected the guides and active plan references. Historical notes and fixtures keep their examples.
+
+For round two, compared each retired basename to the destination list and checked path prefixes in the diff. Resolved collisions using the specific operation, credential and failure assertions. Left the contracts live test and historical notes alone. Tried the shorter capture name and a stale smoke selector against the inventory check. Checked guide readers, the temporary migration check and the order of its removal in PR-C. No command, test selection, state or timing changes in this correction.
+
+### PR-B review 2 on `34824702f` and pre-review impact for round 3
+
+Round two found nothing new. The first hosted inventory exposed two differences. Related: #426, the existing provider-status listener race, left for its issue. A crop test could share the decoder process another file started, making the functional guard fail even though the case passed. This is a departure from a pure rename. The case now owns a private dispatcher that launches the real pinned decoder, like media-backfill. The existing guarded crop case is the regression. There is no guard exemption.
+
+Traced `decodeQueuedMedia` through admission, local owner election and the private dispatcher. Checked siblings using the image and the shared owner. Only the crop case installs the dispatcher and its test cleanup restores the socket even after a failure. The file retains the same assertions and deadline. Tried existing-owner and skipped-run reasoning against the functional guard. Checked the two JUnit feeds and replayed the speed report against the updated gate and per-file allowances. Related: #643 tracks all eight newly over-budget files. Other packages' gates and the shared unit threshold stay unchanged.
+
+### PR-B review 3 and CI jobs
+
+Review 3 found no new blockers on `170a144f3`. Mitch requested separate CI jobs by type. The repository ruleset requires the existing contracts and HTTP, PostgreSQL and process names. Keep those names for summaries, with distinct jobs doing the work. Keep the baseline script keys stable across checkouts.
+
+For round four, traced `ci.yml` inputs into the test and database jobs and compared required names to the live ruleset. Checked routing on drafts, comment-only and code changes, the timer’s JUnit environment, unique artifact names, each suffixed Deep harness and the baseline manifest keys. Tried failure, cancellation and skips in the required summary. Only three successes pass when selected. No changes to inventory selection, database allocation, deadlines or application state.
 
 ## PR-A review scope and impact
 
@@ -437,3 +465,7 @@ The loop stops here: round 21 found nothing blocking within the agreed scope and
 - kind-derived helper suites checked for loss and overlap.
 
 Known issue filed during the loop: #798, the app-image smoke run missing the test kit, which PR-B fixes.
+
+## PR-B selection by type
+
+After PR-A merged, Mitch requested separate commands for each test type with deep as an optional profile. Unit timing now excludes policy. Keep the combined local command for existing callers and comparisons with PR-A, and retain the sharded database scripts so parallel and serial execution keep their isolation. The full integration and functional runs stay on CI.

@@ -269,7 +269,7 @@ for (const hook of [true, false]) {
 
 const namedSelectors = {
   test: '!(*.integration|*.functional|*.functional.serial)',
-  'test:unit': '!(*.integration|*.functional|*.functional.serial)',
+  'test:unit': '!(*.policy|*.integration|*.functional|*.functional.serial)',
   'test:policy': '*.policy',
   'test:pg': '*.integration',
   'test:process:parallel': '*.functional',
@@ -305,6 +305,10 @@ function checkTree(t, files, scripts = namedScripts) {
   return { directory, findings: result.findings.map((f) => [f.rule, f.file]) }
 }
 
+test('intake refuses old kind and tier directories', (t) => {
+  const file = ['tests', 'unit', 'local', 'a', 'sample.test.ts'].join('/')
+  assert.ok(checkTree(t, { [file]: '' }).findings.some(([rule]) => rule === 'legacy-location'))
+})
 test('name selectors agree with Node in both roots', async (t) => {
   const { collectors, collectedPatterns } = await import('../test-placement/check.cjs')
   const files = {}
@@ -318,12 +322,10 @@ test('name selectors agree with Node in both roots', async (t) => {
   }
   const { directory, findings } = checkTree(t, files)
   symlinkSync(join(intake, 'node_modules'), join(directory, 'node_modules'), 'dir')
-  const patterns = collectedPatterns(directory)
+  const patterns = collectedPatterns(directory, 'intake-server')
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT
-  for (const name of Object.keys(namedSelectors).filter(
-    (n) => !['test:policy', 'test:unit'].includes(n),
-  )) {
+  for (const name of Object.keys(namedSelectors).filter((n) => n !== 'test')) {
     const result = spawnSync(
       process.execPath,
       ['--test', '--test-reporter=tap', ...globs(namedSelectors[name])],
@@ -342,6 +344,12 @@ test('name selectors agree with Node in both roots', async (t) => {
   assert.deepEqual(findings, [])
 })
 test('wrong collector and missing collector are reported', (t) => {
+  assert.deepEqual(checkTree(t, { [unit]: '' }, { test: namedScripts.test }).findings, [
+    ['uncollected-test', unit],
+  ])
+  assert.deepEqual(checkTree(t, { [unit]: '' }, { 'test:policy': namedScripts.test }).findings, [
+    ['wrong-tier-script', unit],
+  ])
   assert.deepEqual(checkTree(t, { [unit]: '' }, {}).findings, [['uncollected-test', unit]])
   assert.deepEqual(checkTree(t, { [unit]: '' }, { 'test:pg': namedScripts.test }).findings, [
     ['wrong-tier-script', unit],

@@ -36,10 +36,10 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'PostgreSQL 1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
-          - { name: 'PostgreSQL 2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
-          - { name: 'PostgreSQL 3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
-          - { name: 'PostgreSQL 4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
+          - { name: 'integration 1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
+          - { name: 'integration 2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
+          - { name: 'integration 3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
+          - { name: 'integration 4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
     services: &intake-shard-services
       postgres:
         image: postgres:17
@@ -144,9 +144,9 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'process 1/2', script: 'test:process:parallel', shard: '1/2', group: 'process' }
-          - { name: 'process 2/2', script: 'test:process:parallel', shard: '2/2', group: 'process' }
-          - { name: 'process serial', script: 'test:process:serial', shard: '', group: 'process' }
+          - { name: 'functional 1/2', script: 'test:process:parallel', shard: '1/2', group: 'process' }
+          - { name: 'functional 2/2', script: 'test:process:parallel', shard: '2/2', group: 'process' }
+          - { name: 'functional serial', script: 'test:process:serial', shard: '', group: 'process' }
     services: *intake-shard-services
     env: *intake-shard-env
     steps: *intake-shard-steps

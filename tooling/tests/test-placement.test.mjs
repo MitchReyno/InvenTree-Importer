@@ -22,6 +22,7 @@ import { frontendUnitTestFiles } from '../test-placement/eslint.mjs'
 const require = createRequire(import.meta.url)
 const {
   CI_TEST_SCRIPTS,
+  INTAKE_CI_SCRIPTS,
   checkPackages,
   scriptRunnerArguments,
 } = require('../test-placement/check.cjs')
@@ -1065,6 +1066,14 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
   const workflows = ['test.yml', 'intake-database.yml']
     .map((name) => readFileSync(join(root, '.github/workflows', name), 'utf8'))
     .join('\n')
+  for (const script of INTAKE_CI_SCRIPTS) {
+    assert.ok(
+      workflows.includes('pnpm --filter @invimport/intake-server ' + script + '\n') ||
+        workflows.includes('=pnpm --filter @invimport/intake-server ' + script + '"\n') ||
+        workflows.includes("script: '" + script + "'"),
+      script,
+    )
+  }
   for (const script of CI_TEST_SCRIPTS) {
     const named =
       new RegExp(`pnpm --filter @invimport/[\\w-]+ ${script}$`, 'm').test(workflows) ||

@@ -144,7 +144,7 @@ Rejected:
 
 ### The check: a policy test with statement fingerprints, plus ESLint
 
-The check is a best-effort guard against the common ways SQL ends up in the wrong module. It is not a completeness proof: its known gaps are listed below and reviewers cover them. It is a policy test, `tests/policy/local/db/table-ownership.test.ts`, which `test:policy` and the fast tier run. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.test.ts` does.
+The check is a best-effort guard against the common ways SQL ends up in the wrong module. It is not a completeness proof: its known gaps are listed below and reviewers cover them. It is a policy test, `tests/policy/local/db/table-ownership.test.ts`, which `test:policy` and the fast tier run. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.policy.test.ts` does.
 
 **Statements.** The test works on statements, not files:
 
@@ -279,7 +279,7 @@ Each PR runs after its predecessors because consumers call services that earlier
 
 The change adds no product tests and changes no assertion.
 
-- A unit test named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `tests/unit/local/capture/lots.service.test.ts`.
+- A colocated test of any kind named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `tests/unit/local/capture/lots.service.test.ts`.
 - Integration and functional tests are named after a seam or feature, so they keep their names and change only imports.
 - A test that calls a function now split across a service and a repository calls the service, which does what the old function did.
 - The placement check from BI-041 rejects any test file placed under the wrong kind.

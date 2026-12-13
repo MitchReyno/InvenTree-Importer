@@ -45,8 +45,8 @@ Complexity: moderate. It is mechanical across many files, with a few real decisi
 
 | Kind | May use | May not use | Suffix | Script |
 | --- | --- | --- | --- | --- |
-| Unit | The test process: fakes, fixture reads, writes under the OS temporary directory, servers it starts itself (loopback TCP, or a Unix socket under the temporary directory) and connections to them, driver modules such as `pg` imported to stub or construct, file-backed SQLite under the temporary directory | Child processes, workers, a connection to anything it did not start (PostgreSQL, development services, the network), DNS beyond `localhost`, writes outside the temporary directory, including SQLite files | `.test.ts` | `test` |
-| Policy | As unit; it reads source, configuration or generated files as data | As unit | `.policy.test.ts` | `test` (and `test:policy`) |
+| Unit | The test process: fakes, fixture reads, writes under the OS temporary directory, servers it starts itself (loopback TCP, or a Unix socket under the temporary directory) and connections to them, driver modules such as `pg` imported to stub or construct, file-backed SQLite under the temporary directory | Child processes, workers, a connection to anything it did not start (PostgreSQL, development services, the network), DNS beyond `localhost`, writes outside the temporary directory, including SQLite files | `.test.ts` | `test:unit` |
+| Policy | As unit; it reads source, configuration or generated files as data | As unit | `.policy.test.ts` | `test:policy` |
 | Integration | As unit, plus a real isolated PostgreSQL and writes anywhere the test owns | Child processes and workers | `.integration.test.ts` | `test:pg` |
 | Functional | Anything: child processes, app workers, the decoder, Docker, agent children, with or without PostgreSQL | – | `.functional.test.ts` | `test:process:parallel` |
 | Functional, run alone | As functional, with the machine to itself | – | `.functional.serial.test.ts` | `test:process:serial` |
@@ -74,7 +74,7 @@ Each script passes two quoted globs, one for `src` and one for `tests`, rather t
 | Script | Patterns (each for `src/**/` and `tests/**/`) |
 | --- | --- |
 | `test` | `!(*.integration\|*.functional\|*.functional.serial).test.ts` (unit and policy) |
-| `test:unit` | the same as `test` |
+| `test:unit` | `!(*.policy\|*.integration\|*.functional\|*.functional.serial).test.ts` |
 | `test:policy` | `*.policy.test.ts` |
 | `test:pg` | `*.integration.test.ts` |
 | `test:process:parallel` | `*.functional.test.ts` |
@@ -83,9 +83,15 @@ Each script passes two quoted globs, one for `src` and one for `tests`, rather t
 - **Proof of fit.** On Node 24.22.2, `node --test` with an extglob that excluded the other suffixes ran exactly the plain `*.test.ts` files across `src/` and `tests/`, and none of the suffixed ones (probe, 2026-12-12). The `test` pattern above excludes only the integration and functional suffixes, so it also runs policy files; task 1.1 confirms that under `tsx`.
   - `*.functional.test.ts` cannot match `*.functional.serial.test.ts`, because the ending differs.
   - Task 1 confirms that `tsx --test` passes the patterns through unchanged.
-- **`test:unit` follows `test`.** Today it differs only in leaving out local integration and functional files, which no longer exist.
+- **Run by type.** Root `test:intake:<type>` calls the intake server's `test:<type>`. Unit and policy have separate CI steps and reports. Placement checks each as the sole owner of its files. The aggregate `test` remains for convenience and historical inventory comparison. `test:integration` delegates to `test:pg` and `test:functional` to `test:process`, which runs parallel then serial on success. CI can shard those phases independently. The optional `TEST_PROFILE=deep` increases seeded coverage within the selected type. It never selects files.
 - **`tests/qualification/`** holds opt-in checks with no `.test.ts` names, and stays out of every pattern, as now.
 - **Rejected: a selector script** listing files by suffix. It is not needed once extglob works, and it would make every script two steps.
+
+### CI jobs by type
+
+Run intake unit and policy as independent jobs with their own reports and artifacts. Time the same unit invocation that emits JUnit. Run contracts, tooling and the other packages independently. The required `Test / Intake contracts and HTTP` job checks that all three selected jobs succeeded, including when a dependency failed. Keep the draft and path filters. Comment-only source audits stay in the static path.
+
+Label each database shard by type. The four integration jobs and the two parallel functional jobs plus the isolated serial job retain their existing scripts and artifact keys for exact-commit comparisons. Preserve the required PostgreSQL and process summaries. Deep uses separate jobs for the local types and labels each named harness by type. Historical comparison workflows still select the same combined inventory on both commits.
 
 ### Location rules
 
@@ -250,7 +256,7 @@ As BI-041 did, a reviewed table and a one-off script do the move. Both are delet
   - A tooling test finds every runner the same way and fails on any runner missing from this list, so a new runner states its deadline.
 - **Budgets.** `report.cjs` reads an intake file's kind from its suffix.
   - The unit file budget (2.6 s, enforced) is shared with the other packages, so it does not change. Intake unit files over it, such as former local integration files, go in `allow.json` with an issue.
-  - The enforced elapsed gate for `intake-server test:unit` (57 s, `budgets.json:20`) times the whole command, which now runs the full fast suite. Task 4 remeasures it the same way.
+  - The enforced elapsed gate for `intake-server test:unit` (57 s, `budgets.json:20`) times the whole command, which now runs only plain unit files. Task 4 remeasures it the same way.
   - A file still over a budget goes in `allow.json` with an issue. Speed findings do not block.
 - **The impact tool** matches `${stem}.test.` and `${stem}.*.test.` names, so `repository.integration.test.ts` is found as `repository.ts`'s test without relying on the import graph.
 
@@ -302,7 +308,7 @@ No runtime state, stored data, authority or external effect changes. Failure beh
 
 | Claim | Check | Boundary it establishes |
 | --- | --- | --- |
-| Every test still runs, once, with the same outcome | Before and after the move PR and the wrap PR, collect each test's name, file, type and outcome from Node's test events through an inventory reporter added in PR-A. JUnit is not used for this, because it reports a parent test that fails after a passing `t.test()` child as a suite with no failure across the four owning scripts (`test`, `test:pg`, `test:process:parallel`, `test:process:serial`), summing the PostgreSQL and process shards, under one `TEST_PROFILE`, all on Ubuntu. Before relying on the comparison, two runs of PR-A's base show, from their JUnit names because that commit has no inventory reporter, which case names differ between runs, such as the `transport` subtests that put assigned port numbers in their names. PR-A renames them, and two runs of PR-A's head must then give equal inventories. Every later comparison is between commits that have the reporter. Every report, the fast one included, comes with a manifest of the SHA it measured, and the comparison refuses a report whose manifest does not name the expected SHA. The multiset keyed by (file through the rename and split map, name chain without the new outer `describe`) must be identical. Each file is collected by exactly one owning script, the one its suffix names. `test:policy` and `test:unit` are checked separately, as the policy-named and the `test` file sets. | The fast scripts through the fast job `tier-baseline.yml` dispatches for each exact SHA, never a pull request's own run, which checks out a merge ref; PostgreSQL and process scripts through `tier-baseline.yml` dispatched for the exact base and head, with every shard manifest naming its SHA. Cases whose outcome depends on the platform, such as the macOS ACL cases in `inventory-credential`, are compared again on macOS by running their files at both SHAs |
+| Every test still runs, once, with the same outcome | Before and after the move PR and the wrap PR, collect each test's name, file, type and outcome from Node's test events through an inventory reporter added in PR-A. JUnit is not used for this, because it reports a parent test that fails after a passing `t.test()` child as a suite with no failure across the four owning scripts (`test`, `test:pg`, `test:process:parallel`, `test:process:serial`), summing the PostgreSQL and process shards, under one `TEST_PROFILE`, all on Ubuntu. Before relying on the comparison, two runs of PR-A's base show, from their JUnit names because that commit has no inventory reporter, which case names differ between runs, such as the `transport` subtests that put assigned port numbers in their names. PR-A renames them, and two runs of PR-A's head must then give equal inventories. Every later comparison is between commits that have the reporter. Every report, the fast one included, comes with a manifest of the SHA it measured, and the comparison refuses a report whose manifest does not name the expected SHA. The multiset keyed by (file through the rename and split map, name chain without the new outer `describe`) must be identical. Each file is collected by exactly one owning script, the one its suffix names. `test:policy` and `test:unit` are checked separately, as disjoint policy and plain unit file sets whose union equals `test`. | The fast scripts through the fast job `tier-baseline.yml` dispatches for each exact SHA, never a pull request's own run, which checks out a merge ref; PostgreSQL and process scripts through `tier-baseline.yml` dispatched for the exact base and head, with every shard manifest naming its SHA. Cases whose outcome depends on the platform, such as the macOS ACL cases in `inventory-credential`, are compared again on macOS by running their files at both SHAs |
 | Seeded harnesses run the same cases | Executed tuples under `TEST_PROFILE=ci` equal the base, and every harness Deep ran before still runs in Deep under `TEST_PROFILE=deep` | Harness logs; `deep.yml` |
 | The kinds match behaviour | The recording's derived kinds equal the table's. On PR-A's head, every file passes all four owning scripts with the guard enforcing its assigned kind. On PR-B's head, the guard passes every file by name. | Recording and assigned-kind artifacts; CI |
 | Every reader accepts the new layout | Task 3.4's selected move checks pass on PR-A's dry-run moved tree, and PR-B's CI runs the remaining checks and every tier | Every reader those checks exercise; the table for the rest |
