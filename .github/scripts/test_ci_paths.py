@@ -974,10 +974,14 @@ FRONTEND_TESTS = (
     ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
 )
 PLACEMENT_LINT = "pnpm lint:tests"
+INTAKE_UNIT = (
+    'node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" '
+    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"'
+)
 TEST_COMMANDS = (
     "uv run pytest",
     FRONTEND_TESTS,
-    "pnpm --filter @invimport/intake-server test:unit",
+    INTAKE_UNIT,
     "pnpm --filter @invimport/intake-server test",
     'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
 )
@@ -991,6 +995,43 @@ class WorkflowRouteTests(unittest.TestCase):
         for command in absent:
             with self.subTest(absent=command):
                 self.assertNotIn(command, commands)
+
+    def test_intake_type_jobs_and_required_summary(self):
+        jobs = workflow_jobs("test.yml")
+        selected = {"intake": True, "draft": False}
+        owners = ("intake-unit", "intake-policy", "intake-packages")
+        for job, command in zip(owners[:2], (INTAKE_UNIT, SOURCE_AUDITS), strict=True):
+            self.assertIn(job, jobs)
+            self.assertIn(command, commands_run("test.yml", selected, (job,)))
+            self.assertNotIn("needs:", jobs[job])
+            self.assertIn("name: test-speed-" + job + "\n", jobs[job])
+            self.assertIn("INTAKE_TEST_JUNIT:", jobs[job])
+        self.assertNotIn("@invimport/intake-server test", jobs["intake-packages"])
+        self.assertEqual(
+            jobs["intake-unit"].count("@invimport/intake-server test:unit"), 1
+        )
+        for inputs in (
+            {"intake": False, "draft": False},
+            {"intake": True, "draft": True},
+        ):
+            self.assertEqual(commands_run("test.yml", inputs, (*owners, "intake")), [])
+        summary = jobs["intake"]
+        self.assertIn("name: Intake contracts and HTTP", summary)
+        self.assertIn("needs: [" + ", ".join(owners) + "]", summary)
+        self.assertIn("!cancelled() && inputs.intake && !inputs.draft", summary)
+        self.assertIn("join(needs.*.result, ' ')", summary)
+        self.assertIn('run: test "$RESULTS" = "success success success"', summary)
+        shards = workflow_jobs("intake-database.yml")
+        for job, kind, count in (
+            ("intake-pg", "integration", 4),
+            ("intake-process", "functional", 3),
+        ):
+            self.assertEqual(shards[job].count("name: '" + kind + " "), count)
+        deep = workflow_jobs("deep.yml")
+        for kind in ("unit", "policy"):
+            self.assertIn(
+                "@invimport/intake-server test:" + kind, deep["intake-" + kind]
+            )
 
     def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
         path = "intake-server/src/agents/child.ts"
@@ -1030,7 +1071,7 @@ class WorkflowRouteTests(unittest.TestCase):
                     ci_commands(paths, comment_only),
                     [
                         *INTAKE_TYPECHECKS,
-                        "pnpm --filter @invimport/intake-server test:unit",
+                        INTAKE_UNIT,
                         SOURCE_AUDITS,
                     ],
                     ["pnpm --filter @invimport/intake-server test"],
@@ -1076,7 +1117,9 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
 
     def test_a_policy_script_missing_an_audit_is_caught(self):
-        script = "tsx --test 'tests/live/*.policy.test.ts' 'src/capture/*.policy.test.ts'"
+        script = (
+            "tsx --test 'tests/live/*.policy.test.ts' 'src/capture/*.policy.test.ts'"
+        )
         self.assertEqual(
             missing_audits(script),
             ["src/agents/session-failures.policy.test.ts"],

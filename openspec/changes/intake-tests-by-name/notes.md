@@ -38,6 +38,12 @@ Round two found nothing new. The first hosted inventory exposed two differences.
 
 Traced `decodeQueuedMedia` through admission, local owner election and the private dispatcher. Checked siblings using the image and the shared owner. Only the crop case installs the dispatcher and its test cleanup restores the socket even after a failure. The file retains the same assertions and deadline. Tried existing-owner and skipped-run reasoning against the functional guard. Checked the two JUnit feeds and replayed the speed report against the updated gate and per-file allowances. Related: #643 tracks all eight newly over-budget files. Other packages' gates and the shared unit threshold stay unchanged.
 
+### PR-B review 3 and CI jobs
+
+Review 3 found no new blockers on `170a144f3`. Mitch requested separate CI jobs by type. The repository ruleset requires the existing contracts and HTTP, PostgreSQL and process names. Keep those names for summaries, with distinct jobs doing the work. Keep the baseline script keys stable across checkouts.
+
+For round four, traced `ci.yml` inputs into the test and database jobs and compared required names to the live ruleset. Checked routing on drafts, comment-only and code changes, the timer’s JUnit environment, unique artifact names, each suffixed Deep harness and the baseline manifest keys. Tried failure, cancellation and skips in the required summary. Only three successes pass when selected. No changes to inventory selection, database allocation, deadlines or application state.
+
 ## PR-A review scope and impact
 
 Block on a reachable placement error, an omitted or duplicated test, an unintended outcome change, a broken reader or shipping test files. Product behaviour and real VM qualification are outside PR-A. The move and wrap are rehearsals only.

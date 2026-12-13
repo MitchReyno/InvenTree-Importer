@@ -87,6 +87,12 @@ Each script passes two quoted globs, one for `src` and one for `tests`, rather t
 - **`tests/qualification/`** holds opt-in checks with no `.test.ts` names, and stays out of every pattern, as now.
 - **Rejected: a selector script** listing files by suffix. It is not needed once extglob works, and it would make every script two steps.
 
+### CI jobs by type
+
+Run intake unit and policy as independent jobs with their own reports and artifacts. Time the same unit invocation that emits JUnit. Run contracts, tooling and the other packages independently. The required `Test / Intake contracts and HTTP` job checks that all three selected jobs succeeded, including when a dependency failed. Keep the draft and path filters. Comment-only source audits stay in the static path.
+
+Label each database shard by type. The four integration jobs and the two parallel functional jobs plus the isolated serial job retain their existing scripts and artifact keys for exact-commit comparisons. Preserve the required PostgreSQL and process summaries. Deep uses separate jobs for the local types and labels each named harness by type. Historical comparison workflows still select the same combined inventory on both commits.
+
 ### Location rules
 
 1. **A test of one source file sits next to it**, named after it: `src/capture/repository.ts` gets `src/capture/repository.test.ts` and `src/capture/repository.integration.test.ts`.

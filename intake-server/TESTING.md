@@ -20,6 +20,8 @@ From the root use `pnpm test:intake:unit` or `pnpm test:intake:policy`. The serv
 
 Leave full `pnpm test:intake:integration` and `pnpm test:intake:functional` runs to CI. They require the isolated database setup below. Integration uses `test:pg`. Functional uses `test:process`, which runs `test:process:parallel` then, on success, `test:process:serial`. Run only individual affected files locally.
 
+CI reports **Intake unit** and **Intake policy** as separate jobs with `test-speed-intake-unit` and `test-speed-intake-policy` artifacts. The unit job times the same command that produces JUnit. **Intake integration** and **Intake functional** run in shards under Intake database. Use the failed job to rerun just that type or shard. The PostgreSQL and process summaries retain their required check names.
+
 Put a single-module test beside its source with the same stem. Qualify the stem by behaviour if several files cover that module. Put tests of several modules together in their closest common area under `src/`. Cross-area tests go directly in `tests/<area>/`. The files named by the VM smoke scripts stay in `tests/agents/` because the image mounts that directory tree.
 
 Unit and policy tests may write and open SQLite under the OS temporary directory, start loopback TCP servers and temporary Unix sockets, and connect to their own listeners. They may look up localhost and import a database driver to stub it. They cannot start processes or workers, reach another service or write outside temporary storage. Integration tests may also write to locations they own. A functional file running a case must start a process or worker. Files whose cases all skip are exempt. The guard applies to all six scripts and refuses intake allowance directives.

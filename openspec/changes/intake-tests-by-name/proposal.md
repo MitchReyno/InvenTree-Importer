@@ -69,6 +69,7 @@ In scope, for `intake-server` only:
   | Functional, run alone | As functional, and the machine to itself | `x.functional.serial.test.ts` | `test:functional` (serial phase) |
 
   Run each type independently. The existing database scripts remain available to shard work. Keep `test` as a convenience for unit and policy, and `TEST_PROFILE=deep` as an optional increase in seeded cases within a type.
+- **CI by type.** Run intake unit, policy, integration and functional tests in separate jobs. Keep package checks separate and retain the three required check names as summaries.
 - **Location:**
   1. A test of one source file sits next to it.
   2. A test of several files in one area sits in that area's `src` directory.
