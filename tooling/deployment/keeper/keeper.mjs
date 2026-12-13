@@ -599,10 +599,10 @@ export class TurnKeeper {
 
   /**
    * Restarts Docker for an uncertain create, so it can't still register a container, or for a
-   * removal past its deadline, so a hung or stalled teardown can finish. Like a keeper
-   * crash, this ends every turn on the VM; their launchers stop them and each settles through the
-   * exact-journal probe as interrupted. Starts are refused until it is done, and uncertain creates
-   * that overlap share one restart.
+   * removal past its deadline, so a hung or stalled teardown can finish.
+   * The restart ends running turns. The coordinator checks the journal and removal
+   * record to settle each affected turn. Starts are refused during recovery.
+   * Overlapping uncertain creates share one restart.
    */
   recoverDocker(runId, reason = 'uncertain_create') {
     this.log({ event: `${reason}_docker_restart`, run_id: runId })

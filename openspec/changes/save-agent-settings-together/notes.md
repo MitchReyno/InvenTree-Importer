@@ -1179,3 +1179,9 @@ Pre-review impact checked the deployment guide's readers and compared the crash 
 No blocker. The live recovery statement still omitted the deadline, and “Lost turn acknowledgement” gave an obsolete 15-second limit. Applied the agreed rule across the guide by keeping the decision in one place and linking both the crash and operator instructions to it.
 
 Pre-review impact compared the coordinator's abort signals, exact command check, terminal reply, removal confirmation and worker startup with the spec and tests. A probe lost after 20 seconds can exhaust the 45-second budget during the 30-second cleanup hold even when the guest wrote a result. An absent or incomplete journal alone cannot decide interruption. Reviewed the guide's links and distinguished the unrelated credential and admission deadlines. Runtime and tests are unchanged.
+
+## 2026-12-14 — PR-A2 review round 10 (GPT-6.2 Sol, ea79da432)
+
+No blocker. The reviewer confirmed the guide and found the same overstatement in the keeper's Docker recovery comment. Applied the agreed recovery rule there too. Docker ends the running containers. The coordinator determines the outcome.
+
+Pre-review impact checked recovery callers, the shared restart, overlapping creates, admission and the delivery of a journal result after a lost reply. The keeper's installation digest includes comments. Its source bytes therefore differ from the live setup, although the executable code is unchanged. The live result belongs to 1a4584ea2.
