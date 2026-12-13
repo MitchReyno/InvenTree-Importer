@@ -25,7 +25,7 @@ What exists, measured on `main` at `6aecdb76c`:
   - `lint:readability` and its typed rules lint all of it;
   - three tests scan it by relative depth (`session-failures`, `event-kinds`, `event-log`);
   - the dev watcher already ignores `*.test.*` (`tooling/dev/watch.cjs:8`).
-- **The previous move.** BI-041 moved the same files with a reviewed classification table and a one-off `move.cjs`, and proved each move kept every test by comparing test names before and after ([archived design](../archive/2026-12-12-test-kinds-and-test-kit/design.md#moving-the-files)). This change reuses that method.
+- **The previous move.** BI-041 moved the same files with a reviewed classification table and a one-off `move.cjs`, and proved each move kept every test by comparing test names before and after ([archived design](../2026-12-12-test-kinds-and-test-kit/design.md#moving-the-files)). This change reuses that method.
 
 Complexity: moderate. It is mechanical across many files, with a few real decisions: what each kind may do and how that is enforced, where a test goes, how `src` keeps tests out of the image and the source lints, and how the moves stay safe for open branches.
 
@@ -138,7 +138,7 @@ What "covers" means: the location is generated from each file's `#/` imports and
 
 - **Rationale.** With tests at many depths in `src` and `tests`, relative paths to support break on every move. 229 files import support relatively today, and 50 build depth-based URLs.
   - Node resolves subpath imports natively, as it does `#/`.
-- **The import-path rule** in the [shared guidelines](../../../CODE_GUIDELINES.md#import-paths) changes from "tests keep relative paths to their own support" to "tests import support and fixtures through `#test/`", naming the two exceptions.
+- **The import-path rule** in the [shared guidelines](../../../../CODE_GUIDELINES.md#import-paths) changes from "tests keep relative paths to their own support" to "tests import support and fixtures through `#test/`", naming the two exceptions.
 - **Rejected: rewriting relative depths on each move**, as BI-041's `move.cjs` did. It works once, but every later move, including BI-052's, would repeat it.
 
 ### The guard and check by kind

@@ -1,6 +1,14 @@
 # Implementation notes
 
-PR-A merged in #801 after round two on `9377fe221` found nothing new. PR-B merged in #802 after round four found no new blockers on `358eadcf0`. PR-C is in progress.
+PR-A merged in #801 after round two on `9377fe221` found nothing new. PR-B merged in #802 after round four found no new blockers on `358eadcf0`. PR-C merged in #804 after round two found no blockers on `90f59a218`. The final verification is recorded on each PR.
+
+## Final open items
+
+The change closed #740 and #658 in #801 and #657, #674 and #798 in #802. No new defects remain untracked. Related: #643 tracks the slow files, #426 the existing provider-status listener race, and #634 and #635 the limits of the placement checks. Real VM and controlled-provider branches were outside this qualification. The move map on #802 and merge advice on #804 cover open branches.
+
+## Archive review scope and impact
+
+Check task evidence, the archive path, issue links, status and the BI-052 dependency. A broken active link, missed task, inaccurate completion claim or changed main spec blocks this review. Searched for active path references and stale TODOs, checked the three merged heads and compared the archive contents with the active directory. The change declares no spec deltas. Preserved historical notes and the change metadata. No application or test commands change.
 
 ## Implementation decisions and open items
 

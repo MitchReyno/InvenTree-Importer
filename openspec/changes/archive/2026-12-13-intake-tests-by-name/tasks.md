@@ -5,7 +5,7 @@
 - [Proposal](proposal.md) and [design assessment](design.md). The reuse recommendation is to keep Node's test runner and select files by extglob on their names, with no new dependency.
 - No delta specs: the change declares `skip_specs: true`, because it changes test layout and tooling, not product behaviour.
 - Change name: `intake-tests-by-name`. Every branch and commit or PR subject includes it.
-- Linked item: BI-060 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
+- Linked item: BI-060 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
 - Fixes #674, #657, #740, #658 and #798. Each PR closes only the issues it finishes, because CI refuses a closing reference while that issue's `TODO` remains:
   - PR-A says `Fixes #740` and `Fixes #658`, and `Related: #674, #657, #798`.
   - PR-B says `Fixes #674`, `Fixes #657` and `Fixes #798`.
@@ -206,7 +206,7 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
   - a dynamic `import('node:test')` and a `require('node:test')` refused;
   - a local `describe` refused.
 - [x] 5.3 Delete the one-off table and scripts, and remove old-layout support for the intake server from the guard, check, budgets and script tests.
-- [ ] 5.4 Compare name multisets as in 4.6, keyed without the outer `describe()`; record both in the PR body.
+- [x] 5.4 Compare name multisets as in 4.6, keyed without the outer `describe()`; record both in the PR body.
 
 ## 6. Sync and archive
 
@@ -215,9 +215,9 @@ Tasks 1 and 2 are independent of each other. Task 3 builds on both.
 - Prerequisites: PR-A, PR-B and PR-C merged.
 - Verification: `pnpm openspec:overlap --change intake-tests-by-name`, strict validation, and no unchecked box in `tasks.md`.
 
-- [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch.
-- [ ] 6.2 Run `pnpm openspec:overlap --change intake-tests-by-name`. The change declares `skip_specs: true`, so there is nothing to sync.
-- [ ] 6.3 Record the final open items in `notes.md`, archive the change, and update BI-060's status and links in the functionality index.
+- [x] 6.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch.
+- [x] 6.2 Run `pnpm openspec:overlap --change intake-tests-by-name`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [x] 6.3 Record the final open items in `notes.md`, archive the change, and update BI-060's status and links in the functionality index.
 
 ## Delivery evidence and lifecycle follow-up
 
