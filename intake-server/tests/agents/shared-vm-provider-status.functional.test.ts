@@ -1369,8 +1369,7 @@ process.stdin.on('data', (chunk) => {
     })
 
     // A Codex credential service from an older image greets with version 1 and is refused. A
-    // Claude turn relay says nothing about support: with no status connection of its own,
-    // Claude's service is unavailable.
+    // Claude relay offer alone cannot establish that a paired VM is reachable.
     const older = await legacyStatusPeer(t, root, port, 'codex')
     await once(older, 'close')
     // Nothing else is connected, yet Codex still reads as outdated rather than unreachable.
@@ -1380,7 +1379,7 @@ process.stdin.on('data', (chunk) => {
     })
     await laneOffer(t, port, 'claude')
     assert.deepEqual(await bridge.providerStatus(), {
-      claude: { state: 'unknown', reason: 'service_unavailable' },
+      claude: { state: 'unknown', reason: 'vm_unreachable' },
       codex: { state: 'unknown', reason: 'guest_outdated' },
     })
 

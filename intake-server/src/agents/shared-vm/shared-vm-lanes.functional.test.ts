@@ -340,6 +340,40 @@ describe('shared-vm-lanes', () => {
     }
   })
 
+  test('a replacement probe has only the time left on the first journal deadline', async (t) => {
+    for (const answer of [true, false]) {
+      const world = await laneWorld(t, {}, { journalProbeMs: 5000 })
+      world.keeper.versions.add(V1)
+      world.keeper.defaults.claude = V1
+      for (let i = 0; i < 3; i++) {
+        await world.offer('claude', 'plain')
+      }
+      const turn = laneContext(laneManifest('claude', 'plain'))
+      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+      const guest = await world.started()
+      const command = await (await rawGuest(guest)).read()
+      guest.socket.destroy()
+      const first = await world.started()
+      assert.deepEqual(await (await rawGuest(first)).read(), { inspectTerminal: command })
+      // Spend two seconds before dropping the probe. The retry pause costs another second.
+      await delay(2000)
+      first.socket.destroy()
+      const next = await world.started()
+      const frames = await rawGuest(next)
+      assert.deepEqual(await frames.read(), { inspectTerminal: command })
+      if (answer) {
+        await frames.send({ terminalOutcome: 'done' })
+        assert.equal(await running, undefined)
+      } else {
+        // At most two seconds remain. A restarted five-second budget would still be waiting.
+        const settled = await Promise.race([running, delay(3500, 'still waiting', { ref: false })])
+        assert.ok(settled instanceof ResearchReapPendingError, String(settled))
+        await closes(next.socket)
+      }
+      assert.equal(turn.children.length, 1)
+    }
+  })
+
   /** Writes the turn's journal with its outcome, as `journalTurn` leaves it once the turn ended. */
   async function journal(sessionsRoot: string, command: Record<string, unknown>, outcome: string) {
     const directory = join(sessionsRoot, command.lineage as string)

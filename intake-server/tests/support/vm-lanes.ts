@@ -316,7 +316,11 @@ export function laneRelay(
 }
 
 /** The bridge, a fake keeper and a relay's lanes, which the test offers. */
-export async function laneWorld(t: TestContext, options: LaneRelayOptions = {}) {
+export async function laneWorld(
+  t: TestContext,
+  options: LaneRelayOptions = {},
+  timing: Partial<TurnTiming> = {},
+) {
   const root = await mkdtemp(join(tmpdir(), 'vm-lanes-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
@@ -332,7 +336,7 @@ export async function laneWorld(t: TestContext, options: LaneRelayOptions = {}) 
     { protectedHosts: [] },
     undefined,
     undefined,
-    TIMING,
+    { ...TIMING, ...timing },
   )
   t.after(() => bridge.close())
   const relay = laneRelay(t, { port, root, keeper }, options)

@@ -322,6 +322,25 @@ describe('shared-vm-credential-command', () => {
     assert.equal(await store.token(), undefined)
   })
 
+  test('a current offer between outdated offers does not repeat the route warning', async (t) => {
+    const root = await scratch(t, 'cmd-warning-')
+    const { port } = await coordinator(t, root)
+    const writes = t.mock.method(process.stderr, 'write')
+    async function outdatedOffer() {
+      const socket = connectNet(port, '127.0.0.1')
+      t.after(() => socket.destroy())
+      socket.write('bench-lane/1 claude plain\n')
+      await once(socket, 'close')
+    }
+    await outdatedOffer()
+    await laneOffer(t, port, 'claude')
+    await outdatedOffer()
+    const warnings = writes.mock.calls.filter(({ arguments: args }) =>
+      String(args[0]).includes('vm_lane_outdated'),
+    )
+    assert.equal(warnings.length, 1)
+  })
+
   test('an older or missing guest refuses the change, which changes nothing', async (t) => {
     const root = await scratch(t, 'cmd-older-')
     const { bridge, port } = await coordinator(t, root)
@@ -358,18 +377,21 @@ describe('shared-vm-credential-command', () => {
     await laneOffer(t, port, 'claude')
     assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
       provider: 'claude',
-      outcome: 'service_unavailable',
+      outcome: 'vm_unreachable',
     })
 
-    // A current command connection clears the mark; once it has gone, the service is unavailable.
+    // An admitted peer proves reachability only while connected.
     await commandPeer(t, root, port, COMMAND_PROTOCOL, 'codex')
+    await waitFor(async () => {
+      return (await bridge.credentialCommand(claudeList, 2000)).outcome === 'service_unavailable'
+    }, 'an admitted Codex peer')
     await waitFor(async () => {
       const answer = await bridge.credentialCommand(command, 2000)
       return answer.outcome === 'lost'
     }, 'the current command connection')
     assert.deepEqual(await bridge.credentialCommand(command, 2000), {
       provider: 'codex',
-      outcome: 'service_unavailable',
+      outcome: 'vm_unreachable',
     })
   })
 

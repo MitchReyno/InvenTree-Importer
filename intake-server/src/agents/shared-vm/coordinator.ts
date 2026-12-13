@@ -274,8 +274,7 @@ export async function startSessionBridge(
   const offers = new LaneOffers(MAX_LANE_OFFERS, STARTED_TEARDOWN_MS)
   // Each admitted turn connection's lane: the waiter it was started for and what its guest mounted.
   const lanes = new WeakMap<TLSSocket, { waiter: LaneWaiter; binding: LaneBinding }>()
-  // Routes whose relays offered with an older lane protocol, each reported once until a current
-  // offer of the route arrives.
+  // Routes already reported for an outdated relay or guest during this coordinator's lifetime.
   const outdatedLanes = new Set<string>()
   // Guests asked for on a lane offer, by peer, until the offer's connection closes.
   const launches = new Map<string, GuestLaunch>()
@@ -527,9 +526,9 @@ export async function startSessionBridge(
     outdated.command.delete(provider)
   }
 
-  /** Whether anything on the VM is connected: an admitted connection or a relay's lane offer. */
+  /** Only an admitted peer proves reachability. Relay offers precede pairing. */
   function vmReachable() {
-    return connected.size > 0 || offers.size > 0
+    return connected.size > 0
   }
 
   // Whether a credential command is running for each provider; a second is refused as busy.
@@ -892,7 +891,6 @@ export async function startSessionBridge(
         socket.destroy()
         return
       }
-      outdatedLanes.delete(route)
       socket.on('data', refuseEarlyBytes)
       offers.add(route, socket)
     }
