@@ -1167,3 +1167,9 @@ Round 7 found a gap in coverage for a relay disconnect before greeting and no ru
 Pre-review impact covered both ways of setting the shared hold, leaving the failed waiter, the original probe deadline, offer consumption and the relay's split-line handoff. Restricting the hold to Claude in memory caused an early Codex start and failed the functional test as expected. Production code was unchanged.
 
 All 17 lane and sequence cases, 1,220 unit and policy cases and 21 relay cases passed. Typechecking, placement, test and Markdown lint, formatting, known issues and strict OpenSpec validation passed. Real VM verification remains pending.
+
+## 2026-12-14 — PR-A2 review round 8 (GPT-6.2 Sol, df681becd)
+
+No blocking finding. The reviewer verified that the relay disconnect holds both providers until cleanup ends. The crash recovery paragraph still claimed that a Docker restart always meant interruption. After two rounds identified exceptions missing from the runbook, Mitch agreed to check each statement against the tested outcomes and keep the recovery design.
+
+Pre-review impact checked the deployment guide's readers and compared the crash paragraph with the interrupted-turn instructions, exact-journal requirement and coordinator startup. Traced a terminal result persisted just before disconnect, a removal record alone, missing or unreadable proof and a worker killed after command persistence but before send. Both targeted functional tests passed. A surviving coordinator can recover the terminal result. A restarted worker interrupts after confirmed removal. This correction changes no runtime behavior.
