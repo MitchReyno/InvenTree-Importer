@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import {
-  symlinkSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -20,7 +12,6 @@ const scripts = JSON.parse(readFileSync(join(intake, 'package.json'))).scripts
 const guard = resolve(intake, '../tooling/test-placement/guard.mjs')
 const spawn = "cp.execFileSync(process.execPath,['-e',''])"
 const directive = '// test-placement-allow: process starts an owned child'
-const old = 'tests/integration/local/a/x.test.ts'
 const unit = 'src/a/x.test.ts'
 const functional = 'tests/a/x.functional.test.ts'
 const integration = 'src/a/x.integration.test.ts'
@@ -36,7 +27,7 @@ function tree(t, files) {
   return root
 }
 
-function run(t, file, body, { kind, record, contracts, header = '', extra = '', script } = {}) {
+function run(t, file, body, { contracts, header = '', extra = '', script } = {}) {
   const source = `${header}
  import {test,before} from 'node:test'
  import fs from 'node:fs'
@@ -57,19 +48,11 @@ function run(t, file, body, { kind, record, contracts, header = '', extra = '', 
       type: 'module',
     }),
     'intake-server/tests/support/global-setup.ts': `import cp from 'node:child_process'; export function globalSetup(){${spawn}; console.log('setup ran')}`,
-    'table.json': JSON.stringify([{ from: file, kind }]),
     'scratch/marker': '',
-    'log/marker': '',
   })
   const cwd = join(root, contracts ? 'contracts' : 'intake-server')
   const env = { ...process.env, TMPDIR: join(root, 'scratch') }
   delete env.NODE_TEST_CONTEXT
-  if (kind) {
-    env.INTAKE_TEST_KIND_TABLE = join(root, 'table.json')
-  }
-  if (record) {
-    env.INTAKE_TEST_CAPABILITY_LOG = join(root, 'log')
-  }
   const args = script
     ? scriptRunnerArguments(scripts[script], intake, [file]).map((arg) =>
         arg === '--test-timeout=60000' ? '--test-timeout=150' : arg,
@@ -132,23 +115,6 @@ test('unit writes temporary files and SQLite through real and logical paths', (t
     ),
   )
 })
-test('recording counts skips and captured capabilities', (t) => {
-  const result = run(
-    t,
-    unit,
-    `${spawn};${listen}s.listen(0,'127.0.0.1');await once(s,'listening');${foreign};${outside}`,
-    { record: true, extra: "test.skip('skipped',()=>{})" },
-  )
-  passes(result)
-  const files = readdirSync(join(result.root, 'log')).filter((f) => f.endsWith('.json'))
-  assert.equal(files.length, 1)
-  const row = JSON.parse(readFileSync(join(result.root, 'log', files[0])))
-  assert.equal(row.ran, 1)
-  assert.equal(row.skipped, 1)
-  for (const field of ['processes', 'bindings', 'connections', 'writes']) {
-    assert.ok(row[field].length, field)
-  }
-})
 test('unit may remove a scratch symlink but cannot write through it into the package', (t) => {
   const link = 'fs.symlinkSync(process.cwd(),scratch)'
   passes(run(t, unit, link + ';fs.unlinkSync(scratch)'))
@@ -177,10 +143,6 @@ test('unit UDP sends require an owned destination', (t) => {
   refuses(run(t, unit, udp + "d.send('x',1,'127.0.0.1')"), 'network')
 })
 
-test('assigned kind overrides old layout', (t) => {
-  refuses(run(t, old, spawn, { kind: 'unit' }), 'process')
-  refuses(run(t, old, '', { kind: 'functional' }), 'functional file started no process')
-})
 test('integration permits database transport and writes but refuses a child', (t) => {
   const pg = createRequire(join(intake, 'package.json')).resolve('pg')
   // A PostgreSQL startup response with AuthenticationOk and ReadyForQuery.
@@ -234,13 +196,9 @@ test('functional counts real starts, including a nonzero exit, but not a missing
     run(t, functional, "try { new Worker('invalid') } catch {}"),
     'functional file started no process',
   )
-  const result = run(t, functional, missing, { record: true })
-  passes(result)
-  const [file] = readdirSync(join(result.root, 'log'))
-  assert.deepEqual(JSON.parse(readFileSync(join(result.root, 'log', file))).processes, [])
 })
-test('global setup and old process files can still spawn', (t) => {
-  const result = run(t, 'tests/system/process/a/x.test.ts', spawn, {
+test('global setup and functional files can spawn', (t) => {
+  const result = run(t, functional, spawn, {
     script: 'test:process:parallel',
   })
   passes(result)
@@ -252,13 +210,14 @@ test('each intake selector guards its cases and hooks at 60 seconds', () => {
   assert.equal(selectors.length, 6)
   for (const script of selectors) {
     assert.match(script, /--test-timeout=60000 /)
+    assert.ok(script.includes('--test-reporter=../tooling/test-placement/suite-reporter.mjs '))
     assert.match(script, /--import ..\/tooling\/test-placement\/guard.mjs/)
   }
 })
 for (const hook of [true, false]) {
   test('parallel deadline applies to ' + (hook ? 'before' : 'case'), (t) => {
     const wait = 'new Promise(resolve=>setTimeout(resolve,600))'
-    const result = run(t, 'tests/system/process/a/x.test.ts', hook ? '' : 'await ' + wait, {
+    const result = run(t, functional, hook ? '' : 'await ' + wait, {
       script: 'test:process:parallel',
       extra: hook ? 'before(()=>' + wait + ')' : '',
     })

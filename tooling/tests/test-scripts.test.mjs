@@ -110,14 +110,9 @@ for (const [name, pattern] of Object.entries({
 }
 
 const EXPECTED = {
-  'intake-server': {
-    test: local('/local/'),
-    'test:unit': local('/unit/', '/policy/'),
-    'test:policy': local('/policy/'),
-    'test:pg': local('/pg/'),
-    'test:process:parallel': local('/process/'),
-    'test:process:serial': local('/serial/'),
-  },
+  'intake-server': Object.fromEntries(
+    Object.keys(namedExpected).map((name) => [name, expectedNames(name)]),
+  ),
   contracts: {
     test: local('/local/').filter((path) => !path.endsWith('.deep.test.ts')),
     'test:deep': local('.deep.test.ts'),
@@ -137,8 +132,7 @@ for (const [pkg, scripts] of Object.entries(EXPECTED)) {
   for (const [name, expected] of Object.entries(scripts)) {
     test(`${pkg} ${name} collects its tier's tests at any depth and nothing else`, () => {
       const actual = collected(pkg, name)
-      const byName = pkg === 'intake-server' && actual.some((file) => file.startsWith('src/'))
-      assert.deepEqual(actual, byName ? expectedNames(name) : [...expected].sort())
+      assert.deepEqual(actual, [...expected].sort())
     })
   }
 }

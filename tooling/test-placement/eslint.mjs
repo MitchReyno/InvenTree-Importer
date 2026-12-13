@@ -16,7 +16,6 @@ function importRule(names) {
 export const unitTestImportRule = importRule(RESTRICTED)
 export const intakeUnitRule = importRule(RESTRICTED.filter((name) => name !== 'pg'))
 export const intakeUnitFiles = [
-  'intake-server/tests/{unit,policy}/**/*.ts',
   'intake-server/{src,tests}/**/!(*.integration|*.functional|*.functional.serial).test.ts',
 ]
 

@@ -15,10 +15,10 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
 // A node:test JUnit report as Node 24 writes it: one testcase per leaf test, with its file.
 const JUNIT = `<?xml version="1.0" encoding="utf-8"?>
 <testsuites>
-  <testcase name="decides a continuation" time="0.200000" classname="test" file="${ROOT}/intake-server/tests/unit/local/agents/continuation.test.ts"/>
-  <testcase name="decides a stop" time="0.300000" classname="test" file="${ROOT}/intake-server/tests/unit/local/agents/continuation.test.ts"/>
+  <testcase name="decides a continuation" time="0.200000" classname="test" file="${ROOT}/intake-server/src/agents/continuation.test.ts"/>
+  <testcase name="decides a stop" time="0.300000" classname="test" file="${ROOT}/intake-server/src/agents/continuation.test.ts"/>
   <testsuite name="a parent with subtests">
-    <testcase name="first" time="1.000000" classname="test" file="${ROOT}/intake-server/tests/integration/local/agents/child.test.ts"/>
+    <testcase name="first" time="1.000000" classname="test" file="${ROOT}/intake-server/src/agents/child.integration.test.ts"/>
   </testsuite>
   <testcase name="legacy" time="2.500000" classname="test" file="${ROOT}/intake-server/tests/legacy.test.ts"/>
 </testsuites>
@@ -55,21 +55,20 @@ const NO_BUDGETS = { perFileSeconds: {}, perTestSeconds: {}, elapsedSeconds: {},
 test('node:test files are timed as the sum of their leaf cases', () => {
   const files = readJunit(JUNIT, 'intake-server')
   const byFile = Object.fromEntries(files.map((file) => [file.file, file]))
-  assert.equal(
-    byFile['intake-server/tests/unit/local/agents/continuation.test.ts'].seconds.toFixed(2),
-    '0.50',
-  )
-  assert.equal(byFile['intake-server/tests/unit/local/agents/continuation.test.ts'].kind, 'unit')
-  assert.equal(
-    byFile['intake-server/tests/integration/local/agents/child.test.ts'].kind,
-    'integration',
-  )
+  assert.equal(byFile['intake-server/src/agents/continuation.test.ts'].seconds.toFixed(2), '0.50')
+  assert.equal(byFile['intake-server/src/agents/continuation.test.ts'].kind, 'unit')
+  assert.equal(byFile['intake-server/src/agents/child.integration.test.ts'].kind, 'integration')
   assert.equal(byFile['intake-server/tests/legacy.test.ts'].kind, 'unclassified')
 })
 
-test('a node:test kind comes only from a known kind directory', () => {
+test('budget classification keeps package kinds separate from retired intake directories', () => {
   assert.equal(nodeTestKind('contracts/tests/contract/local/schemas.test.ts'), 'contract')
   assert.equal(nodeTestKind('intake-server/tests/pg/capture.test.ts'), 'unclassified')
+  assert.equal(nodeTestKind('intake-server/tests/unit/local/capture.test.ts'), 'unclassified')
+  assert.equal(
+    nodeTestKind('intake-server/tests/capture/capture.integration.test.ts'),
+    'integration',
+  )
 })
 
 test('Vitest files take their kind from their project', () => {
@@ -149,7 +148,7 @@ test('every fast run has an enforced elapsed gate, and every gate a value', () =
 test('an allow entry with its issue keeps an enforced file from failing', () => {
   const files = readJunit(JUNIT, 'intake-server')
   const budgets = { ...NO_BUDGETS, perFileSeconds: { unit: 0.1 }, enforced: ['file:unit'] }
-  const allow = [{ file: 'intake-server/tests/unit/local/agents/continuation.test.ts', issue: 484 }]
+  const allow = [{ file: 'intake-server/src/agents/continuation.test.ts', issue: 484 }]
   const result = evaluate(files, {}, budgets, allow)
   assert.deepEqual(result.violations, [])
   assert.match(result.notices[0], /\(allowed, #484\)/)
@@ -328,10 +327,10 @@ test('the full per-file data comes back for the artifact', () => {
 test('a JUnit case whose name holds XML punctuation keeps its file and time', () => {
   // As Node 24's JUnit reporter writes it: '>' raw, the rest as entities.
   const xml = `<testsuites>
-<testcase name="value > limit &amp; &quot;quoted&quot; &lt;tag> it's" time="0.250000" classname="test" file="${ROOT}/intake-server/tests/unit/local/limits.test.ts"/>
+<testcase name="value > limit &amp; &quot;quoted&quot; &lt;tag> it's" time="0.250000" classname="test" file="${ROOT}/intake-server/src/limits.test.ts"/>
 </testsuites>`
   const [file] = readJunit(xml, 'intake-server')
-  assert.equal(file.file, 'intake-server/tests/unit/local/limits.test.ts')
+  assert.equal(file.file, 'intake-server/src/limits.test.ts')
   assert.equal(file.seconds, 0.25)
   assert.deepEqual(file.tests, [{ name: `value > limit & "quoted" <tag> it's`, seconds: 0.25 }])
 })
@@ -339,7 +338,7 @@ test('a JUnit case whose name holds XML punctuation keeps its file and time', ()
 test('a JUnit case whose name holds an invalid numeric reference keeps its time', () => {
   // As Node 24's JUnit reporter writes a name containing `&#1114112;`.
   const xml = `<testsuites>
-<testcase name="rejects invalid entity &amp;#1114112; and &#1114112;" time="0.125000" classname="test" file="${ROOT}/intake-server/tests/unit/local/entities.test.ts"/>
+<testcase name="rejects invalid entity &amp;#1114112; and &#1114112;" time="0.125000" classname="test" file="${ROOT}/intake-server/src/entities.test.ts"/>
 </testsuites>`
   const [file] = readJunit(xml, 'intake-server')
   assert.equal(file.seconds, 0.125)
@@ -351,14 +350,14 @@ test('a JUnit case whose name holds an invalid numeric reference keeps its time'
 test('a test case quoted in a JUnit diagnostic comment is not counted', () => {
   // Node 24 writes \`t.diagnostic()\` text as an XML comment beside the case.
   const xml = `<testsuites>
-<testcase name="logs a report" time="0.010000" classname="test" file="${ROOT}/intake-server/tests/unit/local/logs.test.ts">
-<!-- <testcase name="phantom" time="42" file="${ROOT}/intake-server/tests/unit/local/phantom.test.ts"/> -->
+<testcase name="logs a report" time="0.010000" classname="test" file="${ROOT}/intake-server/src/logs.test.ts">
+<!-- <testcase name="phantom" time="42" file="${ROOT}/intake-server/src/phantom.test.ts"/> -->
 </testcase>
 </testsuites>`
   const files = readJunit(xml, 'intake-server')
   assert.deepEqual(
     files.map((file) => file.file),
-    ['intake-server/tests/unit/local/logs.test.ts'],
+    ['intake-server/src/logs.test.ts'],
   )
 })
 
@@ -438,14 +437,14 @@ test('the checked-in budgets scale only the frontend, so node:test timings canno
   assert.deepEqual(Object.keys(budgets.runSpeed.referenceMedianSeconds), ['frontend'])
 
   const slowIntegration = Array.from({ length: 40 }, (_, index) => ({
-    file: `intake-server/tests/integration/local/f${index}.test.ts`,
+    file: `intake-server/tests/a/f${index}.integration.test.ts`,
     package: 'intake-server',
     kind: 'integration',
     seconds: 5,
     tests: [],
   }))
   const unit = {
-    file: 'intake-server/tests/unit/local/slow.test.ts',
+    file: 'intake-server/src/slow.test.ts',
     package: 'intake-server',
     kind: 'unit',
     seconds: 3.1,
@@ -454,7 +453,7 @@ test('the checked-in budgets scale only the frontend, so node:test timings canno
   const result = evaluate([...slowIntegration, unit], {}, budgets, [])
   assert.equal(result.runSpeed['intake-server'], undefined)
   assert.deepEqual(result.violations, [
-    'intake-server/tests/unit/local/slow.test.ts: 3.10 s over the unit budget of 2.6 s',
+    'intake-server/src/slow.test.ts: 3.10 s over the unit budget of 2.6 s',
   ])
 
   const slowFrontend = timedFiles('frontend', 25, 0.582 * 1.5)

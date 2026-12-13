@@ -1225,18 +1225,18 @@ const RUNTIME_SPAWN = "import { spawn } from 'node:child_process'\nexport const 
 const TYPE_ONLY_POOL = "import type { Pool } from 'pg'\nexport type Database = Pool\n"
 
 test('ESLint flags a runtime child_process import in an intake unit file', async () => {
-  const file = join(root, 'intake-server/tests/unit/local/agents/child.test.ts')
+  const file = join(root, 'intake-server/src/agents/child.test.ts')
   const rules = await lintAt(root, join(root, 'eslint.config.mjs'), file, RUNTIME_SPAWN)
   assert.deepEqual(rules, ['@typescript-eslint/no-restricted-imports'])
 })
 
 test('ESLint allows a type-only pg import in an intake unit file', async () => {
-  const file = join(root, 'intake-server/tests/unit/local/db/gate.test.ts')
+  const file = join(root, 'intake-server/src/db/gate.test.ts')
   assert.deepEqual(await lintAt(root, join(root, 'eslint.config.mjs'), file, TYPE_ONLY_POOL), [])
 })
 
 test('ESLint leaves an intake integration file alone', async () => {
-  const file = join(root, 'intake-server/tests/integration/local/agents/child.test.ts')
+  const file = join(root, 'intake-server/src/agents/child.integration.test.ts')
   const rules = await lintAt(root, join(root, 'eslint.config.mjs'), file, RUNTIME_SPAWN)
   assert.ok(!rules.includes('@typescript-eslint/no-restricted-imports'), rules.join(', '))
 })
