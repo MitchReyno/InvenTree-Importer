@@ -13,13 +13,23 @@ keeper=$(dirname "$0")/../keeper
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
 # A standalone install takes its own claim. Managed starts already own one from the probe.
 if [[ -z $claim ]]; then
+  # The host must observe the owner it replaces. A delayed standalone shell
+  # cannot take over after a managed start has claimed the keeper.
+  expected=$(guest sh -ec '
+    file=/var/lib/bench-turn-keeper/install.claim
+    if test -f "$file"; then cat "$file"; else echo none; fi')
+  [[ $expected == none || $expected =~ ^[0-9a-f-]{36}$ ]]
   claim=$(guest sh -ec '
     state=/var/lib/bench-turn-keeper
     install -d -m 0700 "$state"
     exec 9>>"$state/install.lock"
     flock 9
-    cat /proc/sys/kernel/random/uuid > "$state/install.claim"
-    cat "$state/install.claim"')
+    owner=none
+    if test -f "$state/install.claim"; then owner=$(cat "$state/install.claim"); fi
+    test "$owner" = "$1" || exit 1
+    cat /proc/sys/kernel/random/uuid > "$state/install.claim.next"
+    mv "$state/install.claim.next" "$state/install.claim"
+    cat "$state/install.claim"' sh "$expected")
 fi
 [[ $claim =~ ^[0-9a-f-]{36}$ ]]
 # One staging directory per install, so an install waiting for the VM's install lock keeps its own.

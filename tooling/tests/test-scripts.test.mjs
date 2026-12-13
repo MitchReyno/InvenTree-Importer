@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -35,7 +35,7 @@ const namedFiles = ['src/a', 'tests/b'].flatMap((root) =>
 )
 const namedExpected = {
   test: ['x', 'x.policy'],
-  'test:unit': ['x', 'x.policy'],
+  'test:unit': ['x'],
   'test:policy': ['x.policy'],
   'test:pg': ['x.integration'],
   'test:process:parallel': ['x.functional'],
@@ -97,7 +97,7 @@ function expectedNames(name) {
 
 for (const [name, pattern] of Object.entries({
   test: '!(*.integration|*.functional|*.functional.serial)',
-  'test:unit': '!(*.integration|*.functional|*.functional.serial)',
+  'test:unit': '!(*.policy|*.integration|*.functional|*.functional.serial)',
   'test:policy': '*.policy',
   'test:pg': '*.integration',
   'test:process:parallel': '*.functional',
@@ -110,14 +110,9 @@ for (const [name, pattern] of Object.entries({
 }
 
 const EXPECTED = {
-  'intake-server': {
-    test: local('/local/'),
-    'test:unit': local('/unit/', '/policy/'),
-    'test:policy': local('/policy/'),
-    'test:pg': local('/pg/'),
-    'test:process:parallel': local('/process/'),
-    'test:process:serial': local('/serial/'),
-  },
+  'intake-server': Object.fromEntries(
+    Object.keys(namedExpected).map((name) => [name, expectedNames(name)]),
+  ),
   contracts: {
     test: local('/local/').filter((path) => !path.endsWith('.deep.test.ts')),
     'test:deep': local('.deep.test.ts'),
@@ -137,29 +132,59 @@ for (const [pkg, scripts] of Object.entries(EXPECTED)) {
   for (const [name, expected] of Object.entries(scripts)) {
     test(`${pkg} ${name} collects its tier's tests at any depth and nothing else`, () => {
       const actual = collected(pkg, name)
-      const byName = pkg === 'intake-server' && actual.some((file) => file.startsWith('src/'))
-      assert.deepEqual(actual, byName ? expectedNames(name) : [...expected].sort())
+      assert.deepEqual(actual, [...expected].sort())
     })
   }
 }
 
-/** Test files of one intake-server tier, found by walking `tests/<kind>/<tier>/`. */
 function intakeTier(tier) {
-  const tests = join(root, 'intake-server/tests')
-  return readdirSync(tests, { withFileTypes: true })
-    .filter((kind) => kind.isDirectory())
-    .flatMap((kind) => {
-      try {
-        return readdirSync(join(tests, kind.name, tier), { recursive: true })
-          .filter((path) => path.endsWith('.test.ts'))
-          .map((path) => relative(join(root, 'intake-server'), join(tests, kind.name, tier, path)))
-      } catch {
-        return []
-      }
-    })
-    .map((path) => path.split(sep).join('/'))
+  const formerPg = new Set([
+    'tests/agents/agent-effort.functional.test.ts',
+    'src/agents/tools/image-tools.functional.test.ts',
+    'src/agents/model-catalog.functional.test.ts',
+    'tests/capture/capture-process.functional.test.ts',
+    'tests/dev/dev-effects-migration.functional.test.ts',
+    'src/execution/designation.functional.test.ts',
+    'tests/execution/effects-cutover.functional.test.ts',
+    'tests/execution/executor.functional.test.ts',
+    'tests/execution/supported-effects.functional.test.ts',
+    'tests/inbox/inbox.functional.test.ts',
+    'tests/inventory/inventory-credential-process.functional.test.ts',
+    'tests/live/live-bounds-process.functional.test.ts',
+    'tests/media/batch-settings-journey.functional.test.ts',
+    'tests/media/media-admission.functional.test.ts',
+    'tests/media/media-executor.functional.test.ts',
+    'tests/media/media-renditions.functional.test.ts',
+    'tests/media/media-startup-authority.functional.test.ts',
+    'tests/media/media.functional.test.ts',
+    'src/operations/effects-activation.functional.test.ts',
+    'tests/operations/operations.functional.test.ts',
+    'src/processing/lot-groups.functional.test.ts',
+    'tests/processing/processing-media.functional.test.ts',
+    'tests/processing/processing-suggestions.functional.test.ts',
+    'tests/processing/stage-preparation.functional.test.ts',
+    'tests/records/record-effects.functional.test.ts',
+    'tests/review/manual.functional.test.ts',
+    'src/agents/raw-output-storage.functional.test.ts',
+    'tests/media/host-decoder.functional.test.ts',
+    'tests/media/media-backfill.functional.test.ts',
+    'tests/media/media-busy-decoder.functional.test.ts',
+    'tests/media/media-image-selection.functional.test.ts',
+  ])
+  const files = ['src', 'tests'].flatMap((dir) =>
+    readdirSync(join(root, 'intake-server', dir), { recursive: true }).map(
+      (file) => dir + '/' + file.split(sep).join('/'),
+    ),
+  )
+  if (tier === 'pg') {
+    return files.filter((file) => file.endsWith('.integration.test.ts') || formerPg.has(file))
+  }
+  return files.filter(
+    (file) =>
+      !formerPg.has(file) &&
+      file.endsWith(tier === 'serial' ? '.functional.serial.test.ts' : '.functional.test.ts'),
+  )
 }
-
 function mediaPgList(suite) {
   const run = spawnSync(process.execPath, ['scripts/run-media-pg.cjs', '--list', suite], {
     cwd: join(root, 'intake-server'),
@@ -198,4 +223,21 @@ test('every named run-media-pg suite names a file that exists', () => {
     const [file] = mediaPgList(suite)
     assert.ok(readFileSync(join(root, 'intake-server', file)).length > 0, suite)
   }
+})
+
+test('intake type commands preserve the database runners and functional ordering', () => {
+  const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
+  const intake = JSON.parse(readFileSync(join(root, 'intake-server/package.json'), 'utf8')).scripts
+  for (const kind of ['unit', 'policy', 'integration', 'functional']) {
+    assert.equal(
+      scripts['test:intake:' + kind],
+      'pnpm --filter @invimport/intake-server test:' + kind,
+    )
+  }
+  assert.equal(intake['test:integration'], 'pnpm run test:pg')
+  assert.equal(intake['test:functional'], 'pnpm run test:process')
+  assert.equal(
+    intake['test:process'],
+    'pnpm run test:process:parallel && pnpm run test:process:serial',
+  )
 })

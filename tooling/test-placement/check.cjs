@@ -6,7 +6,7 @@
 // See TESTING.md, "Placement".
 
 const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
-const { intakeKind, directoryLayout } = require('./intake-kind.cjs')
+const { intakeKind } = require('./intake-kind.cjs')
 const { dirname, extname, join, matchesGlob, relative, resolve, sep } = require('node:path')
 const ts = require('typescript')
 
@@ -506,7 +506,7 @@ const TIER_SCRIPTS = {
   serial: 'test:process:serial',
 }
 
-// The package scripts CI runs: `test` in the fast job, the rest in the Intake database jobs.
+// Intake has separate unit and policy owners. Other packages use their aggregate script.
 // `tooling/tests/test-placement.test.mjs` checks each is named in a workflow.
 const CI_TEST_SCRIPTS = [
   'test',
@@ -519,8 +519,17 @@ const CI_TEST_SCRIPTS = [
 // A deep test is too slow for the local loop: CI runs it through `test:deep`, and `test` leaves it out.
 const DEEP_TEST = /\.deep\.test\.ts$/
 
-/** The test files each script CI runs selects, as patterns over package-relative paths. */
-function collectedPatterns(directory) {
+const INTAKE_CI_SCRIPTS = [
+  'test:unit',
+  'test:policy',
+  'test:pg',
+  'test:process:parallel',
+  'test:process:serial',
+]
+
+/** The test files each CI script selects, as patterns over package-relative paths. */
+function collectedPatterns(directory, packageName) {
+  const owners = packageName === 'intake-server' ? INTAKE_CI_SCRIPTS : CI_TEST_SCRIPTS
   const manifest = join(directory, 'package.json')
   if (!existsSync(manifest)) {
     return null
@@ -528,7 +537,7 @@ function collectedPatterns(directory) {
   const scripts = JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {}
   const patterns = new Map()
   for (const [name, script] of Object.entries(scripts)) {
-    if (!CI_TEST_SCRIPTS.includes(name)) {
+    if (!owners.includes(name)) {
       continue
     }
     for (const token of script.split(/\s+/)) {
@@ -555,7 +564,7 @@ function checkPackage(pkg, capabilitiesOf, report) {
   const testsDirectory = join(pkg.directory, 'tests')
   // Every file named like a test, anywhere in the package, must be one a CI script runs; any
   // other silently stops running.
-  const patterns = collectedPatterns(pkg.directory)
+  const patterns = collectedPatterns(pkg.directory, pkg.name)
   const candidates = walk(pkg.directory, (file) => TEST_LIKE.test(file), NOT_TESTS, {
     dotDirectories: true,
   })
@@ -576,7 +585,7 @@ function checkPackage(pkg, capabilitiesOf, report) {
   for (const file of files) {
     const relativeFile = relative(pkg.directory, file).split(sep).join('/')
     const segments = relativeFile.split('/').slice(1)
-    const named = pkg.name === 'intake-server' && !directoryLayout(relativeFile)
+    const named = pkg.name === 'intake-server'
     const first = named ? intakeKind(relativeFile) : segments[0]
     const tier = named
       ? {
@@ -629,7 +638,12 @@ function checkPackage(pkg, capabilitiesOf, report) {
     }
     // A placed file runs in its tier's CI job and no other.
     const runBy = patterns ? collectors(patterns, relativeFile) : []
-    const collector = !named && DEEP_TEST.test(relativeFile) ? 'test:deep' : TIER_SCRIPTS[tier]
+    const collector =
+      named && tier === 'local'
+        ? 'test:' + first
+        : !named && DEEP_TEST.test(relativeFile)
+          ? 'test:deep'
+          : TIER_SCRIPTS[tier]
     if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === collector)) {
       report.add('wrong-tier-script', relativeFile)
     }
@@ -729,6 +743,10 @@ function scriptRunnerArguments(script, packageDirectory, files) {
   const runnerArguments = []
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]
+    // Fixtures supply their own reporter. Drop both members of every reporter pair.
+    if (/^--test-reporter(?:-destination)?=/.test(token)) {
+      continue
+    }
     if (token === '--import') {
       runnerArguments.push(token, absoluteImport(tokens[index + 1], packageDirectory))
       index += 1
@@ -765,6 +783,7 @@ module.exports = {
   collectors,
   collectedPatterns,
   CI_TEST_SCRIPTS,
+  INTAKE_CI_SCRIPTS,
   PACKAGES,
   capabilityMap,
   checkPackages,

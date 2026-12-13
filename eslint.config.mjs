@@ -1,4 +1,5 @@
 import globals from 'globals'
+import suites from './tooling/test-placement/suites.mjs'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import readability from './tooling/eslint/readability.mjs'
@@ -102,11 +103,12 @@ export default [
   },
   {
     files: ['intake-server/{src,tests}/**/*.test.ts'],
+    plugins: { intake: { rules: { suites } } },
+    rules: { 'intake/suites': 'error' },
     languageOptions: { parser: tseslint.parser },
   },
   {
     files: intakeUnitFiles,
-    ignores: ['intake-server/tests/{integration,functional,system}/**'],
     languageOptions: { parser: tseslint.parser },
     plugins: { '@typescript-eslint': tseslint.plugin },
     rules: intakeUnitRule,

@@ -186,7 +186,10 @@ async function world(t, initial = {}) {
     const [first, second] = args
     if (first === 'sudo' && second === 'sh' && args[3].includes('bench-turn status')) {
       failIf('keeper probe')
-      state.installClaim = args.at(-1)
+      if (args.at(-1) !== (state.installClaim ?? 'none')) {
+        return `owner ${state.installClaim}\n`
+      }
+      state.installClaim = args.at(-2)
       state.lockedProbe = args[3].includes('flock 9')
       const ready = state.keeper.marker && state.keeper.ready !== false ? 'ready' : ''
       return `${state.keeper.marker}\n${state.keeper.config}\n${ready}\n`

@@ -1083,3 +1083,19 @@ The pre-review pass above covered the merged layout. The agreed bar blocks repro
 - **Worker restart.** The reviewer requested settling a guest's terminal journal after an intake worker restart. The shared VM startup reap scenario asks for removal proof. The processing agent sessions requirement for a mid-turn worker restart interrupts the session, retains inbox and outbox and honours a committed Match continuation. The live coordinator can still settle a lost guest connection from its exact journal. Requested clarification before changing the restart rule.
 
 Impact after round 1 covered setup, managed refresh, the no-refresh path, admission after relay confirmation and first boot. Tried both orders at the guest lock, delayed close and open after takeover, and a keeper without sweep support. The two launcher regressions failed before the corrections. The development suite and tooling lint passed after them.
+
+## 2026-12-13 — PR-A2 review round 2 (GPT-6.2 Sol, 17a2fa07c)
+
+The pre-review impact pass above covered the two launcher corrections. The reviewer confirmed the first-boot sweep and withdrew the worker-restart finding after checking the session spec. A live intake worker losing its first journal probe is a separate case. Its later held-slot check only asks for removal, so a terminal outcome can still be missed.
+
+The repeated takeover findings share one rule. Every guest command that can change the owner, installed keeper or admission must prove that its host still owns the start, under the same lock as the change. A delayed first claim can otherwise supersede a newer one. An installer from before claims existed cannot enforce that rule. Requested a choice of a rule and regressions or a design change, including how to cross that release boundary. The runbook also needs to cover plain-turn removal.
+
+## 2026-12-14 — Round 2 decisions and integration with the new test names
+
+Mitch approved the shared ownership rule, a one-time upgrade condition for old installers and retrying the live journal probe inside the original 45 seconds. Worker restart and exhausted-budget interruption handling stay unchanged.
+
+- A delayed claim displaced an owner that had already started relays in the two-checkout regression. Claims now replace only an owner observed by the host. A mismatch returns the current owner without changing it. Only a still-running managed host can retry. A standalone installer also compares its observed owner under the lock. Older installers cannot do that, so the operator lets them finish before the first upgrade.
+- A dropped first probe reproduced an unconfirmed reap with the terminal result already on disk. The replacement probe now receives the original command within the original deadline. The process regression checks the persisted finished session, released slot and single provider start. The runbook now covers removal of plain and tool turns.
+- Merged main through #805. Moved the lane tests beside the coordinator, with functional suffixes because pairing starts a child process. Kept the source-adjacent raw-output cases distinct from the process cases in the agents test directory.
+
+Pre-review impact checked the host and standalone installer, every owner change, startup and live probes, both cancellation paths, the shared test fixtures, scripts and deployment guidance. Tried a stale claim before the new open, a dropped reply after a durable outcome, an unreadable journal, and the retry deadline with a held removal record. Both new failures reproduced before the fixes. The lane and terminal tests passed, including persisted settlement. Typechecking, test placement, strict OpenSpec, lint, formatting and known-issue checks passed.

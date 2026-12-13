@@ -3,45 +3,77 @@
 
 const { readdir } = require('node:fs/promises')
 const { spawn } = require('node:child_process')
-const { existsSync } = require('node:fs')
 const { join, relative, resolve, sep } = require('node:path')
 const { developmentAdmin } = require('#/dev/pg-identity.ts')
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
 
 const PACKAGE = resolve(__dirname, '..')
 
-/** Every test file of one tier, `tests/<kind>/<tier>/**`, as package-relative paths in order. */
+// These database journeys still belong to all-pg even though they also launch processes.
+const formerPg = new Set([
+  'tests/agents/agent-effort.functional.test.ts',
+  'src/agents/tools/image-tools.functional.test.ts',
+  'src/agents/model-catalog.functional.test.ts',
+  'tests/capture/capture-process.functional.test.ts',
+  'tests/dev/dev-effects-migration.functional.test.ts',
+  'src/execution/designation.functional.test.ts',
+  'tests/execution/effects-cutover.functional.test.ts',
+  'tests/execution/executor.functional.test.ts',
+  'tests/execution/supported-effects.functional.test.ts',
+  'tests/inbox/inbox.functional.test.ts',
+  'tests/inventory/inventory-credential-process.functional.test.ts',
+  'tests/live/live-bounds-process.functional.test.ts',
+  'tests/media/batch-settings-journey.functional.test.ts',
+  'tests/media/media-admission.functional.test.ts',
+  'tests/media/media-executor.functional.test.ts',
+  'tests/media/media-renditions.functional.test.ts',
+  'tests/media/media-startup-authority.functional.test.ts',
+  'tests/media/media.functional.test.ts',
+  'src/operations/effects-activation.functional.test.ts',
+  'tests/operations/operations.functional.test.ts',
+  'src/processing/lot-groups.functional.test.ts',
+  'tests/processing/processing-media.functional.test.ts',
+  'tests/processing/processing-suggestions.functional.test.ts',
+  'tests/processing/stage-preparation.functional.test.ts',
+  'tests/records/record-effects.functional.test.ts',
+  'tests/review/manual.functional.test.ts',
+  'src/agents/raw-output-storage.functional.test.ts',
+  'tests/media/host-decoder.functional.test.ts',
+  'tests/media/media-backfill.functional.test.ts',
+  'tests/media/media-busy-decoder.functional.test.ts',
+  'tests/media/media-image-selection.functional.test.ts',
+])
 async function tierFiles(tier) {
-  const kinds = await readdir(join(PACKAGE, 'tests'), { withFileTypes: true })
   const files = []
-  for (const kind of kinds) {
-    const directory = join('tests', kind.name, tier)
-    if (!kind.isDirectory() || !existsSync(join(PACKAGE, directory))) {
-      continue
-    }
-    const entries = await readdir(join(PACKAGE, directory), {
-      recursive: true,
-      withFileTypes: true,
-    })
+  for (const root of ['src', 'tests']) {
+    const entries = await readdir(join(PACKAGE, root), { recursive: true, withFileTypes: true })
     for (const entry of entries) {
-      if (entry.isFile() && entry.name.endsWith('.test.ts')) {
-        files.push(relative(PACKAGE, join(entry.parentPath, entry.name)).split(sep).join('/'))
+      if (!entry.isFile()) continue
+      const file = relative(PACKAGE, join(entry.parentPath, entry.name)).split(sep).join('/')
+      if (tier === 'pg') {
+        if (formerPg.has(file) || file.endsWith('.integration.test.ts')) {
+          files.push(file)
+        }
+      } else if (
+        !formerPg.has(file) &&
+        file.endsWith(tier === 'serial' ? '.functional.serial.test.ts' : '.functional.test.ts')
+      ) {
+        files.push(file)
       }
     }
   }
   return files.sort()
 }
-
 const SUITES = {
-  retention: 'tests/functional/pg/media/media.test.ts',
-  renditions: 'tests/functional/pg/media/media-renditions.test.ts',
-  backfill: 'tests/integration/pg/media/media-backfill.test.ts',
-  inputs: 'tests/integration/pg/media/media-input-scopes.test.ts',
-  research: 'tests/functional/pg/research/research.test.ts',
-  'research-processing': 'tests/system/process/research/research-processing.test.ts',
-  executor: 'tests/functional/pg/media/media-executor.test.ts',
+  retention: 'tests/media/media.functional.test.ts',
+  renditions: 'tests/media/media-renditions.functional.test.ts',
+  backfill: 'tests/media/media-backfill.functional.test.ts',
+  inputs: 'tests/media/media-input-scopes.integration.test.ts',
+  research: 'tests/research/research.integration.test.ts',
+  'research-processing': 'tests/research/research-processing.functional.test.ts',
+  executor: 'tests/media/media-executor.functional.test.ts',
   browser: 'tests/fixtures/media-browser.ts',
-  startup: 'tests/functional/pg/media/media-startup-authority.test.ts',
+  startup: 'tests/media/media-startup-authority.functional.test.ts',
   'all-pg': null,
   'all-process': null,
   'processing-browser': 'tests/fixtures/processing-browser.ts',
@@ -63,6 +95,12 @@ async function suiteFiles(suite) {
 
 /** Reuses retained helper credentials silently. Never starts, stops or migrates a service. */
 async function main() {
+  if (process.argv[2] === '--help') {
+    console.log(
+      'run-media-pg.cjs PATTERN SUITE. The pattern matches the whole name chain, including suite names.',
+    )
+    return
+  }
   // `--list <suite>` prints the suite's files and runs nothing.
   if (process.argv[2] === '--list') {
     const listed = await suiteFiles(process.argv[3] ?? 'retention')
@@ -92,7 +130,14 @@ async function main() {
   }
   const childArguments = browserSuite
     ? [require.resolve('tsx/cli'), ...files]
-    : [require.resolve('tsx/cli'), '--test', '--test-concurrency=1', ...testOptions, ...files]
+    : [
+        require.resolve('tsx/cli'),
+        '--test',
+        '--test-timeout=60000',
+        '--test-concurrency=1',
+        ...testOptions,
+        ...files,
+      ]
   const child = spawn(process.execPath, childArguments, {
     cwd: PACKAGE,
     env: environment,

@@ -65,6 +65,7 @@ export const TIMING: TurnTiming = {
   startupHoldMs: 5000,
   startupWaitMs: 5000,
   startedIdleMs: 1000,
+  journalProbeMs: 1500,
 }
 
 /** The guest store and the keeper's journal and removal records. */

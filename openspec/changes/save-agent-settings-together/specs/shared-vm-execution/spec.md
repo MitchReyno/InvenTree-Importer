@@ -474,6 +474,14 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 - **WHEN** its guest greets that its credential is missing
 - **THEN** the turn sends nothing and waits for login
 
+#### Scenario: A journal probe disconnects while the intake worker is still running
+
+- **GIVEN** a turn with a recorded command and a lost terminal reply
+- **WHEN** a probe disconnects before answering
+- **THEN** the coordinator asks another probe with the same recorded command within the original 45-second budget and starts no provider
+- **AND** an exact terminal journal settles the turn as recorded, while a removal record without a terminal result confirms interruption
+- **AND** if the budget expires without an answer, the existing interruption and reap checks apply
+
 #### Scenario: Startup reap check
 
 - **GIVEN** a worker starting with a held slot whose VM turn needs a removal proof

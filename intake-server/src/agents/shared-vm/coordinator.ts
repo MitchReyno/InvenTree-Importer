@@ -165,6 +165,8 @@ export interface TurnTiming {
   startupWaitMs: number
   /** How long a guest started for a waiter that has gone may sit idle before it is closed. */
   startedIdleMs: number
+  /** One budget for all attempts to read a lost terminal result. */
+  journalProbeMs?: number
 }
 
 const TURN_TIMING: TurnTiming = {
@@ -190,11 +192,11 @@ const STARTED_TEARDOWN_MS = 30_000
 /** How long a journal probe may take, its guest's start on demand included, as a turn's wait. */
 const JOURNAL_PROBE_MS = 45_000
 /**
- * How long a removal probe waits after an ask that did not confirm before it asks the next relay.
+ * How long a probe waits after an ask that did not confirm before it asks the next relay.
  * A receipt already written is still seen on that next ask. An error that returns at once must
  * not start a guest on every iteration of the budget.
  */
-const REAP_PROBE_RETRY_PAUSE_MS = 1_000
+const PROBE_RETRY_PAUSE_MS = 1_000
 /** The first byte of a TLS handshake record: a guest, status or catalogue connection. */
 const TLS_HANDSHAKE = 0x16
 
@@ -1475,7 +1477,11 @@ export async function startSessionBridge(
             probe.available,
             idle,
             command,
-            AbortSignal.any([context.signal, closing.signal]),
+            AbortSignal.any([
+              context.signal,
+              closing.signal,
+              AbortSignal.timeout(turnTiming.journalProbeMs ?? JOURNAL_PROBE_MS),
+            ]),
           ).finally(probe.leave)
           if (answer?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
@@ -1634,12 +1640,9 @@ async function probeTerminal(
   available: (probe: boolean) => [TLSSocket, Frames] | undefined,
   idle: Map<TLSSocket, Frames>,
   command: Record<string, unknown>,
-  signal: AbortSignal,
+  deadline: AbortSignal,
   requireReap = false,
 ) {
-  const deadline = requireReap
-    ? signal
-    : AbortSignal.any([signal, AbortSignal.timeout(JOURNAL_PROBE_MS)])
   let claimed: TLSSocket | undefined
 
   const stop = () => claimed?.destroy()
@@ -1672,10 +1675,9 @@ async function probeTerminal(
       deadline.removeEventListener('abort', stop)
       socket.destroy()
       claimed = undefined
-      if (!requireReap) {
-        return undefined
-      }
-      await delay(REAP_PROBE_RETRY_PAUSE_MS, undefined, { signal: deadline })
+      // A lost probe reply cannot decide the outcome. Ask again with the same recorded
+      // command, without extending the original deadline or starting a provider.
+      await delay(PROBE_RETRY_PAUSE_MS, undefined, { signal: deadline })
     }
   } catch {
     // Waiting for the next relay ended with the deadline. No outcome was confirmed.

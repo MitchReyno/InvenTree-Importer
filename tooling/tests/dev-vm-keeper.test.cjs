@@ -210,6 +210,7 @@ flock($lock,LOCK_EX) or die $!;
         claimInstall('echo paused; read reply; echo installed > "$state/marker"'),
         'sh',
         'first',
+        'none',
       ],
       { env },
     )
@@ -241,9 +242,13 @@ flock($lock,LOCK_EX) or die $!;
       return Boolean(release)
     })
     t.after(release)
-    const successor = spawn('sh', ['-c', claimInstall('cat "$state/marker"'), 'sh', 'second'], {
-      env,
-    })
+    const successor = spawn(
+      'sh',
+      ['-c', claimInstall('cat "$state/marker"'), 'sh', 'second', 'first'],
+      {
+        env,
+      },
+    )
     t.after(() => successor.kill('SIGKILL'))
     const closed = once(successor, 'close')
     let observed = ''
@@ -255,6 +260,10 @@ flock($lock,LOCK_EX) or die $!;
     installer.stdin.end('finish\n')
     assert.equal((await closed)[0], 0)
     assert.equal(observed.trim(), 'installed')
+    // A previous host sent a claim against the first owner. Its shell reaches the
+    // guest lock only now, after the successor's probe and before it opens admission.
+    const delayedClaim = ['-c', claimInstall('echo superseded'), 'sh', 'late', 'first']
+    assert.equal(execFileSync('sh', delayedClaim, { env, encoding: 'utf8' }).trim(), 'owner second')
     // Stand in for the guest's timeout command and record any late admission change.
     await writeFile(
       join(root, 'timeout'),

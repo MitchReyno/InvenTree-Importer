@@ -83,29 +83,58 @@ function underInstallLock(command) {
   ].join('\n')
 }
 
+// Never replace an owner the host did not observe. Only a live host can answer
+// a changed owner, so a delayed shell alone cannot supersede a newer claim.
 function claimInstall(probe) {
-  return underInstallLock(['printf "%s" "$1" > "$state/install.claim"', probe].join('\n'))
+  return underInstallLock(
+    [
+      'owner=none',
+      'if test -f "$state/install.claim"; then owner=$(cat "$state/install.claim"); fi',
+      'if test "$owner" != "$2"; then echo "owner $owner"; exit 0; fi',
+      'printf "%s" "$1" > "$state/install.claim.next"',
+      'mv "$state/install.claim.next" "$state/install.claim"',
+      probe,
+    ].join('\n'),
+  )
+}
+
+async function claimAndProbe({ exec, plan, env, installClaim }) {
+  let expected = 'none'
+  // Usually the first call observes the previous owner and the second replaces it.
+  // One old shell arriving between those calls can require a third.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const output = await exec(
+      'limactl',
+      [
+        'shell',
+        '--workdir=/',
+        plan.name,
+        'sudo',
+        'sh',
+        '-c',
+        claimInstall(keeperProbe()),
+        'sh',
+        installClaim,
+        expected,
+      ],
+      { timeout: INSTALL_TIMEOUT_MS, env },
+    )
+    if (!output.startsWith('owner ')) {
+      return output
+    }
+    expected = output.slice('owner '.length).trim()
+    if (!/^[a-f0-9-]{36}$/.test(expected)) {
+      break
+    }
+  }
+  throw new VmKeeperError('vm_refresh_lock_unavailable', plan.name)
 }
 
 /** Claim the install even on a no-refresh start, then check the installed keeper under the lock. */
 async function keeperCurrent(context) {
-  const { exec, plan, env, guestDir, repository, digest } = context
+  const { plan, guestDir, repository, digest } = context
   context.installClaim ??= randomUUID()
-  const output = await exec(
-    'limactl',
-    [
-      'shell',
-      '--workdir=/',
-      plan.name,
-      'sudo',
-      'sh',
-      '-c',
-      claimInstall(keeperProbe()),
-      'sh',
-      context.installClaim,
-    ],
-    { timeout: INSTALL_TIMEOUT_MS, env },
-  )
+  const output = await claimAndProbe(context)
   const { marker, config, ready } = parseKeeperProbe(output)
   return (
     ready &&
