@@ -1173,3 +1173,9 @@ All 17 lane and sequence cases, 1,220 unit and policy cases and 21 relay cases p
 No blocking finding. The reviewer verified that the relay disconnect holds both providers until cleanup ends. The crash recovery paragraph still claimed that a Docker restart always meant interruption. After two rounds identified exceptions missing from the runbook, Mitch agreed to check each statement against the tested outcomes and keep the recovery design.
 
 Pre-review impact checked the deployment guide's readers and compared the crash paragraph with the interrupted-turn instructions, exact-journal requirement and coordinator startup. Traced a terminal result persisted just before disconnect, a removal record alone, missing or unreadable proof and a worker killed after command persistence but before send. Both targeted functional tests passed. A surviving coordinator can recover the terminal result. A restarted worker interrupts after confirmed removal. This correction changes no runtime behavior.
+
+## 2026-12-14 — PR-A2 review round 9 (GPT-6.2 Sol, 1a4584ea2)
+
+No blocker. The live recovery statement still omitted the deadline, and “Lost turn acknowledgement” gave an obsolete 15-second limit. Applied the agreed rule across the guide by keeping the decision in one place and linking both the crash and operator instructions to it.
+
+Pre-review impact compared the coordinator's abort signals, exact command check, terminal reply, removal confirmation and worker startup with the spec and tests. A probe lost after 20 seconds can exhaust the 45-second budget during the 30-second cleanup hold even when the guest wrote a result. An absent or incomplete journal alone cannot decide interruption. Reviewed the guide's links and distinguished the unrelated credential and admission deadlines. Runtime and tests are unchanged.
