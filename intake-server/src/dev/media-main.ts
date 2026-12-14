@@ -1,6 +1,6 @@
 import { database } from '#/db/database.ts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
 import { stopReport, stopSummary } from '#/media/stop-report.ts'

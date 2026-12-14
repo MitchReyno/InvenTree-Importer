@@ -28,7 +28,7 @@ import { continueDependentJobs, continuationSubjectIds } from './continuations.t
 import { answerSessionQuestion } from './session-answers.ts'
 import { isSessionProfile } from './session-policy.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.ts'
 import { loadProcessingAuthority, processingInputIsCurrent } from './authority.ts'
 import { processingDependencyStatus } from './dependencies.ts'

@@ -6,7 +6,7 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { mediaSnapshot } from '#/media/read.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
 import { describe } from 'node:test'
 
 describe('media-removal-upgrade', () => {

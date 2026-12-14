@@ -5,7 +5,7 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { appendEvent } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { lockBatchMediaInputs } from '#/media/locked-inputs.ts'
+import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
 import { readyUnobservedOriginals } from './examine-evidence.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'

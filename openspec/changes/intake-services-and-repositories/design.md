@@ -236,6 +236,7 @@ The rule the refactor keeps is: **every statement runs unchanged, with the same 
 
 1. **The tests run the same and pass.** Every test runs with the same outcome on the exact base and the exact head, in every tier. The PostgreSQL and process tiers run the real transactions, locks and workers, as [tests move with their code](#tests-move-with-their-code-into-the-test-kinds-layout) sets out.
 2. **The diff reads as a move.** The SQL text sent to PostgreSQL moves byte for byte, including the whitespace inside a multiline literal; only the TypeScript around it may be re-indented. Reviewers read them with `git diff --color-moved=dimmed-zebra`. Any moved line that is not dimmed is a change, and the PR body explains it. The expected explanations are an exact-duplicate merge, a renamed parameter, or a changed import.
+   Where moving a statement unchanged would break the [written-values rule](../../../intake-server/CODE_GUIDELINES.md), the rule wins. A literal or SQL-computed value the statement wrote or limited a read by becomes a bound parameter that the service passes, equal to the old value. Each such text change is listed in `notes.md` and the PR body, with the old and new text and why the bound value is the same.
 3. **An adversarial pass compares each service function with the code it replaced.** It is recorded in `notes.md` and checks:
    - the lock calls and their order;
    - where the transaction opens and closes, including savepoints;

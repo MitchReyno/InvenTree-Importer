@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { processingFixture } from './processing.ts'
 import { processingSubjectScope, sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { resolveMediaInputs } from '#/media/inputs.ts'
+import { resolveMediaInputs } from '#/media/inputs.service.ts'
 import {
   sessionInputV6,
   sessionLotInputManifest,

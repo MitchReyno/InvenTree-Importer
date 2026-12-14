@@ -9,8 +9,8 @@ import {
   type ManualRunDto,
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
@@ -52,7 +52,7 @@ describe('media-executor', () => {
   async function preparedAttachment(fixture: Fixture, image: string) {
     assert.ok(fixture.store)
     const capture = await fixture.seedCapture()
-    const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store)
+    const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
     const uploaded = await repository.upload(
       capture.batch.id,
       randomUUID(),

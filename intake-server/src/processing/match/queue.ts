@@ -9,7 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { checkJobCapacity, queueJob } from '#/processing/jobs.ts'
 import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.ts'

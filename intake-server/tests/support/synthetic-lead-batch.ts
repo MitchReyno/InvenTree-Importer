@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { conforms, validationIssues, type SessionInputDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
-import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
+import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
 
 /**
  * A batch the synthetic Examine lead works on, answering its tools and filling its inbox as the
@@ -40,7 +40,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
  *   unless they are unchanged (`handlers.ts` `leadEstimate`; `capture/evidence-observations.service.ts`
  *   `recordLotEstimate`).
  * - Review removing a photo, or undoing that, advances the media revision and leaves the Capture
- *   revision the lead reads (`media/edit.ts`, `media/commands.ts` `advanceMediaRevision`). It
+ *   revision the lead reads (`media/edit.service.ts`, `media/batches.service.ts` `advanceMediaRevision`). It
  *   tells the lead with the evidence removed and the proposals made stale under `/7`, naming the
  *   Capture revision as the brief's, and with only its fields and reason under `/6`
  *   (`processing/currentness.ts` `evidenceRemoved`, `notifyRevision`). Undo tells the lead of the

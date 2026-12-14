@@ -143,13 +143,13 @@ describe('inbox', () => {
   test('inbox publishes only a ready retained original preview and never sends an inventory request', async () => {
     const fixture = await manualFixture({ media: true })
     try {
-      const { mediaRepository } = await import('#/media/repository.ts')
+      const { mediaService } = await import('#/media/media.service.ts')
       const { decodeQueuedMedia } = await import('#test/support/media-decode.ts')
       const sharp = (await import('sharp')).default
       const seeded = await fixture.seedCapture()
       assert.ok(fixture.store)
       const requestsBefore = await fixture.fake.records()
-      const repository = mediaRepository(fixture.db.pool, fixture.config, fixture.store)
+      const repository = mediaService(fixture.db.pool, fixture.config, fixture.store)
       const png = await sharp({
         create: { width: 3, height: 2, channels: 3, background: '#e8b6c9' },
       })

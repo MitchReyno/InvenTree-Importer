@@ -1,7 +1,7 @@
 import type { MediaSnapshotDto } from '@invimport/contracts'
-import type { CurrentImage } from './image-selections.ts'
-import type { MediaInputVersion } from './inputs.ts'
-import { imageSourceInLot } from './image-selection-edit.ts'
+import type { CurrentImage } from './image-selections.service.ts'
+import type { MediaInputVersion } from './inputs.service.ts'
+import { imageSourceInLot } from './image-selection-edit.service.ts'
 
 type Evidence = MediaSnapshotDto['evidence'][number]
 type Version = Evidence['versions'][number]

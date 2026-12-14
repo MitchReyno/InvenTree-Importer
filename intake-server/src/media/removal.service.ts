@@ -1,20 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import type { MediaSnapshotDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { mediaEvidenceNotes, mediaEvidenceRemovals, mediaVersions } from './schema.ts'
-
-/**
- * SQL that is true while the evidence item owning the `media_version` row aliased `alias` is
- * removed: its latest removal row says so. The alias is a fixed identifier, never input.
- */
-export function versionRemovedSql(alias: string) {
-  return `COALESCE((SELECT r.removed FROM public.media_evidence_removal r
-    WHERE r.batch_id=${alias}.batch_id AND r.evidence_id=${alias}.evidence_id
-    ORDER BY r.revision DESC LIMIT 1), false)`
-}
+import {
+  insertRemoval,
+  selectCurrentRemovals,
+  selectRemovedVersions,
+} from './removals.repository.ts'
+import { selectNoteIds, selectVersionEvidence } from './evidence.repository.ts'
 
 export interface RemovalState {
   evidenceId: string
@@ -25,18 +18,7 @@ export interface RemovalState {
 
 /** Each item's latest removal row; items with none are present. */
 export async function currentRemovals(client: PoolClient, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([mediaEvidenceRemovals.evidenceId], {
-        evidenceId: mediaEvidenceRemovals.evidenceId,
-        removed: mediaEvidenceRemovals.removed,
-        revision: mediaEvidenceRemovals.revision,
-        createdAt: mediaEvidenceRemovals.createdAt,
-      })
-      .from(mediaEvidenceRemovals)
-      .where(eq(mediaEvidenceRemovals.batchId, batchId))
-      .orderBy(asc(mediaEvidenceRemovals.evidenceId), desc(mediaEvidenceRemovals.revision)),
-  )
+  const rows = await selectCurrentRemovals(client, batchId)
   return new Map<string, RemovalState>(rows.map((row) => [row.evidenceId, row]))
 }
 
@@ -63,12 +45,7 @@ export async function requirePresentVersion(
   batchId: string,
   versionId: string,
 ) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ evidenceId: mediaVersions.evidenceId })
-      .from(mediaVersions)
-      .where(and(eq(mediaVersions.batchId, batchId), eq(mediaVersions.id, versionId))),
-  )
+  const rows = await selectVersionEvidence(client, batchId, versionId)
   if (rows[0]) {
     await requirePresentEvidence(client, batchId, [rows[0].evidenceId])
   }
@@ -83,11 +60,7 @@ export async function removedVersionIds(
   if (!versionIds.length) {
     return new Set<string>()
   }
-  const removed = await client.query<{ id: string }>(
-    `SELECT v.id FROM public.media_version v
-     WHERE v.batch_id = $1 AND v.id = ANY($2::uuid[]) AND ${versionRemovedSql('v')}`,
-    [batchId, [...versionIds]],
-  )
+  const removed = await selectRemovedVersions(client, batchId, [...versionIds])
   return new Set(removed.rows.map((row) => row.id))
 }
 
@@ -99,16 +72,14 @@ export async function retainRemoval(
   evidenceId: string,
   removed: boolean,
 ) {
-  await executeDatabaseQuery(
-    queryDatabase(client).insert(mediaEvidenceRemovals).values({
-      id: randomUUID(),
-      batchId,
-      evidenceId,
-      revision,
-      actorId: binding.actorId,
-      removed,
-    }),
-  )
+  await insertRemoval(client, {
+    id: randomUUID(),
+    batchId,
+    evidenceId,
+    revision,
+    actorId: binding.actorId,
+    removed,
+  })
 }
 
 /** Current attachment selections that name one of these versions. */
@@ -133,16 +104,6 @@ export async function removedEvidenceAndNotes(client: PoolClient, batchId: strin
   if (!evidence.size) {
     return { evidence, notes: new Set<string>() }
   }
-  const notes = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: mediaEvidenceNotes.id })
-      .from(mediaEvidenceNotes)
-      .where(
-        and(
-          eq(mediaEvidenceNotes.batchId, batchId),
-          inArray(mediaEvidenceNotes.evidenceId, [...evidence]),
-        ),
-      ),
-  )
+  const notes = await selectNoteIds(client, batchId, [...evidence])
   return { evidence, notes: new Set(notes.map((row) => row.id)) }
 }

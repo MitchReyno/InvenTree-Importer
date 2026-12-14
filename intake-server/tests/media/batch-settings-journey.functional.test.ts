@@ -6,8 +6,8 @@ import { strictJson } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
@@ -101,7 +101,7 @@ describe('batch-settings-journey', () => {
         assert.equal(batch.lots.find((lot) => lot.id === capture.b.id)?.location.mode, 'set')
 
         // 3. Estimate review: a Processing estimate is retained and accepted only by a human edit.
-        const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store!)
+        const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
         const uploaded = (await repository.upload(
           batchId,
           randomUUID(),

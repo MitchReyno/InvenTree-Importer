@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
-import { canonicalMedia } from '#/media/encoding.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
 
 /**
  * Confirmed images seeded as the decoder and `select_images` leave them, for preparation tests:

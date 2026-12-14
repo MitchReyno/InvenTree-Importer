@@ -9,14 +9,14 @@ import { promisify } from 'node:util'
 import pg from 'pg'
 import sharp from 'sharp'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { blobReferenced } from '#/media/blob-reference.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { blobReferenced } from '#/media/blob-reference.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { mediaRepository } from '#/media/repository.ts'
+import { mediaService } from '#/media/media.service.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
@@ -84,7 +84,7 @@ describe('media-renditions', () => {
         })
           .jpeg()
           .toBuffer()
-        const repository = mediaRepository(db.pool, binding, store)
+        const repository = mediaService(db.pool, binding, store)
         await repository.upload(batch.id, randomUUID(), '1', 'Photo', photo)
         await decodeQueuedMedia(decoder.pool, store, binding, image!)
 
@@ -220,7 +220,7 @@ describe('media-renditions', () => {
         return config.origin
       }
       try {
-        const repository = mediaRepository(db.pool, binding, store)
+        const repository = mediaService(db.pool, binding, store)
         const capture = captureService(db.pool, binding)
         const batch = (await capture.create(randomUUID(), {
           title: 'Sized',
@@ -350,7 +350,7 @@ describe('media-renditions', () => {
         })
           .jpeg()
           .toBuffer()
-        await mediaRepository(db.pool, binding, store).upload(
+        await mediaService(db.pool, binding, store).upload(
           batch.id,
           randomUUID(),
           '1',
@@ -455,7 +455,7 @@ describe('media-renditions', () => {
         })
           .jpeg()
           .toBuffer()
-        const repository = mediaRepository(db.pool, binding, store)
+        const repository = mediaService(db.pool, binding, store)
         await repository.upload(batch.id, randomUUID(), '1', 'Photo', photo)
         await decodeQueuedMedia(decoder.pool, store, binding, image!)
         const version = (await repository.snapshot(batch.id)).evidence[0].versions[0]

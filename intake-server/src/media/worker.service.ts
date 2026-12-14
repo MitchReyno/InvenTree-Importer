@@ -2,31 +2,29 @@ import { withDecoderAdmission } from './decoder-admission.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { and, eq, isNotNull, notExists, or } from 'drizzle-orm'
-import { captureBatches } from '#/capture/schema.ts'
 import type { MediaDerivedRecipeDto } from '@invimport/contracts'
 import {
-  mediaDecodeClaims,
-  mediaDecodeCommands,
-  mediaDecodeDeferrals,
-  mediaDecodeResults,
-  mediaPreviews,
-  mediaPreviewRenditions,
-  mediaVersions,
-  mediaDerivations,
-} from './schema.ts'
+  deleteDeferral,
+  insertClaim,
+  insertDecodeResult,
+  insertDeferral,
+  selectClaimableCommand,
+} from './decode.repository.ts'
+import { insertVersion } from './evidence.repository.ts'
+import { insertPreview, insertRendition } from './previews.repository.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
-import { BlobStore, lockBlob } from './blob-store.ts'
-import { lockMediaRevision } from './commands.ts'
-import { retainBlob } from './blob-reference.ts'
+import { BlobStore } from './blob-store.service.ts'
+import { lockBlob } from './blobs.repository.ts'
+import { lockMediaRevision } from './batches.service.ts'
+import { retainBlob } from './blob-reference.service.ts'
 import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
-import { DECODER_BUILD } from './repository.ts'
+import { DECODER_BUILD } from './media.service.ts'
 import { retainedDerivedRecipe } from './projection.ts'
 
 interface MediaCommand {
@@ -49,72 +47,15 @@ interface MediaCommand {
 async function claimCommand(pool: Pool, binding: CaptureBinding): Promise<MediaCommand | null> {
   return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
-    const db = queryDatabase(client)
-    const commands = await executeDatabaseQuery(
-      db
-        .select({
-          id: mediaDecodeCommands.id,
-          batch_id: mediaDecodeCommands.batchId,
-          version_id: mediaDecodeCommands.versionId,
-          derivation_id: mediaDecodeCommands.derivationId,
-          evidence_id: mediaVersions.evidenceId,
-          blob_digest: mediaVersions.blobDigest,
-          actor_id: mediaVersions.actorId,
-          recipe_bytes: mediaDerivations.recipeBytes,
-          recipe_digest: mediaDerivations.recipeDigest,
-          deferral: mediaDecodeDeferrals.commandId,
-        })
-        .from(mediaDecodeCommands)
-        .innerJoin(
-          mediaVersions,
-          and(
-            eq(mediaVersions.id, mediaDecodeCommands.versionId),
-            eq(mediaVersions.batchId, mediaDecodeCommands.batchId),
-          ),
-        )
-        .innerJoin(captureBatches, eq(captureBatches.id, mediaDecodeCommands.batchId))
-        .leftJoin(mediaDerivations, eq(mediaDerivations.id, mediaDecodeCommands.derivationId))
-        .leftJoin(mediaDecodeDeferrals, eq(mediaDecodeDeferrals.commandId, mediaDecodeCommands.id))
-        .where(
-          and(
-            eq(mediaDecodeCommands.build, DECODER_BUILD),
-            eq(captureBatches.actorId, binding.actorId),
-            eq(captureBatches.targetId, binding.targetId),
-            eq(captureBatches.targetContextId, binding.targetContextId),
-            or(
-              notExists(
-                db
-                  .select({ commandId: mediaDecodeClaims.commandId })
-                  .from(mediaDecodeClaims)
-                  .where(eq(mediaDecodeClaims.commandId, mediaDecodeCommands.id)),
-              ),
-              isNotNull(mediaDecodeDeferrals.commandId),
-            ),
-          ),
-        )
-        .orderBy(mediaDecodeCommands.createdAt, mediaDecodeCommands.id)
-        .limit(1)
-        .for('update', { of: mediaDecodeCommands, skipLocked: true }),
-    )
+    const commands = await selectClaimableCommand(client, binding, DECODER_BUILD)
     const candidate = commands[0]
     if (!candidate) {
       return null
     }
     const { deferral, ...command } = candidate
     const taken = deferral
-      ? await executeDatabaseQuery(
-          queryDatabase(client)
-            .delete(mediaDecodeDeferrals)
-            .where(eq(mediaDecodeDeferrals.commandId, command.id))
-            .returning({ commandId: mediaDecodeDeferrals.commandId }),
-        )
-      : await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(mediaDecodeClaims)
-            .values({ commandId: command.id, ownerId: randomUUID() })
-            .onConflictDoNothing()
-            .returning({ commandId: mediaDecodeClaims.commandId }),
-        )
+      ? await deleteDeferral(client, command.id)
+      : await insertClaim(client, { commandId: command.id, ownerId: randomUUID() })
     if (!taken.length) {
       return null
     }
@@ -126,9 +67,7 @@ async function claimCommand(pool: Pool, binding: CaptureBinding): Promise<MediaC
 async function deferCommand(pool: Pool, command: MediaCommand) {
   await transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
-    await executeDatabaseQuery(
-      queryDatabase(client).insert(mediaDecodeDeferrals).values({ commandId: command.id }),
-    )
+    await insertDeferral(client, command.id)
   })
 }
 
@@ -160,22 +99,18 @@ async function publishDerivedVersion(
   }
   const blob = await store.publish(client, decoded.pages[0].bytes)
   await retainBlob(client, blob)
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(mediaVersions)
-      .values({
-        id: command.derivation_id,
-        batchId: command.batch_id,
-        evidenceId: command.evidence_id,
-        kind: 'derived',
-        blobDigest: Buffer.from(blob.digest, 'hex'),
-        mediaType: 'image/png',
-        sourceVersionId: command.version_id,
-        recipeBytes: command.recipe_bytes,
-        recipeDigest: command.recipe_digest,
-        actorId: command.actor_id,
-      }),
-  )
+  await insertVersion(client, {
+    id: command.derivation_id,
+    batchId: command.batch_id,
+    evidenceId: command.evidence_id,
+    kind: 'derived',
+    blobDigest: Buffer.from(blob.digest, 'hex'),
+    mediaType: 'image/png',
+    sourceVersionId: command.version_id,
+    recipeBytes: command.recipe_bytes,
+    recipeDigest: command.recipe_digest,
+    actorId: command.actor_id,
+  })
   return command.derivation_id
 }
 
@@ -200,51 +135,39 @@ async function publishDecoded(
       await lockBlob(client, digest)
     }
     // Ready and every output are committed together after all durable publications.
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .insert(mediaDecodeResults)
-        .values({
-          commandId: command.id,
-          state: decoded.state,
-          decoderBuild: `${DECODER_BUILD};${MEDIA_TOOLCHAIN};${image}`,
-        }),
-    )
+    await insertDecodeResult(client, {
+      commandId: command.id,
+      state: decoded.state,
+      decoderBuild: `${DECODER_BUILD};${MEDIA_TOOLCHAIN};${image}`,
+    })
     if (decoded.state === 'ready') {
       const versionId = await publishDerivedVersion(client, store, command, decoded)
       for (const page of decoded.pages) {
         const blob = await store.publish(client, page.bytes)
         await retainBlob(client, blob)
         const previewId = randomUUID()
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(mediaPreviews)
-            .values({
-              id: previewId,
-              batchId: command.batch_id,
-              versionId,
-              commandId: command.id,
-              page: page.page,
-              width: page.width,
-              height: page.height,
-              blobDigest: Buffer.from(blob.digest, 'hex'),
-            }),
-        )
+        await insertPreview(client, {
+          id: previewId,
+          batchId: command.batch_id,
+          versionId,
+          commandId: command.id,
+          page: page.page,
+          width: page.width,
+          height: page.height,
+          blobDigest: Buffer.from(blob.digest, 'hex'),
+        })
         // Committed with the page in this transaction, so a page never exposes a partial set.
         for (const item of page.renditions) {
           const rendition = await store.publish(client, item.bytes)
           await retainBlob(client, rendition)
-          await executeDatabaseQuery(
-            queryDatabase(client)
-              .insert(mediaPreviewRenditions)
-              .values({
-                previewId,
-                batchId: command.batch_id,
-                size: item.size,
-                width: item.width,
-                height: item.height,
-                blobDigest: Buffer.from(rendition.digest, 'hex'),
-              }),
-          )
+          await insertRendition(client, {
+            previewId,
+            batchId: command.batch_id,
+            size: item.size,
+            width: item.width,
+            height: item.height,
+            blobDigest: Buffer.from(rendition.digest, 'hex'),
+          })
         }
       }
     }

@@ -2,8 +2,7 @@ import type { PoolClient } from 'pg'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { EvidenceReadingsDto, EvidenceRegionDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { mediaPreviews, mediaVersions } from '#/media/schema.ts'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 import { captureEvidenceObservations, captureLotEvidenceObservations } from './schema.ts'
 
 type EvidenceObservationChange = Partial<typeof captureEvidenceObservations.$inferInsert>
@@ -30,33 +29,6 @@ export function countEvidenceObservations(client: PoolClient, batchId: string) {
   return client.query<{ count: string }>(
     'SELECT count(*)::text AS count FROM public.capture_evidence_observation WHERE batch_id=$1',
     [batchId],
-  )
-}
-
-/** The batch's evidence version, if it exists. */
-export function selectEvidenceVersion(client: PoolClient, batchId: string, versionId: string) {
-  const db = queryDatabase(client)
-  return executeDatabaseQuery(
-    db
-      .select({ id: mediaVersions.id })
-      .from(mediaVersions)
-      .where(and(eq(mediaVersions.batchId, batchId), eq(mediaVersions.id, versionId))),
-  )
-}
-
-/** The page sizes of an evidence version's previews, by page. */
-export function selectEvidencePreviews(client: PoolClient, batchId: string, versionId: string) {
-  const db = queryDatabase(client)
-  return executeDatabaseQuery(
-    db
-      .select({
-        page: mediaPreviews.page,
-        width: mediaPreviews.width,
-        height: mediaPreviews.height,
-      })
-      .from(mediaPreviews)
-      .where(and(eq(mediaPreviews.batchId, batchId), eq(mediaPreviews.versionId, versionId)))
-      .orderBy(asc(mediaPreviews.page)),
   )
 }
 

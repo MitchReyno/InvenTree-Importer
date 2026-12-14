@@ -6,14 +6,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { processMediaCommand } from '#/media/worker.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { processMediaCommand } from '#/media/worker.service.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { standInDispatcher } from '#test/support/stand-in-dispatcher.ts'
@@ -54,7 +54,7 @@ describe('media-busy-decoder', () => {
     const dispatcher = await standInDispatcher()
     const previousSocket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
     process.env.INTAKE_MEDIA_DISPATCH_SOCKET = dispatcher.socket
-    const repository = mediaRepository(db.pool, binding, store)
+    const repository = mediaService(db.pool, binding, store)
     try {
       const batch = (await captureService(db.pool, binding).create(randomUUID(), {
         title: 'Busy decoder',

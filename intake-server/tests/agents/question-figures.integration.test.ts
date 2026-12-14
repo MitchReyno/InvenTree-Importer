@@ -26,10 +26,11 @@ import {
   type FigureSpec,
 } from '#test/support/question-figures.ts'
 import { seedAuthority } from '#test/support/database.ts'
-import { BlobStore, lockBlob } from '#/media/blob-store.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { lockBlob } from '#/media/blobs.repository.ts'
 import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { mediaContent } from '#/media/content.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import {
@@ -52,7 +53,7 @@ import {
   type FigureRenderRequest,
   type RenderView,
   type SweepOutcome,
-} from '#/media/figure-renders.ts'
+} from '#/media/figure-renders.service.ts'
 import { runFigureRenderConsumer } from '#/media/figure-render-consumer.ts'
 import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence-release.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'

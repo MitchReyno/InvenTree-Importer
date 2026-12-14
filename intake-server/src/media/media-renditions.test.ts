@@ -209,7 +209,7 @@ describe('media-renditions', () => {
   })
 
   test('the worker drains prepared photos and backfill, pausing on idle or interrupted maintenance', async () => {
-    const { pauseAfter } = await import('#/media/backfill.ts')
+    const { pauseAfter } = await import('#/media/backfill.service.ts')
     assert.equal(pauseAfter('decoded'), false)
     assert.equal(pauseAfter('interrupted'), true)
     assert.equal(pauseAfter('idle'), true)

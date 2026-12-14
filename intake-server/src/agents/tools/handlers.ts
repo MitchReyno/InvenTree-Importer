@@ -1,3 +1,9 @@
+import {
+  evidenceDescription,
+  evidenceVersionSource,
+  versionDigests,
+  versionPreviewPages,
+} from '#/media/reads.service.ts'
 import { channelToken } from '#/processing/attempts.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -80,8 +86,8 @@ import {
   processingProposals,
   processingQuestions,
 } from '#/processing/schema.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import {
   capabilityDigest,
@@ -130,8 +136,9 @@ import {
   pendingPreviewCount,
   previewRenders,
   type PreviewRow,
-} from '#/media/figure-renders.ts'
-import { removedVersionIds, versionRemovedSql } from '#/media/removal.ts'
+} from '#/media/figure-renders.service.ts'
+import { removedVersionIds } from '#/media/removal.service.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
 import { MEDIA_PREVIEW_MAX_BYTES, PREVIEW_MAX_PAGES } from '@invimport/contracts/media'
 import {
@@ -359,17 +366,7 @@ async function fetchEvidenceImage(
         refuse('source_not_delivered', 'That evidence was not delivered to this session.')
       }
       await refuseRemovedVersions(client, principal.batchId, [version!.version_id])
-      const previews = await client.query<{
-        id: string
-        page: number
-        width: number
-        height: number
-        digest: string
-      }>(
-        `SELECT id,page,width,height,encode(blob_digest,'hex') AS digest FROM public.media_preview
-       WHERE batch_id=$1 AND version_id=$2 ORDER BY page`,
-        [principal.batchId, version!.version_id],
-      )
+      const previews = await versionPreviewPages(client, principal.batchId, version!.version_id)
       const page = request.page ?? 1
       const preview = previews.rows.find((row) => row.page === page)
       if (!preview) {
@@ -384,9 +381,11 @@ async function fetchEvidenceImage(
       ) {
         refuse('validation_failed', 'The region must lie within the page preview it names.')
       }
-      const sources = await client.query<{ sha256: string; media_type: string }>(
-        "SELECT encode(blob_digest,'hex') AS sha256, media_type FROM media_version WHERE batch_id=$1 AND id=$2 AND evidence_id=$3",
-        [principal.batchId, version!.version_id, request.evidence_id],
+      const sources = await evidenceVersionSource(
+        client,
+        principal.batchId,
+        version!.version_id,
+        request.evidence_id,
       )
       const original = sources.rows[0]
       if (!original) {
@@ -416,13 +415,7 @@ async function fetchEvidenceImage(
         examine: (principal.manifest.stage as string) === 'examine',
         stageInput: principal.manifest.schema_version === 'bench-intake-input/7',
       }
-      const described = await client.query<{ label: string; note: string | null }>(
-        `SELECT e.label,
-         (SELECT n.text FROM public.media_evidence_note n WHERE n.evidence_id=e.id
-          ORDER BY n.revision DESC LIMIT 1) AS note
-       FROM public.media_evidence e WHERE e.batch_id=$1 AND e.id=$2`,
-        [principal.batchId, request.evidence_id],
-      )
+      const described = await evidenceDescription(client, principal.batchId, request.evidence_id)
       const note = described.rows[0]?.note?.trim()
       return ok(client, principal, {
         id: version!.version_id,
@@ -1646,13 +1639,7 @@ export async function deliveredSourcePredicate(
   )
   const actual = new Map(
     noticed.length
-      ? (
-          await client.query<{ id: string; evidence_id: string; sha256: string }>(
-            `SELECT id, evidence_id, encode(blob_digest,'hex') AS sha256 FROM public.media_version
-             WHERE batch_id=$1 AND id = ANY($2::uuid[])`,
-            [principal.batchId, noticed],
-          )
-        ).rows.map((row) => [row.id, row])
+      ? (await versionDigests(client, principal.batchId, noticed)).rows.map((row) => [row.id, row])
       : [],
   )
 

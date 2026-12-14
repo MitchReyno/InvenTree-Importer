@@ -8,7 +8,7 @@ import {
   type MediaSnapshotDto,
 } from '@invimport/contracts'
 import { captureService } from '#/capture/capture.service.ts'
-import { editMedia } from '#/media/edit.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { mediaScopeFixture } from '#test/support/media-input-scopes.ts'
 import { describe } from 'node:test'

@@ -26,7 +26,7 @@ import {
   type Stage,
   type SelectedProcessingProfile,
 } from './model.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 
 export interface ProcessingConfig extends CaptureBinding {
   /** Separate private runner-channel root, never a target/provider credential or DTO. */

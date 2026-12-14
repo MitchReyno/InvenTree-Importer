@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { editMedia } from '#/media/edit.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { describe } from 'node:test'
 
 describe('capture-groups', () => {

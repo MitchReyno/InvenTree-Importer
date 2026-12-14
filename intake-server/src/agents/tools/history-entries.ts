@@ -1,3 +1,4 @@
+import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
   questionView,
@@ -19,7 +20,7 @@ import { answerEffects } from '#/processing/answer-summary.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { removedEvidenceIds } from '#/media/removal.ts'
+import { removedEvidenceIds } from '#/media/removal.service.ts'
 import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
 import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
 
@@ -131,12 +132,7 @@ async function observationsById(client: PoolClient, batchId: string, ids: Set<st
 
 /** Every evidence version of the batch with its item's label and whether the item is removed. */
 async function evidenceDirectory(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ version_id: string; evidence_id: string; label: string }>(
-    `SELECT v.id AS version_id, v.evidence_id, e.label
-       FROM public.media_version v JOIN public.media_evidence e ON e.id=v.evidence_id
-      WHERE v.batch_id=$1`,
-    [batchId],
-  )
+  const rows = await versionLabels(client, batchId)
   const removed = await removedEvidenceIds(client, batchId)
   return new Map(
     rows.rows.map((row) => [
@@ -238,11 +234,7 @@ async function proposalsOfAttempts(
 
 /** The batch's versions a session may have been delivered after opening, as the snapshot reads. */
 async function batchVersions(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ versionId: string; evidenceId: string; digest: string }>(
-    `SELECT id AS "versionId", evidence_id AS "evidenceId", encode(blob_digest,'hex') AS digest
-       FROM public.media_version WHERE batch_id=$1`,
-    [batchId],
-  )
+  const rows = await batchVersionDigests(client, batchId)
   return rows.rows
 }
 
@@ -294,11 +286,7 @@ async function notesById(
   if (!missing.length) {
     return notes
   }
-  const rows = await client.query<{ id: string; evidence_id: string; text: string }>(
-    `SELECT id, evidence_id, text FROM public.media_evidence_note
-      WHERE batch_id=$1 AND id = ANY($2::uuid[])`,
-    [context.batchId, missing],
-  )
+  const rows = await evidenceNotes(client, context.batchId, missing)
   for (const row of rows.rows) {
     notes.set(row.id, {
       text: row.text.trim() ? row.text : 'Evidence note',

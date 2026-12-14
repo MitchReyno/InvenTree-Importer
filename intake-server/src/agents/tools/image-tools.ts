@@ -1,3 +1,4 @@
+import { toolPage, type ToolPageRow } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MediaLitViewRecipeDto, ValidationIssue } from '@invimport/contracts'
 import { DECODER_LABEL_MAX_CHARACTERS, viewLayout } from '@invimport/contracts/media'
@@ -10,7 +11,6 @@ import type {
   PreviewResult,
 } from '@invimport/media-decoder/protocol'
 import { gridIsolated, logoMatchIsolated, previewIsolated } from '#/media/decoder-runner.ts'
-import { versionRemovedSql } from '#/media/removal.ts'
 import { withWaitingAdmission } from '#/media/decoder-admission.ts'
 import { ToolRefusal } from './refusal.ts'
 
@@ -96,29 +96,8 @@ export interface ToolPage {
   previewBytes: number
 }
 
-interface ToolPageRow {
-  evidence_id: string
-  kind: 'original' | 'derived'
-  version_digest: string
-  removed: boolean
-  width: number | null
-  height: number | null
-  preview_digest: string | null
-  preview_bytes: string | null
-}
-
 async function pageRow(client: PoolClient, batchId: string, versionId: string, page: number) {
-  const rows = await client.query<ToolPageRow>(
-    `SELECT v.evidence_id, v.kind, encode(v.blob_digest,'hex') AS version_digest,
-       ${versionRemovedSql('v')} AS removed,
-       p.width, p.height, encode(p.blob_digest,'hex') AS preview_digest,
-       b.byte_size::text AS preview_bytes
-     FROM public.media_version v
-     LEFT JOIN public.media_preview p ON p.version_id=v.id AND p.page=$3
-     LEFT JOIN public.media_blob b ON b.digest=p.blob_digest
-     WHERE v.batch_id=$1 AND v.id=$2`,
-    [batchId, versionId, page],
-  )
+  const rows = await toolPage(client, batchId, versionId, page)
   return rows.rows[0]
 }
 

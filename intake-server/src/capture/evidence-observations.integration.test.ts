@@ -8,7 +8,7 @@ import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
 import { inboxProjection } from '#/inbox/projection.ts'
 import { grantManual } from '#/review/grants.ts'
-import { mediaSnapshot } from '#/media/read.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
 import {
   proposeLot,
   recordObservation,

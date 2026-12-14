@@ -1,10 +1,24 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { Id } from '@invimport/contracts'
-import { canonicalMedia } from './encoding.ts'
-import { blobLockCoordinates, lockBlob } from './blob-store.ts'
+import { canonicalMedia } from './encoding.service.ts'
+import { blobLockCoordinates } from './blob-digest.ts'
+import { lockBlob } from './blobs.repository.ts'
+import {
+  advisoryLockInputHandle,
+  selectHeldAdvisoryLock,
+  selectHeldAdvisoryLockCount,
+  selectTransactionIdentity,
+  type TransactionIdentity,
+} from './locks.repository.ts'
+import {
+  advisoryLockCommandPin,
+  insertCommandBinding,
+  insertCommandPin,
+  selectCommandBindingManifest,
+  selectCommandPinSet,
+} from './pins.repository.ts'
+import { selectOwnedCommand } from '#/db/command.repository.ts'
 import {
   resolveBatchMediaInputs,
   resolveMediaInputScopes,
@@ -12,9 +26,9 @@ import {
   type MediaInputVersion,
   type MediaInputs,
   type MediaSubjectScope,
-} from './inputs.ts'
+} from './inputs.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { mediaPinSet } from './command-inputs.ts'
+import { mediaPinSet } from './command-inputs.service.ts'
 
 const lockedHandle = Symbol('locked-media-inputs')
 
@@ -26,16 +40,8 @@ export interface LockedMediaInputs {
   pinCommand: (commandId: string) => Promise<void>
 }
 
-interface TransactionIdentity {
-  transaction_id: string
-  backend_pid: number
-}
-
 async function transactionIdentity(client: PoolClient): Promise<TransactionIdentity> {
-  const result = await client.query<TransactionIdentity>(
-    `SELECT pg_catalog.pg_current_xact_id()::text AS transaction_id,
-            pg_catalog.pg_backend_pid() AS backend_pid`,
-  )
+  const result = await selectTransactionIdentity(client)
   return result.rows[0]
 }
 
@@ -50,16 +56,10 @@ async function requireHeldDigests(client: PoolClient, inputs: MediaInputs) {
     coordinates.set(`${coordinate.classId}:${coordinate.objectId}`, coordinate)
   }
   const expected = [...coordinates.values()]
-  const result = await client.query<{ held: string }>(
-    `SELECT count(*)::text AS held
-     FROM unnest($1::oid[],$2::oid[]) expected(class_id,object_id)
-     JOIN pg_catalog.pg_locks held ON held.locktype='advisory'
-       AND held.pid=pg_catalog.pg_backend_pid() AND held.granted
-       AND held.classid=expected.class_id AND held.objid=expected.object_id AND held.objsubid=1`,
-    [
-      expected.map((coordinate) => coordinate.classId),
-      expected.map((coordinate) => coordinate.objectId),
-    ],
+  const result = await selectHeldAdvisoryLockCount(
+    client,
+    expected.map((coordinate) => coordinate.classId),
+    expected.map((coordinate) => coordinate.objectId),
   )
   if (BigInt(result.rows[0].held) !== BigInt(expected.length)) {
     throw new Error('media_input_lock_lost')
@@ -72,11 +72,7 @@ async function retainHandleLifetime(client: PoolClient) {
     .update(`bench-media-input-handle/1:${randomUUID()}`)
     .digest()
     .readBigInt64BE()
-  await executeDatabaseQuery(
-    queryDatabase(client).execute(
-      sql`SELECT pg_catalog.pg_advisory_xact_lock(${key.toString()}::bigint)`,
-    ),
-  )
+  await advisoryLockInputHandle(client, key.toString())
   const unsignedKey = BigInt.asUintN(64, key)
   return {
     classId: (unsignedKey >> 32n).toString(),
@@ -88,12 +84,7 @@ async function requireHandleLifetime(
   client: PoolClient,
   coordinate: { classId: string; objectId: string },
 ) {
-  const held = await client.query(
-    `SELECT 1 FROM pg_catalog.pg_locks
-     WHERE locktype='advisory' AND pid=pg_catalog.pg_backend_pid() AND granted
-       AND classid=$1::oid AND objid=$2::oid AND objsubid=1`,
-    [coordinate.classId, coordinate.objectId],
-  )
+  const held = await selectHeldAdvisoryLock(client, coordinate.classId, coordinate.objectId)
   if (held.rowCount !== 1) {
     throw new Error('media_input_lock_lost')
   }
@@ -109,22 +100,12 @@ async function pinCapturedCommand(
     throw new Error('invalid_media_command_id')
   }
   // This is a later command lock, never a new digest/batch/lane lock.
-  await executeDatabaseQuery(
-    queryDatabase(client).execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended('bench-media-command-pin/1:' || ${commandId},0))`,
-    ),
-  )
-  const command = await client.query(
-    `SELECT 1 FROM public.command WHERE id=$1 AND actor_id=$2 AND target_id=$3 AND target_context_id=$4`,
-    [commandId, binding.actorId, binding.targetId, binding.targetContextId],
-  )
+  await advisoryLockCommandPin(client, commandId)
+  const command = await selectOwnedCommand(client, commandId, binding)
   if (!command.rowCount) {
     throw new Error('media_pin_owner_binding_invalid')
   }
-  const existingBinding = await client.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-    'SELECT manifest_bytes,manifest_digest FROM public.media_command_binding WHERE command_id=$1',
-    [commandId],
-  )
+  const existingBinding = await selectCommandBindingManifest(client, commandId)
   const original = existingBinding.rows[0]
   if (original) {
     const retained = decodeMediaInputs(original.manifest_bytes, original.manifest_digest)
@@ -132,29 +113,17 @@ async function pinCapturedCommand(
       throw new Error('media_command_pin_scope_changed')
     }
   } else {
-    await client.query(
-      `INSERT INTO public.media_command_binding(command_id,batch_id,actor_id,target_id,target_context_id,manifest_bytes,manifest_digest)
-       VALUES($1,$2,$3,$4,$5,$6,$7)`,
-      [
-        commandId,
-        inputs.batchId,
-        binding.actorId,
-        binding.targetId,
-        binding.targetContextId,
-        inputs.bytes,
-        inputs.digest,
-      ],
-    )
+    await insertCommandBinding(client, {
+      commandId,
+      batchId: inputs.batchId,
+      actorId: binding.actorId,
+      targetId: binding.targetId,
+      targetContextId: binding.targetContextId,
+      manifestBytes: inputs.bytes,
+      manifestDigest: inputs.digest,
+    })
   }
-  const existing = await client.query<{
-    version_id: string
-    blob_digest: string
-    batch_id: string
-  }>(
-    `SELECT version_id,encode(blob_digest,'hex') AS blob_digest,batch_id FROM public.media_command_pin
-     WHERE command_id=$1 ORDER BY version_id`,
-    [commandId],
-  )
+  const existing = await selectCommandPinSet(client, commandId)
   if (original) {
     if (canonicalMedia(existing.rows) !== canonicalMedia(mediaPinSet(inputs))) {
       throw new Error('media_command_pin_scope_changed')
@@ -162,11 +131,12 @@ async function pinCapturedCommand(
     return
   }
   for (const version of inputs.versions) {
-    await client.query(
-      `INSERT INTO public.media_command_pin(command_id,batch_id,version_id,blob_digest)
-       VALUES($1,$2,$3,$4)`,
-      [commandId, inputs.batchId, version.versionId, Buffer.from(version.digest, 'hex')],
-    )
+    await insertCommandPin(client, {
+      commandId,
+      batchId: inputs.batchId,
+      versionId: version.versionId,
+      blobDigest: Buffer.from(version.digest, 'hex'),
+    })
   }
 }
 

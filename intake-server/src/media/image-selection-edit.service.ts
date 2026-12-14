@@ -9,20 +9,20 @@ import type {
   MediaSnapshotDto,
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { canonicalMedia } from './encoding.ts'
+import { canonicalMedia } from './encoding.service.ts'
 import { reservedVersionCount, requireActiveLot } from './edit-checks.ts'
-import { currentImageSelections, type ImageRole } from './image-selections.ts'
-import { mediaSnapshot } from './read.ts'
-import { removedVersionIds } from './removal.ts'
-import { DECODER_BUILD } from './repository.ts'
+import { currentImageSelections } from './image-selections.service.ts'
+import type { ImageRole } from './image-selection-model.ts'
+import { mediaSnapshot } from './read.service.ts'
+import { removedVersionIds } from './removal.service.ts'
+import { DECODER_BUILD } from './media.service.ts'
 import {
-  mediaDecodeCommands,
-  mediaDerivations,
-  mediaImageSelectionItems,
-  mediaImageSelections,
-} from './schema.ts'
+  insertDecodeCommand,
+  insertDerivation,
+  selectReusableDerivations,
+} from './decode.repository.ts'
+import { insertImageSelection, insertImageSelectionItems } from './image-selections.repository.ts'
 
 type SelectImagesChange = Extract<MediaEditDto['change'], { kind: 'select_images' }>
 
@@ -126,17 +126,7 @@ async function reusableDerivations(client: PoolClient, batchId: string, digests:
   if (!digests.length) {
     return new Map<string, string>()
   }
-  const reusable = await client.query<{ id: string; recipe_digest: Buffer }>(
-    `SELECT DISTINCT ON (d.recipe_digest) d.id, d.recipe_digest
-     FROM public.media_derivation d
-     JOIN public.media_decode_command c ON c.derivation_id = d.id
-     LEFT JOIN public.media_decode_result r ON r.command_id = c.id
-     WHERE d.batch_id = $1
-       AND d.recipe_digest = ANY($2::bytea[])
-       AND (r.state IS NULL OR r.state = 'ready')
-     ORDER BY d.recipe_digest, d.created_at, d.id`,
-    [batchId, digests],
-  )
+  const reusable = await selectReusableDerivations(client, batchId, digests)
   return new Map(reusable.rows.map((row) => [row.recipe_digest.toString('hex'), row.id]))
 }
 
@@ -149,27 +139,22 @@ async function requestLitDerivation(
   image: ConfirmedImage,
 ) {
   const derivationId = randomUUID()
-  const db = queryDatabase(client)
-  await executeDatabaseQuery(
-    db.insert(mediaDerivations).values({
-      id: derivationId,
-      batchId,
-      evidenceId,
-      sourceVersionId: image.recipe.source_version_id,
-      recipeBytes: image.bytes,
-      recipeDigest: image.digest,
-      actorId: binding.actorId,
-    }),
-  )
-  await executeDatabaseQuery(
-    db.insert(mediaDecodeCommands).values({
-      id: randomUUID(),
-      batchId,
-      versionId: image.recipe.source_version_id,
-      derivationId,
-      build: DECODER_BUILD,
-    }),
-  )
+  await insertDerivation(client, {
+    id: derivationId,
+    batchId,
+    evidenceId,
+    sourceVersionId: image.recipe.source_version_id,
+    recipeBytes: image.bytes,
+    recipeDigest: image.digest,
+    actorId: binding.actorId,
+  })
+  await insertDecodeCommand(client, {
+    id: randomUUID(),
+    batchId,
+    versionId: image.recipe.source_version_id,
+    derivationId,
+    build: DECODER_BUILD,
+  })
   return derivationId
 }
 
@@ -215,29 +200,25 @@ export async function writeImageSelection(
   selection: SelectionWrite,
 ) {
   const selectionId = randomUUID()
-  const db = queryDatabase(client)
-  await executeDatabaseQuery(
-    db.insert(mediaImageSelections).values({
-      id: selectionId,
-      batchId: selection.batchId,
-      subjectId: selection.lotId,
-      revision: selection.revision,
-      actorId: binding.actorId,
-    }),
-  )
+  await insertImageSelection(client, {
+    id: selectionId,
+    batchId: selection.batchId,
+    subjectId: selection.lotId,
+    revision: selection.revision,
+    actorId: binding.actorId,
+  })
   if (!selection.images.length) {
     return
   }
-  await executeDatabaseQuery(
-    db.insert(mediaImageSelectionItems).values(
-      selection.images.map((image) => ({
-        selectionId,
-        batchId: selection.batchId,
-        role: image.role,
-        position: image.position,
-        derivationId: image.derivationId,
-      })),
-    ),
+  await insertImageSelectionItems(
+    client,
+    selection.images.map((image) => ({
+      selectionId,
+      batchId: selection.batchId,
+      role: image.role,
+      position: image.position,
+      derivationId: image.derivationId,
+    })),
   )
 }
 

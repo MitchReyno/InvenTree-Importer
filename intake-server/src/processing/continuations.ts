@@ -8,7 +8,7 @@ import { supersedeJobAttempts } from './jobs.ts'
 import { MAX_JOBS_PER_BATCH } from './limits.ts'
 import { fail } from './model.ts'
 import { lockProcessingAttempt, requireLotJob } from './state.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import { reservedMediaFor } from './media.ts'
 
 /** Rebuild the retained downstream closure after an answer; old dependency IDs never redirect. */

@@ -6,11 +6,25 @@ import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { prepareMediaTransaction } from './transaction.ts'
-import { BlobCorruptError, BlobStore, lockBlob } from './blob-store.ts'
-import { retainBlob } from './blob-reference.ts'
-import { lockMediaRevision } from './commands.ts'
+import { BACKOFF_MS, CLAIM_EXPIRY_MS, MAX_ATTEMPTS } from './rendition-backfill-policy.ts'
+import {
+  countPreviewBackfills,
+  insertBackfillClaim,
+  interruptAbandonedBackfills,
+  lockOwnedBackfillClaim,
+  lockRenditionBackfillPreview,
+  selectEligiblePreview,
+  selectEligiblePreviews,
+  settleBackfillClaim,
+  type BackfillCandidate,
+} from './rendition-backfill.repository.ts'
+import { insertRenditionIfAbsent } from './previews.repository.ts'
+import { BlobCorruptError, BlobStore } from './blob-store.service.ts'
+import { lockBlob } from './blobs.repository.ts'
+import { retainBlob } from './blob-reference.service.ts'
+import { lockMediaRevision } from './batches.service.ts'
 import { renderIsolated } from './decoder-runner.ts'
-import { processMediaCommand } from './worker.ts'
+import { processMediaCommand } from './worker.service.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   failureRun,
@@ -19,23 +33,12 @@ import {
   type KeyedFailureRun,
 } from '#/events/failure-run.ts'
 
-/** A claim older than the decoder's outer watchdog plus grace was left by a killed worker. */
-const CLAIM_EXPIRY_MS = 2 * 60 * 1000
-/** Wait before attempt two, then three; a third interruption ends automatic retries. */
-const BACKOFF_MS = [10 * 60 * 1000, 60 * 60 * 1000]
-const MAX_ATTEMPTS = 3
-
 export type BackfillOutcome = 'completed' | 'skipped_mismatch' | 'interrupted'
 
-interface Candidate {
-  id: string
-  batch_id: string
-  width: number
-  height: number
-  digest: string
-}
+/** Previews a pass reads; each is claimed and rendered in turn. */
+const CANDIDATES_PER_PASS = 10
 
-interface Claim extends Candidate {
+interface Claim extends BackfillCandidate {
   attemptId: string
   attempt: number
 }
@@ -53,58 +56,18 @@ export interface BackfillOptions {
   admit?: typeof withDecoderAdmission
 }
 
-// Previews in the worker's scope whose dimensions call for a rendition they lack, with no
-// settled or live attempt, attempts remaining and no backoff pending. Sizes follow
-// renditionDimensions(): a long edge above 320, 960 or 2048 pixels.
-const ELIGIBLE = `
-  FROM public.media_preview p
-  JOIN public.capture_batch b ON b.id = p.batch_id
-  WHERE b.actor_id = $1 AND b.target_id = $2 AND b.target_context_id = $3
-    AND greatest(p.width, p.height) > 320
-    AND (SELECT count(*) FROM public.media_preview_rendition r WHERE r.preview_id = p.id) <
-        CASE WHEN greatest(p.width, p.height) > 2048 THEN 3
-             WHEN greatest(p.width, p.height) > 960 THEN 2 ELSE 1 END
-    AND NOT EXISTS (SELECT 1 FROM public.media_rendition_backfill a WHERE a.preview_id = p.id
-                    AND a.outcome IN ('completed', 'skipped_mismatch', 'claimed'))
-    AND (SELECT count(*) FROM public.media_rendition_backfill a WHERE a.preview_id = p.id) < ${MAX_ATTEMPTS}
-    AND NOT EXISTS (SELECT 1 FROM public.media_rendition_backfill a WHERE a.preview_id = p.id
-                    AND a.retry_after > $4)`
-
-const COLUMNS = `p.id, p.batch_id, p.width, p.height, encode(p.blob_digest, 'hex') AS digest`
-
-function scope(binding: CaptureBinding, now: Date) {
-  return [binding.actorId, binding.targetId, binding.targetContextId, now]
-}
-
-async function lockPreview(client: PoolClient, previewId: string) {
-  await client.query(
-    `SELECT pg_advisory_xact_lock(hashtextextended('bench-media-rendition/1:' || $1, 0))`,
-    [previewId],
-  )
-}
-
 /** Abandoned claims settle as interrupted with the backoff their attempt number earns. */
 async function recoverAbandoned(pool: Pool, binding: CaptureBinding, now: Date) {
   await transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
-    await client.query(
-      `UPDATE public.media_rendition_backfill a
-       SET outcome = 'interrupted',
-           retry_after = CASE a.attempt WHEN 1 THEN $5::timestamptz + make_interval(secs => $6)
-                                        WHEN 2 THEN $5::timestamptz + make_interval(secs => $7) END
-       FROM public.capture_batch b
-       WHERE b.id = a.batch_id AND b.actor_id = $1 AND b.target_id = $2 AND b.target_context_id = $3
-         AND a.outcome = 'claimed' AND a.claimed_at < $4`,
-      [
-        binding.actorId,
-        binding.targetId,
-        binding.targetContextId,
-        new Date(now.getTime() - CLAIM_EXPIRY_MS),
-        now,
-        BACKOFF_MS[0] / 1000,
-        BACKOFF_MS[1] / 1000,
+    await interruptAbandonedBackfills(client, binding, {
+      claimedBefore: new Date(now.getTime() - CLAIM_EXPIRY_MS),
+      outcome: 'interrupted',
+      retryAfter: [
+        new Date(now.getTime() + BACKOFF_MS[0]),
+        new Date(now.getTime() + BACKOFF_MS[1]),
       ],
-    )
+    })
   })
 }
 
@@ -118,26 +81,22 @@ async function claim(
 ): Promise<Claim | null> {
   return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
-    await lockPreview(client, previewId)
-    const rows = await client.query<Candidate>(`SELECT ${COLUMNS} ${ELIGIBLE} AND p.id = $5`, [
-      ...scope(binding, now),
-      previewId,
-    ])
-    const candidate = rows.rows[0]
+    await lockRenditionBackfillPreview(client, previewId)
+    const candidate = await selectEligiblePreview(client, binding, now, previewId)
     if (!candidate) {
       return null
     }
-    const prior = await client.query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM public.media_rendition_backfill WHERE preview_id = $1',
-      [previewId],
-    )
-    const attempt = prior.rows[0].count + 1
+    const attempt = (await countPreviewBackfills(client, previewId)) + 1
     const attemptId = randomUUID()
-    await client.query(
-      `INSERT INTO public.media_rendition_backfill(id, batch_id, preview_id, attempt, outcome, owner_id, claimed_at)
-       VALUES($1, $2, $3, $4, 'claimed', $5, $6)`,
-      [attemptId, candidate.batch_id, previewId, attempt, ownerId, now],
-    )
+    await insertBackfillClaim(client, {
+      id: attemptId,
+      batchId: candidate.batch_id,
+      previewId,
+      attempt,
+      outcome: 'claimed',
+      ownerId,
+      claimedAt: now,
+    })
     return { ...candidate, attemptId, attempt }
   })
 }
@@ -154,21 +113,8 @@ async function settle(
     outcome === 'interrupted' && held.attempt < MAX_ATTEMPTS
       ? new Date(now.getTime() + BACKOFF_MS[held.attempt - 1])
       : null
-  const settled = await client.query(
-    `UPDATE public.media_rendition_backfill SET outcome = $3, retry_after = $4
-     WHERE id = $1 AND owner_id = $2 AND outcome = 'claimed'`,
-    [held.attemptId, ownerId, outcome, retryAfter],
-  )
+  const settled = await settleBackfillClaim(client, held.attemptId, ownerId, outcome, retryAfter)
   return settled.rowCount === 1
-}
-
-async function ownedClaim(client: PoolClient, held: Claim, ownerId: string) {
-  const rows = await client.query(
-    `SELECT 1 FROM public.media_rendition_backfill
-     WHERE id = $1 AND owner_id = $2 AND outcome = 'claimed' FOR UPDATE`,
-    [held.attemptId, ownerId],
-  )
-  return rows.rowCount === 1
 }
 
 async function settleAlone(
@@ -180,7 +126,7 @@ async function settleAlone(
 ) {
   return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
-    await lockPreview(client, held.id)
+    await lockRenditionBackfillPreview(client, held.id)
     return settle(client, held, ownerId, outcome, now)
   })
 }
@@ -201,12 +147,9 @@ export async function backfillRenditions(
   const ownerId = randomUUID()
   const runs = options.runs ?? backfillRuns(options.log ?? discardLog())
   await recoverAbandoned(pool, binding, now())
-  const candidates = await pool.query<Candidate>(
-    `SELECT ${COLUMNS} ${ELIGIBLE} ORDER BY p.id LIMIT 10`,
-    scope(binding, now()),
-  )
+  const candidates = await selectEligiblePreviews(pool, binding, now(), CANDIDATES_PER_PASS)
   const admit = options.admit ?? withDecoderAdmission
-  for (const candidate of candidates.rows) {
+  for (const candidate of candidates) {
     await options.beforeClaim?.()
     // Only an admission that was granted recovers admission; a busy decoder leaves it failing.
     let admitted = false
@@ -345,8 +288,8 @@ async function run(
     await prepareMediaTransaction(client)
     await captureInTransaction(client, binding, held.batch_id)
     await lockMediaRevision(client, held.batch_id)
-    await lockPreview(client, held.id)
-    if (!(await ownedClaim(client, held, ownerId))) {
+    await lockRenditionBackfillPreview(client, held.id)
+    if ((await lockOwnedBackfillClaim(client, held.attemptId, ownerId)).rowCount !== 1) {
       // Recovered as abandoned meanwhile: publish nothing and leave the newer state alone.
       return 'interrupted'
     }
@@ -357,18 +300,14 @@ async function run(
     for (const item of renditions) {
       const blob = await store.publish(client, item.bytes)
       await retainBlob(client, blob)
-      await client.query(
-        `INSERT INTO public.media_preview_rendition(preview_id, batch_id, size, width, height, blob_digest)
-         VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT (preview_id, size) DO NOTHING`,
-        [
-          held.id,
-          held.batch_id,
-          item.size,
-          item.width,
-          item.height,
-          Buffer.from(blob.digest, 'hex'),
-        ],
-      )
+      await insertRenditionIfAbsent(client, {
+        previewId: held.id,
+        batchId: held.batch_id,
+        size: item.size,
+        width: item.width,
+        height: item.height,
+        blobDigest: Buffer.from(blob.digest, 'hex'),
+      })
     }
     await settle(client, held, ownerId, 'completed', now())
     return 'completed'

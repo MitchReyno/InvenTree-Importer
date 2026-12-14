@@ -2,22 +2,17 @@ import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { lockMediaRevision } from './commands.ts'
-import { lockBlob } from './blob-store.ts'
+import { lockMediaRevision } from './batches.service.ts'
+import { lockBlob } from './blobs.repository.ts'
+import {
+  insertApprovalPin,
+  selectApprovalPinVersions,
+  type RetainedVersion,
+} from './pins.repository.ts'
+import { selectReadyVersions } from './evidence.repository.ts'
 import type { MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { removedVersionIds } from './removal.ts'
+import { removedVersionIds } from './removal.service.ts'
 import { sourceBatch } from '#/capture/reads.service.ts'
-
-interface RetainedVersion {
-  id: string
-  evidence_id: string
-  kind: string
-  blob_digest: Buffer
-  byte_size: string
-  media_type: string
-  source_version_id: string | null
-  recipe_digest: Buffer | null
-}
 
 function versionMatches(expected: MediaPlanEvidence, retained: RetainedVersion) {
   const sameIdentity =
@@ -55,16 +50,10 @@ export async function lockApprovedMedia(
   for (const digest of [...new Set(plan.evidence.map((version) => version.blobDigest))].sort()) {
     await lockBlob(client, digest)
   }
-  const versions = await client.query<RetainedVersion>(
-    `SELECT v.id,v.evidence_id,v.kind,v.blob_digest,b.byte_size,v.media_type,
-            v.source_version_id,v.recipe_digest
-     FROM public.media_version v JOIN public.media_blob b ON b.digest=v.blob_digest
-     JOIN public.media_decode_command c ON
-       (v.kind='original' AND c.version_id=v.id AND c.derivation_id IS NULL)
-       OR (v.kind='derived' AND c.derivation_id=v.id)
-     JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-     WHERE v.batch_id=$1 AND v.id=ANY($2::uuid[])`,
-    [batchId, plan.evidence.map((version) => version.versionId)],
+  const versions = await selectReadyVersions(
+    client,
+    batchId,
+    plan.evidence.map((version) => version.versionId),
   )
   if (versions.rows.length !== plan.evidence.length) {
     throw new Error('approved_media_not_ready')
@@ -94,19 +83,15 @@ export async function retainApprovedMediaPins(
   plan: Pick<MediaPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
 ) {
   for (const version of plan.evidence) {
-    await client.query(
-      `INSERT INTO public.media_approval_pin(approval_id,batch_id,source_id,target_id,original_key,version_id,blob_digest)
-       VALUES($1,$2,$3,$4,$5,$6,$7)`,
-      [
-        approvalId,
-        batchId,
-        plan.sourceId,
-        plan.targetId,
-        plan.originalSourceKey,
-        version.versionId,
-        Buffer.from(version.blobDigest, 'hex'),
-      ],
-    )
+    await insertApprovalPin(client, {
+      approvalId,
+      batchId,
+      sourceId: plan.sourceId,
+      targetId: plan.targetId,
+      originalKey: plan.originalSourceKey,
+      versionId: version.versionId,
+      blobDigest: Buffer.from(version.blobDigest, 'hex'),
+    })
   }
 }
 
@@ -116,14 +101,7 @@ export async function requireApprovedMediaPins(
   approvalId: string,
   plan: Pick<MediaPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
 ) {
-  const result = await client.query<RetainedVersion>(
-    `SELECT v.id,v.evidence_id,v.kind,v.blob_digest,b.byte_size,v.media_type,
-            v.source_version_id,v.recipe_digest
-     FROM public.media_approval_pin p JOIN public.media_version v ON v.id=p.version_id AND v.batch_id=p.batch_id
-     JOIN public.media_blob b ON b.digest=p.blob_digest AND b.digest=v.blob_digest
-     WHERE p.approval_id=$1`,
-    [approvalId],
-  )
+  const result = await selectApprovalPinVersions(client, approvalId)
   if (result.rows.length !== plan.evidence.length) {
     throw new Error('approved_media_pin_missing')
   }

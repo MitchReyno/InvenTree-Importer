@@ -8,7 +8,7 @@ import {
   type SessionInboxReceiptDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'

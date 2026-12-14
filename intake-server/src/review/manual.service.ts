@@ -33,7 +33,7 @@ import { markReviewed } from './mark-reviewed.service.ts'
 import { prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
-import { selectStageEvidenceLabels } from './foreign-reads.repository.ts'
+import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparations.repository.ts'
 import {
@@ -63,7 +63,7 @@ async function stageNames(
     fill.kind === 'parameter' ? [fill.template] : [],
   )
   const evidenceRows = evidenceIds.length
-    ? await selectStageEvidenceLabels(client, batchId, evidenceIds)
+    ? await labelBatchEvidence(client, batchId, [...new Set(evidenceIds)])
     : []
   const templateRows = templates.length
     ? await captureTemplateLabels(client, batchId, templates)

@@ -1,6 +1,8 @@
+import { removedBatchVersions } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { BriefEntryDto } from '@invimport/contracts'
-import { removedEvidenceAndNotes, versionRemovedSql } from '#/media/removal.ts'
+import { removedEvidenceAndNotes } from '#/media/removal.service.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 
 /** What of the batch's removed evidence an entry may name: items, versions, notes, observations. */
 async function removedMedia(client: PoolClient, batchId: string) {
@@ -8,10 +10,7 @@ async function removedMedia(client: PoolClient, batchId: string) {
   if (!evidence.size) {
     return null
   }
-  const versions = await client.query<{ id: string }>(
-    `SELECT v.id FROM public.media_version v WHERE v.batch_id=$1 AND ${versionRemovedSql('v')}`,
-    [batchId],
-  )
+  const versions = await removedBatchVersions(client, batchId)
   const observations = await client.query<{ id: string }>(
     `SELECT o.id FROM public.capture_evidence_observation o
        JOIN public.media_version v ON v.id=o.evidence_version_id AND v.batch_id=o.batch_id

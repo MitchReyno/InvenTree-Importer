@@ -181,11 +181,11 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Verification: the owner PR gates, including the media PG files that `scripts/run-media-pg.cjs` names.
 - Risks and decisions: the media revision and blob-digest locks sit in the middle of the global lock order. Their call order in each service is compared with the old code.
 
-- [ ] 5.1 Inventory media's SQL across all modules and group its tables (versions, blobs, previews and renders, image selections, commands).
-- [ ] 5.2 Move the statements and lock primitives into repositories, keeping `media/commands.ts`'s caller-facing functions as services and comparing their call, refusal and order with the old code.
-- [ ] 5.3 Move the use cases into services, and delete `media/repository.ts` and `media/commands.ts`.
-- [ ] 5.4 Switch consumers' single-owner statements to media services.
-- [ ] 5.5 Update tests, the map's `migratedModules` and cited paths.
+- [x] 5.1 Inventory media's SQL across all modules and group its tables (versions, blobs, previews and renders, image selections, commands).
+- [x] 5.2 Move the statements and lock primitives into repositories, keeping `media/commands.ts`'s caller-facing functions as services and comparing their call, refusal and order with the old code.
+- [x] 5.3 Move the use cases into services, and delete `media/repository.ts` and `media/commands.ts`.
+- [x] 5.4 Switch consumers' single-owner statements to media services.
+- [x] 5.5 Update tests, the map's `migratedModules` and cited paths.
 - [ ] 5.6 Confirm `media/local-dispatcher-main.ts`'s SQLite lock is unchanged, and that `media/figure-render-consumer.ts` stays a channel adapter with its listen, unsubscribe-and-release and discard paths unchanged. The `pg_notify` sent inside `media/figure-renders.ts`'s transaction becomes a repository primitive called at the same point, on the caller's client. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 6. `processing` without `match`

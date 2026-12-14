@@ -12,7 +12,7 @@ import {
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import type { MediaInputs, MediaInputVersion } from '#/media/inputs.ts'
+import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import {
   EMPTY_REVIEW_CONTEXT,

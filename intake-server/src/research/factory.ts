@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
-import type { BlobStore } from '#/media/blob-store.ts'
-import { mediaContent } from '#/media/content.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+import { mediaContent } from '#/media/content.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { researchAttemptAccess } from '#/processing/research.ts'
 import { researchBroker, type ResearchBrokerFactory } from './broker.ts'

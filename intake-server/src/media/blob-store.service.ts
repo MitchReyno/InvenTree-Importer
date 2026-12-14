@@ -6,8 +6,8 @@ import { link, lstat, mkdir, open, realpath, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import type { PoolClient } from 'pg'
-import { sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { checkedDigest } from './blob-digest.ts'
+import { lockBlob } from './blobs.repository.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Bytes on disk that no longer match their digest: a positive, permanent mismatch. */
@@ -19,52 +19,10 @@ export const MAX_UPLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
 /** Uploads are bounded at the route; decoded previews may be larger than any upload. */
 export const MAX_BLOB_BYTES = Math.max(MAX_UPLOAD_BYTES, MEDIA_LIMITS.outputBytes)
 export const MIN_GC_AGE_MS = 24 * 60 * 60 * 1000
-const DIGEST = /^[a-f0-9]{64}$/
 
 export interface RetainedBlob {
   digest: string
   size: string
-}
-
-function checkedDigest(digest: string) {
-  if (digest.length !== 64 || !DIGEST.test(digest)) {
-    throw new Error('invalid_blob_digest')
-  }
-  return digest
-}
-
-function digestLockKey(digest: string) {
-  return createHash('sha256')
-    .update(`bench-intake-blob/1:${checkedDigest(digest)}`)
-    .digest()
-    .readBigInt64BE()
-}
-
-/** PostgreSQL exposes a bigint advisory key as two unsigned OID coordinates. */
-export function blobLockCoordinates(digest: string) {
-  const key = BigInt.asUintN(64, digestLockKey(digest))
-  return {
-    classId: (key >> 32n).toString(),
-    objectId: (key & 0xffffffffn).toString(),
-  }
-}
-
-/** Publication and GC retain this transaction lock through their DB decision. */
-export async function lockBlob(client: PoolClient, digest: string) {
-  await executeDatabaseQuery(
-    queryDatabase(client).execute(
-      sql`SELECT pg_advisory_xact_lock(${digestLockKey(digest).toString()}::bigint)`,
-    ),
-  )
-}
-
-/** Takes the blob's lock only if it is free now; see `lockBlob`. */
-export async function tryLockBlob(client: PoolClient, digest: string) {
-  const rows = await client.query<{ locked: boolean }>(
-    'SELECT pg_try_advisory_xact_lock($1::bigint) AS locked',
-    [digestLockKey(digest).toString()],
-  )
-  return rows.rows[0]?.locked === true
 }
 
 async function syncDirectory(path: string) {

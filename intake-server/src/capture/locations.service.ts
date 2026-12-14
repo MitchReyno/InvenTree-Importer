@@ -3,7 +3,7 @@ import type {
   CaptureAssignedLocationChangeDto,
   CaptureGroupLocationDto,
 } from '@invimport/contracts'
-import { activeMediaGroups } from '#/media/context.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
 import { selectReferencedObservation } from './observations.repository.ts'
 import { insertGroupLocation, selectLatestGroupLocations } from './selections.repository.ts'
 import { fail } from './model.ts'

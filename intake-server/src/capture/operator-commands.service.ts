@@ -1,4 +1,4 @@
-import { activeMediaGroups } from '#/media/context.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
 import type { PoolClient } from 'pg'
 import type {
   CaptureLotContextDto,

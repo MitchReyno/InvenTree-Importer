@@ -1,16 +1,27 @@
 import { prepareMediaTransaction } from './transaction.ts'
 import type { Pool } from 'pg'
-import { and, eq } from 'drizzle-orm'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { mediaPreviewRenditions, mediaPreviews, mediaVersions } from './schema.ts'
+import { transaction } from '#/db/database.ts'
+import { selectVersionDigest, selectVersionRemoved } from './evidence.repository.ts'
+import {
+  selectObservationRegion,
+  selectPreview,
+  selectPreviewDigest,
+  selectPreviewPage,
+  selectRendition,
+  selectSessionPhotoView,
+} from './previews.repository.ts'
+import {
+  selectProposalImageRender,
+  selectQuestionFigureRender,
+} from './figure-renders.repository.ts'
 import { observationCropRevision, type MediaRenditionSize } from '@invimport/contracts/media'
-import type { BlobStore } from './blob-store.ts'
-import { validate, type EvidenceRegionDto, type SessionPhotoViewDto } from '@invimport/contracts'
+import type { BlobStore } from './blob-store.service.ts'
+import { validate, type SessionPhotoViewDto } from '@invimport/contracts'
 import sharp from 'sharp'
 import { regionCropCache } from './region-crops.ts'
-import { requirePresentVersion, versionRemovedSql } from './removal.ts'
+import { requirePresentVersion } from './removal.service.ts'
 
 /** Object authorization precedes every private-byte read; hashes are never capabilities. */
 export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobStore) {
@@ -18,21 +29,10 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     const digest = await transaction(pool, async (client) => {
       await prepareMediaTransaction(client)
       await captureInTransaction(client, binding, batchId)
-      const db = queryDatabase(client)
       const rows =
         kind === 'version'
-          ? await executeDatabaseQuery(
-              db
-                .select({ digest: mediaVersions.blobDigest })
-                .from(mediaVersions)
-                .where(and(eq(mediaVersions.id, resourceId), eq(mediaVersions.batchId, batchId))),
-            )
-          : await executeDatabaseQuery(
-              db
-                .select({ digest: mediaPreviews.blobDigest })
-                .from(mediaPreviews)
-                .where(and(eq(mediaPreviews.id, resourceId), eq(mediaPreviews.batchId, batchId))),
-            )
+          ? await selectVersionDigest(client, batchId, resourceId)
+          : await selectPreviewDigest(client, batchId, resourceId)
       if (!rows.length) {
         fail('not_found', 404)
       }
@@ -56,40 +56,14 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     return transaction(pool, async (client) => {
       await prepareMediaTransaction(client)
       await captureInTransaction(client, binding, batchId)
-      const rows = await client.query<{ payload: unknown }>(
-        `SELECT o.payload FROM public.agent_session_outbox o
-           JOIN public.agent_session s ON s.attempt_id=o.session_id
-           JOIN public.processing_attempt a ON a.id=o.session_id
-           JOIN public.processing_job j ON j.id=a.job_id
-           JOIN public.command c ON c.id=a.command_id
-          WHERE o.session_id=$1 AND o.seq=$2 AND o.kind='photo_view'
-            AND s.session_lineage_id=$3 AND j.id=$3 AND j.batch_id=$4
-            AND c.actor_id=$5 AND c.target_id=$6 AND c.target_context_id=$7`,
-        [
-          view.attemptId,
-          view.seq,
-          view.jobId,
-          batchId,
-          binding.actorId,
-          binding.targetId,
-          binding.targetContextId,
-        ],
-      )
+      const rows = await selectSessionPhotoView(client, binding, batchId, view)
       if (!rows.rows[0]) {
         fail('not_found', 404)
       }
       validate('SessionPhotoView', rows.rows[0].payload)
       const recorded = rows.rows[0].payload as SessionPhotoViewDto
-      const removed = await client.query<{ removed: boolean }>(
-        `SELECT ${versionRemovedSql('v')} AS removed FROM public.media_version v
-          WHERE v.batch_id=$1 AND v.id=$2`,
-        [batchId, recorded.version_id],
-      )
-      const pages = await client.query<{ id: string; width: number; height: number }>(
-        `SELECT id, width, height FROM public.media_preview
-          WHERE batch_id=$1 AND version_id=$2 AND page=$3`,
-        [batchId, recorded.version_id, recorded.page],
-      )
+      const removed = await selectVersionRemoved(client, batchId, recorded.version_id)
+      const pages = await selectPreviewPage(client, batchId, recorded.version_id, recorded.page)
       if (removed.rows[0]?.removed !== false || !pages.rows[0]) {
         fail('not_found', 404)
       }
@@ -111,13 +85,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
       const found = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         await captureInTransaction(client, binding, batchId)
-        const db = queryDatabase(client)
-        const pages = await executeDatabaseQuery(
-          db
-            .select({ digest: mediaPreviews.blobDigest, versionId: mediaPreviews.versionId })
-            .from(mediaPreviews)
-            .where(and(eq(mediaPreviews.id, previewId), eq(mediaPreviews.batchId, batchId))),
-        )
+        const pages = await selectPreview(client, batchId, previewId)
         if (!pages.length) {
           fail('not_found', 404)
         }
@@ -126,17 +94,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
           await requirePresentVersion(client, batchId, pages[0].versionId)
         }
         if (size !== 'full') {
-          const sized = await executeDatabaseQuery(
-            db
-              .select({ digest: mediaPreviewRenditions.blobDigest })
-              .from(mediaPreviewRenditions)
-              .where(
-                and(
-                  eq(mediaPreviewRenditions.previewId, previewId),
-                  eq(mediaPreviewRenditions.size, size),
-                ),
-              ),
-          )
+          const sized = await selectRendition(client, previewId, size)
           if (sized.length) {
             return { digest: sized[0].digest.toString('hex'), rendition: true }
           }
@@ -221,34 +179,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
       const digest = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         await captureInTransaction(client, binding, batchId)
-        const rows = await client.query<{
-          removed: boolean
-          state: 'queued' | 'ready' | 'failed' | null
-          digest: string | null
-        }>(
-          `SELECT ${versionRemovedSql('v')} AS removed, r.state,
-             encode(CASE WHEN $8='view' THEN r.view_digest ELSE r.thumb_digest END,'hex') AS digest
-           FROM public.processing_question_figure f
-           JOIN public.processing_question q ON q.id=f.question_id
-           JOIN public.processing_job j ON j.id=q.job_id
-           JOIN public.processing_attempt a ON a.id=q.attempt_id
-           JOIN public.command c ON c.id=a.command_id
-           JOIN public.media_version v ON v.batch_id=f.batch_id AND v.id=f.version_id
-           LEFT JOIN public.processing_figure_render r
-             ON r.purpose='view' AND r.recipe_digest=f.recipe_digest
-           WHERE f.question_id=$1 AND f.figure_index=$2 AND j.id=$3 AND j.batch_id=$4
-             AND c.actor_id=$5 AND c.target_id=$6 AND c.target_context_id=$7`,
-          [
-            figure.questionId,
-            figure.index,
-            figure.jobId,
-            batchId,
-            binding.actorId,
-            binding.targetId,
-            binding.targetContextId,
-            size,
-          ],
-        )
+        const rows = await selectQuestionFigureRender(client, binding, batchId, figure, size)
         const found = rows.rows[0]
         if (!found || found.removed) {
           fail('not_found', 404)
@@ -274,20 +205,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
       const digest = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         await captureInTransaction(client, binding, batchId)
-        const rows = await client.query<{
-          removed: boolean
-          state: 'queued' | 'ready' | 'failed' | null
-          digest: string | null
-        }>(
-          `SELECT ${versionRemovedSql('v')} AS removed, r.state,
-             encode(CASE WHEN $3='view' THEN r.view_digest ELSE r.thumb_digest END,'hex') AS digest
-           FROM public.processing_proposal_image i
-           JOIN public.media_version v ON v.batch_id=i.batch_id AND v.id=i.version_id
-           LEFT JOIN public.processing_figure_render r
-             ON r.purpose='view' AND r.recipe_digest=i.recipe_digest
-           WHERE i.proposal_id=$1 AND i.image_index=$2 AND i.batch_id=$4`,
-          [crop.proposalId, crop.index, size, batchId],
-        )
+        const rows = await selectProposalImageRender(client, batchId, crop, size)
         const found = rows.rows[0]
         if (!found || found.removed) {
           fail('not_found', 404)
@@ -317,18 +235,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
       const found = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         await captureInTransaction(client, binding, batchId)
-        const rows = await client.query<{
-          version_id: string
-          page: number
-          region: EvidenceRegionDto
-          preview_id: string | null
-        }>(
-          `SELECT o.evidence_version_id AS version_id,o.page,o.region,
-             (SELECT p.id FROM public.media_preview p
-              WHERE p.batch_id=o.batch_id AND p.version_id=o.evidence_version_id AND p.page=o.page) AS preview_id
-           FROM public.capture_evidence_observation o WHERE o.batch_id=$1 AND o.id=$2`,
-          [batchId, observationId],
-        )
+        const rows = await selectObservationRegion(client, batchId, observationId)
         const observation = rows.rows[0]
         if (observation) {
           await requirePresentVersion(client, batchId, observation.version_id)

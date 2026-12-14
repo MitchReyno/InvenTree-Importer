@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 
 type FigureState = Pick<
   ProcessingQuestionFigureDto,

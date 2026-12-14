@@ -1,3 +1,4 @@
+import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   catalogueEffects,
@@ -22,10 +23,7 @@ import {
   selectPrepareOutcome,
 } from './preparations.repository.ts'
 import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
-import {
-  selectAttachmentEvidenceLabels,
-  selectOversizedEvidenceLabels,
-} from './foreign-reads.repository.ts'
+import {} from './foreign-reads.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import {
@@ -321,7 +319,10 @@ async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
   if (!oversized.length) {
     return []
   }
-  const labels = await selectOversizedEvidenceLabels(client, oversized)
+  const labels = await labelEvidence(
+    client,
+    oversized.map((file) => file.version.evidenceId),
+  )
   return oversized.map((file) => {
     const evidence = labels.find((row) => row.id === file.version.evidenceId)
     const label = evidence?.label ?? `File version ${file.version.versionId}`
@@ -618,7 +619,11 @@ export async function prepareSelection(
       const preparationId = randomUUID()
       const evidenceLabels = new Map<string, string>()
       if (plan.version !== 'bench-stock-plan/1' && plan.attachments.length) {
-        const labels = await selectAttachmentEvidenceLabels(client, batchId, plan)
+        const labels = await labelBatchEvidence(
+          client,
+          batchId,
+          plan.attachments.map((attachment) => attachment.evidenceId),
+        )
         for (const evidence of labels) {
           evidenceLabels.set(evidence.id, evidence.label)
         }

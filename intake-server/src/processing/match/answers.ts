@@ -18,7 +18,7 @@ import {
   type OperatorCommandScope,
 } from '#/capture/capture.service.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'

@@ -1,6 +1,6 @@
 import type { ProcessingEnvelopeV2Dto, ProcessingSourceDto } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import type { RestrictedResearchRunner } from '#/processing/runner.ts'
 

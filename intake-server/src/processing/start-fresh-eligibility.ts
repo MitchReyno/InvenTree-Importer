@@ -10,7 +10,7 @@ import type {
 } from '@invimport/contracts'
 import { START_FRESH_REFUSALS } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { readBatchMediaInputResult, type MediaInputScopeResult } from '#/media/inputs.ts'
+import { readBatchMediaInputResult, type MediaInputScopeResult } from '#/media/inputs.service.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.ts'

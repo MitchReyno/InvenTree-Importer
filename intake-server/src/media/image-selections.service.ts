@@ -2,14 +2,15 @@ import type { PoolClient } from 'pg'
 import {
   validate,
   type MediaLitViewRecipeDto,
-  type MediaVersionDto,
   type ProcessingImageSelectionDto,
   type ProcessingImageSelectionItemDto,
 } from '@invimport/contracts'
 import { retainedDerivedRecipe } from './projection.ts'
-
-export type ImageRole = 'part_image' | 'stock_image'
-type DecodeState = MediaVersionDto['state']
+import {
+  selectCurrentImageSelections,
+  type CurrentImageRow,
+} from './image-selections.repository.ts'
+import type { DecodeState, ImageRole } from './image-selection-model.ts'
 
 /** One confirmed image of a lot's current selection, with the derivation that crops it. */
 export interface CurrentImage {
@@ -29,45 +30,6 @@ export interface CurrentImageSelection {
   revision: string
   images: CurrentImage[]
 }
-
-interface CurrentImageRow {
-  lot_id: string
-  revision: string
-  role: ImageRole | null
-  position: number | null
-  derivation_id: string | null
-  evidence_id: string | null
-  recipe_bytes: Buffer | null
-  recipe_digest: Buffer | null
-  state: DecodeState | null
-}
-
-const CURRENT_IMAGE_SELECTIONS_SQL = `
-  WITH latest AS (
-    SELECT DISTINCT ON (s.subject_id) s.id, s.batch_id, s.subject_id, s.revision
-    FROM public.media_image_selection s
-    WHERE s.batch_id = $1
-    ORDER BY s.subject_id, s.revision DESC
-  )
-  SELECT l.subject_id AS lot_id,
-         l.revision::text AS revision,
-         i.role,
-         i.position,
-         i.derivation_id,
-         d.evidence_id,
-         d.recipe_bytes,
-         d.recipe_digest,
-         r.state
-  FROM latest l
-  LEFT JOIN public.media_image_selection_item i
-    ON i.batch_id = l.batch_id AND i.selection_id = l.id
-  LEFT JOIN public.media_derivation d
-    ON d.batch_id = i.batch_id AND d.id = i.derivation_id
-  LEFT JOIN public.media_decode_command c
-    ON c.derivation_id = d.id
-  LEFT JOIN public.media_decode_result r
-    ON r.command_id = c.id
-  ORDER BY l.subject_id, i.position`
 
 function currentImage(row: CurrentImageRow): CurrentImage {
   if (!row.role || row.position === null || !row.derivation_id) {
@@ -92,7 +54,7 @@ export async function currentImageSelections(
   client: PoolClient,
   batchId: string,
 ): Promise<CurrentImageSelection[]> {
-  const result = await client.query<CurrentImageRow>(CURRENT_IMAGE_SELECTIONS_SQL, [batchId])
+  const result = await selectCurrentImageSelections(client, batchId)
   const selections = new Map<string, CurrentImageSelection>()
   for (const row of result.rows) {
     let selection = selections.get(row.lot_id)
