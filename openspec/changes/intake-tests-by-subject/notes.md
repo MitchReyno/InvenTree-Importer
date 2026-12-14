@@ -58,6 +58,15 @@ Mitch asked for this on 2026-12-14, while PR-A was in CI: one group, `Intake Tes
 - Unit, Policy and Packages and tooling have no dependency, so a cancelled run leaves them cancelled, not skipped, and a cancelled required check does not pass.
 - Not shown locally: GitHub's conclusions on a real cancelled run. The rule does not depend on which of cancelled or failed GitHub reports, only on it not being skipped.
 
+### Round 3 (2026-12-14, GPT-6.2 Sol, reviewed `22605545f`)
+
+No blocking finding: no path found, in a normal push, a rerun or a manual cancel, where a selected Integration or Functional check ends skipped or successful without every shard having passed. Two minor, both fixed, and not reviewed again:
+
+- The routing test supplied the `baseline` value itself. It now reads the default the workflow declares, and a test pins that `ci.yml` leaves the input out.
+- `intake-services-and-repositories` told its reviewers to verify seven baseline manifests. Its design and tasks now say every manifest the Baseline reports job lists.
+
+Left for CI on the ready PR, as the round notes: the selected jobs running under the new names, and the four functional shards' times. GitHub's conclusions on a real cancelled run and on a rerun of only failed shards are not shown by any run here; the rule needs only that a selected rollup is never skipped.
+
 ## PR-A: rules, table and move tooling
 
 ### Departures from the plan

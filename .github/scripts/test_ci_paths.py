@@ -915,6 +915,20 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
     return inputs
 
 
+def boolean_defaults(name: str) -> dict[str, bool]:
+    """The boolean inputs a reusable workflow declares a default for, as a caller that omits them gets."""
+    text = (WORKFLOWS / name).read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
+    return {
+        key: value == "true"
+        for key, value in re.findall(
+            r"^      ([\w-]+):\n        type: boolean\n(?:        required: false\n)?"
+            r"        default: (true|false)$",
+            text,
+            flags=re.MULTILINE,
+        )
+    }
+
+
 def caller_runs(caller: str) -> bool:
     """A ci.yml caller job's own `if`; any form the evaluator does not know fails."""
     guard = re.search(
@@ -931,7 +945,10 @@ def ci_commands(paths, comment_only=()) -> list[str]:
     if caller_runs("lint"):
         commands += commands_run("lint.yml", workflow_inputs("lint", selected))
     if caller_runs("intake-tests"):
-        inputs = {"baseline": False, **workflow_inputs("intake-tests", selected)}
+        inputs = {
+            **boolean_defaults("intake-tests.yml"),
+            **workflow_inputs("intake-tests", selected),
+        }
         commands += commands_run("intake-tests.yml", inputs, ("unit", "policy"))
         commands += commands_run(
             "intake-tests.yml", inputs, ("integration", "functional"), steps=False
@@ -1021,6 +1038,11 @@ class WorkflowRouteTests(unittest.TestCase):
             {"intake": True, "draft": False, "baseline": True},
         ):
             self.assertEqual(commands_run("intake-tests.yml", inputs, owners), [])
+        # ci.yml leaves `baseline` out, so the declared default is what an ordinary run gets.
+        self.assertEqual(
+            boolean_defaults("intake-tests.yml"), {"baseline": False, "draft": False}
+        )
+        self.assertNotIn("baseline", workflow_inputs("intake-tests", {"intake": True}))
         # Each kind is required by name, so no job stands in for several.
         suites = workflow_jobs("test.yml")
         self.assertNotIn("intake", suites)
