@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
 import { describe, test } from 'node:test'
-import { settled } from '../../src/events/settled.ts'
+import { settled } from './settled.ts'
 
 describe('settled', () => {
   test('a rejection the handler did not catch reaches onEscape with the event arguments', async () => {

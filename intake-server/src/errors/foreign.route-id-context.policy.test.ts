@@ -14,7 +14,7 @@ describe('route-id-context', () => {
 
   /** Every `:id` route pattern a module writes, in single quotes or a template. */
   function idRoutes(file: string) {
-    const source = readFileSync(new URL(`../../src/${file}`, import.meta.url), 'utf8')
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
     return [...source.matchAll(/['`](\/api\/v1\/[^'`]*:id[^'`]*)['`]/g)].map((match) => match[1]!)
   }
 

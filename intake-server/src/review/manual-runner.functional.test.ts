@@ -394,7 +394,7 @@ describe('manual-runner', () => {
         )
         assert.equal(accepted.status, 200)
         child = fork(
-          fileURLToPath(new URL('../support/workers/executor-worker.ts', import.meta.url)),
+          fileURLToPath(new URL('../../tests/support/workers/executor-worker.ts', import.meta.url)),
           [],
           {
             execArgv: ['--import', 'tsx'],

@@ -12,7 +12,7 @@ import {
   existsSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 import { DOCKER_NOT_RUNNING_STATUS } from '#/dev/docker-cli.ts'
@@ -354,6 +354,7 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
     Ports: '127.0.0.1:55434->5432/tcp',
   }
   const testSecret = '7'.repeat(48)
+  const SERIAL_FILE = 'tests/dev/dev-stack.functional.serial.test.ts'
   const testServerInspect = {
     Config: {
       Labels: { 'bench-intake.owner': 'intake-test' },
@@ -369,6 +370,43 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
       'e2e',
       ['--filter', '@invimport/e2e', 'test:journeys', '-g', 'photo'],
       ['test:journeys', '--', '-g', 'photo'],
+    ],
+    [
+      'test:files',
+      [
+        '--filter',
+        '@invimport/intake-server',
+        'exec',
+        'tsx',
+        '--test',
+        '--test-timeout=60000',
+        '--import',
+        '../tooling/test-placement/guard.mjs',
+        '--test-global-setup=tests/support/global-setup.ts',
+        '--test-concurrency=2',
+        'src/header/routes.integration.test.ts',
+        'tests/dev/tooling.functional.test.ts',
+      ],
+      ['--', 'src/header/routes.integration.test.ts', 'tests/dev/tooling.functional.test.ts'],
+    ],
+    [
+      'test:files',
+      [
+        '--filter',
+        '@invimport/intake-server',
+        'exec',
+        'tsx',
+        '--test',
+        '--test-timeout=60000',
+        '--import',
+        '../tooling/test-placement/guard.mjs',
+        '--test-global-setup=tests/support/global-setup.ts',
+        '--test-concurrency=1',
+        'src/header/routes.integration.test.ts',
+        SERIAL_FILE,
+      ],
+      // A leading `./` is the same file and reaches the runner without it.
+      ['./src/header/routes.integration.test.ts', `tests/../${SERIAL_FILE}`],
     ],
   ] as const) {
     test(`${[action, ...rest].join(' ')} runs against the disposable test server, never the shared one`, () => {
@@ -435,6 +473,43 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
       }
     })
   }
+
+  test('test:files refuses anything but existing integration and functional files, before Docker', (t) => {
+    // A file with a matching name outside the package, which exists while the test runs.
+    const outside = mkdtempSync(resolve(tmpdir(), 'intake-outside-'))
+    writeFileSync(resolve(outside, 'x.integration.test.ts'), '')
+    // A directory in the package with a matching name; untracked files there are ignored.
+    const directory = `node_modules/.refused-${process.pid}.integration.test.ts`
+    mkdirSync(join(PACKAGE_ROOT, directory))
+    t.after(() => {
+      rmSync(outside, { recursive: true })
+      rmSync(join(PACKAGE_ROOT, directory), { recursive: true })
+    })
+    for (const rest of [
+      [],
+      [resolve(outside, 'x.integration.test.ts')],
+      [relative(PACKAGE_ROOT, resolve(outside, 'x.integration.test.ts'))],
+      ['src/config.test.ts'],
+      ['src/header/routes.integration.test.ts', 'src/missing.integration.test.ts'],
+      [directory],
+      ['--test-only'],
+    ]) {
+      const h = harness()
+      const pnpm = fakePnpm(h.root)
+      try {
+        const result = h.invoke(
+          {},
+          { action: 'test:files', rest, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+        )
+        assert.equal(result.status, 1, rest.join(' '))
+        assert.match(result.stderr, /^test_files_must_be_integration_or_functional_files$/m)
+        assert.deepEqual(h.recorded(), [])
+        assert.deepEqual(pnpm.calls(), [])
+      } finally {
+        rmSync(h.root, { recursive: true })
+      }
+    }
+  })
 
   test('a test run retries once when another checkout creates the test server first', () => {
     const h = harness()

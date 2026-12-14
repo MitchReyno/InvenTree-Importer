@@ -43,18 +43,17 @@ describe('agents', () => {
         await writeFile(
           executable,
           '#!/usr/bin/env node\n' +
-            (await readFile(new URL('../fixtures/native-agent.cjs', import.meta.url), 'utf8')),
+            (await readFile(
+              new URL('../../tests/fixtures/native-agent.cjs', import.meta.url),
+              'utf8',
+            )),
           { mode: 0o700 },
         )
         const stateRoot = join(root, 'state')
         await mkdir(stateRoot, { mode: 0o700 })
         const worker = spawn(
           process.execPath,
-          [
-            '--import',
-            'tsx',
-            fileURLToPath(new URL('../../src/agents/worker-main.ts', import.meta.url)),
-          ],
+          ['--import', 'tsx', fileURLToPath(new URL('./worker-main.ts', import.meta.url))],
           {
             cwd: fileURLToPath(new URL('../../', import.meta.url)),
             env: {

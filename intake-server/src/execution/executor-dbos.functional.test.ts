@@ -188,7 +188,9 @@ describe('executor-dbos', () => {
         try {
           const run = await f.reserve()
           child = fork(
-            fileURLToPath(new URL('../support/workers/executor-worker.ts', import.meta.url)),
+            fileURLToPath(
+              new URL('../../tests/support/workers/executor-worker.ts', import.meta.url),
+            ),
             [],
             {
               execArgv: ['--import', 'tsx'],
@@ -248,7 +250,7 @@ describe('executor-dbos', () => {
       try {
         const run = await f.reserve()
         child = fork(
-          fileURLToPath(new URL('../support/workers/executor-worker.ts', import.meta.url)),
+          fileURLToPath(new URL('../../tests/support/workers/executor-worker.ts', import.meta.url)),
           [],
           {
             execArgv: ['--import', 'tsx'],
@@ -394,7 +396,9 @@ describe('executor-dbos', () => {
         const run = await f.reserve()
         await f.fake.fault('hold_response')
         supervisor = fork(
-          fileURLToPath(new URL('../support/workers/executor-supervisor.ts', import.meta.url)),
+          fileURLToPath(
+            new URL('../../tests/support/workers/executor-supervisor.ts', import.meta.url),
+          ),
           [],
           {
             execArgv: ['--import', 'tsx'],
