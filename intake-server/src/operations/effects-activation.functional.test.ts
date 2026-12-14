@@ -193,13 +193,21 @@ describe('effects-activation', () => {
             .split('\n')
             .filter((line) => line.startsWith('{'))
             .map((line) => JSON.parse(line))
-          assert.deepEqual(
-            lines.find((line) => line.event === 'effects_activation_refused'),
-            {
+          const refused = lines.find((line) => line.event === 'effects_activation_refused')
+          if (refusal === 'vm_agent_drain_incomplete') {
+            // The work that remains, and the setting that drains it.
+            const { running, queued, held_slots, held_lanes, ...rest } = refused
+            assert.deepEqual(rest, {
               event: 'effects_activation_refused',
               code: refusal,
-            },
-          )
+              setting: 'INTAKE_VM_AGENT_DRAIN',
+            })
+            for (const count of [running, queued, held_slots, held_lanes]) {
+              assert.equal(typeof count, 'number')
+            }
+          } else {
+            assert.deepEqual(refused, { event: 'effects_activation_refused', code: refusal })
+          }
           assert.ok(!command.includes(fixture.root), 'no configuration path in the output')
           assert.deepEqual(await activationState(fixture), before)
         }

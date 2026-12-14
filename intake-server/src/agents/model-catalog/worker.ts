@@ -103,6 +103,8 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           now(),
         )
         if (outcome === 'published') {
+          // Only a published read is evidence this key's reads work again.
+          readRuns.succeeded(keyName(key), { ...key })
           return
         }
         if (discarded + 1 >= MAX_DISCARDED_READS) {
@@ -113,6 +115,8 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         if (stopping.signal.aborted) {
           return
         }
+        // The row keeps only a code; the record keeps what failed, a read or its publication.
+        readRuns.failed(keyName(key), { ...key, error })
         const code = error instanceof ResearchReapPendingError ? 'unavailable' : failureCode(error)
         const timedOut = signal.aborted && !(error instanceof CatalogReadError)
         await recordCatalogFailure(pool, scope, key, timedOut ? 'timeout' : code, started, now())
@@ -190,11 +194,9 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         continue
       }
       const provider = setting.provider
+      const key = { provider, authentication: setting.authentication }
       const work = serveProvider(setting, rows, polled)
-        .then(
-          () => readRuns.succeeded(provider, { provider }),
-          (error: unknown) => readRuns.failed(provider, { provider, error }),
-        )
+        .catch((error: unknown) => readRuns.failed(keyName(key), { ...key, error }))
         .finally(() => running.delete(provider))
       running.set(setting.provider, work)
     }

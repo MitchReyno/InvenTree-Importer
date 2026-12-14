@@ -88,6 +88,16 @@ describe('log-writing', () => {
     )
   })
 
+  test('a service whose startup fails while a listener holds it open still exits', async (t) => {
+    const started = performance.now()
+    const { code, text } = await run(t, 'held-open')
+    assert.equal(code, 1)
+    assert.ok(performance.now() - started < 10_000, 'the process ended within its grace')
+    assert.partialDeepStrictEqual(records(text), [
+      { event: 'process_stopped', error: { message: 'startup failed after listening' } },
+    ])
+  })
+
   test('a record written just before process.exit arrives', async (t) => {
     const { code, text } = await run(t, 'exit')
     assert.equal(code, 1)

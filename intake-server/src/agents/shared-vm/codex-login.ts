@@ -374,7 +374,12 @@ export class CodexAccount {
   private removalEffects(): RemovalEffects {
     return {
       keeper: this.keeper,
-      logOut: (versionId) => this.logOut(versionId),
+      // A failed logout gives a sign-out up, which keeps only its outcome; the record keeps why.
+      logOut: (versionId) =>
+        this.logOut(versionId).catch((error: unknown) => {
+          this.log.write('codex_logout_failed', { error })
+          throw error
+        }),
       onRetired: (versionId) => {
         if (this.checkedVersion === versionId) {
           this.check?.stop.abort()

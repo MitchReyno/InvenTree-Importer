@@ -1,5 +1,8 @@
 import { IntakeError } from '#/errors/intake-error.ts'
 import { processLog } from '#/events/log.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { createServer } from 'node:net'
+import { once } from 'node:events'
 import { writeMarker } from '#/events/interface-lines.ts'
 import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
@@ -32,6 +35,13 @@ if (mode === 'large' || mode === 'large-nonblocking') {
   log.write('web_draining')
   writeMarker('stderr', TURN_CLAIMED_MARKER)
   log.write('web_draining')
+} else if (mode === 'held-open') {
+  // A service whose startup fails after it opened a listener, which keeps the process alive.
+  runEntrypoint('test-child', async () => {
+    const server = createServer().listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    throw new ChildFailure('startup failed after listening')
+  })
 } else if (mode === 'exit') {
   log.write('match_scan_failed', { error: new ChildFailure('before exit') })
   process.exit(1)

@@ -13,10 +13,14 @@ type StopRecord =
       code: (error: unknown) => string
     }
 
+/** How long a stopped process may take to end by itself before it is made to exit. */
+export const STOP_EXIT_GRACE_MS = 2000
+
 /**
  * Runs an entrypoint's `main` with its root logger. A failure, an invalid `INTAKE_LOG_LEVEL`
  * included, is recorded as `stopRecord` with its error, then `onStop` writes the process's own
- * stop line, and the exit code is set.
+ * stop line, and the exit code is set. A process that a listener or pool still holds open is made
+ * to exit after `STOP_EXIT_GRACE_MS`, so its supervisor sees it stop.
  */
 export function runEntrypoint(
   role: string,
@@ -32,6 +36,7 @@ export function runEntrypoint(
     }
     onStop(error)
     process.exitCode = 1
+    setTimeout(() => process.exit(1), STOP_EXIT_GRACE_MS).unref()
   }
 
   let log: EventLog

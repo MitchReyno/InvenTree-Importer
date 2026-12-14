@@ -178,8 +178,14 @@ export const CATALOGUE = {
   instruction_relay_recovered: { level: 'info', fields: {} },
   model_catalog_pass_retrying: { level: 'warn', fields: { error: 'error' } },
   model_catalog_pass_recovered: { level: 'info', fields: {} },
-  model_catalog_read_retrying: { level: 'warn', fields: { provider: 'string', error: 'error' } },
-  model_catalog_read_recovered: { level: 'info', fields: { provider: 'string' } },
+  model_catalog_read_retrying: {
+    level: 'warn',
+    fields: { provider: 'string', authentication: 'string', error: 'error' },
+  },
+  model_catalog_read_recovered: {
+    level: 'info',
+    fields: { provider: 'string', authentication: 'string' },
+  },
   vm_agent_drain_pass_retrying: { level: 'warn', fields: { error: 'error' } },
   vm_agent_drain_pass_recovered: { level: 'info', fields: {} },
   vm_agent_drain_waiting: { level: 'info', fields: drainFields },
@@ -219,6 +225,7 @@ export const CATALOGUE = {
   codex_replaced_removal_unfinished: { level: 'warn', fields: { error: 'error' } },
   credential_removal_in_use: { level: 'warn', fields: {} },
   credential_removal_given_up: { level: 'warn', fields: {} },
+  codex_logout_failed: { level: 'warn', fields: { error: 'error' } },
   credential_removal_retrying: { level: 'warn', fields: { error: 'error' } },
   credential_removal_recovered: { level: 'info', fields: {} },
 } as const satisfies Record<string, EventSpec>

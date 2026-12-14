@@ -1749,3 +1749,27 @@ What was tried, and what was found:
 - A prose line starting with `{` on the relay: held whole up to 65,536 characters instead of 4,096, then cut as before; the marker line is unaffected.
 - The claimed marker between two records: its own exact line (new process test).
 - Raw-output records below the level: never queued (unit test); a stalled reader with 40 records in flight: one write at a time.
+
+### PR-C review round 1 (GPT-6.2 Sol, on `75ea4b3f2`)
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A credential, catalogue or tool-worker start that fails after its provider proxy listens stays alive: `runEntrypoint` only set the exit code, so Docker never restarts it (a keeper unavailable past the start's retries after an interrupted change). | Blocking, fixed. `runEntrypoint` makes a stopped process exit after `STOP_EXIT_GRACE_MS` (2 s, unref'd), so every entrypoint, not only these three, ends when something still holds it open. New process test: a `main` that fails after its listener opened exits with 1 and its stop record. |
+| 2 | `pnpm apply:activate-effects` refused with `vm_agent_drain_incomplete` but dropped the counts and the setting `DrainIncomplete` carries. | Blocking, fixed. The refusal line carries the error's context (running, queued, held slots and lanes, `INTAKE_VM_AGENT_DRAIN`); the command's process test checks them. |
+| 3 | A catalogue read that failed was stored as a code and returned, so `model_catalog_read_retrying` never had the error; recovery was written for any pass that returned, keyed by provider only. | Blocking, fixed. The run is keyed by provider and sign-in method, starts where the read or its publication fails (with the error), and ends only on a published read. Test: one warn with the error, none on the idle pass, one recovery after the next read. |
+| 4 | A start's Codex sign-out whose logout failed was given up with no error, and `credential_removal_recovered` was written first when an earlier attempt had failed. | Blocking, fixed. The Codex account's removal effects write `codex_logout_failed` with the error; `finishAtStart` ends its retry run only for a finished change, and a held or given-up one is written as itself. Tests on both start paths. |
+| 5 | No test drives the bundled guest's real claimed marker through the relay. | Weak test, not a defect now: #833 (Low, Testing). |
+
+### Pre-review impact check of the round 1 fixes
+
+- Readers of the grace exit: the 19 `runEntrypoint` callers (search `runEntrypoint(` over `src`). Every `onStop` writes synchronously; the session and native supervisors' `main` settle their turns and close pools in `finally` before rejecting, so the 2 s grace only ends a process that is already stuck. `effects-activation-main.ts` and `execution/worker-main.ts` have their own exits and are unchanged.
+- Siblings of the activation refusal: `CutoverBlockedError` keeps its blockers; no other error the command can throw carries context.
+- Catalogue runs: the outer catch in `pass` now records only failures outside `readKey` (clearing a request, a failed poll promise); `readKey`'s own failures are recorded once by the keyed run. The poll's silent catch stays deliberate (the next read sees an unreachable guest).
+- Codex logout: `removalEffects` serves the start, `resumeChange` and `signOut`; each writes one record per failed logout. `remove` calls `logOut` directly and its error reaches the command as before.
+
+### Adversarial pass before review round 2 (by hand, on the round 1 fixes)
+
+- A stopped process whose stderr pipe is slow: the stop record is written before the timer, and the held-open test reads it after the forced exit.
+- A provider never signed in: each read fails with `CatalogReadError`; one warn per key until a published read, not one per pass.
+- Switching sign-in method while a key is failing: the new key starts its own run; the old one stays open until it publishes again.
+- A keeper that fails, then answers `in_use`: no recovery is written; `credential_removal_in_use` ends the start.

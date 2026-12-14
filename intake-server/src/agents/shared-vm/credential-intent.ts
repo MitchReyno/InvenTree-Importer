@@ -161,7 +161,10 @@ export async function finishAtStart(
   for (let attempt = 0; ; attempt++) {
     try {
       const outcome = await finishRecordedChange(store, effects)
-      runs.succeeded()
+      if (outcome === undefined || outcome === 'done') {
+        // Only a finished change is a recovery; a held or given-up one is written as itself.
+        runs.succeeded()
+      }
       if (outcome === 'in_use') {
         log.write('credential_removal_in_use')
       }
