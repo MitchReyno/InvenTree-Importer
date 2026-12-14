@@ -1,3 +1,4 @@
+import { strictJson } from '@invimport/contracts/json'
 // Where each profile and sign-in mode reads its model list, and the sign-in generation that list
 // belongs to. The guest reads for shared-VM profiles; the session worker reads for host profiles.
 import { createHmac } from 'node:crypto'
@@ -329,7 +330,7 @@ async function fetchJson(
   }
   const text = await boundedText(response, signal)
   try {
-    return JSON.parse(text) as unknown
+    return strictJson(text, MAX_MODELS_API_BYTES)
   } catch (error) {
     throw new CatalogReadError('malformed', { cause: error })
   }

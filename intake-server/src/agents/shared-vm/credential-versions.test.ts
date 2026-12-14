@@ -1,7 +1,17 @@
 import { processRedactor } from '#/redaction/secrets.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  open,
+  type FileHandle,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -48,6 +58,34 @@ describe('credential-versions', () => {
     assert.notEqual(a.epoch, b.epoch)
     assert.deepEqual(a.versions, [])
   })
+
+  for (const failure of ['file', 'directory']) {
+    test('a failed secret ' + failure + ' sync leaves no published version', async (t) => {
+      const directory = await kindDirectory(t)
+      const store = new VersionStore(directory)
+      await store.list()
+      const handle = await open(directory, 'r')
+      const prototype = Object.getPrototypeOf(handle) as FileHandle
+      await handle.close()
+      const sync = prototype.sync
+      const secret = 'fixture-key-sync-failure'
+      t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+        const info = await this.stat()
+        const staging = (await readdir(directory)).find((name) => name.startsWith('.incoming-'))
+        if (staging) {
+          const staged = await stat(join(directory, staging))
+          const matches =
+            failure === 'directory'
+              ? info.ino === staged.ino
+              : info.isFile() && info.size === secret.length
+          if (matches) throw new Error('fixture sync failed')
+        }
+        await sync.call(this)
+      })
+      await assert.rejects(store.createSecret(tokenVersion(secret)), /fixture sync failed/)
+      assert.deepEqual((await new VersionStore(directory).list()).versions, [])
+    })
+  }
 
   test('a secret version is created whole, private, and listed without its secret', async (t) => {
     const directory = await kindDirectory(t)

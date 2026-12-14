@@ -6,7 +6,7 @@ import { registerSecret } from '#/redaction/secrets.ts'
 // keeper reads only `default` from `store.json`.
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -167,7 +167,7 @@ export async function replaceDurably(path: string, text: string, incoming = `${p
   await syncDirectory(join(path, '..'))
 }
 
-async function syncDirectory(path: string) {
+export async function syncDirectory(path: string) {
   const directory = await open(path, 'r')
   try {
     await directory.sync()
@@ -525,7 +525,7 @@ export class VersionStore {
     return this.create(
       async (incoming, id) => {
         await version.prepareCheck?.(id)
-        await writeFile(join(incoming, SECRET_FILE), version.secret, { mode: 0o600 })
+        await replaceDurably(join(incoming, SECRET_FILE), version.secret)
       },
       {
         checked: version.checked,

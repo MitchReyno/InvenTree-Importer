@@ -1372,3 +1372,11 @@ Review of f6e22d107 found that a checks directory did not prove an earlier retir
 A directory, record or surviving check identifies the key store that owns the ID. Every removal and retry still asks the keeper to retire it before touching a placed key. Checked the same rule at startup. The sweep collects placed IDs under the store lock and hands them to the guarded removal path after releasing the lock. Unplaced temporary files and subscription login completion keep their prior handling.
 
 Tried both startup and explicit deletion with missing metadata and a busy keeper. The secret survived until retirement was granted. Verified idempotent keeper retirement, replay after a failed release, refusal of an active default and no keeper call for an unknown ID.
+
+### PR-B review 13 and impact before review 14
+
+Review of 4f18bcb9b found two blockers and no unrelated findings. The version record could outlive unsynced secret bytes. A deeply nested Claude models response could also throw during the output check, leaving the previous status in place.
+
+Injected failures at the secret file and directory sync boundaries. Both cases published a version before the fix. The store now uses its durable replacement helper for the secret and syncs the parent of the initial check directory. Checked the order through the staging rename and the record write that syncs the store directory. Failed writes leave no listed version after reopening.
+
+A response with 50,000 nested arrays reproduced the stale status. Provider model reads now use the shared strict JSON reader with the same byte budget so excessive depth fails inside the provider read. A malformed recheck records unavailable and a malformed initial check holds nothing. Checked the shared host, subscription and key callers.

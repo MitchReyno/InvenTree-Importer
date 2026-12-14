@@ -37,6 +37,33 @@ describe('shared-vm-api-key', () => {
     assert.ok(after.outcome === 'checked' && after.result === 'accepted')
   })
 
+  test('a deeply nested Claude response replaces a previous successful check with unavailable', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'key-depth-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const store = new VersionStore(join(root, 'key'))
+    const base = { provider: 'claude', kind: 'key' } as const
+    let body = '{"data":[{"id":"model-one","display_name":"One"}]}'
+    const run = keyRunner(
+      'claude',
+      store,
+      { retire: async () => 'retired', release: async () => {} },
+      async () => new Response(body),
+    )
+    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    assert.equal(held.outcome, 'held')
+    const deep = '['.repeat(50000) + '0' + ']'.repeat(50000)
+    body = '{"data":[{"id":"model-one","capabilities":{"effort":' + deep + '}}]}'
+    for (const action of ['recheck', 'status'] as const) {
+      const answer = await run({ ...base, action, version_id: held.version_id })
+      assert.ok(answer.outcome === 'checked' && answer.result === 'unavailable')
+    }
+    assert.equal(
+      (await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })).outcome,
+      'unavailable',
+    )
+    assert.equal((await store.list()).versions.length, 1)
+  })
+
   test('a key delete only retires its own version and can finish an interrupted release', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'guest-delete-'))
     t.after(() => rm(root, { recursive: true, force: true }))

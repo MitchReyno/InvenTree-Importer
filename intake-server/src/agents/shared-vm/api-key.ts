@@ -27,6 +27,7 @@ import {
 import {
   defaultOf,
   replaceDurably,
+  syncDirectory,
   VersionLimitError,
   type VersionStore,
 } from './credential-versions.ts'
@@ -237,6 +238,8 @@ export function keyRunner(
           prepareCheck: async (id) => {
             await mkdir(checks(store, id), { recursive: true, mode: 0o700 })
             checked_at = await record(store, id, 'accepted', await checkOrder(checks(store, id)))
+            // The result syncs its own directory. Persist the new ID in its parent too.
+            await syncDirectory(join(store.directory, 'checks'))
           },
         })
         return {
