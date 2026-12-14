@@ -456,3 +456,16 @@ One blocking finding, fixed, and two non-blocking findings:
   - a joined entry in a repository, which keeps its consumer's or write owner's stage, as the analyser does;
   - a module with no files but an owner entry (`research`, `db`), which falls in the last stage;
   - every real entry, which fails by the last stage.
+
+### PR-A round 6 (GPT-6.2 Sol, 243191738)
+
+One blocking finding, fixed, and one non-blocking finding, fixed:
+
+1. The carry-over regression copied the whole of `operations/designate.ts`, a file PR-B may delete or turn into a wrapper, and covered no lock. It is now a fixture for a read, a write and a lock. Each fails in a plain file at its module's PR, passes in a repository there, and fails at its table owner's PR. The stage replay expects the same. A mutation refusing lock carry-overs in repositories is now caught, as is the replay's old due rule.
+2. (Non-blocking, fixed) Task 2 gave `execution` 37 tables and task 8 gave `agents` 17. The map has 35 and 20 after task 1's ownership moves. Both now give the map's counts.
+
+### PR-A: impact check and adversarial pass before round 7
+
+- **Readers:** the fixture test reads only the shared fixture and the replay helper, and the real-tree replay is unchanged. A search of the tasks for table counts found three: media's 27 already matched, and the other two are fixed.
+- **Mutations:** refusing lock carry-overs in the analyser, and the replay's old due rule, each fail the new test.
+- **What was tried:** a carry-over still listed after its owner's PR, which fails both legacy rules as it should.

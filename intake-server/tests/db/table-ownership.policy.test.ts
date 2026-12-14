@@ -786,30 +786,36 @@ export async function f(client: any) {
     assert.deepEqual(misplacedEntries(ownership.loadTree(root)), [])
   })
 
-  test("a carry-over in a repository waits for its table owner's PR", () => {
-    // PR-B moves operations/designate.ts's statements into a repository; its `target` writes
-    // are db's, so they wait for PR-I.
-    const root = fileURLToPath(new URL('../..', import.meta.url))
-    const tree = ownership.loadTree(root)
-    const from = 'src/operations/designate.ts'
-    const to = 'src/operations/designate.repository.ts'
-    const files = new Map(tree.files)
-    files.set(to, files.get(from)!)
-    files.delete(from)
-    const legacy = tree.map.legacy!.map((entry) =>
-      entry.file === from ? { ...entry, file: to } : entry,
-    )
-    const moved = { ...tree, files, map: { ...tree.map, legacy } }
-    assert.deepEqual(misplacedEntries(moved), [])
-    const target = '48e393c6de69ae14'
-    const migratedB = {
-      ...moved,
-      map: { ...moved.map, migratedModules: ['execution', 'operations'] },
+  test("a carry-over read, write or lock in a repository waits for its table owner's PR", () => {
+    const statements = {
+      read: 'SELECT id FROM capture_batch WHERE id = $1',
+      write: 'UPDATE capture_batch SET id = id WHERE id = $1',
+      lock: 'SELECT id FROM capture_batch WHERE id = $1 FOR UPDATE',
     }
-    const failsAtB = ownership
-      .analyse(migratedB)
-      .failures.some((failure) => failure.file === to && failure.message.includes(target))
-    assert.equal(failsAtB, false, 'the target write waits in the repository through PR-B')
+    for (const [access, sql] of Object.entries(statements)) {
+      const code = `export async function f(client: any, id: string) { await client.query('${sql}', [id]) }\n`
+      const at = (file: string, migratedModules: string[]) => {
+        const legacy = ownership.generateLegacy(fixture({ files: { [file]: code } }))
+        assert.equal(legacy[0]?.access, access)
+        return fixture({ files: { [file]: code }, map: { legacy, migratedModules } })
+      }
+      const plain = 'src/review/carry.ts'
+      const repository = 'src/review/carry.repository.ts'
+      assert.deepEqual(
+        kinds(at(plain, ['review'])),
+        ['legacy-migrated-file'],
+        `${access} left in a plain file`,
+      )
+      assert.deepEqual(kinds(at(repository, ['review'])), [], `${access} moved into a repository`)
+      assert.deepEqual(
+        kinds(at(repository, ['review', 'capture'])),
+        ['legacy-migrated-file', 'legacy-migrated-table'],
+        `${access} still listed at its owner's PR`,
+      )
+      // The stage replay expects the same: review's PR, then capture's.
+      assert.deepEqual(misplacedEntries(at(plain, [])), [])
+      assert.deepEqual(misplacedEntries(at(repository, [])), [])
+    }
   })
 
   test('the intake server matches its ownership map', () => {

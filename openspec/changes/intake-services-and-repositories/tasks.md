@@ -114,7 +114,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 2. `execution` and `operations`
 
 - PR delivery: PR-B.
-- Outcome: `execution`'s 37 tables, and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services, apart from joined statements, which follow the design's joined rule (`priorDesignation()` stays an `operations` joined read). `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
+- Outcome: `execution`'s 35 tables (the map's count), and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services, apart from joined statements, which follow the design's joined rule (`priorDesignation()` stays an `operations` joined read). `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
 - Scope and approach: the [standard owner move](#standard-owner-move) for both `execution` and `operations`, which has no later PR of its own. Both join `migratedModules` in this PR. Consumers of execution tables: `review` (5 files), `operations` (2), and one file each in `processing`, `media` and `dev`.
 - Prerequisites: task 1.
 - Acceptance: the owner PR gates, which include the legacy conditions for `execution` and `operations`.
@@ -235,7 +235,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 8. `agents`
 
 - PR delivery: PR-H.
-- Outcome: `agents`' 17 tables are reached, for single-owner statements, through agent repositories and services, and `processing`'s single-owner reads and writes of agent tables go through agent services. Its joined reads of agent tables moved in PR-F. `agents/tools/handlers.ts` holds no SQL.
+- Outcome: `agents`' 20 tables (the map's count) are reached, for single-owner statements, through agent repositories and services, and `processing`'s single-owner reads and writes of agent tables go through agent services. Its joined reads of agent tables moved in PR-F. `agents/tools/handlers.ts` holds no SQL.
 - Scope and approach: the standard owner move for `agents`. Consumers: `processing` (16 files, including the `agent_session` writes in `attempts.ts` and `session-attempts.ts`), `header` (2) and one file each in `media`, `capture` and `operations`. The agent model catalogue's `store.ts` is split, not renamed: `observeCatalogGeneration()` opens a transaction and `publishCatalogRead()` locks the row, checks the sign-in fence and decides whether to publish or discard, so those stay in `model-catalog.service.ts`, and only their SQL primitives move into `model-catalog.repository.ts`. PR-H's adversarial pass names the lock-then-fence-then-publish order.
 - Prerequisites: task 7.
 - Acceptance: the owner PR gates, which include the legacy conditions for `agents`.
