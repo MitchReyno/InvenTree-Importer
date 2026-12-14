@@ -160,13 +160,13 @@ export function selectKnownStockAttempts(
   )
 }
 
-export function selectNextStockReadAttempt(
+export function selectStockReadAttempts(
   client: PoolClient,
   input: { runId: string; operationKey: string },
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ next: sql<number>`count(*)::int+1` })
+      .select({ count: sql<number>`count(*)::int` })
       .from(executorIntents)
       .where(
         and(

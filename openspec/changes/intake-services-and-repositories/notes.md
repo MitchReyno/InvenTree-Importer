@@ -767,3 +767,22 @@ Impact check:
 - Order: each passed value is a constant, or (for the round) is computed from the count read just before the insert, with no awaited statement between, as before. The guarded `running` updates keep their predicate and the `rowCount` check before publication.
 - Fingerprints: none of the changed statements is a joined, legacy or fragment entry. The ownership check reports 0 failures and entries-shrink did not grow.
 - Tests: `manual.functional`, `effects-cutover.functional`, `effects-cutover-scheduler.functional`, `match-validation.integration`, `executor.functional` and `routes.preparation-tree.integration` pass (97/97).
+
+### PR-C: review round 4
+
+Round 4 reviewed `671208fee`. It reported five blocking cases and one Low case against round 3's written rule.
+
+- **Two were domain values the sweep missed** in PR-B's merged code. Its regex looked for `+ 1` only after `count(*)` in a Drizzle `sql` template, and did not look for `coalesce` defaults.
+  - `selectNextStockReadAttempt` returned `count(*)::int+1`. Now `selectStockReadAttempts` returns the count, and `verification.service.ts` adds one between the same read and insert.
+  - `selectCancelVersion` mapped no cancellation to `0` with `coalesce`. It now returns `max(id)::text` or null, and `cancellation.service.ts` applies `?? '0'` right after the query.
+- **Three were storage shape that round 3's wording had dropped:**
+  - `LIMIT 1` on six single-row reads;
+  - `NULL` clearing the guards' `activeRun`;
+  - `gen_random_uuid()` for the restored history identity. PR-B round 2's rule had allowed generated row IDs.
+
+  The guideline now lists these as storage shape that stays in the repository, along with predicate literals. PR-I's policy check allows the same shapes. This is a correction to the rule's wording, not an exception, so those cases are unchanged.
+- **Low:** the designation update writes the profile `'designated-inventree'` in a carry-over on `db`'s `target`. It is added to PR-I's list with the two `commands` inserts.
+
+Sweep, widened: `coalesce(`, `gen_random_uuid`, `random()`, `now()`, `clock_timestamp`, `+ <n>`, `greatest`, `least` and `CASE WHEN` over every Review, Execution and Operations repository and operator-review module. Remaining matches: the history identity's generated ID (allowed) and a `CASE WHEN` in an `ORDER BY` (query shape).
+
+Impact check: `cancellationVersion` has five callers and returns the same string as before. `verifyKnownStock` is the attempt read's only caller. Neither statement is a joined, legacy or fragment entry: the ownership check reports 0 failures and entries-shrink did not grow. The checks run were typecheck, eslint on `src/execution` and `src/review`, and `format:check`. `executor.functional`, `executor-dbos.functional`, `manual.functional`, `effects-cutover.functional` and the fourth-effects sequence test pass (69/69).
