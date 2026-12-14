@@ -67,7 +67,6 @@ export const MAX_PENDING_PREVIEWS = 20
 export const PREVIEW_RETENTION_MS = 24 * 60 * 60 * 1000
 /** Released blobs a sweep collects at most. */
 const RELEASES_PER_SWEEP = 100
-/** The channel the ask transaction notifies so a waiting consumer claims at once. */
 
 /** A question figure's view recipe, or an Images crop's recipe `/2`, which has no marks. */
 export type RenderRecipe = MediaViewRecipeDto | MediaLitViewRecipeDto

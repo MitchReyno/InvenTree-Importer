@@ -955,3 +955,13 @@ Impact check before round 2:
 - Siblings: a search of the media repositories for `throw`, `if (` and ternaries finds none now. Their non-type imports are schema, `#/db` helpers and `MAX_ATTEMPTS`, which the eligibility fragment splices into its predicate text, unchanged from the base.
 - Order: the digest key is computed before the lock statement, as before; the render insert runs at the same point with the same values.
 - Checks: tsc, eslint, ownership check (0), the raw SQL comparison (still only the eight declared texts), `test:tooling` (807 passed), `lint:unused`, and 7 PG/process files covering the renders, locks, backfill and media paths (81 passed).
+
+### PR-E: review round 2 (2026-12-15, GPT-6.2 Sol, `4d60f3620`)
+
+No blocking findings. Two Low findings and one out-of-scope finding, all fixed:
+
+- (Low) `intake-server/ARCHITECTURE.md` said other modules read media's tables through `media/reads.service.ts`. It now says single-owner reads do, and that joined statements in modules not yet moved, such as Processing's question-figure states, stay there until their owner change.
+- (Low) The channel comment stayed in the figure-render service when `FIGURE_RENDER_CHANNEL` moved. It is now on the constant in the repository.
+- (Out of scope) Running Prettier over `src` and `tests` had reformatted 23 recorded InvenTree JSON fixtures and three fixture scripts, which the repository leaves unformatted. They are restored from the base. The three fixture scripts that import renamed media files keep only their import changes. No other changed file differs from the base in whitespace alone.
+
+The fixes change a comment, a doc paragraph and formatting-only fixture files, so the round counts as clean and the loop stops here.

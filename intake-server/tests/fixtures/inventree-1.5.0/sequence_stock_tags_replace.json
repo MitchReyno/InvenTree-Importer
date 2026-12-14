@@ -8,14 +8,20 @@
         "path": "/api/stock/38/?tags=true",
         "token": "writer",
         "body": {
-          "tags": ["nsn:5961-00-123-4567", "NOS"]
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
         }
       },
       "response": {
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["nsn:5961-00-123-4567", "NOS"]
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
         }
       }
     },
@@ -29,7 +35,10 @@
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       }
     },
@@ -39,14 +48,20 @@
         "path": "/api/stock/38/?tags=true",
         "token": "writer",
         "body": {
-          "tags": ["nsn:5961-00-123-4567", "NOS"]
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
         }
       },
       "response": {
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["nsn:5961-00-123-4567", "NOS"]
+          "tags": [
+            "nsn:5961-00-123-4567",
+            "NOS"
+          ]
         }
       }
     },
@@ -60,7 +75,10 @@
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       }
     },
@@ -70,14 +88,18 @@
         "path": "/api/stock/38/?tags=true",
         "token": "writer",
         "body": {
-          "tags": ["NOS"]
+          "tags": [
+            "NOS"
+          ]
         }
       },
       "response": {
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["NOS"]
+          "tags": [
+            "NOS"
+          ]
         }
       }
     },
@@ -91,7 +113,9 @@
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["NOS"]
+          "tags": [
+            "NOS"
+          ]
         }
       }
     },
@@ -101,14 +125,18 @@
         "path": "/api/stock/38/?tags=true",
         "token": "writer",
         "body": {
-          "tags": ["bi043-recording-073aef-Mixed"]
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
         }
       },
       "response": {
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["bi043-recording-073aef-Mixed"]
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
         }
       }
     },
@@ -122,7 +150,9 @@
         "status": 200,
         "body": {
           "pk": 38,
-          "tags": ["bi043-recording-073aef-Mixed"]
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
         }
       }
     },
@@ -132,14 +162,18 @@
         "path": "/api/stock/39/?tags=true",
         "token": "writer",
         "body": {
-          "tags": ["BI043-RECORDING-073AEF-MIXED"]
+          "tags": [
+            "BI043-RECORDING-073AEF-MIXED"
+          ]
         }
       },
       "response": {
         "status": 200,
         "body": {
           "pk": 39,
-          "tags": ["bi043-recording-073aef-Mixed"]
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
         }
       }
     },
@@ -153,7 +187,9 @@
         "status": 200,
         "body": {
           "pk": 39,
-          "tags": ["bi043-recording-073aef-Mixed"]
+          "tags": [
+            "bi043-recording-073aef-Mixed"
+          ]
         }
       }
     },

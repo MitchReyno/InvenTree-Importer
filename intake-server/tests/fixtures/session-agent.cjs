@@ -145,8 +145,7 @@ const codexSignedIn = () => {
   }
 }
 /** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
-const canary =
-  mode === 'raw-output-canary' || mode === 'raw-output-nested' || settings.canary === true
+const canary = mode === 'raw-output-canary' || mode === 'raw-output-nested' || settings.canary === true
 /**
  * A guest tool session's config as Codex reads it back: the `-c key=value` overrides it was
  * started with laid over the file's, as the real app-server's `config/read` reports them.
@@ -180,9 +179,7 @@ const withOverrides = (config) => {
 // keeps its threads beside the working directory, as before.
 const sessionsDir = process.env.CODEX_HOME
   ? path.join(process.env.CODEX_HOME, 'sessions')
-  : mode === 'resume-only'
-    ? path.join(process.env.HOME, '.claude', 'projects')
-    : path.join(process.cwd(), 'fake-sessions')
+  : mode === 'resume-only' ? path.join(process.env.HOME, '.claude', 'projects') : path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
   'fetch_evidence',
@@ -234,10 +231,9 @@ async function callTool(name, toolArgs) {
       accept: 'application/json, text/event-stream',
     },
     // The tool profile sends the same synthetic key with a JSON escape.
-    body:
-      settings.toolProfile && mode === 'resume-only'
-        ? payload.replace('fixture-', '\\u0066ixture-')
-        : payload,
+    body: settings.toolProfile && mode === 'resume-only'
+      ? payload.replace('fixture-', '\\u0066ixture-')
+      : payload,
   })
   if (mode === 'resume-only') {
     if (response.status !== 403) throw new Error('reflected tool request was not refused')
@@ -299,11 +295,9 @@ function nestedStderr() {
   if (mode !== 'raw-output-nested') return
   const key = process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY ?? ''
   const encoded = [...key]
-    .map((char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+    .map(char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
     .join('')
-  process.stderr.write(
-    'ordinary stderr diagnostic\n' + key + '\n' + JSON.stringify(JSON.stringify(encoded)) + '\n',
-  )
+  process.stderr.write('ordinary stderr diagnostic\n' + key + '\n' + JSON.stringify(JSON.stringify(encoded)) + '\n')
 }
 
 async function work(waitForDelivery, opening) {
@@ -316,12 +310,8 @@ async function work(waitForDelivery, opening) {
     try {
       socket.setTimeout(3000, () => socket.destroy(new Error('proxy timeout')))
       const host = process.env.OPENAI_API_KEY ? 'api.openai.com' : 'api.anthropic.com'
-      const request = settings.connectProvider
-        ? 'CONNECT ' + host + ':443 HTTP/1.1\r\n\r\n'
-        : 'ping'
-      const expected = settings.connectProvider
-        ? 'HTTP/1.1 200 Connection Established\r\n\r\n'
-        : 'pong'
+      const request = settings.connectProvider ? 'CONNECT ' + host + ':443 HTTP/1.1\r\n\r\n' : 'ping'
+      const expected = settings.connectProvider ? 'HTTP/1.1 200 Connection Established\r\n\r\n' : 'pong'
       socket.write(request)
       let reply = ''
       for await (const chunk of socket) {
@@ -471,11 +461,7 @@ function threadReply(id) {
   return {
     thread: { id },
     // `invalid-model` names a model the session record refuses, so recording the start fails.
-    model: settings.reflectModel
-      ? process.env.OPENAI_API_KEY
-      : mode === 'invalid-model'
-        ? 'not a model'
-        : 'fake-codex-model',
+    model: settings.reflectModel ? process.env.OPENAI_API_KEY : mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
     approvalPolicy: 'never',
     // The sandbox it was started with, as the real app-server reports it.
     sandbox: {
@@ -770,24 +756,20 @@ if (args[0] === 'app-server') {
         })
       }
       // The provider's own error kind, and text that must never be retained.
-      if (mode === 'codex-context-error' || mode === 'codex-key-refused') {
+      if (mode === 'codex-context-error'||mode==='codex-key-refused') {
         send({
           method: 'turn/completed',
           params: {
             turn: {
               id: turnId,
               status: 'failed',
-              error: {
-                message: 'secret provider text',
-                codexErrorInfo:
-                  mode === 'codex-key-refused' ? 'unauthorized' : 'contextWindowExceeded',
-              },
+              error: { message: 'secret provider text', codexErrorInfo: mode==='codex-key-refused'?'unauthorized':'contextWindowExceeded' },
             },
           },
         })
         return
       }
-      if (mode === 'codex-http-error' || mode === 'codex-http-refused') {
+      if (mode === 'codex-http-error'||mode==='codex-http-refused') {
         send({
           method: 'error',
           params: {
@@ -796,9 +778,7 @@ if (args[0] === 'app-server') {
             willRetry: false,
             error: {
               message: 'secret provider text',
-              codexErrorInfo: {
-                httpConnectionFailed: { httpStatusCode: mode === 'codex-http-refused' ? 401 : 503 },
-              },
+              codexErrorInfo: { httpConnectionFailed: { httpStatusCode: mode==='codex-http-refused'?401:503 } },
             },
           },
         })
@@ -938,10 +918,7 @@ if (args[0] === 'app-server') {
     // which silently drops names it doesn't have.
     const toolsFlag = args.indexOf('--tools')
     const builtins =
-      settings.toolProfile ||
-      mode === 'guest-tools' ||
-      mode === 'guest-extra-tool' ||
-      mode === 'guest-image-echo'
+      settings.toolProfile || mode === 'guest-tools' || mode === 'guest-extra-tool' || mode === 'guest-image-echo'
         ? (args[toolsFlag + 1] || '').split(',').filter((name) => CLAUDE_BUILTINS.has(name))
         : []
     log({ event: 'builtins', tools: builtins })
@@ -1029,20 +1006,11 @@ if (args[0] === 'app-server') {
         })
       }
     }
-    if (
-      mode === 'claude-api-error' ||
-      mode === 'claude-unlisted-error' ||
-      mode === 'claude-key-refused'
-    ) {
+    if (mode === 'claude-api-error' || mode === 'claude-unlisted-error'||mode==='claude-key-refused') {
       const unlisted = mode === 'claude-unlisted-error'
       send({
         type: 'assistant',
-        error:
-          mode === 'claude-key-refused'
-            ? 'authentication_failed'
-            : unlisted
-              ? 'brand_new_kind'
-              : 'invalid_request',
+        error: mode==='claude-key-refused'?'authentication_failed':unlisted ? 'brand_new_kind' : 'invalid_request',
         message: { content: [{ type: 'text', text: 'API Error: 400 secret provider text' }] },
       })
       send({
@@ -1050,7 +1018,7 @@ if (args[0] === 'app-server') {
         subtype: unlisted ? 'error_unheard_of' : 'error_during_execution',
         is_error: true,
         session_id: sessionId,
-        api_error_status: mode === 'claude-key-refused' ? 401 : unlisted ? 42 : 529,
+        api_error_status: mode==='claude-key-refused'?401:unlisted ? 42 : 529,
       })
       return
     }

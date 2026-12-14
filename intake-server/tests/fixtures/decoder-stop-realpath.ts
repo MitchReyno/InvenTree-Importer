@@ -19,8 +19,7 @@ function withMessage(error: Error, message: unknown) {
 }
 
 const FIXTURES: Record<string, () => unknown> = {
-  code: () =>
-    fixedError(new Error('socket hang up'), { code: 'ECONNRESET' }, ['reserve (pool.ts:1:1)']),
+  code: () => fixedError(new Error('socket hang up'), { code: 'ECONNRESET' }, ['reserve (pool.ts:1:1)']),
   errcode: () =>
     fixedError(new Error('database disk image is malformed'), { errcode: 11 }, [
       'step (owner.ts:2:2)',

@@ -63,6 +63,7 @@ export function selectProposalImageRender(
   )
 }
 
+/** The channel the ask transaction notifies so a waiting consumer claims at once. */
 export const FIGURE_RENDER_CHANNEL = 'processing_figure_render'
 
 /** Wakes the figure-render consumer when the caller's transaction commits. */
