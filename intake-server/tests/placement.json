@@ -282,7 +282,7 @@
     "file": "tests/execution/drizzle-phase-two.integration.test.ts",
     "reason": "cross-area",
     "areas": ["execution", "review", "capture", "db"],
-    "why": "the first case asserts every table declared in the four schema modules matches the migrated PostgreSQL columns, keys and defaults; the second calls stockDeployment (execution/source.ts) and asserts an exact target revision"
+    "why": "the first case asserts every table declared in the four schema modules matches the migrated PostgreSQL columns, keys and defaults; the second calls stockDeployment (execution/source.service.ts) and asserts an exact target revision"
   },
   {
     "file": "tests/execution/effects-cutover-scheduler.functional.test.ts",

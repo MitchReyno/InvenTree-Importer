@@ -700,7 +700,7 @@ describe('evidence-observations', () => {
     const { readdir, readFile } = await import('node:fs/promises')
     const { createHash } = await import('node:crypto')
     const { isolatedDatabase } = await import('#test/support/database.ts')
-    const { migrate } = await import('#/operations/migrate.ts')
+    const { migrate } = await import('#/operations/migrate.service.ts')
     const db = await isolatedDatabase({ migrate: false })
     try {
       const directory = new URL('../../migrations/', import.meta.url)

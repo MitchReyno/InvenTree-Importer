@@ -1,5 +1,5 @@
 import { database } from '#/db/database.ts'
-import { backupArchive, restoreArchive } from './archive.ts'
+import { backupArchive, restoreArchive } from './archive.service.ts'
 import { writeResult } from '#/events/interface-lines.ts'
 
 /** Explicit trusted maintenance only; never discovers application keys or environment files. */

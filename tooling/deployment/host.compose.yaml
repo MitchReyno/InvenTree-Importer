@@ -35,7 +35,7 @@ services:
       - -ec
       - |
         export PGPASSWORD="$$(cat /run/secrets/admin_password)"
-        exec node --import tsx src/operations/deployment-provision.ts
+        exec node --import tsx src/operations/deployment-provision.service.ts
   api:
     <<: *app
     depends_on:

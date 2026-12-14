@@ -18,7 +18,10 @@ import {
   EFFECTS_CAPABILITY,
   type EffectsPlan,
 } from '#/execution/effects/effects-plan.ts'
-import { attributedPks, supportedResponseEvidence } from '#/execution/effects/effects-apply.ts'
+import {
+  attributedPks,
+  supportedResponseEvidence,
+} from '#/execution/effects/effects-apply.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { validatePartSpec } from '#/capture/part-spec.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.ts'
@@ -170,7 +173,8 @@ describe('effects-plan', () => {
   })
 
   test('exact response bytes retain more than32 attributable IDs and unsafe siblings never confirm', async () => {
-    const { supportedResponseEvidence } = await import('#/execution/effects/effects-apply.ts')
+    const { supportedResponseEvidence } =
+      await import('#/execution/effects/effects-apply.service.ts')
     const pks = Array.from({ length: 100 }, (_, index) => String(index + 1))
     const bytes = Buffer.from(
       `[${pks.map((pk) => `{"pk":"${pk}"}`).join(',')},{"pk":9007199254740993},{"pk":0}]`,

@@ -1,5 +1,5 @@
 import type { SupportedEffectResultDto } from '@invimport/contracts'
-import type { SupportedState } from '#/execution/effects/effects-state.ts'
+import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { linkRecovery, type LinkState } from '#/execution/effects/link-recovery.ts'
 import {
   STAGE_EFFECT_KINDS,

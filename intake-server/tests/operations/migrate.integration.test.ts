@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { test, type TestContext } from 'node:test'
 import type { Pool } from 'pg'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import {
   adminPool,
   isolatedDatabase,

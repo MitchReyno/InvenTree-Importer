@@ -87,7 +87,7 @@ const FILES = {
 }
 
 const REFUSED = {
-  'capture/batches.repository.ts': [1, 4, 5, 7],
+  'capture/batches.repository.ts': [1, 4, 5, 6, 7],
   'capture/batches.service.ts': [1],
   'review/summary.ts': [1, 2, 8],
   'review/live.repository.ts': [2, 3, 5],
