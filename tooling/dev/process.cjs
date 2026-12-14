@@ -1,10 +1,31 @@
+const { createRequire } = require('node:module')
 const { spawn } = require('node:child_process')
+const { join } = require('node:path')
 const { StringDecoder } = require('node:string_decoder')
 const { setTimeout: delay } = require('node:timers/promises')
-const { createLineWriter, formatLogLine, useColor } = require('./log-format.cjs')
+const { createLineWriter, discardMarker, formatLogLine, useColor } = require('./log-format.cjs')
+const { redactChildLine } = require('./line-redaction.cjs')
 
-/** `group` signals the whole process group, for commands that run their real work in a child. */
-function launch(name, command, args, { group = false, ...options }, ready) {
+const intakeRequire = createRequire(join(__dirname, '../../intake-server/package.json'))
+const { environmentSecrets, processRedactor } = intakeRequire('#/redaction/secrets.ts')
+
+const NO_LOG = Object.freeze({ write() {} })
+
+/**
+ * `group` signals the whole process group, for commands that run their real work in a child.
+ * Each line is redacted before it is printed or written to `log`. The credentials in the child's
+ * environment are registered with `redactor` before it starts.
+ */
+function launch(
+  name,
+  command,
+  args,
+  { group = false, redactor = processRedactor(), log = NO_LOG, ...options },
+  ready,
+) {
+  for (const secret of environmentSecrets(options.env ?? process.env)) {
+    redactor.add(secret)
+  }
   const child = spawn(command, args, {
     ...options,
     detached: true,
@@ -24,17 +45,22 @@ function launch(name, command, args, { group = false, ...options }, ready) {
       resolve({ code, signal })
     })
   })
-  // Ready checks read `text`, the child's own output. The terminal gets one formatted line per
-  // record, so a JSON event and a ready token look the same kind of log.
+  // Ready checks read `text`, the child's own output, which stays in memory. The terminal gets
+  // one formatted line per record, so a JSON event and a ready token look the same kind of log.
   const color = useColor(process.stdout)
+  const show = (line) => {
+    log.write(line)
+    const rendered = formatLogLine(line, { service: name, color })
+    if (rendered.length > 0) {
+      process.stdout.write(`${rendered}\n`)
+    }
+  }
   const writers = []
   for (const stream of [child.stdout, child.stderr]) {
     const decoder = new StringDecoder('utf8')
-    const lines = createLineWriter((line) => {
-      const rendered = formatLogLine(line, { service: name, color })
-      if (rendered.length > 0) {
-        process.stdout.write(`${rendered}\n`)
-      }
+    const lines = createLineWriter((line) => show(redactChildLine(line, redactor)), {
+      // The marker is fixed text, so it is not redacted.
+      onDiscard: (bytes) => show(discardMarker(bytes)),
     })
     writers.push(lines)
     stream.on('data', (bytes) => {

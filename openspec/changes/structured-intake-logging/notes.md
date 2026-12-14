@@ -1878,3 +1878,105 @@ The loop stops here. Four Low findings are filed with `TODO`s at their sites:
 - #846: the keep-alive test tears down the fixture before its server and agent.
 
 The commit after this round adds only these comments and the notes, so the code reviewed is unchanged. Task 5.4: the bundle is built and checked; the deployed-VM qualification is recorded on the PR as unverified.
+
+## 2026-12-14 — PR-D (task 6): saved dev logs
+
+### 6.1 Baseline
+
+`pnpm test:dev` on `901435c2d` passed 476 of 476.
+
+### Credential-source search
+
+`rg -n -i "password|secret|token|randomBytes" tooling/dev.cjs tooling/dev/*.cjs` matched 44 lines. Each source and where the launcher now registers it:
+
+| Source | Registered |
+| --- | --- |
+| Env-file and shell values (`INTAKE_INVENTREE_TOKEN`, `INTAKE_DEV_API_KEY`, provider keys, `*_URL` passwords), `settings.cjs` and `environment.cjs` | `registerEnvironmentSecrets(loaded)` straight after `developmentEnvironment` |
+| The local InvenTree read token (`stack.cjs:20`, `prepared.key`) | `registerSecret` when supervision returns it, and again from the child environment |
+| `app.json` (`channelSecret`, database URLs, the fake's `credential`) | `registerConfigSecrets(state)` straight after it is parsed |
+| Every value passed in a child's environment (`INTAKE_PROCESSING_CHANNEL_SECRET`, the writer URL, `INTAKE_DEV_API_KEY`) | `launch` registers `environmentSecrets(env)` before it spawns |
+
+The other matches are names, paths or comments: `INTAKE_SECRETS_DIR` and `secretsDir`, the allowlists in `environment.cjs`, `settings.cjs`'s refusal tables, the relay flags in `vm.cjs`, and `vm-provision.cjs`'s `randomBytes` image tag.
+
+### Departures from the plan
+
+- **Child environments are registered at `launch`.** Rather than one registration per source, `launch` adds the credentials in each child's environment to its redactor before the child starts. Anything the launcher passes to a child is then known by construction. The env file, `app.json` and the read token are also registered where they enter.
+- **`pnpm dev:intake` redacts too.** It uses the same `launch`, so its API child's lines pass the process redactor. It saves nothing.
+- **Interface lines.** The exact list is the ready markers and both supervisors' ready prose. Two anchored patterns add the runner's ready line, for each profile kind, and the `web_ready` marker with its two `web` values. Tests check each against the source that writes it.
+- **Unchanged JSON stays byte for byte.** A JSON line is reserialized only when a value was redacted.
+- **The log root is checked before it is created.** The real path of its deepest existing ancestor is compared with the checkout first, so a refused root leaves nothing in the checkout. It is checked again after `mkdir`.
+- **Runs and files.** Run directories are `run-<UTC start>-<6 characters>`. The `owner` record is rewritten through `owner.next` and a rename. A service restarted by a reload appends to its file, and the 20 MiB cap is per file per run.
+- **The discard marker** is fixed text, so it is printed and saved without passing the redactor.
+- **Runs without an owner record** are named in a warning at launcher start only, not again at stop.
+- **A seeded sequence test** covers retention: clean stops, crashes, live and ending launchers, ownerless directories and symlinked entries, with invariants checked after every step. A low-bits generator first hid a mutation that kept every run's PID alive; it now uses the high bits, and both mutations below fail it.
+- **The formatter's stop-record fixture** now uses the envelope shape, as PR-B's note left for this PR.
+
+### Limits
+
+- Setup, migration and image-build output runs with inherited stdio. It is neither saved nor redacted by the launcher.
+- Lines a child writes after the run's `finish()` are dropped.
+- A launcher killed outright leaves no `ended_at`; its run counts as finished once its PID is gone.
+- A raw JSON line's keys, and its top-level `event`, `level`, `role` and `time` strings, are not redacted, as Rule 1 sets out for the envelope.
+- 6.4, the manual `pnpm dev` start and stop, waits: a `pnpm dev` is already running in the shared development namespace, and a second launcher with its own state directory would claim the same development PostgreSQL with different credentials.
+
+### Adversarial pass before review round 1 (by hand, on the PR-D working tree)
+
+What the change does: `launch` registers each child's environment credentials and redacts every line under the fixed-versus-dynamic policy before printing or saving it. The line writer holds a line up to 1 MiB and replaces a longer one with a fixed marker. Saved runs verify the root, write an `owner` record, cap each file, and prune finished runs at start and stop.
+
+Tried:
+
+- **Redaction**
+  - A credential across the old 8,192-character cut: redacted whole.
+  - A 1 MiB + 5 byte line: replaced by the marker, and no part of it reaches the terminal.
+  - A multi-byte line within the character count but over the byte cap: discarded.
+  - A JSON line with `\u0001` beside a token: stays valid JSON.
+  - A `__proto__` key: kept as a plain key, since the record is rebuilt with `Object.fromEntries`.
+  - A registered key `ready`: the interface lines are unchanged and dynamic values are redacted.
+  - A spoofed interface line: it can only be one of the fixed texts, so it carries no dynamic value.
+- **Saved runs**
+  - Writes after `finish()`: ignored.
+  - A relaunch: appends, sharing the cap.
+  - A service name with `..`: saves nothing.
+  - A symlinked root ancestor into the checkout: refused before anything is created.
+  - An unwritable root or state directory: one warning, and the child still runs.
+  - A symlinked run entry, and a symlinked `owner`: never followed.
+  - Two launchers pruning at once: `rm` with `force`, and a vanished entry is skipped.
+- **Ordering**
+  - The run is opened before the session is bound, so a failure there cannot skip `session.close()`.
+  - A settings refusal exits before any run exists.
+  - `finish()` runs after the children and the VM have stopped.
+- **Credentials:** the default mock key `owned-fake-token` is long and distinctive. The `INTAKE_CREDENTIAL_REF` value `owned_development` is redacted wherever it appears, as the server's own environment scan already does.
+
+Found and fixed:
+
+- The ownerless warning was printed again at stop.
+- The sequence generator's low bits.
+- Symlink targets with no owner record, which made a link-following mutation undetectable.
+- The session-binding order.
+
+Left as limits above: the raw JSON envelope values. Left as non-blocking: redaction cost on a 1 MiB line with many registered values; a local process swapping the root for a symlink between the check and `mkdtemp`.
+
+Mutations:
+
+| Mutation | Result |
+| --- | --- |
+| Every run's launcher treated as finished | The retention scenario and the sequence test fail |
+| `stat` in place of `lstat` for run entries | The retention scenario and the sequence test fail |
+
+Both were restored from a copy made beforehand.
+
+### Review round 1 (Codex GPT-6.2 Sol, on `54ee3d4c3`)
+
+No blocking findings. The seven Low findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site:
+
+| Issue | Finding |
+| --- | --- |
+| #852 | JSON values are redacted without their field name, so an unregistered token in a `token` field is kept |
+| #853 | A deeply nested JSON line overflows the recursive walk and crashes the launcher |
+| #854 | Managed Lima diagnostics through `commandLogger` skip redaction and saving |
+| #855 | Any string `ended_at` counts as finished, even an empty one |
+| #856 | A log root under `<checkout>/..logs` passes the checkout check |
+| #857 | The truncation line takes a file past its cap |
+| #858 | The saved-log tests leave temporary directories behind |
+
+Pre-round-2 impact check: the follow-up commit adds only comments, so it has no readers, siblings, ordering or state to check.
