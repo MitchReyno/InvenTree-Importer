@@ -1,3 +1,7 @@
+import rules from './intake-rules.cjs'
+
+const { subjectPlacement } = rules
+
 // Editor feedback for unit and policy tests: runtime imports that start processes or databases.
 // The runtime guard (guard.mjs) is the authority; this only repeats its simplest case early.
 const MESSAGE =
@@ -5,16 +9,38 @@ const MESSAGE =
 
 const RESTRICTED = ['node:child_process', 'child_process', 'pg', '@dbos-inc/dbos-sdk']
 
-function importRule(names) {
+function importRule(names, extra = { paths: [], patterns: [] }) {
+  const paths = names.map((name) => ({ name, message: MESSAGE, allowTypeImports: true }))
   return {
     '@typescript-eslint/no-restricted-imports': [
       'error',
-      { paths: names.map((name) => ({ name, message: MESSAGE, allowTypeImports: true })) },
+      { paths: [...paths, ...extra.paths], patterns: extra.patterns },
     ],
   }
 }
 export const unitTestImportRule = importRule(RESTRICTED)
-export const intakeUnitRule = importRule(RESTRICTED.filter((name) => name !== 'pg'))
+const INTAKE_RESTRICTED = RESTRICTED.filter((name) => name !== 'pg')
+
+// The check's `unit-assembles-app`, for the editor: the server, and a route module's `register`
+// functions. ESLint cannot follow support modules; the check does.
+const APP_MESSAGE =
+  'A unit or policy test must not assemble the HTTP app. Name the test `.integration.test.ts`. See intake-server/TESTING.md, "Layout and scripts".'
+const APP_ASSEMBLY = {
+  paths: [{ name: '#/api/server.ts', message: APP_MESSAGE, allowTypeImports: true }],
+  patterns: [
+    {
+      regex: '(?:^|/)(?:[a-z-]+-)?routes\\.ts$',
+      importNamePattern: '^register',
+      message: APP_MESSAGE,
+      allowTypeImports: true,
+    },
+  ],
+}
+
+export const intakeAppAssemblyRule = importRule(INTAKE_RESTRICTED, APP_ASSEMBLY)
+export const intakeUnitRule = subjectPlacement
+  ? intakeAppAssemblyRule
+  : importRule(INTAKE_RESTRICTED)
 export const intakeUnitFiles = [
   'intake-server/{src,tests}/**/!(*.integration|*.functional|*.functional.serial).test.ts',
 ]

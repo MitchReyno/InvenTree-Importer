@@ -2,7 +2,53 @@
 
 ## Open items
 
-None yet. This change fixes no known issue. Related: #634, #635 and #643.
+None. This change fixes no known issue. Related: #634, #635 and #643.
+
+## PR-A: rules, table and move tooling
+
+### Departures from the plan
+
+- **App assembly is a capability, not a support list.** The plan had the check keep a list of support modules that build the server. `scanModule` now marks a module `app` when it imports the server or a route module's `register` name, and the existing walk through support modules carries it to each test. No list can go stale. A unit test that reaches the server through a `src` module other than the server is not seen. That limit is in the plan's wording too ("directly or through support").
+- **One switch.** `tooling/test-placement/intake-rules.cjs` holds `subjectPlacement`, read by the check's package entry and by the ESLint rule, so both turn on together. The move script sets it and writes the register, which covers task 3.3.
+- **364 files, not 363.** `main` gained one test file after the plan was written. The table has a row for each.
+- **A file goes with the area nearly all its cases assert.** The first reading marked 78 files cross-area. Many had one case, or one assertion, about a second area. I placed those 15 with their main area and said so in each row's `why`. A file stays cross-area when a real share of its cases assert each area: 59 files.
+- **A split part may keep the file's path.** For four files the main subject keeps most cases and one or two cases move out. The part that stays has the whole file's path, and the table check accepts it.
+- **One file may take the path another leaves.** `tests/agents/shared-vm-raw-output.functional.test.ts` moves to the path `src/agents/shared-vm-raw-output.functional.test.ts` leaves. The rehearsal found this. The move script now renames in two steps, and the table check allows it; both have a test.
+- **An unreadable register is a finding.** A register that is not a JSON list of entries reports `invalid-placement-entry` on the register file instead of stopping the check.
+- **Two splits the first reading proposed are not marked:** `tests/events/event-log.policy.test.ts` and `tests/inventory/transport-fourth.test.ts` share a helper that would have to move first.
+
+### How the table was reviewed
+
+`intake-subjects.cjs propose` gave each file's use counts and a first guess. Eight readers each took about 46 files, read the cases against the design's rules and wrote one decision per file with the reason. I then read every rule 3 row, every split, every name collision and every row a reader marked doubtful, and changed 29 rows. The table check then passed on all 364 rows. 86 rows give `drives` because the file reaches its subject over HTTP, through a worker or through support; the check cannot confirm those, and review of PR-B's diff is the second look.
+
+### Table summary
+
+- Beside the code: 161 files now, 270 after the move. Under `tests/`: 203 now, 94 after.
+- 153 rows change path: 117 leave `tests/` for `src/`, 8 leave `src/` for `tests/`, and 28 move or are renamed inside `src/`.
+- Rule 1: 149 rows. Rule 2: 121. Rule 3: 94, of which 59 are cross-area, 26 test a script, fixture or support module, and 9 are mounted by the VM smoke scripts.
+- Eight unit files become integration, the eight the plan named. None reads the run profile (searched each for the profile's names), so none joins Deep.
+- Six files are marked to split, into 14 parts.
+
+### Rehearsal (task 2.7)
+
+On a copy of the tree with its own git repository, the move script renamed 153 files and listed nothing to fix by hand. The table check and the placement check passed with the rules on. On the moved copy `pnpm typecheck`, `pnpm lint`, `pnpm test:openspec`, `pnpm test:deployment` and `pnpm test` passed (1,219 Node tests and 1,955 Python tests).
+
+Two checks failed, each for a reason PR-B handles by hand:
+
+- `pnpm test:tooling`: 806 of 807 passed. The one failure is this PR's own test that the rules are off for the real package. PR-B turns them on and changes that test to expect it.
+- The `.github/scripts` tests: 102 of 103 passed. `test_a_policy_script_missing_an_audit_is_caught` writes the glob `tests/live/*.policy.test.ts` by hand. `event-kinds.policy.test.ts` moves to `src/live/`, and the move script rewrites file paths, not globs. PR-B changes that glob to `src/live/*.policy.test.ts`.
+
+Both are listed under task 3.2.
+
+### Adversarial pass before round 1
+
+- **Route module pattern.** Listed every `*routes.ts` under `src`: 13 files, all matched. A re-export of a `register` name under another name still counts, because the original name is read. `export *` from a route module counts as unread names.
+- **Import forms.** Tried namespace, default-with-named, destructured and undestructured `import()`, `require`, a relative specifier and a support module. A namespace or undestructured form counts; a pure helper by name passes.
+- **Register.** Tried one area, a repeated area, a file named as an area, an area that is not a directory, a subject under `src`, a subject outside the repository, an empty `why`, two entries for one file and a register that is not a list. Found the last stopped the check; fixed.
+- **`pg-without-db`.** With the rules off the old condition holds, so the real tree is unchanged. Ran the check with the rules on: the eight files, and nothing through shared support.
+- **Table check.** Tried a half-moved tree, a copy that leaves its source, a half-split row, a pinned file renamed or split, a mounted file moved or given another reason, a suffix that disagrees with the kind, and a kind change on a file that assembles nothing. Each is refused.
+- **Move script.** Tried a duplicate source and destination, a path leaving the package, a taken destination, a chained move, another package's path with the same tail, and a bare file name in a guide. It checks every row before it renames anything.
+- **Mutations.** Changed 17 conditions across the check, the lint rule, the table check and the move script, one at a time. Sixteen failed a test. The one that passed (a copy that leaves its source) got a test, and now fails too.
 
 ## Plan review
 

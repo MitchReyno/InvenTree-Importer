@@ -623,7 +623,7 @@ Intake server tests use filename suffixes to select unit, policy, integration an
 BI-060 left 202 of the intake server's 363 test files under `tests/`, because it placed each test by every module it imports. This item places a test by its subject, the module whose behaviour its cases assert on, so most of those files move beside their code. A register lists each test that stays under `tests/` with its reason, and the placement check refuses an unlisted one. A test that assembles the HTTP app becomes an integration test, and files that cover several subjects are split.
 
 - Change: `intake-tests-by-subject`
-- Status: Planned
+- Status: In progress
 - Size: M — a reviewed table of all 363 files, a rename-only move, a few hand splits and two placement rules.
 - Prerequisites: BI-060 (`intake-tests-by-name`) is Done (satisfied). Coordinates with BI-052 (`intake-services-and-repositories`), whose owner moves carry colocated tests: whichever has a PR open when the other merges takes a merge of `main`.
 - OpenSpec: [intake-tests-by-subject](../openspec/changes/intake-tests-by-subject/)
