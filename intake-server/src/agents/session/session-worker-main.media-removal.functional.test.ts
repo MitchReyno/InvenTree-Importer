@@ -45,15 +45,9 @@ describe('media-removal-session', () => {
       await mkdir(stateRoot, { mode: 0o700 })
       const worker = spawn(
         process.execPath,
-        [
-          '--import',
-          'tsx',
-          fileURLToPath(
-            new URL('../../src/agents/session/session-worker-main.ts', import.meta.url),
-          ),
-        ],
+        ['--import', 'tsx', fileURLToPath(new URL('./session-worker-main.ts', import.meta.url))],
         {
-          cwd: fileURLToPath(new URL('../../', import.meta.url)),
+          cwd: fileURLToPath(new URL('../../../', import.meta.url)),
           env: {
             PATH: process.env.PATH,
             HOME: root,

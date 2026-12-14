@@ -8,7 +8,7 @@ import { validateProposalSources } from '#/processing/provenance.ts'
 import { describe } from 'node:test'
 
 describe('research-child', () => {
-  const fixtureScript = new URL('../fixtures/research-protocol-child.cjs', import.meta.url)
+  const fixtureScript = new URL('../../tests/fixtures/research-protocol-child.cjs', import.meta.url)
 
   test(
     'stalled publication cannot prevent actual child reap on deadline or cancellation',

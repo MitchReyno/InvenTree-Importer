@@ -63,7 +63,7 @@ describe('stage-briefs', () => {
       [
         '--import',
         'tsx',
-        fileURLToPath(new URL('../agents/session/session-worker-main.ts', import.meta.url)),
+        fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
       ],
       {
         cwd: fileURLToPath(new URL('../../', import.meta.url)),

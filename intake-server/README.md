@@ -19,6 +19,7 @@ pnpm db:intake start
 pnpm db:intake migrate
 pnpm db:intake test
 pnpm db:intake test:process
+pnpm db:intake test:files src/header/routes.integration.test.ts
 ```
 
 `dev:intake` starts **only the web API** on `127.0.0.1:4310`; autoreload never starts a worker. Bootstrap health is process liveness, not database readiness or target permission qualification. Missing key/reference is an explicit setup state, not an attempt to log in. Stable development actor/target/context IDs are server configuration, never browser input. `INTAKE_ACTOR_ID`, `INTAKE_TARGET_ID`, `INTAKE_TARGET_CONTEXT_ID`, `INTAKE_CREDENTIAL_REF` and `INTAKE_DEV_API_KEY` are explicit server-only injection points; `INTAKE_SECRETS_DIR` (absolute) is where Settings › InvenTree saves a replacement read token, owner-only, and `pnpm dev` defaults it to `secrets/` in the development state directory, which the API creates and checks itself (if startup reports `secret_store_in_use` with no other server running, remove `.inventory-read-token.lock` and `.inventory-read-token.lock.recovery` from it); defaults are stable development placeholders. Keep the reference stable when retaining development attribution. `configured` means only that a nonempty key and reference were supplied, not verified inventory access. **Do not supply the protected real key for T01.** No target URL is resolved or called by web startup/bootstrap. Persisted actor/target rows are infrastructure for later trusted feature setup, not automatically inferred from the browser or a remote request.

@@ -158,7 +158,7 @@ Pre-review impact check:
 - **Moved steps.** The route check now runs before token checks, so an unlisted route with an unknown token gets 501, not 401.
 - **Set and cleared state.** No new stored state; `fake_stock` rows from `stock_two_rows` are ordinary items.
 
-Checks after the fixes: the replay test failed 4 of 16 on the pre-fix fake (route 501, 401 header, two stored rows, Part tags) and passes 16 of 16 after. The replay test with the 10 PG files run before passed 184/184, `tests/review/manual-runner.functional.test.ts` passed 4/4, and the fast suite passed 1353/1353. Typecheck, `lint:readability`, `format:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
+Checks after the fixes: the replay test failed 4 of 16 on the pre-fix fake (route 501, 401 header, two stored rows, Part tags) and passes 16 of 16 after. The replay test with the 10 PG files run before passed 184/184, `src/review/manual-runner.functional.test.ts` passed 4/4, and the fast suite passed 1353/1353. Typecheck, `lint:readability`, `format:check`, `test:known-issues` (19/19), remark and `openspec validate --strict` are clean.
 
 ### Round 2 (PR-C, reviewed head `4977e09d`), 2026-12-11T06:49+11:00
 
@@ -447,5 +447,5 @@ Clean. One optional minor, fixed in its own commit: if `pg_advisory_unlock` fail
 
 ### Rebase onto the moved test layout, 2026-12-11T15:28+11:00
 
-Main moved the intake tests by kind (#652). Rebasing kept this branch's edits on their moved files, and its two new tests now sit where #652's rules put them: `tests/pg/dev-local-writer.test.ts` is `tests/dev/dev-local-writer.integration.test.ts` (it calls the writer setup directly and starts no entry point, beside `dev-retained-grants`), and `tests/record-gone.test.ts` is `src/execution/response.test.ts` (it tests `src/execution/response.ts`). Paths in the entries above are as they were when written.
+Main moved the intake tests by kind (#652). Rebasing kept this branch's edits on their moved files, and its two new tests now sit where #652's rules put them: `tests/pg/dev-local-writer.test.ts` is `src/dev/dev-local-writer.integration.test.ts` (it calls the writer setup directly and starts no entry point, beside `dev-retained-grants`), and `tests/record-gone.test.ts` is `src/execution/response.test.ts` (it tests `src/execution/response.ts`). Paths in the entries above are as they were when written.
 

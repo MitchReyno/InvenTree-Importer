@@ -8,7 +8,7 @@ import { EVENT_KIND_TOPICS, isEventKind } from '#/live/topics.ts'
 import { describe } from 'node:test'
 
 describe('event-kinds', () => {
-  const SOURCE = join(import.meta.dirname, '../../src')
+  const SOURCE = join(import.meta.dirname, '..')
 
   async function sourceFiles(directory: string): Promise<string[]> {
     const entries = await readdir(directory, { withFileTypes: true, recursive: true })
@@ -96,7 +96,7 @@ describe('event-kinds', () => {
   /**
    * Reads of families a `sessions` hint does not refetch. This scans each family's own files; a read
    * reached through another family is checked at runtime instead (Records' Processing read, in
-   * `tests/agents/agent-hints.integration.test.ts`, which holds the session tables locked).
+   * `src/agents/agent-hints.integration.test.ts`, which holds the session tables locked).
    */
   const SKIPPED_FAMILIES = ['capture', 'media', 'records', 'review', 'operator-review']
 

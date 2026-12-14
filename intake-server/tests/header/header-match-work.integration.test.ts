@@ -314,7 +314,7 @@ describe('header-match-work', () => {
     const without = (value: unknown) =>
       JSON.parse(JSON.stringify(value, (field, item) => (added.has(field) ? undefined : item)))
 
-    // The header route's gate is covered in header-routes.test.ts; here, its read's shape.
+    // The header route's gate is covered in src/header/routes.integration.test.ts; here, its read's shape.
     const header = await headerWork(
       fixture.api.pool,
       fixture.config as unknown as HeaderReadConfig,
