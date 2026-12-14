@@ -886,3 +886,19 @@ Impact check of the fixes:
 - **State.** None.
 
 Checks on the fixes: typecheck, eslint, `format:check`, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, the exact text comparison above, and the 18 PostgreSQL files (121 passed).
+
+### PR-D: review round 3 (2026-12-15)
+
+GPT-6.2 Sol on `4ed137027`. No blocking findings. The three Low findings were all about plan wording, and all are fixed:
+
+- **Merge rule.** The design's merge rule and the "diff reads as a move" rule still allowed whitespace to be normalised inside SQL. Both now require the text sent to PostgreSQL to match byte for byte. Only the TypeScript around a literal may be re-indented.
+- **Task 4.6.** It was ticked before the exact-head tier comparison had run. It is unticked until that comparison is recorded.
+- **Plain-module example.** The design kept `capture/stock-details.ts` as an example of a plain module, but PR-D moved that file whole into `stock-details.service.ts`. The design now says so.
+
+Tier baseline for `848004492` against `13a432bac` (runs 49324840393 and 49324849084): every shard manifest names its SHA. Each side ran 7 shards and 2251 cases, and the per-tier names and outcomes match:
+
+- `test:pg`: 1011 cases, 0 failed, 0 skipped;
+- `test:process:parallel`: 1231 cases, 0 failed, 19 skipped;
+- `test:process:serial`: 9 cases, 0 failed, 0 skipped.
+
+The commits after it change SQL string whitespace, the stream insert and docs, so the comparison is dispatched again for the final head.

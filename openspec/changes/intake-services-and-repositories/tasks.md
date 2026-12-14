@@ -168,7 +168,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [x] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
 - [x] 4.4 Switch the single-owner statements of `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
 - [x] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.policy.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the scan covers both the file holding the record-edit dispatch (today the `record` branch of `applyLockedCaptureEdit`) and the file holding its handler (today's `applyRecordEdit`), if the split separates them. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
-- [x] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [ ] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 5. `media`
 
