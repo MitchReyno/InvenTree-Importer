@@ -129,7 +129,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [x] 2.3 Switch the single-owner statements of `operations/designate.service.ts`, `operations/retained-apply.service.ts`, `review`, `processing`, `media` and `dev` to execution services.
 - [x] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign single-owner statements on later owners' tables as carry-overs.
 - [x] 2.5 Update `tests/support/database.ts`'s test-template digest inputs, which hashed `operations/migrate.ts` and `operations/migration-files.ts` by path, to hash the runner and every file its migration SQL and lock helpers move into, including BI-033's shared lock helper if it has landed; run `migrate.integration.test.ts`. If BI-033 lands later, it adds its helper's file to the digest inputs itself, as its plan's task 2.2 says. Whichever PR changes the input list also updates the list in `intake-server/TESTING.md`. Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
-- [ ] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 3. `review` and `operator-review`
 
