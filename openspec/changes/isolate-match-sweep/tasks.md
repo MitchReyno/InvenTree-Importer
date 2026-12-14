@@ -10,7 +10,7 @@ Verify each action, check it and stage the `tasks.md` update with the commit tha
 
 ## Task map and dependencies
 
-Tasks 1 and 2 are independent. Task 3 uses both. Task 4 follows task 3. Task 5 runs last for the delivery PR, and task 6 after it merges.
+Tasks 1 and 2 are independent. Task 3 uses both. Task 3.5.5 needs the processing fixture's role budget from task 4.2 first. Task 4 follows task 3. Task 5 runs last for the delivery PR, and task 6 after it merges.
 
 ## PR delivery map
 
@@ -51,8 +51,10 @@ Outcome: the drift scan locks a lot it cannot search once per binding pair and e
   - [ ] 2.3.4 A `sameBinding`-equal lot is skipped.
   - [ ] 2.3.5 A search request from another path clears the drift.
   - [ ] 2.3.6 Callers without a memory get one page in `updated_at, lot_id` order and no rotation. The doc comment says so.
+  - [ ] 2.3.8 A lot that is searched, settles and drifts again between two scans orders by its newer `updated_at`.
+  - [ ] 2.3.9 The looping test helpers in `tests/support/lot-pipeline.ts`, `match-validation.integration.test.ts` and `stage-preparation.functional.test.ts` pass one memory per drain and continue while the page was full.
   - [ ] 2.3.7 An event on another batch leaves the skip in place.
-- [ ] 2.3a Order the page by `COALESCE(last_looked_at, m.updated_at), m.lot_id`, from the memory passed to the query. Deterministic test: a previously skipped lot becomes searchable just before a full page of newer, never-looked-at lots drifts. It is taken on the next pass.
+- [ ] 2.3a Order the page by `GREATEST(last_looked_at, m.updated_at), m.lot_id`, from the memory passed to the query. Deterministic test: a previously skipped lot becomes searchable just before a full page of newer, never-looked-at lots drifts. It is taken on the next pass.
 - [ ] 2.3b Add the seeded drift sequence test from the design's verification strategy, printing the seed and steps on failure.
 - [ ] 2.4 Report whether the drift scan filled its page, for the scheduler.
 - [ ] 2.5 Audit every `requestSearch` caller and every writer of an input `identityNow` or `processing_match_binding` reads, for an event appended to the batch's stream in the same transaction, and record the result in `notes.md`.

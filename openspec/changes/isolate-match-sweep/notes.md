@@ -89,6 +89,14 @@ Pre-review impact check for round 5:
 - The order now uses the same timestamp the old bump wrote, so it reads the same as today.
 - The start-up change affects only the scheduler's first state.
 
+### Plan round 5 (GPT-6.2 Sol, 8b9c67f18): no blocking findings
+
+The review converged. Three non-blocking points were folded in afterwards and not reviewed again, because they are exact and local:
+
+1. The page order uses `GREATEST(last_looked_at, m.updated_at)`, so a newer Match write isn't overridden by an older look (task 2.3.8).
+2. Looping test helpers pass one memory per drain and continue while the page was full (task 2.3.9).
+3. Task 3.5.5 depends on the processing fixture's role budget from task 4.2.
+
 ## Open items
 
 None yet.
