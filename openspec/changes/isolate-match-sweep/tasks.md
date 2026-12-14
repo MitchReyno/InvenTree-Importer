@@ -82,7 +82,7 @@ Outcome: every setup that runs the API gives the web role 8 connections, and the
 
 - [x] 4.1 Create the web role at 8 in `src/dev/readonly-setup.ts`, and raise existing web roles to 8 in development setup with `raiseConnectionLimit`.
 - [x] 4.2 Give every role a `main.ts` child runs under the child's 8 plus the parent's concurrent sessions on it: `tests/support/capture-process.ts`, `tests/support/processing.ts` (`api`), `tests/support/manual.ts`, `tests/support/dev-legacy.ts`, and every other site found by searching for `main.ts` child launches and `CONNECTION LIMIT`. Record each match and its decision in `notes.md`.
-- [ ] 4.3 Run individually `live-bounds-process.functional`, `capture-process.functional`, `vm-agent-drain-workers.functional`, the other child files from 4.2, and the dev connection-limit test.
+- [x] 4.3 Run individually `live-bounds-process.functional`, `capture-process.functional`, `vm-agent-drain-workers.functional`, the other child files from 4.2, and the dev connection-limit test.
 - [x] 4.4 Update the docs:
   - `intake-server/ARCHITECTURE.md`: the connection list and the sweep's description.
   - `src/processing/ARCHITECTURE.md:107`.
@@ -92,8 +92,8 @@ Outcome: every setup that runs the API gives the web role 8 connections, and the
 
 ## 5. Delivery gates
 
-- [ ] 5.1 Run `pnpm test`, the intake typecheck and lint, and the individual PostgreSQL and process files from tasks 1–4. Record the commands, results and SHA in the PR body.
-- [ ] 5.2 Manual: on a `pnpm dev` stack, `pg_stat_activity` shows two `intake-match-sweep` connections, and no sweep queries on the HTTP pool while idle. Put the output in the PR body.
+- [x] 5.1 Run `pnpm test`, the intake typecheck and lint, and the individual PostgreSQL and process files from tasks 1–4. Record the commands, results and SHA in the PR body.
+- [x] 5.2 Manual: on a `pnpm dev` stack, `pg_stat_activity` shows two `intake-match-sweep` connections, and no sweep queries on the HTTP pool while idle. Put the output in the PR body.
 - [ ] 5.3 Impact analysis per commit. Push a draft PR, run review rounds on the exact head until a round finds nothing new, then mark it ready.
 - [ ] 5.4 Green CI, including the intake database jobs. Merge.
 

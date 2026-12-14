@@ -125,6 +125,16 @@ The review converged. Three non-blocking points were folded in afterwards and no
 2. Looping test helpers pass one memory per drain and continue while the page was full (task 2.3.9).
 3. Task 3.5.5 depends on the processing fixture's role budget from task 4.2.
 
+### Implementation adversarial pass (2026-12-14, c8c8a9aca, before the first code review)
+
+What the change does: a statement-level `ui_event` trigger notifies `bench_ui_event` on commit (0076); the drift scan skips lots it cannot search while their batch's stream head stays put, for at most 60 s, and orders pages by last look; the Match sweep runs on its own two-connection pool, listens for commits and passes on a notification, a due retry or the 15 s fallback, at most once a second, polling each second while it cannot listen; an injected `Clock` drives the scheduler and the drift memory; the web role's budget is 8 wherever a `main.ts` child runs.
+
+Tried, per part:
+- Scheduler: notifications during a pass, before LISTEN, and after stop; refused and lost listeners, a listen that resolves after stop, an error during LISTEN and after release; retry against fallback ordering; a pass that throws. The seeded sequence test injects notifications, losses, listen outcomes, pass completions and stop between every step and checks gap, deadlines, single attempt, alternating listener records, an armed timer when idle, and nothing left after stop.
+- Drift: a commit between the head read and the decision (looked at again), a full page of unsearchable lots with no further commits (next pass at the gap), the memory's expiry, and every production writer of the decision's inputs (task 2.5 audit).
+- Connections: every HTTP connection held (the sweep settles on its own two); the dev web role made at 6 (raised on start); each fixture a web child runs under (task 4.2); a deployed role with a limit below 8 (README).
+- Found and fixed before review: the first pass waited on a 0 ms timer; the fixture API role had no room for the sweep; the full-page test passed without the hurry rule; the dev-environment test's own pool could exceed the read-only web role; the deployment README told operators of an unlimited role to set a limit.
+
 ## Open items
 
 None yet.
