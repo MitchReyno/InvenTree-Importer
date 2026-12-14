@@ -3,6 +3,9 @@ name: Intake database
 on:
   workflow_call:
     inputs:
+      baseline:
+        type: boolean
+        default: false
       intake:
         type: boolean
         required: true
@@ -11,12 +14,18 @@ on:
         type: string
         required: false
         default: ''
+      # A draft pull request skips the shards. Callers that are not a draft omit it.
+      draft:
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   # PostgreSQL files, four shards. Intake PostgreSQL is the stable check for the group.
+  # A draft pull request skips every shard. Marking it ready runs them.
   intake-pg:
     name: Intake ${{ matrix.tier.name }}
-    if: ${{ inputs.intake }}
+    if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -24,10 +33,10 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'PostgreSQL 1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
-          - { name: 'PostgreSQL 2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
-          - { name: 'PostgreSQL 3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
-          - { name: 'PostgreSQL 4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
+          - { name: 'integration 1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
+          - { name: 'integration 2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
+          - { name: 'integration 3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
+          - { name: 'integration 4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
     services: &intake-shard-services
       postgres:
         image: postgres:17
@@ -102,6 +111,7 @@ jobs:
         env:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
+          INTAKE_TEST_INVENTORY: ${{ inputs.baseline && format('{0}/.temp/ci-shard-reports/inventory.jsonl', github.workspace) || '' }}
           INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
           TIER_SCRIPT: ${{ matrix.tier.script }}
         run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
@@ -117,16 +127,16 @@ jobs:
   # Parallel process files in two shards, plus the serial process files.
   intake-process:
     name: Intake ${{ matrix.tier.name }}
-    if: ${{ inputs.intake }}
+    if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'process 1/2', script: 'test:process:parallel', shard: '1/2', group: 'process' }
-          - { name: 'process 2/2', script: 'test:process:parallel', shard: '2/2', group: 'process' }
-          - { name: 'process serial', script: 'test:process:serial', shard: '', group: 'process' }
+          - { name: 'functional 1/2', script: 'test:process:parallel', shard: '1/2', group: 'process' }
+          - { name: 'functional 2/2', script: 'test:process:parallel', shard: '2/2', group: 'process' }
+          - { name: 'functional serial', script: 'test:process:serial', shard: '', group: 'process' }
     services: *intake-shard-services
     env: *intake-shard-env
     steps: *intake-shard-steps

@@ -1,3 +1,7 @@
+import { cutoverPhase } from '#/config.ts'
+import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
+import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.ts'
+import { migrateDevEffects } from './effects-migration.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -5,7 +9,7 @@ import { manualFixture } from '../../tests/support/manual.ts'
 import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
-import { raiseConnectionLimit } from './connection-limit.ts'
+import { provisionStageRunnerConnections, raiseConnectionLimit } from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -179,6 +183,17 @@ async function localWriter(pool: Pool, root: string, state: LocalDevState) {
 }
 
 async function main(log: EventLog) {
+  // A launcher already running when this build arrived retains its earlier child environments.
+  // Its reload must stop before setup creates state or activates effects for that earlier plan.
+  const launch = process.env.INTAKE_DEV_STAGE_CUTOVER
+  if (
+    (launch !== '1' && launch !== 'reap') ||
+    !process.env.INTAKE_PROCESSING_PROFILE ||
+    !process.env.INTAKE_SYNTHETIC_ROUTE
+  ) {
+    throw new Error('development_cutover_restart_required')
+  }
+  const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
     throw new Error('dev_state_required')
@@ -235,6 +250,15 @@ async function main(log: EventLog) {
     await grantCaptureRead(db.pool, mediaRole)
     await db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${mediaRole}`)
     await ensureAgentWriter(db.pool, root, url.toString())
+    if (
+      state.version === 1 &&
+      launch !== 'reap' &&
+      phase !== 'drain' &&
+      EFFECTS_ACTIVATION_ENABLED
+    ) {
+      await migrateDevEffects(db.pool, root, { enabled: true })
+      await provisionStageRunnerConnections(db.pool, state.runnerConfig)
+    }
     const refused = await bindRetainedRunner(db.pool, state)
     if (refused) {
       process.stderr.write(

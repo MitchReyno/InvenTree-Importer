@@ -67,7 +67,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 4. **Callers.** Switch other modules' single-owner reads, locks and writes of `O`'s tables to `O`'s services; their joined statements follow step 5. Every task's "switch … to services" step below means this, adding pass-through service functions where needed.
 5. **Joined statements, fragments and carry-overs.** Each joined occurrence has one delivery PR: a write's is its written table's owner's PR, and a read's, locking or not, is its consumer's PR. Move the joined occurrences assigned to this PR into `O`'s repositories, and turn each legacy entry into a `joined` entry with its foreign tables, foreign constants, locks and reason. Move `O`'s fragment producers into `O`'s repositories, keeping their listed consumers. Move `O`'s single-owner statements on tables whose owners move later into `O`'s repositories unchanged, as carry-overs. Joined occurrences assigned to a later PR stay where they are under their legacy entries, even when they sit in `O`'s files.
 6. **Ownership calls.** Move Drizzle declarations whose owner the map changed into `O/schema.ts`.
-7. **Tests.** Update imports. Move unit tests named after a split module to follow its source. Change no assertion.
+7. **Tests.** Update imports. Move colocated tests of every kind named after a split module to follow its source. Change no assertion.
 8. **Configuration and docs.** Add `O` to the map's `migratedModules`, which ESLint reads. Update `O`'s architecture file, `intake-server/ARCHITECTURE.md` and every tracked document or active plan that cites a moved path.
 9. **Verify.** Run the [owner PR gates](#owner-pr-gates). Record merges, uncovered statements and any aggregate subfolder in `notes.md`.
 
@@ -128,7 +128,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 2.2 Move the statements into repositories and the use cases into services.
 - [ ] 2.3 Switch the single-owner statements of `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
 - [ ] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign single-owner statements on later owners' tables as carry-overs.
-- [ ] 2.5 Update `tests/support/database.ts`'s test-template digest inputs, which hash `operations/migrate.ts` and `operations/migration-files.ts` by path, to hash the runner and every file its migration SQL and lock helpers move into, including BI-033's shared lock helper if it has landed; run `test-databases.test.ts`. If BI-033 lands later, it adds its helper's file to the digest inputs itself, as its plan's task 2.2 says. Whichever PR changes the input list also updates the list in `intake-server/TESTING.md`. Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
+- [ ] 2.5 Update `tests/support/database.ts`'s test-template digest inputs, which hash `operations/migrate.ts` and `operations/migration-files.ts` by path, to hash the runner and every file its migration SQL and lock helpers move into, including BI-033's shared lock helper if it has landed; run `migrate.integration.test.ts`. If BI-033 lands later, it adds its helper's file to the digest inputs itself, as its plan's task 2.2 says. Whichever PR changes the input list also updates the list in `intake-server/TESTING.md`. Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
 - [ ] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 3. `review` and `operator-review`
@@ -139,14 +139,14 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Prerequisites: task 2.
 - Acceptance: the owner PR gates, which include the legacy conditions for `review`.
 - TDD approach: as task 2.
-- Verification: the owner PR gates, plus `capture-boundaries.test.ts`.
+- Verification: the owner PR gates, plus `capture-boundaries.policy.test.ts`.
 - Risks and decisions: preparation and approval bind exact bytes and digests. The statements that read and write them move unchanged, and review checks that no projection moved between a read and its digest.
 
 - [ ] 3.1 Inventory `review`'s and `operator-review`'s SQL and group review's tables (preparations, approvals, match validation, transfer reads, review facts).
 - [ ] 3.2 Move the statements into repositories and the use cases into services, replacing `review/repository.ts` and `review/commands.ts`.
 - [ ] 3.3 Replace `operator-review/repository.ts` with services that call review services, moving its single-owner statements into review repositories.
 - [ ] 3.4 Switch `header`'s and `processing`'s single-owner reads of review tables to review services.
-- [ ] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` or their shared helper, the map's `migratedModules` and cited paths. `capture-boundaries.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
+- [ ] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` or their shared helper, the map's `migratedModules` and cited paths. `capture-boundaries.policy.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
 - [ ] 3.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 4. `capture`
@@ -166,7 +166,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
 - [ ] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
 - [ ] 4.4 Switch the single-owner statements of `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
-- [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the scan covers both the file holding the record-edit dispatch (today the `record` branch of `applyLockedCaptureEdit`) and the file holding its handler (today's `applyRecordEdit`), if the split separates them. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
+- [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.policy.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the scan covers both the file holding the record-edit dispatch (today the `record` branch of `applyLockedCaptureEdit`) and the file holding its handler (today's `applyRecordEdit`), if the split separates them. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
 - [ ] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 5. `media`

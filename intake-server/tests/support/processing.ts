@@ -158,8 +158,9 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       credentialRef: string
       apiKey: string
       /** The test-only switch; a test turns it on to seal `/7` for new leads. */
-      stageInputs?: 'local'
+      syntheticRoute?: 'local' | 'bridge'
     } = {
+      syntheticRoute: 'bridge',
       origin: 'http://127.0.0.1:1',
       actorId: identity.actor,
       targetId: identity.target,

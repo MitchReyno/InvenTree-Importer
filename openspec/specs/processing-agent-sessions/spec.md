@@ -20,6 +20,8 @@ A `native-agent/2` session SHALL reach the application only through an app-owned
 
 The session SHALL have no shell, filesystem, web, arbitrary code execution, collaboration, image generation, arbitrary MCP, inventory-write or approval tools. Codex MAY expose only the previously accepted inert exceptions list_mcp_resources, list_mcp_resource_templates, read_mcp_resource and request_user_input: the intake server SHALL expose no resources and server-initiated requests SHALL be refused. User skill catalogues and deferred callable tools outside this boundary MUST NOT be available.
 
+A session whose input is `bench-intake-input/7` (`shared-vm-agent/4` or `synthetic-session/1`) SHALL be offered, on its intake tool server, the tools listed above, with the Examine lead keeping read_batch, record_observation, propose_lot and regroup, plus its stage's tools from "Stage tool sets", and no other intake tools. The prohibition above governs `native-agent/2`; a `/7` session's built-in and web tools are those of its profile, as "Stage tool sets" states.
+
 #### Scenario: Session starts with only app tools
 
 - **GIVEN** a queued `native-agent/2` attempt for Claude or Codex
@@ -102,9 +104,13 @@ A running session SHALL be able to read pending items with read_inbox. Where the
 
 When a waiting, paused or finished session has a pending inbox item, the system SHALL schedule a resume of that session's provider conversation with the queued items, within the concurrency limit.
 
+For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on its own. A current `match` item that ends the wait SHALL wake it and make the lot's earlier contiguous items deliverable in order ahead of it; the lot's stage work stays held until that `match` item is acknowledged.
+
+While an actor's cutover drain fence is set, and after it has switched to `/4`, no `/3` resume SHALL be scheduled; the item stays pending.
+
 #### Scenario: Chat with a finished session
 
-- **GIVEN** a session that has finished
+- **GIVEN** a finished session that can run on the actor's current profile, with no drain fence or Match hold applying to it
 - **WHEN** the operator sends a chat message
 - **THEN** the message is queued, the session's provider conversation is resumed with it, and the agent's reply appears in that session's chat.
 
@@ -113,6 +119,36 @@ When a waiting, paused or finished session has a pending inbox item, the system 
 - **GIVEN** a queued inbox item for a finished session whose provider conversation cannot be resumed (for example, a missing transcript or a sign-in failure)
 - **WHEN** the resume is attempted
 - **THEN** the item stays pending, the session shows a typed waiting-for-login or resume-unavailable state, and the operator can start a fresh session that receives the pending items.
+
+#### Scenario: Chat during the cutover drain
+
+- **GIVEN** a finished `shared-vm-agent/3` lead on an actor whose drain fence is set
+- **WHEN** the operator sends it a chat message, or new evidence arrives
+- **THEN** no `/3` turn is queued and the item stays pending.
+
+#### Scenario: Chat after the switch to `/4`
+
+- **GIVEN** a retained `shared-vm-agent/3` lead on an actor that now serves `/4`
+- **WHEN** a chat message or new evidence arrives for it
+- **THEN** the switched actor queues no `/3` turn.
+
+#### Scenario: Chat for a held lot
+
+- **GIVEN** a parked `/7` Research session whose only lot waits on its match question
+- **WHEN** the operator sends it a chat message, and later answers the match question
+- **THEN** the chat alone doesn't resume the session, and the decision's `match` item resumes it with the chat delivered first.
+
+#### Scenario: Session drawer chat while every group member is held
+
+- **GIVEN** a parked group whose lots all wait on Match
+- **WHEN** the operator sends a message from the session drawer
+- **THEN** the message stays queued without taking a slot. When a Match decision lets a member run, the session resumes and receives the message.
+
+#### Scenario: The last runnable lot is held during a turn
+
+- **GIVEN** a running group with unread drawer chat when Match holds its last runnable lot
+- **WHEN** the turn receives a later hold or departure notice through live steering or `read_inbox`
+- **THEN** accepting the notice acknowledges the control independently. The drawer chat stays queued until a member can run. A lost read response redelivers the notice, and a control alone leaves a parked group asleep.
 
 ### Requirement: Waiting does not hold capacity
 
@@ -126,13 +162,19 @@ The number of `native-agent/2` sessions actively running provider turns SHALL be
 
 ### Requirement: Cancellation and recovery
 
-Cancelling a session SHALL abort its active turn and reap its process group before the session releases its slot. An unconfirmed reap SHALL keep the slot occupied and visible. After a worker restart, the system SHALL NOT silently continue a turn that was in flight. Such a session SHALL become interrupted, keep its outbox and pending inbox, and resume only through an explicit operator action or a new pending inbox item.
+Cancelling a session SHALL abort its active turn and reap its process group before the session releases its slot. An unconfirmed reap SHALL keep the slot occupied and visible. After a worker restart, the system SHALL NOT silently continue a turn that was in flight. Such a session SHALL become interrupted, keep its outbox and pending inbox, and resume only through an explicit operator action, a new pending inbox item, or, for `/7` work, a committed Match continuation.
 
 #### Scenario: Worker restarts mid-turn
 
-- **GIVEN** a running session when the worker stops abruptly
+- **GIVEN** a running session with no committed Match continuation when the worker stops abruptly
 - **WHEN** the worker starts again
 - **THEN** the session is shown as interrupted, its delivered status lines and proposals remain, and no provider call is started until a resume is requested or triggered by the inbox.
+
+#### Scenario: Crash after a decision is acknowledged
+
+- **GIVEN** a `/7` session that acknowledged a lot's `match` item through `read_inbox`, committing its mode and continuation
+- **WHEN** the worker crashes before the turn settles, or after it settles and before the continuation dispatches
+- **THEN** the supervisor first requires any occupied slot's reap to be confirmed, as today; once it is, the session resumes from the committed continuation under the new mode without another message, and while it isn't, the continuation waits with the slot shown occupied.
 
 ### Requirement: Correctable proposal validation
 
@@ -148,6 +190,8 @@ A rejected proposal SHALL return a bounded, sanitized field path and reason for 
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.
 
+For `/7` sessions, delivery authority SHALL be a release recorded for the view on the current attempt. A recorded release SHALL survive a worker restart for that attempt; a view without one SHALL be fetched again.
+
 #### Scenario: New evidence during a session
 
 - **GIVEN** a same-batch evidence notice delivered after the initial manifest
@@ -159,6 +203,12 @@ A successful fetch_evidence delivery SHALL include the complete source reference
 - **GIVEN** a wrong-batch version, failed byte delivery or exhausted budget
 - **WHEN** fetch_evidence is attempted
 - **THEN** no delivery authority is granted and a subsequent citation is refused; after worker restart evidence must be fetched again under the existing delivery rules.
+
+#### Scenario: Released view after a restart
+
+- **GIVEN** a `/7` session whose fetch of a photo has a recorded release, and another fetch whose release was never recorded
+- **WHEN** the worker restarts and the same attempt continues and cites both
+- **THEN** the released view's citation is accepted, and the other is refused until the photo is fetched again.
 
 ### Requirement: Categorized failures with diagnostic disclosure
 
@@ -270,7 +320,7 @@ Each attempt queued after a Part description style is saved SHALL seal the style
 
 ### Requirement: Web tools run under a new VM profile version
 
-VM tool sessions with the web tool surface SHALL run under `shared-vm-agent/3`, a new profile with its own fixed instructions, instruction digest and tool profile version, added without changing `shared-vm-agent/2` or any earlier migration. A worker serving `shared-vm-agent/3` SHALL settle any `shared-vm-agent/2` attempt it finds, queued or requeued by a resume, as failed with `agent_profile_retired`, keeping its history, and SHALL NOT run it under either surface.
+VM tool sessions with the web tool surface SHALL run under `shared-vm-agent/3`, or under `shared-vm-agent/4` for `/7` work, each a profile with its own fixed instructions, instruction digest and tool profile version, added without changing an earlier profile or any earlier migration. A worker serving `shared-vm-agent/3` SHALL settle any `shared-vm-agent/2` attempt it finds, queued or requeued by a resume, as failed with `agent_profile_retired`, keeping its history, and SHALL NOT run it under either surface.
 
 #### Scenario: Attempt queued before the upgrade
 
@@ -289,6 +339,12 @@ VM tool sessions with the web tool surface SHALL run under `shared-vm-agent/3`, 
 - **GIVEN** retained `shared-vm-agent/2` attempts and their sealed instruction digests
 - **WHEN** the new profile is added
 - **THEN** the `shared-vm-agent/2` profile row and its digest are unchanged, so those attempts still decode and display
+
+#### Scenario: Web access under the stage profile
+
+- **GIVEN** a new `/7` Research session on `shared-vm-agent/4` with public web pages allowed
+- **WHEN** it runs
+- **THEN** the new session has the web tool surface under `/4`.
 
 ### Requirement: Web settings sealed per attempt
 
@@ -975,19 +1031,49 @@ A provider session's attempt (`bench-intake-input/6` or later) SHALL seal its st
 - **THEN** the saved effort is sent as saved, and the provider's answer, accepting or refusing it, is the session's outcome.
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record: at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or stdout refusal; refused stderr is counted in the totals only. A turn SHALL have no record when its CLI's start can't be confirmed, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL only mark the record incomplete; a turn whose finalization fails or misses its wait SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
+For each provider turn that starts a CLI and whose settlement finalizes its capture ("Raw output is stored at settlement and kept 14 days" says when), the app SHALL build a raw output record: at most 64 KiB of stdout's opening lines and 512 KiB of its newest, with one marker between them giving the lines and bytes left out; the last 64 KiB of the stderr it kept; totals; a marker for each stdout refusal; and a marker wherever text is cut or kept only as its size. The opening lines are chosen while the CLI runs, as those whose sizes as captured fit 64 KiB together, a line over the 1 MiB step limit counting as its size marker; once the record is built, the ones that fit 64 KiB stay in the head, the first cut with a marker if it alone does not, and the rest become candidates for the newest lines. While the CLI runs, only the newest 8,192 lines after the head SHALL be held as candidates, so a tail of short lines can stop at that count before it fills 512 KiB. The head, tail and stderr budgets SHALL count the kept text as the bytes it adds to the stored record, its JSON-escaped UTF-8 length, after the last check and with every marker, so a record's stored size is bounded whatever its text; the live head counts bytes as captured. Stderr SHALL be kept only until the child refuses output (it fails, or stderr passes 128 KiB) or the capture cutoff passes; stderr read after that is counted in the totals only. When the turn ends the child early (an adapter refusal reaps it), stderr the child prints while it exits is still captured, and a secret it cuts off partway is cut, not kept. A turn SHALL have no record when its CLI fails to spawn, its capture time has run out, or raw output is off for the worker. Capture SHALL NOT change how the turn is read or what it settles to. Whether a turn captures is decided once, before its CLI starts. While the CLI runs, capture SHALL only copy and count its output. Parsing and redacting the record SHALL run once the turn's outcome is fixed (on the host, after settlement; on a VM, after the guest or tool worker sends its terminal frame), in units of bounded size, so it can delay other work by at most one unit at a time. A capture failure while the turn runs SHALL leave a record marked incomplete that keeps its totals, keeps the stdout lines captured before the failure only as size markers, and keeps nothing read after it; a turn whose finalization fails, misses its wait or reaches the capture cutoff SHALL have no record. Text and markers SHALL appear only on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps its totals and flags only, and the scenarios below describe its totals.
 
 #### Scenario: No record without a confirmed start or capture time
 
-- **GIVEN** a Codex VM turn whose launch wrapper starts but whose CLI never writes stdout, and a VM turn whose capture cutoff has passed, or was never sent by an older coordinator, when its CLI closes
+- **GIVEN** a turn whose CLI fails to spawn, and a VM turn whose capture cutoff has passed, or was never sent by an older coordinator, when its CLI closes
 - **WHEN** each turn settles
 - **THEN** each keeps its existing outcome and has no record.
 
+#### Scenario: A CLI that starts but prints nothing
+
+- **GIVEN** a Codex VM turn on an API key whose CLI spawns but writes no stdout before it fails
+- **WHEN** the turn settles
+- **THEN** it keeps its existing outcome, and its record holds no stdout text and totals of zero stdout lines.
+
 #### Scenario: A long turn keeps its start and end
 
-- **GIVEN** a Claude VM tool turn, under the tool-session output limits, that prints 3 MiB of stdout in 4,000 lines and then fails
+- **GIVEN** a Claude VM tool turn, under the tool-session output limits, whose stdout is 3 MiB in 4,000 lines of plain tool output text, which no rule shortens, and which then fails
 - **WHEN** its raw output record is read
-- **THEN** stdout holds the turn's first lines up to 32 KiB and its last lines up to 224 KiB, with a marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
+- **THEN** stdout holds the turn's first lines up to 64 KiB and its last lines up to 512 KiB, with one marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
+
+#### Scenario: A first line larger than the head
+
+- **GIVEN** a host turn whose first stdout line is 70 KiB, followed by more short lines of tool output text than the 512 KiB tail holds once rendered
+- **WHEN** its raw output record is read
+- **THEN** stdout has no opening lines and starts with the marker giving the lines and bytes left out, followed by the newest lines.
+
+#### Scenario: An oversized frame at the start
+
+- **GIVEN** a Claude VM tool turn whose first stdout line is a 1.5 MiB image echo, followed by short lines
+- **WHEN** its raw output record is read
+- **THEN** stdout opens with that line's size marker and keeps the short lines after it in the head, as far as they fit.
+
+#### Scenario: Escaped text is counted as stored
+
+- **GIVEN** a turn whose newest stdout lines are numbered, valid provider frames whose tool output is mostly escaped control characters, so their rendered lines fit 512 KiB but their stored form does not, where only the stored-byte budget limits the tail: each line's stored form, with its separator, fits 512 KiB less the 256 bytes kept for markers on its own, the lines that fit number fewer than the 8,192 held after the head, and the work and walk limits are not reached
+- **WHEN** its raw output record is stored
+- **THEN** the tail keeps exactly the newest lines whose stored form fits 512 KiB less the 256 bytes it keeps for its markers, by number, and the stored stdout is at most 576 KiB.
+
+#### Scenario: Stdout that spends the work budget
+
+- **GIVEN** a Claude VM tool turn whose newest stdout lines are a dozen 900 KiB image echoes, and whose stderr is numbered plain-text lines that stay over 64 KiB after redaction
+- **WHEN** its raw output record is read
+- **THEN** stderr holds its newest lines with a marker giving the bytes left out, the two together within 64 KiB, however much work the stdout lines took.
 
 #### Scenario: Output the child refuses
 
@@ -1003,31 +1089,31 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 #### Scenario: Unterminated last line
 
-- **GIVEN** a turn whose CLI exits after printing a last line with no newline
+- **GIVEN** a turn that has not failed whose CLI exits after printing a last line with no newline
 - **WHEN** the turn ends however `AgentChild` reports it
 - **THEN** the record holds a marker giving the unterminated line's size, and the turn's outcome is the same as without capture.
 
 #### Scenario: Capture fails
 
-- **GIVEN** a turn whose capture throws while handling a line
+- **GIVEN** a turn whose capture throws while handling a line, and whose CLI then prints more stdout and stderr
 - **WHEN** the turn finishes
-- **THEN** the turn settles as it would have without capture, and its record keeps its totals, with the stdout lines captured before the error kept only as size markers, and is marked incomplete.
+- **THEN** the turn settles as it would have without capture, and its record is marked incomplete and keeps its totals, with the stdout lines captured before the error kept only as size markers and nothing from the output printed after it.
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and encrypted reasoning with placeholders, and SHALL keep the provider's readable reasoning as text, wherever it appears. In stdout, the app SHALL look for JSON printed inside a string with a bounded scan for balanced candidates, parse each candidate up to four levels deep, redact its strings the same way and re-serialize it if anything in it changed; JSON nested deeper is redacted as text. A string whose candidates exceed the scan's restart, attempt or size limits, or whose candidate the remaining work budget can't parse or re-serialize, keeps only its size, and the frame's other values are kept; a frame whose walk itself the work budget refuses keeps only its size as a whole ("A line that can't be inspected safely"). Stderr is redacted as text and not searched for JSON. The app SHALL also keep streamed fragments in the provider's own stream events and any string over 256 KiB only as their size, cut control replies to the fields the recorder reviews, show home directories as `~`, and keep strings with their `\uXXXX` and `\/` escapes undone. Streamed fragments are Claude text, thinking and tool-input deltas, and Codex agent message, plan, reasoning, command output and file change deltas; the completed item carries the whole text. Encrypted reasoning is a Claude thinking block's `signature`, a `redacted_thinking` block's `data` and a `signature_delta`'s `signature`, where Claude's protocol carries reasoning: an `assistant` message's `message.content[]`, and a `stream_event`'s `event.content_block` on `content_block_start` and `event.delta` on `content_block_delta`; each SHALL become a marker giving its size. Codex app-server reasoning items carry no encrypted reasoning; Codex's raw response notifications, which the app does not request, are an unrecognized layout. The same shapes anywhere else, such as a tool result or a tool call's input, are ordinary text. Secrets SHALL be matched by exact value (plain, JSON-escaped and with escapes undone), by the `sk-` pattern (`sk-` followed by 16 or more letters, digits, `_` or `-`, wherever it starts, so a word that happens to contain one is redacted too), and by `Bearer` and JSON Web Token patterns. Base64 data is a run of 2,048 or more base64 or base64url characters with no break in it. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker. A kept line that still holds a 10-character piece of a known value outside a key's public prefix, or a credential pattern, in any form the recorder reads SHALL keep only its size. These rules apply on the routes that keep text (see "Provider credentials never enter raw output"); on any other route the record keeps no text at all.
 
 #### Scenario: A Bearer word is redacted with everything in its reach
 
 - **GIVEN** a turn whose output prints `Bearer`, in any letter case, followed by colour codes, escapes or other formatting and then a token not known to the app
 - **WHEN** its raw output record is read
-- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to, through to the next whitespace, are replaced by one placeholder, however many layers of JSON escaping the formatting is behind, and no `bearer` remains in the record.
+- **THEN** the word, the next 64 characters, any further whitespace, escapes and colour codes, and the token they lead to, through to the next whitespace, are replaced by one placeholder; a string escaped more than four layers deep is kept only as its size, and past 32 layers of quoting everything from the word on is dropped; no `bearer` remains in the record.
 
 #### Scenario: Secrets and images are redacted
 
-- **GIVEN** a turn whose stdout echoes an image as base64, includes a `thinking` block, and prints the session capability, and whose stderr prints a `Bearer` header
+- **GIVEN** a turn whose stdout echoes an image as base64, includes a `thinking` block with its signature, and prints the session capability, and whose stderr prints a `Bearer` header
 - **WHEN** its raw output record is read
-- **THEN** the image data, the thinking text and the capability are each replaced by a placeholder, the `Bearer` word and its value are replaced by one placeholder, and the rest of each line beyond that reach is kept.
+- **THEN** the image data, the signature and the capability are each replaced by a placeholder, the `Bearer` word and its value are replaced by one placeholder, the thinking text is kept, and the rest of each line beyond that reach is kept, with the changes this requirement lists.
 
 #### Scenario: Secret-named environment values
 
@@ -1035,17 +1121,41 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 - **WHEN** its raw output record is read
 - **THEN** the value is replaced by a placeholder naming the variable.
 
+#### Scenario: Claude reasoning
+
+- **GIVEN** a Claude turn on an API key whose stdout includes a `thinking` block with its signature, a `redacted_thinking` block, and stream events carrying `thinking_delta` and `signature_delta`
+- **WHEN** its raw output record is read
+- **THEN** the thinking text is kept, the signature, the redacted data and the signature delta are each replaced by a marker giving their size, and each thinking delta is kept only as its size.
+
 #### Scenario: Codex reasoning
 
-- **GIVEN** a Codex turn on an API key whose app-server notifications include reasoning items and reasoning delta events
+- **GIVEN** a Codex turn on an API key whose app-server item notifications, and the turn notifications that carry those items, include a reasoning item with `summary` and `content` strings, and whose `item/reasoning/summaryTextDelta` and `item/reasoning/textDelta` notifications carry deltas
 - **WHEN** its raw output record is read
-- **THEN** the reasoning text is replaced by a placeholder and each item's type and ID are kept.
+- **THEN** the summary and content text is kept, each delta is kept only as its size, and each item's type and ID are kept.
+
+#### Scenario: Secrets inside reasoning
+
+- **GIVEN** a turn whose `thinking` text and a Codex reasoning summary each quote a known secret value and a `Bearer` token
+- **WHEN** its raw output record is read
+- **THEN** the value and the `Bearer` word with its reach are each replaced by a placeholder, and the rest of the reasoning is kept.
+
+#### Scenario: A secret inside nested JSON
+
+- **GIVEN** a tool that prints JSON holding another JSON document as a string, two and three levels deep, whose innermost value is a known secret containing `"` and `\`, beside an ordinary field
+- **WHEN** its raw output record is read
+- **THEN** each copy of the secret is replaced by a placeholder and the ordinary field is kept; the same holds for a `Bearer` token, whose placeholder stays inside its own string, and for a base64 image whose `/` characters are escaped at each level.
+
+#### Scenario: A reasoning-shaped tool result
+
+- **GIVEN** a Codex turn whose MCP tool returns a structured result holding an object with `type` `reasoning` and an `encrypted_content` string, a Claude tool call whose input holds a `redacted_thinking`-shaped object, and a real Claude `redacted_thinking` block
+- **WHEN** its raw output record is read
+- **THEN** the tool result's and the tool input's strings are kept, and only the real block's data is replaced by a marker giving its size; a `thinking_delta`-shaped object inside a tool result likewise keeps its text.
 
 #### Scenario: A quoted Codex rollout
 
 - **GIVEN** a turn whose reply or tool output quotes lines of a Codex rollout file holding `agent_reasoning` or `agent_reasoning_raw_content` events, their deltas, a `Reasoning` turn item with `summary_text` and `raw_content`, or a `reasoning` item with its summary and content parts
 - **WHEN** its raw output record is read
-- **THEN** none of that reasoning text is kept, whatever order the line's keys are in: a line that parses keeps everything but its reasoning, and a line cut short inside its reasoning keeps only the tool output's size.
+- **THEN** those lines are kept as the reply or tool output they appear in, cut short or not, with the changes this requirement lists.
 
 #### Scenario: A line that can't be inspected safely
 
@@ -1067,25 +1177,25 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: Tool output is kept as tool output
 
-- **GIVEN** a tool result whose text is an ordinary file's contents
+- **GIVEN** a tool result whose text is an ordinary file's contents, including JSON cut short partway through
 - **WHEN** it is captured
-- **THEN** the text is kept after secret and base64 redaction.
+- **THEN** the text is kept, with the changes this requirement lists.
 
 #### Scenario: Reasoning inside tool output
 
 - **GIVEN** a Claude VM tool turn whose shell tool prints lines of the agent's own transcript containing `thinking` blocks, and another tool result holding a file with JSON shaped like a reasoning block
 - **WHEN** they are captured
-- **THEN** in both, each reasoning block is replaced by a placeholder and the rest of the tool output is kept.
+- **THEN** in both, the reasoning is kept as tool output, with the changes this requirement lists; a signature in it is kept unless it is a base64 run of 2,048 characters or more.
 
 #### Scenario: Plain-text transcript excerpt in tool output
 
 - **GIVEN** a Claude VM tool turn whose shell tool prints a reasoning passage from the agent's transcript as plain text, without its JSON wrapper
 - **WHEN** it is captured
-- **THEN** the text is kept after secret and base64 redaction, as the documented limit of reasoning redaction.
+- **THEN** the text is kept, with the changes this requirement lists.
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the environment token and every token read from the credential store at turn start and at finalization, as well as every `sk-ant-` token by pattern. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the turn's token, from its environment and from the token version mounted for the turn (read at turn start and again at finalization), and every `sk-ant-` token by pattern; the pattern is what covers a token saved during the turn. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
@@ -1095,13 +1205,13 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 #### Scenario: Claude token saved during a turn
 
-- **GIVEN** a Claude VM tool turn during which the operator saves two new tokens one after the other, and a tool that prints each token it can read
+- **GIVEN** a Claude VM tool turn during which the operator saves two new `sk-ant-` tokens one after the other, and a tool that prints each token it can read
 - **WHEN** the record is finalized, stored and read
 - **THEN** none of the three tokens appears in the worker frame, the stored row or the read response.
 
 #### Scenario: The credential store can't be read at the end
 
-- **GIVEN** a Claude VM tool turn whose credential store read throws, and another whose read stalls, when the record is finalized
+- **GIVEN** a Claude VM tool turn whose credential store read throws, and another whose read stalls, when the record is finalized well before the capture cutoff
 - **WHEN** the turn finishes, and in a second case fails
 - **THEN** each turn settles as it would have, and its record is redacted with the tokens already known and the patterns, and marked incomplete.
 
@@ -1113,7 +1223,7 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 ### Requirement: VM turns carry their raw output
 
-A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on both VM routes, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms for the trailing frame and SHALL drop a late, invalid or oversized record. A journal-recovered turn, or one whose connection is lost or cancelled before its final frame, SHALL have no record.
+A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on both VM routes, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms, and never past the capture cutoff, for the trailing frame, and SHALL drop a late, unreadable, invalid or oversized record, or one with text on a route that keeps none. A record's budgets SHALL keep its serialized size within the 4 MiB frame limit whatever its text. In the scenarios below, a record retained is one that arrived within the wait and that storage accepted. A journal-recovered turn SHALL have no record, nor SHALL a turn whose connection either side closes, or that is lost or cancelled, before the receiver reads its final frame, including a turn the coordinator fails after dispatch.
 
 #### Scenario: A failed VM tool turn
 
@@ -1126,6 +1236,12 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 - **GIVEN** a VM turn that runs on the guest without a tool worker and finishes
 - **WHEN** the coordinator settles it
 - **THEN** its record is retained.
+
+#### Scenario: A record at every limit
+
+- **GIVEN** a Claude VM tool turn whose stdout head, stdout tail and stderr are each filled to their budget with control characters
+- **WHEN** the tool worker sends the turn's outcome and record
+- **THEN** the record fits the frame and, when it arrives within the receivers' wait, is retained.
 
 #### Scenario: A record that would break the frame
 
@@ -1141,9 +1257,15 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 #### Scenario: Mixed versions
 
-- **GIVEN** a guest built before this change with a new coordinator, or a new guest with a coordinator built before it
+- **GIVEN** a guest built before raw output capture with a new coordinator, or a new guest with a coordinator built before it
 - **WHEN** one of its turns finishes or fails
 - **THEN** the turn settles as before, and the turn shows no saved output.
+
+#### Scenario: Guest and coordinator with different budgets
+
+- **GIVEN** a guest whose record uses the 512 KiB tail, sent to a coordinator that still checks stdout text at 256 KiB of UTF-8, and a guest with the older limit of 256 KiB of UTF-8 stdout text sent to a coordinator with the new budgets
+- **WHEN** each turn finishes
+- **THEN** the first record is dropped if its stdout passes the older limit and retained otherwise, the second is retained whatever its text, and each turn settles from its terminal frame.
 
 #### Scenario: Cancelled VM turn
 
@@ -1322,3 +1444,226 @@ The Raw output dialog SHALL be marked as raw output and list the attempt's newes
 - **GIVEN** the dialog opened from a finished session in debug mode
 - **WHEN** debug mode is turned off
 - **THEN** the dialog closes, its text is discarded, and the button is no longer shown.
+
+### Requirement: Stage tool sets
+
+For sessions whose input is `/7`, the intake tool server SHALL add these tools to the common set, which is the list in "Session tool boundary":
+
+- Examine: read_batch with full readings, inspect_region, match_logo and read_guide.
+- Research: read_lot, read_vocabulary, match_logo and read_guide.
+- Images: read_lot, inspect_region, preview_images, propose_images and read_guide.
+
+This requirement does not change the guest built-in and web tools a shared VM profile adds outside the intake tool server.
+
+#### Scenario: Images has no vocabulary
+
+- **GIVEN** an Images session of `shared-vm-agent/4`
+- **WHEN** admission compares its intake tool list
+- **THEN** the list holds the common tools plus read_lot, read_guide, inspect_region, preview_images and propose_images, and nothing else.
+
+### Requirement: Sessions start from a sealed brief
+
+A session whose input is `/7` SHALL start from a brief sealed into its input: the batch and its instructions, the human-provided facts marked as human, the questions already asked about its subject, the evidence it may fetch with the regions earlier stages used, the lot's match state, and its stage's additions (`docs/agent-sessions.md` §2.2). The opening SHALL render it within its budget and say when `read_lot` or `read_batch` holds the rest.
+
+#### Scenario: Research starts with Examine's findings
+
+- **GIVEN** Examine identified a lot from a photo region read as "16.000 ECS 2338" and slip line 4
+- **WHEN** the lot's Research session starts
+- **THEN** its opening holds the identity with its id, both observations with their readings and regions, the operator's facts, the asked questions and the evidence list.
+
+#### Scenario: Brief edited between pages
+
+- **GIVEN** a session that read page one of its lot's current view at revision 5
+- **WHEN** the operator edits the lot, and the session asks for page two with the returned token
+- **THEN** page two comes from revision 5 and says that a newer revision exists.
+
+### Requirement: Research and Images sessions serve lot groups
+
+For `/7` work, a Research or Images session SHALL serve a lot group: 1 to N lot jobs of its stage, all in the same mode at claim, in one batch, taken at claim, oldest first, from queued lots that Match allows and that are neither superseded nor stale. N SHALL be the attempt's sealed cap for its stage. A lot that becomes ready after the claim SHALL go to a new session. Each lot SHALL keep its own job, and the session SHALL hold one concurrency slot.
+
+#### Scenario: Three lots in one session
+
+- **GIVEN** a Research cap of 5 and three lots decided as new Parts while a fourth waits on its match question
+- **WHEN** a Research session is claimed
+- **THEN** it serves the three decided lots, and the fourth joins a later session once decided.
+
+### Requirement: Lots per session settings
+
+Settings › Agents › Sessions SHALL hold "Lots per Research session" and "Lots per Images session", each an integer from 1 to 20, defaulting to 5 and 8, sealed into each new `/7` Research and Images attempt. A cap of 1 SHALL give one-lot sessions.
+
+#### Scenario: Cap changed mid-batch
+
+- **GIVEN** a running Images session sealed with a cap of 8
+- **WHEN** the operator sets the cap to 2
+- **THEN** the running session keeps its lots, and the next Images session takes at most 2.
+
+### Requirement: Per-lot handling inside a group
+
+Each lot section of the brief SHALL hold the lot's identity, observations, human facts, asked questions, evidence and match state and mode. `read_lot` SHALL return only lots in the group. A lot waiting on Match SHALL not stop the session's other lots.
+
+#### Scenario: One lot pauses in identify mode
+
+- **GIVEN** a Research session identifying two lots
+- **WHEN** one lot's amendment opens a match question
+- **THEN** the session keeps working on the other lot, and resumes the first when its mode arrives.
+
+#### Scenario: Late candidate for one lot
+
+- **GIVEN** a running Images session serving lots A and B
+- **WHEN** a match note from lot A's Research adds an alias, and the new search finds a candidate without changing A's identity revision
+- **THEN** only lot A's membership is held: a `match_hold` item reaches the running turn on its own control path, ahead of any pending chat for A and without advancing A's cursor or applying a mode, the session stops work on A at the end of its turn, publishes B's proposal while the question is open, and resumes A when its mode arrives.
+
+### Requirement: Media scope in a lot group
+
+Grouped media tools SHALL infer the lot when exactly one active member holds all the requested media. When several members qualify, the caller SHALL supply an active `lot_id` whose scope holds every requested version. Media delivery SHALL remain bound to that member through completion.
+
+#### Scenario: Two lots share a photo
+
+- **GIVEN** lots A and B share a photo in an Images session
+- **WHEN** the session previews it without naming a lot
+- **THEN** the tool asks for the lot ID before rendering
+- **AND** a subsequent preview naming B can complete if A leaves while it renders.
+
+#### Scenario: A peer cites a shared page after delivery
+
+- **GIVEN** the session received a page for lot A and recorded its release
+- **WHEN** lot B cites the page on the same attempt after A leaves
+- **THEN** the citation is accepted if the page is in B's own evidence scope, with no second fetch required
+- **AND** a citation outside B's scope is refused.
+
+### Requirement: Lots leave a group individually
+
+A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
+
+#### Scenario: Amendment releases one Images lot
+
+- **GIVEN** a running Images session serving lots A and B
+- **WHEN** lot A's Research session amends A's identity and the new search finds a candidate
+- **THEN** A is released from the Images group with the session told, B keeps running, and A joins a later Images group once Match allows it.
+
+#### Scenario: Session fails
+
+- **GIVEN** an Images session that finished one of its three lots
+- **WHEN** it fails
+- **THEN** the two unfinished lots are requeued individually, and the finished lot keeps its proposal.
+
+#### Scenario: A failed worker still occupies its slot
+
+- **WHEN** a failed group still holds its worker slot
+- **THEN** completed lot outputs remain available and every unfinished lot from the group waits for confirmed worker exit before another group can claim it, regardless of what requeued it
+- **AND** unrelated groups can continue
+
+#### Scenario: Start fresh on the last active lot
+
+- **WHEN** the operator restarts the last active lot of a group whose provider process still holds its slot
+- **THEN** the command accepts the restart, the lot waits for a replacement, and the worker can claim the replacement once the old slot is released after confirmed process exit.
+
+### Requirement: Skipped lots leave their group
+
+When a decision skips a stage for a lot held in that stage's group, such as already imported for a held Images lot, its membership SHALL end as finished. Its peers SHALL continue, and the session SHALL settle when no active member remains.
+
+#### Scenario: Held Images lot decided as already imported
+
+- **GIVEN** an Images session whose lot A is held on a late candidate while lot B runs
+- **WHEN** lot A is decided as already imported
+- **THEN** A's membership ends as finished and B continues; had A been the last active member, the session would settle.
+
+### Requirement: Typed stage outputs
+
+For `/7` sessions, each agent stage SHALL publish only its own output kind: `examine-identity/1` for Examine, `research-identity/1` and `research/1` (each with match notes) for Research, and `images/1` for Images. Research MAY publish `research-identity/1` in identify mode and in any later mode. Earlier profiles keep publishing their existing proposal versions. The server SHALL refuse a proposal of another kind, or carrying fields the stage or its mode may not propose.
+
+#### Scenario: Images can't research
+
+- **GIVEN** an Images session
+- **WHEN** it proposes a category or description
+- **THEN** the proposal is refused with a correctable validation result naming the disallowed fields.
+
+### Requirement: Proposals name their lot
+
+For `/7` work, an Examine proposal SHALL name any live lot of its batch, and a Research or Images proposal SHALL name an active member of its session's group, and the server SHALL refuse one naming another lot.
+
+#### Scenario: A lot outside the group
+
+- **GIVEN** a Research session serving lots A and B, and Examine leading the same batch
+- **WHEN** Research proposes for lot C and Examine proposes for lot C
+- **THEN** Research's proposal is refused naming the lot, and Examine's is accepted.
+
+### Requirement: Human facts take precedence
+
+`/7` stage packs SHALL weigh human-provided facts above the evidence as the agent reads it, that evidence above earlier stages' readings, and those above web sources. When evidence contradicts a human fact, the session SHALL ask once, citing the conflict, and SHALL NOT replace the human value.
+
+#### Scenario: Doubting a correction
+
+- **GIVEN** an operator-corrected reading that a datasheet appears to contradict
+- **WHEN** Research proposes
+- **THEN** it uses the operator's value or asks one question naming the reading, the datasheet and the conflict.
+
+### Requirement: Questions are not asked twice
+
+In a session whose input is `bench-intake-input/7`, a publishing `ask` SHALL return the existing question, storing nothing, when an open or answered question already covers the same subject and overlapping fields, unless the new question names evidence or a conflict the earlier one did not, or names the open question it replaces. A `preview: true` ask SHALL bypass this check, store no question and follow BI-019's preview rules, including its temporary renders.
+
+#### Scenario: Examine already asked
+
+- **GIVEN** an answered question on the lot about identity and quantity, and a `/7` Research session
+- **WHEN** Research asks about the same fields with no new evidence or conflict
+- **THEN** ask returns the answered question and its answer, and nothing new appears in Needs you.
+
+#### Scenario: Preview beside an existing question
+
+- **GIVEN** an open question on the lot's quantity in a `/7` session
+- **WHEN** the session previews a new quantity question with figures, then publishes it with no new evidence
+- **THEN** the preview is answered under BI-019's preview rules rather than with the existing question, and the publishing call returns the existing question.
+
+#### Scenario: Replacing an open question
+
+- **GIVEN** an open question on the lot's quantity in a `/7` session
+- **WHEN** the session publishes a quantity question with no new evidence that names the open question as the one it replaces
+- **THEN** the new question is stored and the earlier one closes as replaced.
+
+### Requirement: Image and logo tools run in the app
+
+`inspect_region`, `preview_images` and `match_logo` SHALL run in the media decoder on the retained original the session may fetch, and return their images and results to the agent within the frame and image limits. `preview_images` SHALL render a recipe exactly as approval would derive it. `propose_images` SHALL publish only recipes whose source versions are in scope for the lot it names. No Images output SHALL carry marks.
+
+#### Scenario: Preview then propose
+
+- **GIVEN** an Images session with a photo of a single diode
+- **WHEN** it previews a recipe with a quarter turn and a 3.5° straightening and then proposes it
+- **THEN** the recipe render behind the preview and the later derived crop are the same pixels before montage labels, downscaling or encoding, the montage depicts that render, and the proposal names the source version and recipe.
+
+#### Scenario: Marks stay out of Images
+
+- **GIVEN** a lot whose open question shows a picture of its label with the agent's circle
+- **WHEN** an Images session proposes a crop of the same region and the operator confirms it
+- **THEN** the derived crop and its stock attachment have no marks drawn in.
+
+### Requirement: Stage guides on demand
+
+`read_guide` SHALL return named sections of the stage's guide, sealed with the profile, ported from the repository's skills (cropping rules, logo look-alikes, research sources and traps, transcription rules).
+
+#### Scenario: Look-alike logos
+
+- **GIVEN** an Examine session unsure between two similar maker's marks
+- **WHEN** it calls read_guide for the logo look-alikes section
+- **THEN** it receives that section's text, the same for every session of the profile.
+
+### Requirement: Stage sessions get only live groups' instructions
+
+For sessions whose input is `/7`, the batch's saved instructions SHALL reach the session, in its brief and through its inbox, only for the batch and for evidence groups that are not retired. A sealed brief keeps what it sealed; a later ungroup reaches the session through its current view. Sessions of earlier inputs SHALL keep receiving every group's latest saved instruction.
+
+#### Scenario: Group ungrouped before a session starts
+
+- **GIVEN** a batch with an instruction saved for an evidence group that the operator then ungroups
+- **WHEN** a `/7` Research session is queued or replaced for one of its lots
+- **THEN** neither its brief nor its inbox holds the group's instruction, and the batch's own instruction reaches it.
+
+#### Scenario: Earlier attempt's pending instruction
+
+- **GIVEN** an earlier attempt (of either input) with an unacknowledged instruction for a group the operator has since ungrouped
+- **WHEN** a `/7` attempt is queued on the same lineage
+- **THEN** that instruction is withdrawn and never given to the `/7` session, and stays in the history if the earlier attempt was given it.
+
+#### Scenario: Pending instruction withdrawn
+
+- **GIVEN** a `/7` session that has not yet read an instruction for an evidence group, and a `/6` session of another batch in the same position
+- **WHEN** the operator ungroups each group
+- **THEN** the `/7` session is never given the instruction, isn't woken for it and doesn't show it in its history, while instructions it was already given stay there, and the `/6` session still receives it.

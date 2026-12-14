@@ -41,7 +41,7 @@ Observed on `main` at `a05034339`:
   - Ready markers, waited for by substring in `tooling/dev.cjs` and the process tests.
   - `bench-turn-claimed`, matched as an exact whole line by `tooling/deployment/bridge/relay.mjs`.
   - Command results (`designation_*`, `operations_complete`, `retained_apply_*`), documented in `tooling/deployment/README.md`.
-  - Exact JSON strings asserted by tests such as `raw-output-grants.test.ts:40`, `designation-input.test.ts` and `stale-slots.test.ts:270`.
+  - Exact JSON strings asserted by tests such as `grants.test.ts:40`, `designation-input.test.ts` and `stale-slots.functional.test.ts:270`.
 - **Existing rules:**
   - `operations-backup-restore` requires startup, drain and refusal records to be fixed event codes without raw errors, SQL, paths, keys or connection strings.
   - `access-identity` requires that no credential reaches log output.

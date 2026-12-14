@@ -24,6 +24,8 @@ Map the change's outcomes and material risks to appropriate unit, contract, inte
 
 Describe applicable migration, deployment, observability, rollback and retained-effect handling. For changes without these concerns, state why they do not apply. A plan does not authorize live operations.
 
+When the change cannot read rows written before it, those rows are dropped rather than migrated, until real batches exist. [AGENTS.md](../../../../AGENTS.md#database-contents) states that rule. A schema migration still describes the new shape, and it does not describe a backfill, dual-read or rollback that keeps old rows readable. External effects and witnesses stay in this section when the change has them.
+
 ## Risks and open decisions
 
 Record remaining risks, mitigations and material decisions requiring the user. State None when resolved. Keep resolved choices in Decisions rather than retaining a progress log.

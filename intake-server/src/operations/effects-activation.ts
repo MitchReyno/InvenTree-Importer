@@ -1,3 +1,4 @@
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
@@ -26,10 +27,9 @@ import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
 
 /**
- * Whether this build may activate a target's `/3` effects deployment. Shipped false: no target
- * crosses the `bench-effects-plan/3` boundary before the switch-on build flips it.
+ * Whether this build can activate the stage effects deployment after drain admission.
  */
-export const EFFECTS_ACTIVATION_ENABLED = false
+export const EFFECTS_ACTIVATION_ENABLED = true
 
 export interface EffectsActivationInput {
   /** The earlier runner's own retained configuration. */
@@ -127,6 +127,7 @@ export async function activateEffectsDeployment(
   const lock = await targetActivationLock(pool, earlier.profile.targetId)
   try {
     await requireRunnerDatabase(earlier, lock.identityKey)
+    await requireDrainComplete(pool, input.actorId, earlier.profile.targetId)
     return await activateHolding(pool, input, options, earlier)
   } finally {
     await lock.release()

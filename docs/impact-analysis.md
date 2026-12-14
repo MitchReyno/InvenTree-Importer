@@ -20,28 +20,39 @@ Status: in place. The hook runs wherever the commit hooks are installed (`pnpm h
    - **Order:** for moved or reordered code, check what now runs before or after it.
    - **State:** for any state the change touches, find where it is set and cleared. Check whether either can now happen in a different turn, request or retry.
    - **Tests and docs:** check that the tests listed cover the new behaviour and that the docs listed still describe the code.
+   - **Adversarial pass:** try to break the change with the inputs, layouts, syntax and event orders it claims to handle. For code that makes several calls, also try events between those calls.
 
-   Fix what you find, stage the fix and run the report again.
-4. **Record the pass:** `pnpm impact ack --summary "<what you checked, what you found and what you fixed>"`. The summary needs at least 40 characters. Write what was actually checked, not that a check happened.
+   Fix what you find, stage the fix and run the report again. A file with no surfaces still gets this judgment; the report says so and lists nothing to open.
+4. **Record the pass:** `pnpm impact ack --summary "<what you checked, what you found and what you fixed>" --adversarial "<what you tried to break, and what you found>"`. Each needs at least 40 characters. The summary says what was checked. The adversarial text says what was tried in order to break the change, and what that found. Do that pass yourself. A subagent may do it only when you have been given permission for that pass.
 5. **Commit.** Editing an acknowledged file afterwards voids its acknowledgement.
 
 The acknowledgement is local and is never committed. For an OpenSpec change, the impact check before each review round also goes in the change's `notes.md`, as the [project map](../AGENTS.md#project-map) requires. [AGENTS.md](../AGENTS.md#impact-analysis-before-committing) states the rule for agents.
 
-## Changes that need no analysis
+## What the check covers
 
-A staged file is exempt when nothing else can depend on it. `pnpm impact status` shows how each staged file is classed and why. Below, *names it* means another tracked file contains the file's path, its path relative to that file, a path built from quoted pieces (`ROOT / "backend" / "README.md"`) or a distinctive file name. A shared name such as `README.md` counts bare only from a file in the same directory or below it. A test is also named by its module name, its file name without the extension, as imports spell it (`tests.execution.test_stock_workflow`, `./cart.test`). Markdown files and OpenSpec plans never count.
+The check has two parts. The surface search lists importers, name uses, path mentions and tests. The judgment is the checklist, including the adversarial pass. `pnpm impact status` shows how each staged file is classed.
 
-| Exempt change                                                                                                                                                     | Unless                                                                                                                                                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Documentation: Markdown or text files, and images under `docs/`                                                                                                   | Another file names it, such as a test that reads it. Agent instructions and behaviour specs are never exempt: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`, `.codex/`, `.github/`, `openspec/specs/` and `openspec/schemas/`. |
-| OpenSpec plans and notes under `openspec/changes/`                                                                                                                | Another file names it, or it is a spec delta under `openspec/changes/<change>/specs/` of an active change, which `pnpm openspec:overlap` reads.                                                                                   |
-| Test files: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`                                                                                                      | Another file names it, such as a `package.json` script that lists it. Test support files and `conftest.py` are not exempt.                                                                                                        |
-| Formatting-only edits to TypeScript, JavaScript, JSON or CSS: Prettier formats the old and new versions identically, as after a reflow or a change of quote style | Prettier ignores the file (generated output, fixtures, migrations), either version does not parse, or the file is in a language Prettier does not format here, such as Python, YAML, Markdown or HTML.                            |
-| In a merge commit, a file whose result is the merged branch's version unchanged                                                                                   | The result differs from both sides, as a resolved conflict does.                                                                                                                                                                  |
+A formatting-only edit, and a merge result taken unchanged from the merged branch, skip the whole check.
 
-A commit with only exempt files passes the hook without an acknowledgement.
+A doc, an OpenSpec plan or a test that nothing else names skips only the surface search. The judgment still applies, and it is acknowledged without a report. Below, *names it* means another tracked file contains the file's path, its path relative to that file, a path built from quoted pieces (`ROOT / "backend" / "README.md"`) or a distinctive file name. A shared name such as `README.md` counts bare only from a file in the same directory or below it. A test is also named by its module name, its file name without the extension, as imports spell it (`tests.execution.test_stock_workflow`, `./cart.test`). Markdown files and OpenSpec plans never count.
 
-A tool can also read files by location instead of by name. Such a location is never exempt when the tool reads its files as data about other files, as the overlap check reads every active change's spec deltas. A tool that only checks a file's own content, such as a linter, a formatter or the test placement check, does not remove the exemption: it runs in the hooks or CI either way. `LOCATION_READERS` in `tooling/impact-analysis/classify.cjs` lists these locations. A search on 2026-12-11 of the tracked code, scripts and configuration found only the overlap check; add a row when a tool starts reading docs, plans or tests this way.
+| Change | Surface search | Judgment |
+| --- | --- | --- |
+| Documentation: Markdown or text files, and images under `docs/`, that nothing else names | Skipped | Required |
+| The same file when another file names it, such as a test that reads it. Agent instructions and behaviour specs always get the search: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`, `.codex/`, `.github/`, `openspec/specs/` and `openspec/schemas/` | Required | Required |
+| OpenSpec plans and notes under `openspec/changes/` that nothing else names | Skipped | Required |
+| A spec delta under `openspec/changes/<change>/specs/` of an active change, which `pnpm openspec:overlap` reads, or any plan another file names | Required | Required |
+| Test files: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, that nothing else names | Skipped | Required |
+| A test another file names, such as a `package.json` script that lists it. Test support files and `conftest.py` are not leaves | Required | Required |
+| Formatting-only edits to TypeScript, JavaScript, JSON or CSS: Prettier formats the old and new versions identically | Skipped | Skipped |
+| In a merge commit, a file whose result is the merged branch's version unchanged | Skipped | Skipped |
+| Any other code, script or configuration | Required | Required |
+
+Formatting-only does not apply when Prettier ignores the file (generated output, fixtures, migrations), either version does not parse, or the file is in a language Prettier does not format here, such as Python, YAML, Markdown or HTML. A merge result that differs from both sides, as a resolved conflict does, gets the full check.
+
+A commit of only formatting-only edits and unchanged merge results passes the hook without an acknowledgement. Anything else needs one.
+
+A tool can also read files by location instead of by name. Such a location gets the surface search when the tool reads its files as data about other files, as the overlap check reads every active change's spec deltas. A tool that only checks a file's own content, such as a linter, a formatter or the test placement check, does not: it runs in the hooks or CI either way. `LOCATION_READERS` in `tooling/impact-analysis/classify.cjs` lists these locations. A search on 2026-12-11 of the tracked code, scripts and configuration found only the overlap check; add a row when a tool starts reading docs, plans or tests this way.
 
 ## Commands
 
@@ -52,21 +63,21 @@ Run them from the repository root, or with `pnpm -w impact ...` from inside a pa
 | `pnpm impact status`                    | How each staged file is classed, and whether the acknowledgement covers it                                                                    |
 | `pnpm impact report`                    | The report above. `--full` lifts the display caps and walks importers four steps; `--depth N` sets the walk; `--json` prints the data         |
 | `pnpm impact report --base origin/main` | The same report for the branch's commits since it left `origin/main`, for reviewing a branch. It is not recorded and does not count for `ack` |
-| `pnpm impact ack --summary "..."`       | Record the pass for the staged content. `--summary-file PATH` reads the summary from a file                                                   |
+| `pnpm impact ack --summary "..." --adversarial "..."` | Record the judgment for the staged content. `--summary-file PATH` reads the summary from a file. `--adversarial` is required whenever anything needs the judgment |
 | `pnpm impact importers PATH`            | Every file that imports `PATH`, by distance                                                                                                   |
 | `pnpm impact refs NAME`                 | Every whole-word use of `NAME` in tracked files                                                                                               |
 | `pnpm impact help`                      | The commands and steps                                                                                                                        |
 
 ## How the acknowledgement works
 
-`pnpm impact report` records which staged content it covered, and every staged report replaces the last, even one with nothing to analyse. `pnpm impact ack` refuses unless the last report covers the content staged now. The acknowledgement then lists each file that needs analysis with its exact staged content. The hook passes when every such file staged for the commit is in the acknowledgement with the same content. An acknowledgement may cover more files than one commit stages, so splitting acknowledged work into several commits needs no new pass.
+`pnpm impact report` records which staged files had surfaces, and every staged report replaces the last, even one with nothing to analyse. `pnpm impact ack` refuses unless that report covers every staged file that has surfaces. A commit whose files all skip the search needs no report. The acknowledgement then lists every file that needs the judgment, surfaces or not, with its exact staged content, plus the summary and the adversarial account. The hook passes when every such file staged for the commit is in the acknowledgement with the same content. An acknowledgement may cover more files than one commit stages, so splitting acknowledged work into several commits needs no new pass.
 
 Both records are JSON files in the worktree's own Git directory (`git rev-parse --git-path impact-analysis`). They are never committed, and each worktree has its own.
 
 | Record        | What it holds                                      | Set by                                 | Replaced or voided by                                                                             | Read by                           |
 | ------------- | -------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `report.json` | Each analysed path with its status and staged blob | `pnpm impact report` on staged changes | The next report                                                                                   | `pnpm impact ack`                 |
-| `ack.json`    | The same entries, plus the summary                 | `pnpm impact ack`                      | The next acknowledgement; a file's entry stops covering it once the file's staged content changes | The hook and `pnpm impact status` |
+| `ack.json`    | The same entries for every file that needs the judgment, plus the summary and the adversarial account | `pnpm impact ack`                      | The next acknowledgement; a file's entry stops covering it once the file's staged content changes | The hook and `pnpm impact status` |
 
 ## Bypassing the hook
 

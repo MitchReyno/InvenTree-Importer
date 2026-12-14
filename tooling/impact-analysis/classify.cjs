@@ -1,7 +1,8 @@
 'use strict'
 
-// Which staged changes need an impact analysis. A change is exempt only when nothing else can
-// depend on it; docs/impact-analysis.md lists the rules for readers.
+// Which staged changes need an impact analysis. Formatting-only edits and unchanged merge
+// results skip the whole check. An unnamed doc, plan or test skips only the surface search;
+// the judgment still applies. docs/impact-analysis.md lists the rules.
 
 const { mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -66,7 +67,7 @@ const EXEMPT_REASONS = {
   merge: "merge result identical to the merged branch's version",
 }
 
-/** The kind of leaf file `path` is, or null. A leaf is exempt unless something names it. */
+/** The kind of leaf file `path` is, or null. An unnamed leaf skips the surface search. */
 /** The tool that reads `path` by location as data about other files, or null. */
 function locationReader(path) {
   return LOCATION_READERS.find((entry) => entry.pattern.test(path))?.reader ?? null
@@ -281,10 +282,6 @@ function changeLeafKind(change) {
   return kinds.every((kind) => kind && kind === kinds[0]) ? kinds[0] : null
 }
 
-/**
- * Classify each change as exempt (with the rule) or needing analysis (with why).
- * Returns the changes with `exempt`, `rule` and `reason` added.
- */
 /** Paths the change takes away: a deleted path, or the old path of a rename. */
 function removedPaths(change) {
   if (change.newBlob === null) {
@@ -318,36 +315,60 @@ async function classifyChanges(root, source, changes) {
   }
 }
 
+/**
+ * Classify one change. `exempt` skips the whole check (formatting, or a merge result taken
+ * unchanged). `script` is the surface search. A leaf that nothing else names has no surfaces, so
+ * the search is skipped, and the judgment still applies (`exempt` false, `script` false).
+ */
 async function classifyChange(root, source, change, { readers, blobs, ignoreRules }) {
   if (mergeExemption(root, source, change)) {
-    return { ...change, exempt: true, rule: 'merge', reason: EXEMPT_REASONS.merge }
+    return { ...change, exempt: true, script: false, rule: 'merge', reason: EXEMPT_REASONS.merge }
   }
   const kind = changeLeafKind(change)
   if (kind) {
     const named = changePaths(change).flatMap((path) => readers.get(path) ?? [])
     if (named.length === 0) {
-      return { ...change, exempt: true, rule: kind, reason: EXEMPT_REASONS[kind] }
+      return { ...change, exempt: false, script: false, rule: kind, reason: EXEMPT_REASONS[kind] }
     }
     if (await formattingExemption(change, blobs, ignoreRules)) {
-      return { ...change, exempt: true, rule: 'formatting', reason: EXEMPT_REASONS.formatting }
+      return {
+        ...change,
+        exempt: true,
+        script: false,
+        rule: 'formatting',
+        reason: EXEMPT_REASONS.formatting,
+      }
     }
     const first = named[0]
     const more = named.length > 1 ? ` and ${named.length - 1} more` : ''
     return {
       ...change,
       exempt: false,
+      script: true,
       rule: null,
       reason: `named by ${first.path}:${first.line}${more}`,
     }
   }
   const locatedBy = changePaths(change).map(locationReader).find(Boolean)
   if (locatedBy) {
-    return { ...change, exempt: false, rule: null, reason: `read by location by ${locatedBy}` }
+    return {
+      ...change,
+      exempt: false,
+      script: true,
+      rule: null,
+      reason: `read by location by ${locatedBy}`,
+    }
   }
   if (await formattingExemption(change, blobs, ignoreRules)) {
-    return { ...change, exempt: true, rule: 'formatting', reason: EXEMPT_REASONS.formatting }
+    return {
+      ...change,
+      exempt: true,
+      script: false,
+      rule: 'formatting',
+      reason: EXEMPT_REASONS.formatting,
+    }
   }
-  return { ...change, exempt: false, rule: null, reason: null }
+  return { ...change, exempt: false, script: true, rule: null, reason: null }
 }
 
 module.exports = {

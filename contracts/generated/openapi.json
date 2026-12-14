@@ -28075,7 +28075,8 @@
                 "type": "string"
               },
               "sequence": {
-                "pattern": "^(0|[1-9][0-9]{0,18})$",
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
                 "type": "string"
               }
             }
@@ -273274,11 +273275,11 @@
                 }
               },
               "stdout": {
-                "maxLength": 262144,
+                "maxLength": 1572864,
                 "type": "string"
               },
               "stderr": {
-                "maxLength": 65536,
+                "maxLength": 393216,
                 "type": "string"
               }
             }
@@ -321784,6 +321785,7 @@
               "instruction_sha256",
               "media",
               "pinned_proposal_ids",
+              "session_route",
               "profile_id",
               "instruction_version",
               "agent",
@@ -322268,6 +322270,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1000
+              },
+              "session_route": {
+                "const": "local",
+                "type": "string"
               },
               "profile_id": {
                 "const": "synthetic-session/1",
@@ -334166,6 +334172,7 @@
               "instruction_sha256",
               "media",
               "pinned_proposal_ids",
+              "session_route",
               "profile_id",
               "instruction_version",
               "agent",
@@ -334650,6 +334657,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1000
+              },
+              "session_route": {
+                "const": "local",
+                "type": "string"
               },
               "profile_id": {
                 "const": "synthetic-session/1",
@@ -348217,6 +348228,7 @@
               "instruction_sha256",
               "media",
               "pinned_proposal_ids",
+              "session_route",
               "profile_id",
               "instruction_version",
               "agent",
@@ -348701,6 +348713,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1000
+              },
+              "session_route": {
+                "const": "bridge",
+                "type": "string"
               },
               "profile_id": {
                 "const": "shared-vm-agent/4",
@@ -360643,6 +360659,7 @@
               "instruction_sha256",
               "media",
               "pinned_proposal_ids",
+              "session_route",
               "profile_id",
               "instruction_version",
               "agent",
@@ -361127,6 +361144,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1000
+              },
+              "session_route": {
+                "const": "bridge",
+                "type": "string"
               },
               "profile_id": {
                 "const": "shared-vm-agent/4",

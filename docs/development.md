@@ -68,12 +68,16 @@ The processing switches select one of the existing profiles, which the startup o
 
 | Mock agents | Sessions | In the VM | Profile |
 |---|---|---|---|
-| `true` | `true` | `false` | `synthetic-session/1`, a scripted Examine lead |
-| `true` | `true` | `true` | `synthetic-session/1` through the VM bridge |
+| `true` | `true` | `false` | `synthetic-session/1`, a local scripted Examine lead with `/7` inputs |
+| `true` | `true` | `true` | `synthetic-session/1` through the VM bridge with `/6` inputs |
 | `true` | `false` | `false` | `synthetic-research/2`, scripted per-stage results |
 | `false` | `true` | `false` | `native-agent/2` |
 | `false` | `false` | `false` | `native-agent/1` |
-| `false` | `true` | `true` | `shared-vm-agent/3`, or `shared-vm-agent/1` without VM tools |
+| `false` | `true` | `true` | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools |
+
+To drain an earlier tool-capable VM deployment, start the launcher with `INTAKE_VM_AGENT_DRAIN=true`. It serves `shared-vm-agent/3` and keeps the earlier effects configuration. When the worker reports `vm_agent_drain_complete`, stop the launcher, set the drain setting to `false` and start again. The switch launch prepares the fake inventory's stage effects runner and its verify-only predecessor before starting the API and worker. Fresh batches use the stage profile. Start a new batch for new work after the switch.
+
+The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions. A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
 
 The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; VM agents without sessions; and a switch set to anything other than true or false. Errors never include a value; invalid, retired and conflicting settings are also named.
 
@@ -191,6 +195,8 @@ Frontend source edits need a page reload: the development page has no hot reload
 
 Only changed source bytes trigger application reload. Runtime state, uploads, logs, docs, tests, build output and an unchanged-byte source save do not restart the API/workers. Watch roots are `frontend/src`, `contracts/src`, `intake-server/src` and `intake-server/migrations`. Changing dependency manifests, launcher tooling (including the pure `intake-server/src/dev/target.ts` policy) or reused test-fixture implementations requires restarting the command. Vite handles its configuration and HTML files using its normal development behavior.
 
+Until real batches exist, a stored-shape change may require the affected rows to be removed before the app will run. That is usually the batches and related data. Configuration and anything the change can still read stay ([Database contents](../AGENTS.md#database-contents)). Deleting retained data to get past a startup failure is a different case; the recovery notes in this section still apply.
+
 Private state defaults to `$HOME/.local/state/bench-intake/app-<server id>`, a namespace scoped to the database server; set `INTAKE_APP_STATE` to another private directory **outside the repository** to select a separate retained app. Setup creates an `intake_dev_…` database and dedicated runtime roles. Its synthetic credentials and fixed fake-server port remain in private configuration; the shared PostgreSQL administrator credential is used only during setup/migrations. The development launchers load only the documented server settings from their selected environment file. Existing Python importer variables are not translated into target configuration.
 
 `INTAKE_DEV_PORT` changes the public loopback port (4330 by default). An occupied port causes failure rather than silently choosing a different address. Retained fixture port 4310 and reserved port 4350 are refused by the full-stack launcher. Keep `INTAKE_APP_STATE` stable across starts to retain batches and uploads. `INTAKE_DEV_STATE` selects the existing PostgreSQL helper state directory. CI can explicitly inject an owned loopback `/postgres` connection through `INTAKE_DEV_ADMIN_URL`; that value is not passed to runtime children or saved in app configuration.
@@ -220,7 +226,7 @@ To run the same check without starting the app, stop `pnpm dev` and run:
 pnpm agents:reap
 ```
 
-It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode, prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
+It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode (never a drain launch: it ignores `INTAKE_VM_AGENT_DRAIN`, whatever agents are selected), prints each released and kept slot, and stops what it started. It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot. For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
 
 A partial first setup without `app.json` fails closed; inspect its retained `initializing` marker and database before recovery. Do not delete retained data to bypass a failure.
 
@@ -260,7 +266,5 @@ The authorized live qualification flow is reproducible with [the qualification d
 The fake inventory serves the same bounded Part-list GET used by the header connection probe, and an API root naming a version, so a healthy fake reports reachable with that version. Reachability does not prove write permission or real-server compatibility.
 
 On startup and source reload, dev setup migrates its owned database and reapplies the complete current API Capture/media permissions, plus the Processing/decoder grants. Retained namespaces upgraded through new Capture/evidence tables therefore receive the required read and upload/group/note privileges without reseeding data. JPEG/PNG originals are retained before preview decoding; a failed save keeps the original selected file and request key for an exact retry. After updating this launcher, restart `pnpm dev` to reconcile an older dev namespace. This does not alter a real InvenTree server.
-
-Migrations `0020_media_preview_renditions` and `0021_media_rendition_backfill` add display renditions of decoded pages. Media decoded before them is upgraded in the background after `pnpm dev` restarts: when no upload is waiting, the media worker renders one retained page at a time from its stored PNG, logging `renditions_backfilled` or `renditions_skipped_mismatch`. Until a page is upgraded, the app shows its full-resolution image. Both migrations are forward-only, and older code refuses an upgraded database at its schema compatibility gate. To be able to go back, take an archive **with the pre-change build** before starting the new one (`pnpm --filter @invimport/intake-server operations backup`; see the [intake-server README](../intake-server/README.md#coherent-archive-and-quarantined-restore)). To roll back, use the pre-change build to restore that archive into a fresh `intake_restore_*` database and point that build at it. Work done after the upgrade is not carried back.
 
 For a personal shared-VM deployment, the **Settings › Agents** sign-in dialogs send their commands through the intake API and the relays; the dev UI proxies only `/api`. The provider token is entered in the Claude card's **Subscription token…** dialog and does not belong in the development env file. See [personal Claude setup](../tooling/deployment/README.md#personal-claude-subscription).

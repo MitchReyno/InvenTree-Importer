@@ -20,10 +20,14 @@ For every file above:
    different turn, request or retry?
 5. Tests and docs: do the tests listed cover the new behaviour? Do the docs listed still
    describe the code?
+6. Adversarial pass: try to break the change with the inputs, layouts, syntax and event orders
+   it claims to handle. For code that makes several calls, also try events between those calls.
+   Do this yourself. A subagent may do it only when Mitch has given permission for that pass.
 
 Fix what you find, stage it and run \`pnpm impact report\` again. Then record the pass:
 
-    pnpm impact ack --summary "<what you checked, what you found and what you fixed>"
+    pnpm impact ack --summary "<what you checked, what you found and what you fixed>" \\
+      --adversarial "<what you tried to break, and what you found>"
 
 Guide: ${GUIDE}`
 
@@ -34,15 +38,20 @@ const STEPS = `What to do:
   2. Run \`pnpm impact report\`. For each file it lists the importers, the references to the
      names the change touches, the code, configuration and docs that name the file, the tests
      that reach it and the checks that own it.
-  3. Work through the checklist at the end of the report for every file. Fix what you find,
-     re-stage, and run the report again.
-  4. Run \`pnpm impact ack --summary "<what you checked, what you found and fixed>"\`.
+  3. Work through the checklist for every file. A file with no surfaces still needs the judgment,
+     including the adversarial pass; \`pnpm impact report\` says so and lists nothing to open.
+     Fix what you find, re-stage, and run the report again.
+  4. Run \`pnpm impact ack --summary "<what you checked, what you found and fixed>"
+     --adversarial "<what you tried to break, and what you found>"\`.
+     When every file has surfaces, the last report must cover them. A judgment-only commit
+     needs no report.
   5. Commit again. Editing an acknowledged file afterwards voids its acknowledgement.
 
-Exempt without analysis: test files, docs and OpenSpec plans that nothing else names or
-reads (active spec deltas are read by the overlap check, so they need the pass),
-formatting-only edits that Prettier formats identically, and merge results taken
-unchanged from the merged branch. \`pnpm impact status\` shows how each staged file is classed.
+Whole check skipped: formatting-only edits that Prettier formats identically, and merge
+results taken unchanged from the merged branch. The surface search is also skipped for test
+files, docs and OpenSpec plans that nothing else names or reads; the judgment still applies.
+Active spec deltas are read by the overlap check, so they get the search. \`pnpm impact status\`
+shows how each staged file is classed.
 
 Inside a package directory, run the commands as \`pnpm -w impact ...\`.
 Guide: ${GUIDE}
@@ -78,8 +87,9 @@ const USAGE = `Usage: pnpm impact <command>
   report [--full] [--depth N] [--json] [--base REF]
                             What each staged change can reach. --base REF reports the branch's
                             commits since REF instead of the staged changes (not recorded).
-  ack --summary TEXT        Record that the analysis of the staged changes is done.
-      --summary-file PATH   The same, reading the summary from a file.
+  ack --summary TEXT        Record that the judgment of the staged changes is done.
+      --adversarial TEXT    What you tried to break, and what you found. Required.
+      --summary-file PATH   Read the summary from a file instead of --summary.
   importers PATH [--depth N]
                             Files that import PATH, by distance.
   refs NAME                 Every whole-word use of NAME in tracked files.

@@ -1,10 +1,12 @@
 # Testing
 
-This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md), [media decoder](media-decoder/TESTING.md) and [test kit](test-kit/TESTING.md). The Python backend has its own conventions in [backend](backend/README.md).
+This file owns the rules that apply to every TypeScript package: the kinds of test, where a test goes, how placement and speed are checked, and the commands that cross packages. Each package's own file covers its layout, scripts and fixtures: [frontend](frontend/TESTING.md), [intake server](intake-server/TESTING.md), [contracts](contracts/TESTING.md), [media decoder](media-decoder/TESTING.md) and [test kit](test-kit/TESTING.md). The end-to-end journeys are in [`e2e`](e2e/README.md). The Python backend has its own conventions in [backend](backend/README.md).
 
-Status: the taxonomy, the placement checks, the speed report, the shared test kit and the run profiles are in place, and every TypeScript package's tests are in the layout below. Contract-validated builders, the frontend's contract-checked fake server and the end-to-end layer arrive in later pull requests of the OpenSpec change [`test-kinds-and-test-kit`](openspec/changes/test-kinds-and-test-kit/).
+Status: the taxonomy, the placement checks, the speed report, the shared test kit, the run profiles, the contract-checked builders, the frontend's fake transport and the end-to-end journeys are in place, and every TypeScript package's tests are in the layout below. The `End-to-end` CI job is not a required check yet.
 
 ## Kinds of test
+
+**Intake server.** Use [the intake naming and placement rules](intake-server/TESTING.md#layout-and-scripts) instead of the general directory taxonomy below. A unit or policy test may use temporary files and SQLite, look up localhost and talk to its own loopback servers and temporary Unix sockets. PostgreSQL makes a test integration. Starting a worker or child makes it functional, including when setup starts it. The suffix selects the runner in both `src/` and `tests/`. Intake rejects placement allowances.
 
 A test's **kind** says how much of the system it makes real. Its **tier** says what it needs to run (a database, real processes, a serial slot). The two are separate.
 
@@ -39,16 +41,16 @@ Each package file says how the kind shows in a path or a file name.
 - A blocked call is recorded before it throws. The file fails at the end of its run even when the code under test catches the error: in Vitest the verdict comes from a runner hook after all of the file's teardown.
 - The message names the capability, the file and the call: `test_placement_guard: fs-write in tests/unit/local/x.test.ts (fs.writeFileSync)`.
 - The fix is to fake the seam, or to move the test to an integration tier.
-- A real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line. The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
+- Outside the intake server, a real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line. The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
 
 **A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
 
-- A test sits in a known kind and tier for its package. Unit, policy and contract tests are only in `local`.
-- Every file named like a test is run by a script CI runs: `test` in the fast job, which includes `tests/policy/`, `test:deep` in the contracts job, and `test:pg`, `test:process:parallel` or `test:process:serial` in the Intake database jobs. A file only `test:policy` would run is reported. A placed file must be run by its own tier's script and no other: `local` by `test`, `pg` by `test:pg`, `process` by `test:process:parallel` and `serial` by `test:process:serial`. The one exception is a `*.deep.test.ts` file, too slow for the local loop: `test:deep` is its one collector, `test` must leave it out, and CI runs both scripts. This checks which tier's script owns a file, not how often CI runs it: CI's timing step also reruns each `node:test` package's unit and policy files, and contracts' contract files except the deep one, through `test:unit`, to time them for its elapsed gate.
+- A test sits in a known kind and tier for its package. Directory-based packages keep unit, policy and contract tests in `local`. The intake server uses suffixes in both roots.
+- Each test file has one owning CI script. For the intake server, plain unit files belong to `test:unit`, policy files to `test:policy`, integration files to `test:pg` and functional files to `test:process:parallel` or `test:process:serial` according to suffix. The aggregate `test` remains a convenience for unit and policy. Other Node packages use `test` for local files including policy, with `test:deep` the sole owner of contracts' `*.deep.test.ts` files. CI times `test:unit` for each package. The intake server has independent unit and policy jobs and times the unit job’s single test invocation.
 - A `local` file reaches no database support. A `pg` file does.
-- A unit or policy file imports no support module that reaches a database, process, network or file write. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
+- Unit and policy files cannot import database or process support. Outside intake, they also cannot import support that writes files or uses the network. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
-- ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed.
+- ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed. Intake also permits runtime `pg` imports for stubs.
 
 **Real waits** are not blocked, because the runners use timers themselves. Use fake timers in unit tests: `t.mock.timers` in `node:test` and `vi.useFakeTimers()` in Vitest. A real wait shows up in the speed report.
 
@@ -60,6 +62,7 @@ Each package file says how the kind shows in a path or a file name.
 - Import and setup cost shows in the **elapsed gates**: CI times each Vitest run whole. The unit, unit-dom, policy and scripts projects each run on their own; component and feature share one run. CI also times each `node:test` package's `test:unit` run whole. Each gate is twice the run's time measured on CI, and at least 10 s where it is enforced. The `test:unit` runs and the unit, unit-dom and policy projects fail CI over their gates; the scripts and component-and-feature runs report only, since their time depends on the machine.
 - The job summary shows each kind's spread and the slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and process tiers'.
 - Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the frontend's run-speed scaling below. Both are enforced in every package that has the kind, where a file over its budget fails CI. Other kinds report only.
+- A feature test has a budget of its own: 4.9 s per test, twice the 95th percentile of the feature tests' times in the same CI measurement. It is enforced and does not scale with the run's speed, so a feature test that waits on real time fails CI rather than slowing the suite. An `allow.json` entry exempts every test in its file, as it does a file budget.
 - A slow runner raises every file's time together, so the frontend's file budgets scale with the run's speed: the median time of its files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), never below 1, and only with at least 20 such files. The `node:test` packages' budgets do not scale. Elapsed gates do not scale either, so a slowdown across an enforced run still fails its gate; the component-and-feature gate reports only.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
@@ -73,13 +76,19 @@ The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read 
 | --- | --- | --- |
 | `quick` | Local default | A tenth of `ci`, at least 5 and never more than `ci` |
 | `ci` | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml`; `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
-| `deep` | `deep.yml`: nightly, on demand, and on pull requests that change the kit or the workflow | Ten times `ci` |
+| `deep` | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit or the workflow. A draft skips it until the pull request is marked ready | Ten times `ci` |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started. CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
 - A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops starting new attempts after 20 s, waits for the one in flight, and reports the smallest case found.
+
+## Contract-shaped fixtures
+
+Build fixture data for a contract through [`@invimport/contracts/testing`](contracts/TESTING.md#builders-and-vectors) rather than by hand. Each builder checks its result against the contract and throws, naming each refused field. A step builder (`nextCapture`, `nextProcessing`) takes the events a step commits and the revisions it raises separately, as the server moves them, so a "later" fixture has a later cursor as well as a later revision. Records fixtures come from `projectRecords`.
+
+A rule the frontend copies from the server, such as how a session continues, is a table of vectors in `@invimport/contracts/testing`. The server's own unit test runs every row through the real function, so a fixture that reads a row cannot drift from the server.
 
 ## Good tests anywhere
 
@@ -96,13 +105,18 @@ Run from the repository root.
 
 | Command | Runs |
 | --- | --- |
-| `pnpm test` | The frontend, the fast intake tiers and the backend's normal suite |
+| `pnpm test` | The frontend, the local intake checks and the backend's normal suite |
 | `pnpm test:frontend` | Every frontend Vitest project |
-| `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's fast tier |
+| `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's unit and policy tests |
+| `pnpm test:intake:unit` | Intake server unit files only |
+| `pnpm test:intake:policy` | Intake server source and configuration audits |
+| `pnpm test:intake:integration` | Intake PostgreSQL tests (full run in CI only) |
+| `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
 | `pnpm lint:tests` | The static placement check and its ESLint rule |
 | `pnpm test:formatting` | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`) |
 | `pnpm test:deployment:smoke` | Syntax of the manual VM smoke scripts |
+| `pnpm db:intake e2e` | Builds the UI and runs the end-to-end journeys and their fixture's teardown test against `bench-intake-test-pg`; not part of `pnpm test` ([e2e](e2e/README.md)) |
 
 The full intake PostgreSQL and process tiers run in CI, not locally ([AGENTS.md](AGENTS.md#testing)); locally, run only the individual files a change touches. `tier-baseline.yml` runs both tiers at a pull request's base, for a change that must show the tiers run the same tests before and after.

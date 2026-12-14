@@ -1,5 +1,4 @@
 import type { ChildProcess } from 'node:child_process'
-import { setTimeout as delay } from 'node:timers/promises'
 
 /** Releases a test's resources once it ends. */
 export type Own = (release: () => Promise<void>) => void
@@ -122,17 +121,21 @@ export function killedGroup(child: ChildProcess, graceMs = STOP_GRACE_MS) {
  * does, so a release that finishes early leaves nothing holding the process open.
  */
 export async function settlesWithin(settling: Promise<unknown>, ms: number) {
-  const deadline = new AbortController()
+  // The global timer, so a test's fake clock advances the deadline.
+  let timer: NodeJS.Timeout | undefined
+  const deadline = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms)
+  })
   try {
     return await Promise.race([
       settling.then(
         () => true,
         () => true,
       ),
-      delay(ms, false, { signal: deadline.signal }),
+      deadline,
     ])
   } finally {
-    deadline.abort()
+    clearTimeout(timer)
   }
 }
 

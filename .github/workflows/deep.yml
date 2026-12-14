@@ -8,6 +8,7 @@ on:
     - cron: '17 15 * * *'
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/deep.yml
       - test-kit/**
@@ -27,8 +28,57 @@ env:
   TEST_PROFILE: deep
 
 jobs:
-  intake-local:
-    name: Intake local tiers and contracts
+  intake-unit:
+    name: Intake unit
+    # A draft skips this profile. Marking the pull request ready runs it.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Run intake unit tests
+        run: pnpm --filter @invimport/intake-server test:unit 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
+      - name: Executed tuples
+        if: ${{ !cancelled() }}
+        run: >-
+          node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl"
+          "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-intake-unit
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          retention-days: 14
+
+  intake-policy:
+    name: Intake policy
+    # A draft skips this profile. Marking the pull request ready runs it.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Run intake policy tests
+        run: pnpm --filter @invimport/intake-server test:policy
+
+  intake-packages:
+    name: Test kit and contracts
+    # A draft skips this profile. Marking the pull request ready runs it.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -44,8 +94,6 @@ jobs:
         run: pnpm --filter @invimport/test-kit test
       - name: Test contracts at depth
         run: pnpm --filter @invimport/contracts test:deep 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
-      - name: Test intake-server's local tiers
-        run: pnpm --filter @invimport/intake-server test 2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
         run: >-
@@ -55,23 +103,32 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
-          name: executed-intake-local
+          name: executed-intake-packages
           path: ${{ runner.temp }}/executed.jsonl
           if-no-files-found: warn
           retention-days: 14
 
   intake-pg:
-    name: Intake PostgreSQL harness (${{ matrix.file }})
+    name: Intake ${{ matrix.kind }} (${{ matrix.file }})
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     # One job per file: at ten times the ci counts each continuation file runs for about 25 minutes.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        file:
-          - tests/functional/pg/agents/session-continuation.test.ts
-          - tests/functional/pg/agents/session-continuation-groups.test.ts
-          - tests/integration/pg/agents/raw-output-storage.test.ts
+        include:
+          - file: tests/agents/session-continuation.integration.test.ts
+            kind: integration
+          - file: src/agents/session-continuation-groups.integration.test.ts
+            kind: integration
+          - file: tests/processing/match.integration.test.ts
+            kind: integration
+          - file: src/agents/raw-output-storage.functional.test.ts
+            kind: functional
+          - file: src/agents/child-differential.functional.test.ts
+            timeout: 60000
+            kind: functional
     services:
       postgres:
         image: postgres:17
@@ -101,8 +158,9 @@ jobs:
         env:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           FILE: ${{ matrix.file }}
+          CASE_TIMEOUT: ${{ matrix.timeout }}
         run: >-
-          npx tsx --test --test-global-setup=tests/support/global-setup.ts "$FILE"
+          npx tsx --test ${CASE_TIMEOUT:+--test-timeout=$CASE_TIMEOUT} --test-global-setup=tests/support/global-setup.ts "$FILE"
           2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}
@@ -120,6 +178,7 @@ jobs:
 
   frontend:
     name: Frontend
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -145,4 +204,49 @@ jobs:
           name: executed-frontend
           path: ${{ runner.temp }}/executed.jsonl
           if-no-files-found: warn
+          retention-days: 14
+
+  # Nightly runs show whether the journeys are stable enough to become a required check.
+  e2e:
+    name: End-to-end
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-owned-disposable-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
+      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Install the pinned Chromium headless shell
+        run: pnpm --filter @invimport/e2e exec playwright install --with-deps --only-shell chromium
+      - name: Journeys and fixture teardown
+        env:
+          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        # TODO(#784): a cancel signals this shell only, so the fixture is killed without its shutdown.
+        run: pnpm --filter @invimport/e2e test
+      - name: Keep the failure traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-traces
+          path: e2e/test-results/
+          if-no-files-found: ignore
           retention-days: 14

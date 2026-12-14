@@ -3,13 +3,20 @@ import type { ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   MAX_EXISTING_RECORDS,
-  validate,
   type BatchRecordDto,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import {
+  batchRecords,
+  captureLot,
+  captureNote,
+  captureSnapshot,
+  nextCapture,
+  testId,
+} from '@invimport/contracts/testing'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
@@ -583,16 +590,43 @@ test('values read before a latch that fires while Records is closed are there wh
 
 test('useBatchRecords polls at the retained interval when a truncated live channel skips an older batch', async () => {
   vi.useFakeTimers()
-  const payload: BatchRecordsDto = {
-    batch_id: batchBase.id,
-    revision: '7',
-    counts: [],
-    records: [],
-  }
-  validate('BatchRecords', payload)
-  const read = vi.fn(async () => payload)
+  // This page's own batch, renamed six times since creation: one event and revision per edit.
+  const polled = nextCapture(
+    captureSnapshot({
+      id: batchBase.id,
+      actor_id: fixtureScope.actorId,
+      target_context_id: fixtureScope.targetContextId,
+    }),
+    { events: 6, batch: 6 },
+    (read) => ({ ...read, title: 'Test batch', updated_at: '2026-11-03T00:00:00.000Z' }),
+  )
+  const payload = batchRecords(polled)
+  // Another tab adds a lot, which writes its note too (`add_lot`); the truncated channel never
+  // tells this page, which still holds revision 7.
+  const lot = captureLot()
+  const later = batchRecords(
+    nextCapture(polled, { events: 1, batch: 1 }, (read) => ({
+      ...read,
+      updated_at: '2026-11-03T00:05:00.000Z',
+      lots: [lot],
+      notes: [
+        ...read.notes,
+        captureNote({
+          id: testId('e', 1),
+          subject_id: lot.id,
+          actor_id: read.actor_id,
+          created_at: '2026-11-03T00:05:00.000Z',
+        }),
+      ],
+    })),
+  )
+  const lotKey = `stock_item:${lot.id}`
+  const read = vi
+    .fn<() => Promise<BatchRecordsDto>>()
+    .mockResolvedValueOnce(payload)
+    .mockResolvedValue(later)
   const client = createServerQueryClient()
-  renderHook(() => useBatchRecords({ read }, batchBase.id, '7'), {
+  const { result } = renderHook(() => useBatchRecords({ read }, batchBase.id, '7'), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <RetainedPollIntervalContext.Provider value={15_000}>
         <ServerStateProvider scope={fixtureScope} client={client}>
@@ -605,8 +639,14 @@ test('useBatchRecords polls at the retained interval when a truncated live chann
     await vi.advanceTimersByTimeAsync(1)
   })
   expect(read).toHaveBeenCalledTimes(1)
+  expect(result.current.data?.revision).toBe('7')
+  expect(result.current.data?.records.map((record) => record.key)).not.toContain(lotKey)
   await act(async () => {
     await vi.advanceTimersByTimeAsync(15_000)
   })
   expect(read).toHaveBeenCalledTimes(2)
+  // The poll shows what changed since the first read, not just that the timer fired.
+  expect(result.current.data).toEqual(later)
+  expect(result.current.data?.revision).toBe('8')
+  expect(result.current.data?.records.map((record) => record.key)).toContain(lotKey)
 })

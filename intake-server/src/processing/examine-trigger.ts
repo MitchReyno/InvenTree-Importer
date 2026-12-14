@@ -7,7 +7,7 @@ import { captureBatches } from '#/capture/schema.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockBatchMediaInputs } from '#/media/locked-inputs.ts'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { readyUnobservedOriginals } from './examine-evidence.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
@@ -15,6 +15,7 @@ import type { ProcessingConfig } from './attempts.ts'
 import { processingJobs } from './schema.ts'
 import { ProcessingError } from './model.ts'
 import { createSessionAttempt } from './session-attempts.ts'
+import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.ts'
 import { configuredInputVersion } from './stage-policy.ts'
 import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.ts'
@@ -37,13 +38,15 @@ interface Candidate {
 /**
  * Batches in this worker's account whose ready, present originals are not yet covered by an
  * evidence observation or an evidence notice, once no evidence has become ready for the quiet
- * period. Removed evidence never wakes the lead.
+ * period. Removed evidence never wakes the lead. With `leadless` false, only batches that
+ * already have a lead: a drained profile forms none, so those can't crowd out the notices.
  */
 async function candidates(
   pool: Pool,
   config: ProcessingConfig,
   quietMs: number,
   skipped: ReadonlyMap<string, string>,
+  leadless: boolean,
 ) {
   // Skipped batches are filtered before the limit, so they cannot crowd out the others.
   const keys = [...skipped].map(([batchId, signature]) => `${batchId}|${signature}`)
@@ -63,11 +66,7 @@ async function candidates(
          AS signature
      FROM public.capture_batch b
      WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
-       AND EXISTS (SELECT 1 FROM public.media_version v
-         JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
-         JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-         WHERE v.batch_id=b.id AND v.kind='original' AND NOT ${versionRemovedSql('v')}
-           AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)
+       AND EXISTS (SELECT 1 ${readyUnobservedOriginals} AND v.batch_id=b.id
            AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox i
              JOIN public.processing_job lj ON lj.id=i.session_lineage_id AND lj.stage='examine'
              WHERE lj.batch_id=b.id AND i.kind='evidence' AND i.payload->>'version_id'=v.id::text)
@@ -81,9 +80,10 @@ async function candidates(
          WHERE v.batch_id=b.id) <= now() - make_interval(secs => $4::double precision / 1000))
      SELECT batch_id, stream_id, lead_job_id, signature FROM candidate
      WHERE NOT (batch_id::text || '|' || signature = ANY($5::text[]))
+       AND ($6::boolean OR lead_job_id IS NOT NULL)
      ORDER BY updated_at, batch_id
      LIMIT 50`,
-    [config.actorId, config.targetId, config.targetContextId, quietMs, keys],
+    [config.actorId, config.targetId, config.targetContextId, quietMs, keys, leadless],
   )
   return rows.rows
 }
@@ -94,11 +94,7 @@ async function uncoveredVersions(
   leadJobId: string,
 ) {
   const rows = await pool.query<{ evidence_id: string; version_id: string }>(
-    `SELECT v.evidence_id, v.id AS version_id FROM public.media_version v
-     JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
-     JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-     WHERE v.batch_id=$1 AND v.kind='original' AND NOT ${versionRemovedSql('v')}
-       AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)
+    `SELECT v.evidence_id, v.id AS version_id ${readyUnobservedOriginals} AND v.batch_id=$1
        AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox i
          WHERE i.session_lineage_id=$2 AND i.kind='evidence' AND i.payload->>'version_id'=v.id::text)
        -- Evidence pinned for any of the lead job's attempts was in its opening manifest.
@@ -141,7 +137,9 @@ export async function triggerExamine(
   const created: string[] = []
   const notified: string[] = []
   const failed: string[] = []
-  for (const candidate of await candidates(pool, config, quietMs, skipped)) {
+  // A filter only: each new lead still checks the fence under its lock below.
+  const drained = profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
+  for (const candidate of await candidates(pool, config, quietMs, skipped, !drained)) {
     // 'waiting' is a batch whose lead can't start yet: it is neither done nor failed.
     const swept = await transaction(pool, async (client): Promise<'done' | 'waiting'> => {
       const capture = await captureInTransaction(client, config, candidate.batch_id, true)
@@ -178,6 +176,10 @@ export async function triggerExamine(
           notified.push(version.version_id)
         }
       } else {
+        // A drained profile forms no new lead; the batch waits for the switched profile.
+        if (await drainFenced(client, config.actorId, profileId)) {
+          return 'waiting'
+        }
         // No provider resolves: the lead session waits until the operator turns one on. The
         // read that decided is the one the attempt seals.
         const settings =

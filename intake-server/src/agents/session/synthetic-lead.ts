@@ -1057,6 +1057,7 @@ async function publishIdentities(
           seenRemoved.add(turn.versionOf(observation) ?? '')
         }
       }
+      // TODO(#762): no test catches this line's loss; only a removed photo with no reading needs it.
       removedNow.forEach((versionId) => seenRemoved.add(versionId))
       const hidden = new Set(
         Object.values(turn.state.observations)
@@ -1472,7 +1473,12 @@ async function publishIdentities(
     await settle(lotId, hiddenNow())
   }
 
-  for (const lotId of [...turn.state.pending]) {
+  for (const [index, lotId] of [...turn.state.pending].entries()) {
+    // /6 accepts an identity without checking its observation revisions. Review may have
+    // edited this lot's readings while the lead was publishing the preceding lot.
+    if (!stageInput && index > 0) {
+      publicationRead = await turn.readBatch()
+    }
     await publishLot(lotId)
   }
 }

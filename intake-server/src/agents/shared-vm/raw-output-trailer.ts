@@ -181,6 +181,11 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
       reportTrailerDrop(wait.hop, record)
       return undefined
     }
+    // A record whose check ended after the wait is late too.
+    if (record && late()) {
+      reportTrailerDrop(wait.hop, 'late')
+      return undefined
+    }
     return record
   } finally {
     clearTimeout(timer)

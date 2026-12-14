@@ -109,6 +109,11 @@ function resolveScript(importer, specifier, context) {
   let target = null
   if (specifier.startsWith('.')) {
     target = posix.join(posix.dirname(importer), specifier)
+  } else if (
+    specifier.startsWith('#test/') &&
+    nearestPackageDir(importer, context.packageDirs) === 'intake-server'
+  ) {
+    target = posix.join('intake-server/tests', specifier.slice(6))
   } else if (specifier.startsWith('#/')) {
     const packageDir = nearestPackageDir(importer, context.packageDirs)
     target = posix.join(packageDir, 'src', specifier.slice(2))

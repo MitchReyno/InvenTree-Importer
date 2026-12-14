@@ -46,10 +46,10 @@ Agree a change's scope and the bar for a blocking review finding before the firs
 Before every commit, make an impact analysis pass over the staged changes and record it. The `impact-analysis` commit hook refuses a commit until the pass is recorded for exactly the staged content, but the rule applies without the hook too.
 
 1. Stage the final, formatted content.
-2. Run `pnpm impact report`. It lists each file's importers, the uses of the names the change touches, the code, configuration and docs that name the file, and the tests that reach it. Work through its checklist for every file: readers, siblings, order, state, and tests and docs. Fix what you find, re-stage and run the report again.
-3. Run `pnpm impact ack --summary "<what you checked, what you found and what you fixed>"`, then commit. Editing an acknowledged file afterwards voids its acknowledgement.
+2. Run `pnpm impact report`. It lists each file's importers, the uses of the names the change touches, the code, configuration and docs that name the file, and the tests that reach it. Work through its checklist for every file: readers, siblings, order, state, tests and docs, and an adversarial pass that tries to break the change. Do that pass yourself. A subagent may do it only when you have been given permission for that pass. Fix what you find, re-stage and run the report again.
+3. Run `pnpm impact ack --summary "<what you checked, what you found and what you fixed>" --adversarial "<what you tried to break, and what you found>"`, then commit. Editing an acknowledged file afterwards voids its acknowledgement.
 
-Test files, docs and OpenSpec plans that nothing else names or reads (active spec deltas under `openspec/changes/<change>/specs/` do need a pass, because the overlap check reads them), formatting-only code edits (Prettier formats both versions identically) and merge results taken unchanged from the merged branch need no pass; `pnpm impact status` shows how each staged file is classed. Do not skip the hook (`SKIP=impact-analysis` or `--no-verify`) without explicit permission for that commit. Run the commands from the repository root, or as `pnpm -w impact` inside a package directory. The [impact analysis guide](docs/impact-analysis.md) has the commands, the exemptions and the tools' limits. A change's pre-review impact check still goes in its `notes.md`, as the project map says.
+Formatting-only code edits (Prettier formats both versions identically) and merge results taken unchanged from the merged branch skip the whole check. Test files, docs and OpenSpec plans that nothing else names or reads skip only the surface search; the judgment, including the adversarial pass, still applies, and active spec deltas under `openspec/changes/<change>/specs/` get the search because the overlap check reads them. `pnpm impact status` shows how each staged file is classed. Do not skip the hook (`SKIP=impact-analysis` or `--no-verify`) without explicit permission for that commit. Run the commands from the repository root, or as `pnpm -w impact` inside a package directory. The [impact analysis guide](docs/impact-analysis.md) has the commands, the classes and the tools' limits. A change's pre-review impact check still goes in its `notes.md`, as the project map says. When the impact check records the adversarial pass for a commit, that record is the pass for that commit.
 
 ## Testing
 
@@ -68,6 +68,30 @@ The Python project is under `backend/` and remains uv-managed. The React/TypeScr
 
 Root `.env`, `.local_imports`, `.cache`, `.temp` and backups are not moved. Omitted managed data defaults from the backend cwd share root data; explicit relative arguments always retain caller-cwd meaning. Importer config defaults to `backend/config/`. Platform execution/scanner state and explicit state overrides retain their existing identity. Do not migrate, delete or reseed real local data as part of layout/tooling work. See `docs/repository-layout.md`.
 
+## Database contents
+
+Until the app is used for real batches, every running instance holds only test data, and a change need not keep rows written before it readable.
+
+When the new code cannot load some rows written before it, the plan and the pull request name those rows and say they are removed before the app will run. Remove only the affected rows. In most cases that is the batches and related data. Configuration and any other unaffected rows stay. A remote inventory server is outside this rule. Add a migration that creates the new shape, and leave every migration that has already been applied byte-for-byte as it is.
+
+Leave all of this out of the change:
+
+- a backfill, or any other rewrite, that turns old rows into the new shape
+- a dual-read, fallback or shim that still accepts the old stored shape
+- a rollback whose purpose is to keep those rows readable
+- a test whose only purpose is to prove an older stored shape still loads
+
+The rule stands until real batches exist. From then on, existing rows are migrated or the change stays compatible with them. Do not design or build that in the current change. [BI-011](docs/PLANNED_FUNCTIONALITY.md) is the later sweep of unused compatibility code, and it follows the same boundary.
+
+These stay in force:
+
+- Startup still refuses a database whose applied migrations do not match the build. A new migration is applied to the existing database. Rows the new code cannot read are removed, and the rest of the database stays.
+- A row that records a write already sent outside the app, including an inventory witness or an idempotency record, still follows the external-effect rules. Dropping the local row does not undo the remote write.
+- A client and server shipped in one change still agree on the contract they share.
+- Layout and tooling work still leaves local data in place. That work is not a stored-shape change.
+- A startup failure is not a reason to delete retained data. Recovery stays as [development](docs/development.md) describes it.
+- Compatibility code that already exists stays until a change is already removing that path. This rule stops new compatibility work.
+
 ## Integration trunk
 
-`main` is the integration trunk. Target feature branches and their pull requests at `main`. Keep each change on its own conventional feature branch and obtain independent review before opening a pull request. `interactive-app` was the trunk until [#32](https://github.com/MitchReyno/InvenTree-Importer/pull/32). [`archive/pre-interactive-app`](https://github.com/MitchReyno/InvenTree-Importer/tree/archive/pre-interactive-app) keeps the tip of `main` from before that cutover.
+`main` is the integration trunk. Target feature branches and their pull requests at `main`. Keep each change on its own conventional feature branch. Commit it, push it and open a draft pull request before the first review round, and mark that pull request ready only after a review round finds nothing new. `interactive-app` was the trunk until [#32](https://github.com/MitchReyno/InvenTree-Importer/pull/32). [`archive/pre-interactive-app`](https://github.com/MitchReyno/InvenTree-Importer/tree/archive/pre-interactive-app) keeps the tip of `main` from before that cutover.

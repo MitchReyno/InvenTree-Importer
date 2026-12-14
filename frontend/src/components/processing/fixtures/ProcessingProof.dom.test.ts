@@ -52,6 +52,21 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
     // The Images session (the crash variants' host attempt) and the Examine one are compared.
     expect(compared).toEqual(expect.arrayContaining(['identifying', 'images']))
   })
+
+  it('serves every read while paused, then resumed, as Pause and Resume leave it', async () => {
+    const proof = await proofUnder(search)
+    for (const pause of [true, false]) {
+      await proof.proofPause.pauseAll(pause)
+      const snapshot = proof.proofSnapshot(true)
+      validate('ProcessingSnapshot', snapshot)
+      validate('AgentSessionList', proof.proofSessions(true))
+      const history = proof.proofHistory()
+      for (const job of snapshot.jobs.filter((job) => job.session_state)) {
+        validate('SessionHistory', await history(snapshot.batch_id, job.id))
+      }
+      expect(snapshot.paused ?? false).toBe(pause)
+    }
+  })
 })
 
 /**

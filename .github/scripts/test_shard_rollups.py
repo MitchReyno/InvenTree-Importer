@@ -1,5 +1,6 @@
 """The shard rollup jobs are the stable checks for each intake shard group."""
 
+import json
 from pathlib import Path
 import unittest
 
@@ -72,17 +73,18 @@ class ShardRollupTests(unittest.TestCase):
         self.assertNotIn("actions: write", test_job)
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
-        package = PACKAGE.read_text(encoding="utf-8")
+        scripts = json.loads(PACKAGE.read_text(encoding="utf-8"))["scripts"]
         for script in (
             "test",
+            "test:unit",
+            "test:policy",
             "test:pg",
             "test:process:parallel",
             "test:process:serial",
         ):
             with self.subTest(script=script):
-                self.assertIn("INTAKE_TEST_JUNIT", package)
-                self.assertIn(f'"{script}":', package)
-        self.assertEqual(package.count("--test-reporter=junit"), 4)
+                self.assertIn("INTAKE_TEST_JUNIT", scripts[script])
+                self.assertIn("--test-reporter=junit", scripts[script])
 
     def test_database_shards_are_their_own_actions_group(self) -> None:
         # The Actions list collapses only a workflow ci.yml calls. A call inside
@@ -106,8 +108,8 @@ class ShardRollupTests(unittest.TestCase):
         self.assertNotIn("fail-fast:", caller)
         nested = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("intake-pg:\n", nested)
-        self.assertIn("if: ${{ inputs.intake }}\n", nested)
-        self.assertEqual(nested.count("if: ${{ inputs.intake }}"), 2)
+        self.assertIn("if: ${{ inputs.intake && !inputs.draft }}\n", nested)
+        self.assertEqual(nested.count("if: ${{ inputs.intake && !inputs.draft }}"), 2)
         self.assertIn("intake-process:\n", nested)
 
     def test_workflow_actions_run_on_node_24(self) -> None:

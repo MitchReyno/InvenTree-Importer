@@ -4,6 +4,7 @@ packages:
   - intake-server
   - media-decoder
   - test-kit
+  - e2e
   - tooling/openapi-generator
 strictPeerDependencies: true
 allowBuilds:

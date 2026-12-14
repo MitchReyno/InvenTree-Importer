@@ -7,6 +7,9 @@
 // Usage: node scripts/check-request-targets.cjs
 // Starts its own Vite servers and builds the bundle into a temporary folder. The production page
 // loads with modulepreload reported unsupported, so a preload polyfill would show its fetches.
+// The browser's API requests are answered by the contract-checked fake server
+// (`src/test/request-targets-api.ts`), so each route mounts and loads its own code; a route
+// that does not show its heading fails the check before its requests are judged.
 // Needs Node 22+ and Chrome (see chrome.cjs).
 const { spawn } = require('node:child_process')
 const { mkdtempSync, rmSync } = require('node:fs')
@@ -28,11 +31,24 @@ const FRONTEND = join(__dirname, '..')
 const VITE = join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js')
 /** How long a page may keep loading modules and starting requests before it is judged. */
 const SETTLE_MS = 4000
-/** The routes loaded on each page, so lazily loaded route chunks are fetched as well. */
-// The app routes by hash; a distinct query makes each a fresh document load.
-// TODO(#497): with no API the app stops at its bootstrap error, before the route's code loads.
-const ROUTES = ['/', '/?load=settings#settings/agents', '/?load=agents#agents']
-const MOUNTED = `document.getElementById('root')?.childElementCount > 0`
+/**
+ * The routes loaded on each page, so lazily loaded route chunks are fetched as well, each with
+ * an element only its own code renders. The app routes by hash; a distinct query makes each a
+ * fresh document load.
+ */
+const ROUTES = [
+  { path: '/', shows: headed('New batch') },
+  {
+    // Only the loaded settings form renders this card; a failed read shows the subsections only.
+    path: '/?load=settings#settings/agents',
+    shows: `Boolean(document.querySelector('section[aria-label="Default provider"]'))`,
+  },
+  {
+    path: '/?load=agents#agents',
+    shows: `Boolean(document.querySelector('[aria-label="Summary"]'))`,
+  },
+]
+const API_MODULE = '/src/test/request-targets-api.ts'
 /** Request types the browser gives a load made from script rather than markup. */
 const SCRIPTED_TYPES = new Set(['Fetch', 'XHR', 'EventSource', 'Ping'])
 const VITE_CLIENT = '/@vite/client'
@@ -48,6 +64,11 @@ const WITHOUT_MODULEPRELOAD = `(() => {
     return token === 'modulepreload' ? false : supports.call(this, token)
   }
 })()`
+
+/** An expression true when the page shows a heading with this text. */
+function headed(text) {
+  return `[...document.querySelectorAll('h1, h2, h3')].some((h) => h.textContent.trim() === ${JSON.stringify(text)})`
+}
 
 /** Whether a URL is the page origin under `/api/v1`, in the page's scheme or its socket's. */
 function isIntakeTarget(url, origin) {
@@ -81,6 +102,9 @@ function offendingRequests(events, origin) {
   return offending
 }
 
+// eslint-disable-next-line no-control-regex -- matches terminal colour codes
+const ANSI = /\u001b\[[0-9;]*m/g
+
 function run(args, what) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [VITE, ...args], { cwd: FRONTEND, stdio: 'inherit' })
@@ -92,23 +116,71 @@ function run(args, what) {
 async function serve(args, port) {
   const server = spawn(process.execPath, [VITE, ...args, '--port', String(port), '--strictPort'], {
     cwd: FRONTEND,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'ignore'],
   })
   const origin = `http://127.0.0.1:${port}`
-  await waitFor(
-    () =>
-      fetch(origin).then(
-        (response) => response.ok,
-        () => false,
-      ),
-    60000,
-    `Vite (${args[0] ?? 'dev'})`,
-  )
+  // Only this Vite's own line says it holds the port; before it, another server could answer.
+  let bound = false
+  let tail = ''
+  server.stdout.on('data', (bytes) => {
+    tail = (tail + bytes.toString()).replace(ANSI, '').slice(-512)
+    bound ||= tail.includes(`Local:   ${origin}/`)
+  })
+  try {
+    await waitFor(
+      () => {
+        if (server.exitCode !== null || server.signalCode !== null) {
+          throw new Error(`Vite (${args[0] ?? 'dev'}) exited before it was ready`)
+        }
+        return (
+          bound &&
+          fetch(origin).then(
+            (response) => response.ok,
+            () => false,
+          )
+        )
+      },
+      60000,
+      `Vite (${args[0] ?? 'dev'})`,
+    )
+  } catch (error) {
+    await stop(server)
+    throw error
+  }
   return { server, origin }
 }
 
+/** Answers each API request the page sends on its own origin from the synthetic server. */
+async function answerApi(cdp, origin, api) {
+  cdp.on('Fetch.requestPaused', ({ requestId, request }) => {
+    const answer = isIntakeTarget(request.url, origin)
+      ? api
+          .fetch(request.url, {
+            method: request.method,
+            headers: request.headers,
+            body: request.postData,
+          })
+          .then(async (response) => {
+            const body = Buffer.from(await response.arrayBuffer()).toString('base64')
+            const responseHeaders = [...response.headers].map(([name, value]) => ({ name, value }))
+            return cdp.send('Fetch.fulfillRequest', {
+              requestId,
+              responseCode: response.status,
+              responseHeaders,
+              body,
+            })
+          })
+      : cdp.send('Fetch.continueRequest', { requestId })
+    answer.catch((error) => {
+      console.error(`synthetic API: ${request.method} ${request.url}: ${error.message}`)
+      cdp.send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {})
+    })
+  })
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/*' }] })
+}
+
 /** Loads each route on `origin` and returns the page's network events and the routes that never mounted. */
-async function recordLoads(cdp, origin, setup) {
+async function recordLoads(cdp, origin, { setup, api }) {
   const events = []
   const unmounted = []
   cdp.on('Network.requestWillBeSent', ({ request, type }) => {
@@ -119,29 +191,38 @@ async function recordLoads(cdp, origin, setup) {
   })
   await cdp.send('Network.enable')
   await cdp.send('Page.enable')
+  await answerApi(cdp, origin, api)
   if (setup) {
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: setup })
   }
   for (const route of ROUTES) {
-    await cdp.send('Page.navigate', { url: origin + route })
+    await cdp.send('Page.navigate', { url: origin + route.path })
     await delay(SETTLE_MS)
-    if (!(await evaluate(cdp, MOUNTED))) {
-      unmounted.push(route)
+    if (!(await evaluate(cdp, route.shows))) {
+      unmounted.push(route.path)
     }
   }
   return { events, unmounted }
 }
 
-async function checkPage(binary, origin, { setup, styledBy } = {}) {
+async function checkPage(binary, origin, { setup, styledBy, api }) {
   const profile = mkdtempSync(join(tmpdir(), 'request-targets-'))
   const chrome = launchChrome(binary, profile)
   try {
     const cdp = await connect(await pageSocket(profile))
     try {
-      const { events, unmounted } = await recordLoads(cdp, origin, setup)
+      const { events, unmounted } = await recordLoads(cdp, origin, { setup, api })
       const offending = offendingRequests(events, origin)
       for (const route of unmounted) {
-        offending.push(`the app did not mount at ${route}`)
+        offending.push(`the route's own page did not show at ${route}`)
+      }
+      // A route can mount around a refused read: what the fake refused, or found the page send,
+      // fails the check. Requests cut off by the next navigation are not the fake's problems.
+      api.abandon()
+      try {
+        api.check()
+      } catch (error) {
+        offending.push(error.message)
       }
       if (styledBy && !(await evaluate(cdp, styledBy))) {
         offending.push('the page’s CSS modules did not style it')
@@ -167,8 +248,25 @@ function report(name, { events, offending }) {
   return false
 }
 
+/** Loads the synthetic API module through Vite, which compiles it with the app's aliases. */
+async function loadApi() {
+  const { createServer } = await import('vite')
+  const vite = await createServer({
+    root: FRONTEND,
+    appType: 'custom',
+    logLevel: 'error',
+    server: { middlewareMode: true, hmr: false },
+  })
+  try {
+    return (await vite.ssrLoadModule(API_MODULE)).requestTargetsApi
+  } finally {
+    await vite.close()
+  }
+}
+
 async function main() {
   const binary = findChrome()
+  const requestTargetsApi = await loadApi()
   const outDir = mkdtempSync(join(tmpdir(), 'request-targets-build-'))
   const running = []
   try {
@@ -176,7 +274,10 @@ async function main() {
     running.push(dev.server)
     const devOk = report(
       'Development page',
-      await checkPage(binary, dev.origin, { styledBy: STYLED_BY_TOKENS }),
+      await checkPage(binary, dev.origin, {
+        styledBy: STYLED_BY_TOKENS,
+        api: requestTargetsApi(),
+      }),
     )
 
     await run(['build', '--outDir', outDir, '--emptyOutDir'], 'Production build')
@@ -184,7 +285,10 @@ async function main() {
     running.push(preview.server)
     const previewOk = report(
       'Production bundle without modulepreload',
-      await checkPage(binary, preview.origin, { setup: WITHOUT_MODULEPRELOAD }),
+      await checkPage(binary, preview.origin, {
+        setup: WITHOUT_MODULEPRELOAD,
+        api: requestTargetsApi(),
+      }),
     )
     return devOk && previewOk ? 0 : 1
   } finally {

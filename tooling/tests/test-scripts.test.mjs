@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -28,9 +28,23 @@ const TIER_FILES = [
 ]
 const NOT_TESTS = ['tests/unit/local/helper.ts', 'tests/support/global-setup.ts']
 
-function tierFixture() {
+const namedFiles = ['src/a', 'tests/b'].flatMap((root) =>
+  ['x', 'x.policy', 'x.integration', 'x.functional', 'x.functional.serial'].map(
+    (name) => root + '/' + name + '.test.ts',
+  ),
+)
+const namedExpected = {
+  test: ['x', 'x.policy'],
+  'test:unit': ['x'],
+  'test:policy': ['x.policy'],
+  'test:pg': ['x.integration'],
+  'test:process:parallel': ['x.functional'],
+  'test:process:serial': ['x.functional.serial'],
+}
+
+function tierFixture(named) {
   const directory = mkdtempSync(join(tmpdir(), 'test-scripts-'))
-  for (const path of [...TIER_FILES, ...NOT_TESTS]) {
+  for (const path of [...(named ? namedFiles : TIER_FILES), ...NOT_TESTS]) {
     mkdirSync(dirname(join(directory, path)), { recursive: true })
     const source = path.endsWith('.test.ts')
       ? `import test from 'node:test'\ntest(${JSON.stringify(path)}, () => {})\n`
@@ -42,16 +56,16 @@ function tierFixture() {
 
 /** The quoted file globs of a package script, in order. */
 function scriptGlobs(script) {
-  return [...script.matchAll(/'(tests\/[^']+)'/g)].map((match) => match[1])
+  return [...script.matchAll(/'((?:src|tests)\/[^']+)'/g)].map((match) => match[1])
 }
 
 /** The files a package script collects from the fixture tier, run with its own arguments. */
-function collected(pkg, name) {
+function collected(pkg, name, override) {
   const packageDirectory = join(root, pkg)
-  const script = JSON.parse(readFileSync(join(packageDirectory, 'package.json'), 'utf8')).scripts[
-    name
-  ]
-  const directory = tierFixture()
+  const script =
+    override ??
+    JSON.parse(readFileSync(join(packageDirectory, 'package.json'), 'utf8')).scripts[name]
+  const directory = tierFixture(scriptGlobs(script).some((g) => g.startsWith('src/')))
   const tsxLoader = pathToFileURL(join(packageDirectory, 'node_modules/tsx/dist/loader.mjs')).href
   const args = scriptRunnerArguments(script, packageDirectory, [
     '--test-reporter=tap',
@@ -68,20 +82,37 @@ function collected(pkg, name) {
   const run = spawnSync(runner, args, { cwd: directory, env, encoding: 'utf8', timeout: 120_000 })
   rmSync(directory, { recursive: true, force: true })
   assert.equal(run.status, 0, `${pkg} ${name}\n${run.stdout}\n${run.stderr}`)
-  return [...run.stdout.matchAll(/^ok \d+ - (tests\/\S+)$/gm)].map((match) => match[1]).sort()
+  return [...run.stdout.matchAll(/^ok \d+ - ((?:src|tests)\/\S+)$/gm)]
+    .map((match) => match[1])
+    .sort()
 }
 
 const local = (...names) => TIER_FILES.filter((path) => names.some((name) => path.includes(name)))
 
+function expectedNames(name) {
+  return namedFiles
+    .filter((file) => namedExpected[name].some((stem) => file.endsWith('/' + stem + '.test.ts')))
+    .sort()
+}
+
+for (const [name, pattern] of Object.entries({
+  test: '!(*.integration|*.functional|*.functional.serial)',
+  'test:unit': '!(*.policy|*.integration|*.functional|*.functional.serial)',
+  'test:policy': '*.policy',
+  'test:pg': '*.integration',
+  'test:process:parallel': '*.functional',
+  'test:process:serial': '*.functional.serial',
+})) {
+  test('intake name patterns for ' + name, () => {
+    const script = "node --test 'src/**/" + pattern + ".test.ts' 'tests/**/" + pattern + ".test.ts'"
+    assert.deepEqual(collected('intake-server', name, script), expectedNames(name))
+  })
+}
+
 const EXPECTED = {
-  'intake-server': {
-    test: local('/local/'),
-    'test:unit': local('/unit/', '/policy/'),
-    'test:policy': local('/policy/'),
-    'test:pg': local('/pg/'),
-    'test:process:parallel': local('/process/'),
-    'test:process:serial': local('/serial/'),
-  },
+  'intake-server': Object.fromEntries(
+    Object.keys(namedExpected).map((name) => [name, expectedNames(name)]),
+  ),
   contracts: {
     test: local('/local/').filter((path) => !path.endsWith('.deep.test.ts')),
     'test:deep': local('.deep.test.ts'),
@@ -100,28 +131,60 @@ const EXPECTED = {
 for (const [pkg, scripts] of Object.entries(EXPECTED)) {
   for (const [name, expected] of Object.entries(scripts)) {
     test(`${pkg} ${name} collects its tier's tests at any depth and nothing else`, () => {
-      assert.deepEqual(collected(pkg, name), [...expected].sort())
+      const actual = collected(pkg, name)
+      assert.deepEqual(actual, [...expected].sort())
     })
   }
 }
 
-/** Test files of one intake-server tier, found by walking `tests/<kind>/<tier>/`. */
 function intakeTier(tier) {
-  const tests = join(root, 'intake-server/tests')
-  return readdirSync(tests, { withFileTypes: true })
-    .filter((kind) => kind.isDirectory())
-    .flatMap((kind) => {
-      try {
-        return readdirSync(join(tests, kind.name, tier), { recursive: true })
-          .filter((path) => path.endsWith('.test.ts'))
-          .map((path) => relative(join(root, 'intake-server'), join(tests, kind.name, tier, path)))
-      } catch {
-        return []
-      }
-    })
-    .map((path) => path.split(sep).join('/'))
+  const formerPg = new Set([
+    'tests/agents/agent-effort.functional.test.ts',
+    'src/agents/tools/image-tools.functional.test.ts',
+    'src/agents/model-catalog.functional.test.ts',
+    'tests/capture/capture-process.functional.test.ts',
+    'tests/dev/dev-effects-migration.functional.test.ts',
+    'src/execution/designation.functional.test.ts',
+    'tests/execution/effects-cutover.functional.test.ts',
+    'tests/execution/executor.functional.test.ts',
+    'tests/execution/supported-effects.functional.test.ts',
+    'tests/inbox/inbox.functional.test.ts',
+    'tests/inventory/inventory-credential-process.functional.test.ts',
+    'tests/live/live-bounds-process.functional.test.ts',
+    'tests/media/batch-settings-journey.functional.test.ts',
+    'tests/media/media-admission.functional.test.ts',
+    'tests/media/media-executor.functional.test.ts',
+    'tests/media/media-renditions.functional.test.ts',
+    'tests/media/media-startup-authority.functional.test.ts',
+    'tests/media/media.functional.test.ts',
+    'src/operations/effects-activation.functional.test.ts',
+    'tests/operations/operations.functional.test.ts',
+    'src/processing/lot-groups.functional.test.ts',
+    'tests/processing/processing-media.functional.test.ts',
+    'tests/processing/processing-suggestions.functional.test.ts',
+    'tests/processing/stage-preparation.functional.test.ts',
+    'tests/records/record-effects.functional.test.ts',
+    'tests/review/manual.functional.test.ts',
+    'src/agents/raw-output-storage.functional.test.ts',
+    'tests/media/host-decoder.functional.test.ts',
+    'tests/media/media-backfill.functional.test.ts',
+    'tests/media/media-busy-decoder.functional.test.ts',
+    'tests/media/media-image-selection.functional.test.ts',
+  ])
+  const files = ['src', 'tests'].flatMap((dir) =>
+    readdirSync(join(root, 'intake-server', dir), { recursive: true }).map(
+      (file) => dir + '/' + file.split(sep).join('/'),
+    ),
+  )
+  if (tier === 'pg') {
+    return files.filter((file) => file.endsWith('.integration.test.ts') || formerPg.has(file))
+  }
+  return files.filter(
+    (file) =>
+      !formerPg.has(file) &&
+      file.endsWith(tier === 'serial' ? '.functional.serial.test.ts' : '.functional.test.ts'),
+  )
 }
-
 function mediaPgList(suite) {
   const run = spawnSync(process.execPath, ['scripts/run-media-pg.cjs', '--list', suite], {
     cwd: join(root, 'intake-server'),
@@ -160,4 +223,21 @@ test('every named run-media-pg suite names a file that exists', () => {
     const [file] = mediaPgList(suite)
     assert.ok(readFileSync(join(root, 'intake-server', file)).length > 0, suite)
   }
+})
+
+test('intake type commands preserve the database runners and functional ordering', () => {
+  const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
+  const intake = JSON.parse(readFileSync(join(root, 'intake-server/package.json'), 'utf8')).scripts
+  for (const kind of ['unit', 'policy', 'integration', 'functional']) {
+    assert.equal(
+      scripts['test:intake:' + kind],
+      'pnpm --filter @invimport/intake-server test:' + kind,
+    )
+  }
+  assert.equal(intake['test:integration'], 'pnpm run test:pg')
+  assert.equal(intake['test:functional'], 'pnpm run test:process')
+  assert.equal(
+    intake['test:process'],
+    'pnpm run test:process:parallel && pnpm run test:process:serial',
+  )
 })
