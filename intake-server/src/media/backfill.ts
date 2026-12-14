@@ -207,7 +207,15 @@ export async function backfillRenditions(
     await options.beforeClaim?.()
     const outcome = await withDecoderAdmission(image, 'backfill', null, async () => {
       const held = await claim(pool, binding, candidate.id, ownerId, now())
-      return held ? run(pool, store, binding, image, held, ownerId, now, runs) : null
+      if (!held) {
+        return null
+      }
+      // A failure once the preview is held is that preview's: a later pass that reads cleanly while
+      // the claim waits to be recovered is not its recovery.
+      return run(pool, store, binding, image, held, ownerId, now, runs).catch((error: unknown) => {
+        runs.previews.failed(held.id, { batch_id: held.batch_id, preview_id: held.id, error })
+        return 'interrupted' as const
+      })
     })
     if (outcome) {
       return outcome

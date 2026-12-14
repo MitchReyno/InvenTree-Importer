@@ -39,7 +39,8 @@ async function main(log: EventLog) {
   // A failure after binding closes the listener, so the process exits and the socket goes.
   await chmod(path, 0o600).catch(async (error: unknown) => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    await rm(path, { force: true })
+    // The chmod failure is the one to report; a socket left behind is removed on the next start.
+    await rm(path, { force: true }).catch(() => undefined)
     throw error
   })
 

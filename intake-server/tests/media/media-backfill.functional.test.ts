@@ -314,6 +314,54 @@ describe('media-backfill', () => {
     },
   )
 
+  test(
+    'a held page whose write fails is that page’s failure, and the idle passes before its retry record nothing',
+    { skip },
+    async () => {
+      const fixture = await retainedFixture()
+      try {
+        await fixture.upload('Photo', await jpeg(2400, 1600))
+        await fixture.forgetRenditions()
+        let refuse = true
+        const failing = new Proxy(fixture.store, {
+          get: (store, name) => {
+            if (name === 'publish' && refuse) {
+              return async () => {
+                throw new Error('disk full')
+              }
+            }
+            const value: unknown = Reflect.get(store, name, store)
+            return typeof value === 'function' ? value.bind(store) : value
+          },
+        })
+        const log = recordingLog()
+        const runs = backfillRuns(log)
+        const step = (store: BlobStore, now?: () => Date) =>
+          mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { now, runs })
+        assert.equal(await step(failing), 'interrupted')
+        // The claim waits out its expiry: these passes read cleanly but have recovered nothing.
+        assert.equal(await step(fixture.store), 'idle')
+        assert.equal(await step(fixture.store), 'idle')
+        assert.deepEqual(
+          log.records.map((record) => [record.event, typeof record.preview_id]),
+          [['rendition_backfill_interrupted', 'string']],
+        )
+        const error = log.records[0].error as { type: string; cause?: { message?: string } }
+        assert.equal(error.type, 'UnexpectedError')
+        assert.equal(error.cause?.message, 'disk full')
+        refuse = false
+        assert.equal(await step(fixture.store, later(3)), 'idle')
+        assert.equal(await step(fixture.store, later(15)), 'completed')
+        assert.deepEqual(
+          log.records.map((record) => record.event),
+          ['rendition_backfill_interrupted', 'rendition_backfill_recovered'],
+        )
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
   test('two concurrent workers never claim one page', { skip }, async () => {
     const fixture = await retainedFixture()
     try {

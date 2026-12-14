@@ -744,8 +744,8 @@ Credential sources and their registration points: generated role passwords throu
 - `runEntrypoint` and `process_stopped` are new: one helper gives every migrated entrypoint the same order (record, then fixed stop line, then exit code), including the refusal of an invalid `INTAKE_LOG_LEVEL`.
 - `registerConfigSecrets` walks parsed config by key (`…Url` through `secretFromUrl`; keys naming a secret, token, credential or password through `registerSecret`), so the dev state, runner config and apply IPC input share one rule. `readMountedSecret` is the one reader of `/run/secrets`.
 - The operations commands (`designate`, `effects-activation`, `operations`, `retained-apply`) keep their own catch and write no stop record: their stderr is one fixed refusal line by contract. Their lines move to `writeResult` and `writeMarker` with identical bytes. `writeResult` now takes any result object, redacting every value except `event`, so the GC result (no `event`) keeps its bytes too.
-- The figure render outcomes (`figure_render`, `renditions_backfilled`, `renditions_skipped_mismatch`) move from stdout JSON to stderr records; `tests/system/process/media/figure-renders.test.ts` reads both streams and is unchanged. `tooling/tests/dev-log-format.test.cjs` still feeds the formatter a flat stop line; the formatter is PR-D's (task 6), which updates that fixture.
-- 4.3's provisioning tests: `tests/integration/local/redaction/credential-sources.test.ts` covers the generated password through `ensureAgentWriter` with a pool that refuses quoting it, and the dev state and runner config registrations. Setup, read-only setup and the local writer use the same `generatePassword()` and `rolePasswordSql`, and provisioning's `readMountedSecret` reads a fixed path, so those are covered through the shared helpers rather than each entrypoint. The apply child's level travels in `WorkerInput.logLevel`; `tests/functional/local/execution/apply-child-log.test.ts` covers the exit-cause record and credential registration through the real fork, and that an invalid level stops the supervisor before it claims the writer. No apply event is level-dependent yet, so the level's effect in the child has no output to assert.
+- The figure render outcomes (`figure_render`, `renditions_backfilled`, `renditions_skipped_mismatch`) move from stdout JSON to stderr records. `tests/media/figure-renders.functional.test.ts` merges both streams into one buffer, so it passes unchanged; it does not check which stream a record is on. `tooling/tests/dev-log-format.test.cjs` still feeds the formatter a flat stop line; the formatter is PR-D's (task 6), which updates that fixture.
+- 4.3's provisioning tests: `tests/redaction/credential-sources.test.ts` covers the generated password through `ensureAgentWriter` with a pool that refuses quoting it, and the dev state and runner config registrations. Setup, read-only setup and the local writer use the same `generatePassword()` and `rolePasswordSql`, and provisioning's `readMountedSecret` reads a fixed path, so those are covered through the shared helpers rather than each entrypoint. The apply child's level travels in `WorkerInput.logLevel`; `src/execution/apply-child-log.functional.test.ts` covers the exit-cause record and credential registration through the real fork, and that an invalid level stops the supervisor before it claims the writer. No apply event is level-dependent yet, so the level's effect in the child has no output to assert.
 - 4.5: no deployment or development doc names the stream of a moved line, so `tooling/deployment/README.md` needs no change.
 
 ### Adversarial pass before review round 1 (by hand)
@@ -1532,5 +1532,40 @@ Pre-review impact check of these fixes:
 - **Settle:** an archived failed group keeps its key. Resumed and settled here, it recovers with its `attempt_id`. Settled elsewhere, it stays silent (the accepted limit).
 - **Backfill:** `ownedClaim` false (recovered as abandoned meanwhile) returns `interrupted` with no record and keeps the key. A later completion here recovers it.
 - **Dispatcher:** nothing is connected when `chmod` fails right after `listening`, so `close` returns at once. `rm` with `force` tolerates a socket already gone, and the original error still reaches `runEntrypoint`.
+
+Nothing found needing a change.
+
+### PR-B review round 3 (GPT-6.2 Sol, on `718d67fbd`)
+
+Six findings, four marked blocking. The reviewer named one cause: the caller updated a failure run from a transaction or pass that returned normally, before it knew what happened to the failed work.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A claim retry whose `UnsealableLot` handling updates no row (a cancel won the race) still counts as `ended` and recovers the pair. | Needs a race with a Review action. Low known issue [#808](https://github.com/MitchReyno/InvenTree-Importer/issues/808), `TODO(#808)` at the site. |
+| 2a | A batch archived since the scan throws `batch_archived` from `lockCaptureForInputs`, which warns instead of waiting. | Needs a race. Low known issue [#809](https://github.com/MitchReyno/InvenTree-Importer/issues/809), `TODO(#809)`. |
+| 2b | When every unclaimed job is held by an earlier session's slot, `claimGroup` returned `idle`, which forgot the pair's failure while its work still waited. | Fixed: an empty eligible list is `waiting` when an unclaimed job remains, and `idle` only when none does. Test: `lot-groups.functional.test.ts` "a failed claim whose only lot waits on an earlier slot…", which fails without the fix. |
+| 3 | A failed group whose members all left before this worker's lock settles nothing, yet recovers. | Needs a race. Low known issue [#810](https://github.com/MitchReyno/InvenTree-Importer/issues/810), `TODO(#810)`. |
+| 4 | A backfill write failure after the claim was a pass failure, so the next idle pass logged `rendition_backfill_resumed` while the claim still waited out its expiry. | Fixed: a failure once the preview is held is that preview's (`rendition_backfill_interrupted`), recovered only when that preview completes. Test: `media-backfill.functional.test.ts` "a held page whose write fails…", which fails without the fix. |
+| 5 | (Non-blocking) A failed `rm` in the dispatcher's `chmod` cleanup replaced the `chmod` error. | Fixed: the cleanup's `rm` failure is ignored, because the next start removes a stale socket. |
+| 6 | (Non-blocking) This file said the figure-render test reads both streams, but it merges them. | Fixed: the note now says the test checks the merged output, not the stream. |
+
+Mitch's decision: fix the two cases ordinary use reaches (2b and 4), and file record mistakes that need a race with a concurrent Review action or another sweep as Low known issues.
+
+### Merge of `main` (`4e82f0b47`)
+
+`main` moved the intake tests next to their code (#802), wrapped each file in `describe` (#804), split `stage-outputs.test.ts` (#767) and added the VM agent drain. This branch's test changes were ported to the new paths. The three test files this branch added now live at `src/execution/apply-child-log.functional.test.ts`, `tests/redaction/credential-sources.test.ts` and `src/processing/sweep-failures.test.ts`. The drain's new callers of `triggerExamine` pass a log, and `drainFenced` is `waiting`. The drain's `vm_agent_drain_pass_retrying` is a raw stderr line like the session worker's others; it moves with them in PR-C (task 5).
+
+### Pre-review impact check of the round 3 fixes
+
+- **Readers:** `claimGroup`'s only caller is `claimLotGroups`. `backfillRenditions`' only production caller is `mediaWorkerStep`, whose only caller is `drain.ts`. `drain.ts` handles `interrupted` as before: it pauses.
+- **Siblings:** a search for `'idle' as const` in `src/processing` found only `claimGroup`. A search for callers of `run(` in `backfill.ts` found only `backfillRenditions`. Figure renders already key a failure after the claim to its render.
+- **Order:** the held check runs in the claim transaction, under the advisory and capture locks, after the eligible-jobs read, so it sees the same queue.
+- **State:** the pair's key is now kept while its jobs are held. It is cleared when a claim makes progress (recovered) or when the queue is empty (`gone`). A held job that is cancelled meanwhile leaves its key, which is the accepted limit.
+
+### Adversarial pass before review round 4 (by hand, on the round 3 fixes)
+
+- **Held queue:** a pair that claims one group, then finds the rest held, is `waiting` after progress and recovers, as `idle` did before. A held job requeued between the eligible read and the held check is impossible under the capture lock. A paused batch is left out by the scan, not by `claimGroup`, so it is unchanged.
+- **Backfill:** a claim failure (nothing held yet) still throws to the pass, which is right. A `settleAlone` failure after an interruption already recorded is a second `failed` on the same key and writes nothing. A commit that fails ambiguously after it committed leaves the key failing with no recovery, the accepted limit. A recovered-as-abandoned claim still returns `interrupted` with no record.
+- **Dispatcher:** with `rm` failing, `close` has already resolved, and the `chmod` error reaches `runEntrypoint` unchanged.
 
 Nothing found needing a change.

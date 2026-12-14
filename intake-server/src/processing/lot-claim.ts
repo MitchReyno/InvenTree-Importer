@@ -147,6 +147,7 @@ export async function claimLotGroups(
           if (!(error instanceof UnsealableLot)) {
             throw error
           }
+          // TODO(#808): a cancel that wins the race updates no row, yet this still counts as ended.
           await failUnsealable(writerPool, config, pair.batch_id, error)
           return 'ended' as const
         })
@@ -202,6 +203,7 @@ async function claimGroup(
   if (!free.rows[0]?.free) {
     return 'waiting' as const
   }
+  // TODO(#809): a batch archived since the scan throws batch_archived here instead of waiting.
   const capture = await lockCaptureForInputs(client, config, batchId)
   if (capture.snapshot.archived) {
     return 'waiting' as const
@@ -225,7 +227,12 @@ async function claimGroup(
     [batchId, stage],
   )
   if (!jobs.rows.length) {
-    return 'idle' as const
+    // Jobs an earlier session's slot still holds wait for that slot; only an empty queue is idle.
+    const held = await client.query(
+      `SELECT 1 FROM public.processing_job WHERE batch_id=$1 AND stage=$2 AND state='unclaimed' LIMIT 1`,
+      [batchId, stage],
+    )
+    return held.rows.length ? ('waiting' as const) : ('idle' as const)
   }
   const settings = await readAgentSettings(client, config, false)
   if (profileId !== 'synthetic-session/1' && !resolveSelection(settings, stage)) {
@@ -469,6 +476,7 @@ async function settleFailedGroups(
     await transaction(writerPool, async (client) => {
       await prepareMediaTransaction(client)
       const capture = await lockCaptureForInputs(client, config, row.batch_id)
+      // TODO(#810): a group whose members all left meanwhile settles nothing but still recovers.
       await settleFailedGroup(client, config, row.attempt_id)
       await appendEvent(client, capture.streamId, 'processing_changed', {
         batch_id: row.batch_id,
