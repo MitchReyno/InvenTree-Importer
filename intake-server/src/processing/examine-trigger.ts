@@ -159,6 +159,7 @@ export async function triggerExamine(
           .for('update'),
       )
       if (existing[0]) {
+        // TODO(#819): finding no notices left to post still counts as the retry's recovery.
         for (const version of await uncoveredVersions(client, candidate.batch_id, existing[0].id)) {
           await appendSessionInbox(
             client,

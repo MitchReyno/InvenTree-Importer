@@ -1682,3 +1682,10 @@ Rounds 4 to 7 each found one more backfill case of the same class: a failure rec
 - **An admission failure while the pass run is failing:** the reads worked, so the pass recovers. That is correct for a run that covers only reads.
 - **`end('interrupted')` with the claim lost:** the attempt's failure is still recorded, because the work did fail.
 - **`end('skipped_mismatch')` with no cause and a failed settlement:** the settlement error alone is recorded.
+
+### PR-B review round 8 (GPT-6.2 Sol, on `4710fa21b`): no blocking findings
+
+- **Non-blocking, filed #819 (Low, needs overlapping sweeps):** an Examine retry that finds another sweep already did the work still logs `examine_trigger_recovered`. `TODO(#819)` at the site.
+- **Docs, fixed:** the design now says the settle-first helper covers read failures, render failures and skips. A failed publication transaction rolls back, records once, and leaves the claim for expiry.
+
+The follow-up commit changes only a TODO comment, the design wording and these notes. Its pre-review check: none of them is read by code. The adversarial pass is not applicable, since no behaviour changed.
