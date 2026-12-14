@@ -189,6 +189,7 @@ export async function serveModelCatalog(options: CatalogServiceOptions): Promise
 }
 
 /** An answer too large for the frame is sent as `malformed`, never cut. */
+// TODO(#844): an oversized reply is answered `malformed` after its read logged recovery.
 async function sendAnswer(frames: Frames, answer: Record<string, unknown>) {
   const bytes = Buffer.byteLength(JSON.stringify(answer))
   if (bytes > CATALOG_FRAME_BYTES - 4) {

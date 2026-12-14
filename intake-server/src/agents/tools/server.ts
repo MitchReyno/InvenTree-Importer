@@ -305,6 +305,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
             return toolResult(await tools[name as keyof typeof TOOLS](token, args))
           } catch (error) {
             // The call's transaction rolled back; answer instead of leaving the agent waiting.
+            // TODO(#845): this record does not carry the request's ID.
             log.write('session_tool_failed', { tool: name, error })
             return toolResult({
               result: {

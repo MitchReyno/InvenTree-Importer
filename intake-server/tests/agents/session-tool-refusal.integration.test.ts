@@ -63,6 +63,7 @@ describe('session-tool-refusal', () => {
   })
 
   test('two requests on one kept-alive connection each get a completed record with the status the client saw', async (t) => {
+    // TODO(#846): teardown should release the agent and server before the fixture.
     const fixture = await processingFixture()
     t.after(() => fixture.dispose())
     const log = recordingLog()
