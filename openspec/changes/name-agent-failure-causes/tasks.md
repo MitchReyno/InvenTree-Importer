@@ -103,7 +103,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Prerequisites: None.
 - Acceptance: design, "One turn-end codec for every hop".
 - TDD approach: characterization; the tests pass on today's code and must pass after task 5 with only the per-hop bindings rebound to the codec's encoders and readers.
-- Verification: `pnpm test:intake`.
+- Verification: `pnpm test:intake` for the unit half, which leaves out `.functional.test.ts` files, and, from `intake-server/`, `npx tsx --test --import ../tooling/test-placement/guard.mjs tests/agents/shared-vm-turn-end.functional.test.ts` for the functional half.
 - Risks and decisions: none.
 
 - [x] 4.1 Enumerate today's outcomes, provider error shapes and causes from `journal.ts`, `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts` and `coordinator.ts`.

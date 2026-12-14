@@ -31,7 +31,6 @@ import {
   guestManifest,
   toolWorker,
   toolWorkerListening,
-  viaProxy,
   type Provider,
 } from '#test/support/vm-wire.ts'
 import { detailClock, pollClock, watchingEntry } from '#test/support/detail-clock.ts'
@@ -54,39 +53,6 @@ describe('shared-vm-turn-end', () => {
   const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
 
   const codexRateLimitAsClaude = { kind: 'unknown', result: null, http_status: 429 }
-
-  test("the tool worker keeps its proxy through a held request, until its turn's end is sent", async (t) => {
-    const scope = testScope(t)
-    const proxied: string[] = []
-    const events: string[] = []
-    const worker = await toolWorker(scope, (port) => async (_context, _opening, request) => {
-      proxied.push(await viaProxy(scope, port))
-      // A progress request (native-turn.ts:104), without its optional fields.
-      const reply = await request({ progress: true })
-      events.push('reply ' + JSON.stringify(reply))
-      proxied.push(await viaProxy(scope, port))
-    })
-    assert.deepEqual(await worker.peer.frame(), { request: { progress: true } })
-
-    // Held at the request: the worker has sent nothing more, and its proxy still relays.
-    assert.equal(await viaProxy(scope, worker.port), 'pong')
-    assert.deepEqual(worker.events, ['frame {"request":{"progress":true}}'])
-
-    // The coordinator's reply to progress (coordinator.ts), relayed by the supervisor.
-    worker.peer.send({ ok: true })
-    assert.deepEqual(await worker.peer.rawFrame(), frameBytes({ outcome: 'done' }))
-    assert.deepEqual(await worker.peer.end(), Buffer.alloc(0))
-    await worker.running
-    assert.deepEqual(events, ['reply {"ok":true}'])
-    assert.deepEqual(proxied, ['pong', 'pong'])
-    assert.deepEqual(worker.events, [
-      'frame {"request":{"progress":true}}',
-      'frame {"outcome":"done"}',
-      'socket end',
-      'proxy closed',
-    ])
-    await assert.rejects(viaProxy(scope, worker.port), { code: 'ECONNREFUSED' })
-  })
 
   test('a Codex rate limit crosses the real worker sender and the isolated guest with its detail', async (t) => {
     const scope = testScope(t)

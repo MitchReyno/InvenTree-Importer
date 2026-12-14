@@ -178,6 +178,8 @@ export async function toolWorkerListening(
   const port = await freePort()
   const proxy = await providerProxy(provider, { port, egressRoot })
   scope.resource(() => proxy.close())
+  // The real proxy's own `close`: its listener is gone and every relayed connection has ended.
+  const proxyClosed = new Promise<void>((resolve) => proxy.once('close', () => resolve()))
 
   const events: string[] = []
   const server = createNetServer()
@@ -225,7 +227,7 @@ export async function toolWorkerListening(
       rawOutputHandshake,
     }),
   )
-  return { socketPath, events, running, port }
+  return { socketPath, events, running, port, proxyClosed }
 }
 
 /** The entrypoint as above, with the test as its supervisor, the command already sent. */

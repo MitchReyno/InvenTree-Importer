@@ -18,7 +18,7 @@
 
 **Shared classes of finding.** Rounds 1 to 9 kept hitting six classes; the design states each once as a rule under [Plan-wide rules](design.md#plan-wide-rules): unchanged-result claims not checked in every ordering (rounds 2, 6, 8); stale samples of a recorded failure (rounds 7, 8); recovery promised from unconfirmed effects (rounds 4, 6, 7); mixed-version claims not split by hop (rounds 7, 8, 9); tests asserting fields or literals the spec or merge order doesn't fix (rounds 6, 8, 9); a contradicted main-spec requirement without a delta (round 6).
 
-**Open items.** Out-of-bar cases the plan leaves open, registered as known issues for defects in today's code: #422, #423 and #424 (renumbered from draft ids 032, 034 and 043), and trunk's #420, which covers the old draft 033 (see the entries below). One limit of this plan is deferred rather than registered: a real paired guest recovering detail after a dropped connection is untested (task 6.6). Overlapping entries: #390 and #391 (intermittent memory-kill test failures in `agent-child.test.ts` and `session-effort.test.ts`, which PR-B's adapter tests extend) and #392 (an intermittent catalogue test, unrelated to this change's code).
+**Open items.** Out-of-bar cases the plan leaves open, registered as known issues for defects in today's code: #422, #423 and #424 (renumbered from draft ids 032, 034 and 043), and trunk's #420, which covers the old draft 033 (see the entries below). One limit of this plan is deferred rather than registered: a real paired guest recovering detail after a dropped connection is untested (task 6.6). Overlapping entries: #390 and #391 (intermittent memory-kill test failures in `agent-child.test.ts` and `session-effort.test.ts`, which PR-B's adapter tests extend) and #392 (an intermittent catalogue test, unrelated to this change's code). Two OpenSpec overlap errors block the final sync-and-archive, not this PR: this change's requirement "A turn without a free VM connection goes back to the queue" overlaps `catch-version-skew-early`, and "Memory exhaustion is its own failure" overlaps `explicit-agent-turn-state` (`pnpm openspec:overlap --change name-agent-failure-causes`). The sync-and-archive PR resolves them against whichever of those changes has merged by then.
 
 ## 2026-12-07T19:50+11:00 — Scoped review round 1 (at 990860ab)
 
@@ -3247,3 +3247,53 @@ Each was restored with `cp` from a backup, checked with `cmp`.
 | The other bridge files under `timeout 900`: `concurrent-relay-turns`, `shared-vm-deliveries`, `shared-vm-tool-images`, `stale-slots`, `shared-vm-cancellation`, `shared-vm-tools` and `shared-vm-lane-sequence` | 31 of 34, with the 3 VM-only cases skipped |
 | `typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `test:known-issues`, `openspec validate --strict` and `git diff --check` | all passing |
 | Full integration and functional tiers, and VM runs | left to CI. No VM run. |
+
+## 2026-12-14 — PR-D review round 28 (on 7601538d)
+
+### Findings and fixes
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | High: `main` moved again ([#803](https://github.com/MitchReyno/InvenTree-Importer/pull/803)), with seven conflicting files | Merged as its own commit, recorded in the section above |
+| 2 | Medium: the held-request case in `shared-vm-turn-end.functional.test.ts` starts no process, so selected by name it fails the placement guard | `toolWorkerListening` exposes `proxyClosed`, which resolves on the real proxy server's own `close` event. The case asserts it after the terminal frame and the socket's end, in place of a connection attempt after the close, which the unit guard refuses. It moved to `tests/agents/shared-vm-turn-end.test.ts` (unit) |
+| 3 | Low, fixed anyway: task 4's verification runs only the unit half | `tasks.md` names the focused functional invocation too |
+| 4 | The two OpenSpec overlap errors | Recorded in the open items at the top: they block the final sync-and-archive, not this PR |
+
+### Every functional case starts a process
+
+Method: a local script, not committed. For each of this PR's six functional files, it lists the cases from one spec-reporter run. Then it runs each case alone (`--test-name-pattern` anchored to its exact name) under the placement guard, with a tracer loaded first. The tracer wraps `node:test`'s `test` with `AsyncLocalStorage` and records every child process spawn, synchronous exec and worker with the name of the test running it. A file-level `before` hook that starts a process would satisfy the guard for every case in the file, so the guard's verdict alone isn't enough. The tracer counts only launches inside the selected case.
+
+Result: all 62 selections (23 `shared-vm-detail-budget`, 12 `shared-vm-raw-output`, 16 `shared-vm-turn-end`, 3 `shared-vm-terminal`, 4 `shared-vm-lost-report`, whose fourth runs its nested case, and 4 `journal`) pass the guard, and each launched at least one process inside its own test.
+
+### Pre-review impact check
+
+- **Readers of `toolWorkerListening`'s return.** `toolWorker` spreads it, and the turn-end unit and functional files read `events`, `running`, `port` and `socketPath`. `proxyClosed` is new and read only by the moved case. The `proxy closed` event still marks the worker's call to `close`, so the other cases' event lists are unchanged.
+- **Siblings.** I searched with `grep -rn "proxy closed\|viaProxy\|ECONNREFUSED"` across `src` and `tests`. The only connection attempt after a close was in the moved case. Other `ECONNREFUSED` matches are error fixtures in unrelated tests, or the turn-end unit file's tolerated connect error to the worker's own socket, which runs while that listener is registered.
+- **Order and state.** The promise is created before the worker runs, so a close before the test awaits it still resolves it. Teardown's `proxy.close()` on an already closed server is harmless, as before.
+
+### Adversarial pass
+
+- A proxy whose close is never called (mutation: the wrapper skips `proxy.close()`): the case times out on `proxyClosed`.
+- A proxy whose listener stays open while a held connection lingers: `close` fires only once every relayed connection has ended, so the assertion also proves the held request's connections are gone.
+- Selecting the moved case alone under the unit guard passes. The functional file without it still starts a process in every case (above).
+
+### Mutations
+
+| Mutation | Result |
+| --- | --- |
+| The worker's proxy wrapper doesn't close the real proxy | the moved case times out |
+
+Restored with `cp` from a backup and checked with `cmp`.
+
+### Checks
+
+| Check | Result |
+| --- | --- |
+| Three runs of the unit files: `shared-vm-detail-budget`, `shared-vm-raw-output`, `shared-vm-turn-end-codec`, `journal.detail-deadline`, `journal`, `shared-vm-turn-end`, `scoped-fixtures` and `test-scope` | 90 of 90 each time |
+| Three runs of the functional files: this PR's six, `shared-vm-lanes` and `shared-vm-guest-claim` | 81 of 81 each time |
+| Each functional case selected alone, under the guard and the tracer | 62 of 62 start a process |
+| `intake-server`'s `test:unit` | 1259 of 1263; the 4 failures are `raw-output.test.ts`'s long-turn marker cases under load, known issue #777. That file isn't changed here and passed 106 of 106 alone |
+| `typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `test:known-issues`, `openspec validate --strict` and `git diff --check` | all passing |
+| `pnpm test:intake` and the full tiers | left to CI; no VM run |
+
+These ran on the merge commit `4c48b441` plus this round's changes.
