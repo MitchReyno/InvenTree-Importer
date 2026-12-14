@@ -1,14 +1,15 @@
-import { quotingUndone } from '#/redaction/raw-output-redaction.ts'
+import { quotingUndone, Redactor } from '#/redaction/raw-output-redaction.ts'
 
 /** Check the wire form and nested JSON strings before guest output leaves the provider. */
 export function safeGuestOutput(value: unknown, key: string): boolean {
   const raw = JSON.stringify(value)
-  if (!raw || raw.includes(key)) {
+  const redactor = new Redactor([{ value: key, label: 'provider credential' }])
+  if (!raw || redactor.leaks(raw)) {
     return false
   }
   if (!raw.includes('\\')) {
     return true
   }
   const decoded = quotingUndone(raw)
-  return decoded !== undefined && !decoded.text.includes(key)
+  return decoded !== undefined && !redactor.leaks(decoded.text)
 }

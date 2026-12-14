@@ -173,6 +173,27 @@ exec sleep 600
       failure: 'signed_out',
     })
     assert.equal(world.endpoint.seen.length, 1)
+    world.endpoint.answer = async () =>
+      Response.json({
+        ...modelsPage(MODEL_IDS),
+        last_id: 'x'.repeat(70000),
+      })
+    const withoutCursor = await world.bridge.modelCatalog(
+      'claude',
+      held.version_id,
+      undefined,
+      'api_key',
+    )
+    assert.equal(withoutCursor.kind, 'read')
+    world.endpoint.answer = async () =>
+      Response.json({
+        data: [{ id: key.slice(0, 16), display_name: key.slice(16) }],
+        has_more: false,
+      })
+    assert.deepEqual(
+      await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
+      { kind: 'failure', failure: 'malformed' },
+    )
   })
 
   /** An answer held until `release`, which ends with the request's signal like a real fetch. */

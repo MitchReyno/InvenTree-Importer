@@ -158,8 +158,6 @@ describe('shared-vm-claude-catalog', () => {
             },
           },
         ],
-        has_more: true,
-        last_id: 'claude-sonnet-5-5',
       },
       {
         data: [
@@ -169,8 +167,6 @@ describe('shared-vm-claude-catalog', () => {
             capabilities: { effort: { supported: false } },
           },
         ],
-        has_more: false,
-        last_id: 'claude-haiku-4-5-20251001',
       },
     ])
     // The cut-down pages normalise to exact IDs and efforts, not the setup-token state.

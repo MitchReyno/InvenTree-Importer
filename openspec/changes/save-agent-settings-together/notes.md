@@ -1450,3 +1450,9 @@ Review of 3b6cd11e3 found that a literal copy of the same key masked its nested 
 ### Main integration before review 24
 
 Merged main through #864. Its subject-based test moves conflicted with the guest raw-output regression. Kept the full regression under the new source-area path and removed the old path. The placement check passes. Reviewed the two updated testing guides and the automatic merges in the session effort and shared-VM policy tests.
+
+### PR-B review 24 and impact before review 25
+
+Review of b5f65821f found two catalogue blockers. A complete-key substring check permitted a key split across model fields. Pagination fields were retained after paging and could exceed the paired frame budget.
+
+Guest output checks now use the existing redactor's credential-fragment check in both raw and unquoted views. Claude pages retain only the fields normalization consumes. The paired catalogue fixture first supplies a large unused cursor with a valid list, then splits a synthetic key across id and display name. The former failed before removing pagination fields. Both cases now pass with the correct outcomes.

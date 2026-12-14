@@ -47,7 +47,7 @@ export function trimModelsPage(page: unknown): unknown {
   if (!isRecord(page) || !Array.isArray(page.data)) {
     return page
   }
-  return { data: page.data.map(trimModel), has_more: page.has_more, last_id: page.last_id }
+  return { data: page.data.map(trimModel) }
 }
 
 function trimModel(entry: unknown): unknown {
