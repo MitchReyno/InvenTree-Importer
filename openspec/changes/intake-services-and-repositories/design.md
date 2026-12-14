@@ -128,7 +128,7 @@ Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailure
 
 ### Statements on tables whose owner moves later
 
-An owner's use case often writes a table whose owner has not moved yet. `review/run-commands.service.ts` inserts into `db`'s `command` and `outbox` before Review's own dispatch rows, and `operations/designate.service.ts` updates `target` before its execution writes.
+An owner's use case often writes a table whose owner has not moved yet. `review/run-commands.service.ts` calls the inserts into `db`'s `command` and `outbox`, held in `review/dispatches.repository.ts`, before Review's own dispatch rows, and `operations/designate.service.ts` updates `target` before its execution writes.
 
 When owner `O`'s PR moves such a use case:
 
