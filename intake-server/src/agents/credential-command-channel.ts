@@ -381,6 +381,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
         })
         client.on('error', lose)
         client.on('notification', receive)
+        // TODO(#840): a LISTEN the socket never answers has no client-side deadline.
         await client.query(`LISTEN ${COMMAND_REPLY_CHANNEL}`)
         isReady = true
         becomeReady?.()

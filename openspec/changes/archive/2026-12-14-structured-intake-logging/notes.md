@@ -1803,7 +1803,7 @@ What was tried, and what was found:
 | 1 | `vm_agent_drain_waiting` and `vm_agent_drain_complete` were `info` records that a `warn` or `error` minimum dropped, though the cutover waits on `vm_agent_drain_complete` and the spec keeps drain records at any minimum. | Blocking, fixed: both are `always`. Unit test at `error`. |
 | 2 | The Codex account's background check turned an app-server failure into a cached or `unavailable` status, with no record. | Blocking; fixed under the rule below. |
 | 3 | The Claude catalogue reader turned a body-read failure into `CatalogReadError('unavailable')` without its cause, which the guest endpoint then treated as a provider's answer. | Blocking; fixed under the rule below. |
-| 4 | The VM Claude catalogue sends a mounted token without registering it; the notes said VM stores were registered. | Redaction edge case (the context matcher covers the token's shape): #838 (Low), `TODO(#838)`; the notes' claim is corrected. |
+| 4 | The VM Claude catalogue sends a mounted token without registering it; the notes said VM stores were registered. | Redaction edge case (the context matcher covers the token's shape): #838 (Low); the notes' claim is corrected. |
 | 5 | A full raw-output queue counts below-minimum events as dropped. | #839 (Low), `TODO(#839)`. |
 
 Rounds 2 and 3 found the same class twice: a reader turns an unexpected failure into a code or status and keeps no record. Patching one site per round was not converging, so this round applies one rule to every reader on the VM credential, status and catalogue paths, and tests it at each boundary:
@@ -1967,7 +1967,7 @@ Both were restored from a copy made beforehand.
 
 ### Review round 1 (Codex GPT-6.2 Sol, on `54ee3d4c3`)
 
-No blocking findings. The seven Low findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site:
+No blocking findings. The seven findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site. After PR-Z's review, #854, #857 and #858 were raised to Medium, as `docs/KNOWN_ISSUES.md` ranks development-only defects reachable in ordinary use; the rest stay Low.
 
 | Issue | Finding |
 | --- | --- |
@@ -1980,3 +1980,47 @@ No blocking findings. The seven Low findings sit outside the bar and are filed a
 | #858 | The saved-log tests leave temporary directories behind |
 
 Pre-round-2 impact check: the follow-up commit adds only comments, so it has no readers, siblings, ordering or state to check.
+
+## 2026-12-14 — PR-Z (task 7): reconcile, sync and archive
+
+### 7.1 Reconciling `tasks.md`
+
+Two boxes outside task 7 were open:
+
+- **3.1, the web baseline.** PR-A never ran it before its changes (see its notes), so it was run here on `3241b2985`, the commit before PR-A merged, in a throwaway worktree. `npx tsx --test tests/functional/local/api/api.test.ts tests/functional/local/app/startup.test.ts` passed 11 of 11. The command ran from `intake-server/`.
+- **6.4, the manual `pnpm dev` run.** It was run on `abeae536c`, after PR-D merged, while another `pnpm dev` kept running. The second launcher used its own `INTAKE_APP_STATE` and port, the disposable test PostgreSQL through `INTAKE_DEV_ADMIN_URL`, and the default mock agents, so it managed no VM. It was ready in 27 seconds and stopped on `SIGTERM` with exit 0.
+  - The run directory was `0700`, with seven `0600` service files (`agents`, `api`, `apply`, `apply-verify`, `inventory`, `media`, `ui`) and an owner record carrying `ended_at`.
+  - `DEV_UI_READY`, `DEV_MEDIA_READY` and the `web_ready` marker were saved unchanged, and the database password appeared in no output or file.
+  - The saved runs live under `INTAKE_DEV_STATE`, which defaulted to the shared state directory. The run was removed from there afterwards. The listing is on the PR.
+
+### 7.2 Spec sync
+
+`pnpm openspec:overlap --change structured-intake-logging` reported no sync conflicts. It found one delta operation already applied: the `operations-backup-restore` web drain modification that PR-A synced (task 3.7). The main spec's requirement matched the delta word for word, so `openspec archive` rewrote it with identical text, and `operations-backup-restore/spec.md` is unchanged. The archive created `openspec/specs/server-logging/spec.md` with the 12 added requirements. Neither delta is left pending.
+
+### 7.3 Final open items
+
+- **Delivered:** PR-A [#737](https://github.com/MitchReyno/InvenTree-Importer/pull/737), PR-B [#811](https://github.com/MitchReyno/InvenTree-Importer/pull/811), PR-C [#832](https://github.com/MitchReyno/InvenTree-Importer/pull/832) (which fixed #507) and PR-D [#850](https://github.com/MitchReyno/InvenTree-Importer/pull/850), then this archive PR.
+- **Related issues still open**, outside this change's fix: #441, #443 and #631.
+- **Open known issues** found by this change's audits and reviews, each with its priority on the issue and a `TODO(#n)` where it sits at one site: #631, #692, #693, #694, #695, #696, #697, #702, #703, #705, #706, #707, #719, #724, #725, #739, #741, #743, #744, #745, #746, #747, #748, #780, #781, #808, #809, #810, #812, #814, #815, #819, #829, #830, #833, #834, #835, #836, #838, #839, #841, #843, #844, #845, #846, #852, #853, #854, #855, #856, #857, #858.
+- **Plan limit left unbuilt:** setup, migration and image-build output in `pnpm dev` still runs with inherited stdio, unsaved and unredacted by the launcher. Medium known issue #860 owns it, with `TODO(#860)` at `run()`; #854 covers the Lima part.
+
+### PR-Z review round 1 (Codex GPT-6.2 Sol, on `44d05540c`)
+
+The synced spec matched the delta byte for byte, and the drain requirement stayed single. Four blocking record problems were found and fixed:
+
+- Six relative links broke when the change moved into `archive/`. They now reach the repository root and the active `name-agent-failure-causes` change.
+- The index called every follow-up Low, but #692, #705 and #707 are Medium. The priority claim is dropped.
+- The 3.1 record said PR-A's other test files were all new. The claim is removed, and the task names the startup test's path and where it ran.
+- The setup-output limit had no owner. It is now known issue #860, with `TODO(#860)` at `run()`.
+
+Pre-round-2 impact check:
+
+- The link fixes touch only the archived plan files. A search found no other broken relative link in the archive.
+- `run()` gains a comment only.
+- The index entry is the only reader of the priority wording.
+
+### PR-Z review round 2 (Codex GPT-6.2 Sol, on `02cf1189d`)
+
+There were no blocking findings in the diff. The PR body did not name #860, and it now does.
+
+The non-blocking finding said the known issues should use `docs/KNOWN_ISSUES.md`'s heading format and its priorities. All eight issues filed here (#852–#858 and #860) were rewritten with the template headings. #854, #857, #858 and #860, which ordinary development use reaches, were set to Medium.

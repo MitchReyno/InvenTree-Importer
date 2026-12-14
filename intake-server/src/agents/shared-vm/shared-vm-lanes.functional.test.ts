@@ -601,6 +601,14 @@ describe('shared-vm-lanes', () => {
     })
     await assert.rejects(rejected, /wrong_guest_route/)
     assert.deepEqual(runs, [])
+    // Reverse the mismatch with a credential that does match the key mount.
+    const keyPeer = await pairedGuestSocket(t, root)
+    const keyLane = { ...lane, route: 'claude-key' as const }
+    const refused = serveGuestTurn(keyPeer.socket, { ...options, lane: keyLane })
+    await keyPeer.coordinator.frame()
+    keyPeer.coordinator.send(command({ ...own, route: keyLane.route }))
+    await assert.rejects(refused, /wrong_guest_route/)
+    assert.deepEqual(runs, [])
     // Its own credential runs.
     const peer = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(peer.socket, options)
@@ -609,6 +617,36 @@ describe('shared-vm-lanes', () => {
     assert.deepEqual(await peer.coordinator.frame(), { done: true })
     await serving
     assert.deepEqual(runs, ['ran'])
+  })
+
+  test('the key worker admits only a matching authentication method before starting the provider', async (t) => {
+    const runs: string[] = []
+    for (const method of ['subscription', 'api_key'] as const) {
+      const worker = await toolWorkerListening(
+        t,
+        () => async () => {
+          runs.push(method)
+        },
+        'claude',
+        false,
+        'api_key',
+      )
+      const socket = netConnect(worker.socketPath)
+      t.after(() => {
+        socket.destroy()
+      })
+      await once(socket, 'connect')
+      const frames = new Frames(socket)
+      await frames.send({
+        manifest: laneManifest('claude', 'tools', method),
+        identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
+        opening: laneTurn,
+      })
+      const answer = await frames.read()
+      await worker.running
+      assert.equal(answer.outcome, method === 'subscription' ? 'agent_turn_failed' : 'done')
+      assert.deepEqual(runs, method === 'subscription' ? [] : ['api_key'])
+    }
   })
 
   test('a probe after a rotation starts with go probe and resends the recorded command byte for byte', async (t) => {

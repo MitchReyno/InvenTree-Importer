@@ -1358,3 +1358,9 @@ Reproduced disclosure in a diagnostic with a prefix adjoining the credential, re
 Checked deletion against the key store before retirement. Its checks directory stays until release succeeds. Tried a retry after an interrupted release, missing metadata with the secret still present, a repeated delete and a foreign ID. Checked that the public DNS comparison covers every route without OpenAI API permission. Two lookup assertions now require exactly one refresh of each protected name. The four key recovery cases compare the recorded command byte for byte and exercise the actual removal record after losing the original version on each profile. The probe mounts nothing and keeps the original route.
 
 All 247 selected intake and 108 deployment tests passed. After adding the interrupted metadata removal case, all eight key cases passed again. Typecheck, test and readability lint, Python lint, guest build, formatting and strict validation passed.
+
+### PR-B review 11 and impact before review 12
+
+Review of 109cfcd07 found that a paired disconnect replaced an accepted check with unavailable and that the negative tests covered only one direction of an authentication mismatch. No unrelated findings. Both providers reproduced the status and timestamp change. The guest now distinguishes closing the connection from reaching the provider deadline. Only the latter records a timeout. An HTTP refusal remains authoritative.
+
+Checked cancellation during fetch and body reads, reservation ordering and persisted status. Tested a subscription manifest on a key lane with the correct provider, version and run, and directly at the isolated worker with the matching key case as a control. Neither refusal may run the provider. Folded in main at 5904ce140. CI's closing-reference job found the logging archive repeated the old issue marker for #838. Kept its historical issue link and removed the marker.

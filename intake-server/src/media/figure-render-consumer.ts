@@ -72,6 +72,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     wake?.()
   })
   try {
+    // TODO(#840): a LISTEN the socket never answers has no client-side deadline.
     await listener.query(`LISTEN ${FIGURE_RENDER_CHANNEL}`)
   } catch (error) {
     // Not subscribed, so nothing needs undoing; the connection is discarded, not reused.

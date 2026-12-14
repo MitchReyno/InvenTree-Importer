@@ -41,7 +41,7 @@ describe('live-bounds-process', () => {
     return { status: response.status, elapsed: Date.now() - started }
   }
 
-  test('stalled projections under the four-connection role leave HTTP and health reads a connection', async () => {
+  test('stalled projections under the web role connection budget leave HTTP and health reads a connection', async () => {
     const h = await captureProcess(await freePort())
     const lock = await h.db.pool.connect()
     const roleName = h.role

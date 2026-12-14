@@ -71,6 +71,7 @@ export const CATALOGUE = {
   request_failed: { level: 'error', fields: { ...requestFields, error: 'error' } },
 
   web_draining: { level: 'info', always: true, fields: {} },
+  web_drain_timed_out: { level: 'error', always: true, fields: { deadline_ms: 'number' } },
   development_decoder_stopped: { level: 'error', always: true, fields: { error: 'error' } },
   media_database_close_failed: { level: 'warn', fields: { error: 'error' } },
   media_decode_interrupted: { level: 'warn', fields: { command_id: 'string', error: 'error' } },
@@ -124,6 +125,8 @@ export const CATALOGUE = {
     fields: { lot_id: 'string', generation: 'string', error: 'error' },
   },
   match_settle_recovered: { level: 'info', fields: { settled: 'number', superseded: 'number' } },
+  match_listen_failed: { level: 'warn', fields: { error: 'error' } },
+  match_listen_recovered: { level: 'info', fields: {} },
 
   lot_claim_retrying: { level: 'warn', fields: { error: 'error' } },
   lot_claim_recovered: { level: 'info', fields: { batch_id: 'string', stage: 'string' } },

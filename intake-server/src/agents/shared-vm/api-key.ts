@@ -129,7 +129,14 @@ async function checkedModels(
   }
   const order = await checkOrder(checks(store, id))
   const answer = await models(provider, key, fetcher, signal).catch(async (error: unknown) => {
-    await record(store, id, failure(error), order)
+    // readWithin combines peer closure with the provider deadline. Only the
+    // deadline is a failed check. A known HTTP refusal still wins over closure.
+    const deadline = signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
+    const cancelled =
+      signal.aborted && !deadline && error instanceof CatalogReadError && error.code === 'timeout'
+    if (!cancelled) {
+      await record(store, id, failure(error), order)
+    }
     throw error
   })
   // The catalogue frame leaves the guest. Refuse a provider response echoing the key.

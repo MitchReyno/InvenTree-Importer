@@ -86,6 +86,45 @@ describe('shared-vm-api-key', () => {
   })
 
   for (const provider of ['claude', 'codex'] as const) {
+    test(
+      provider + ' preserves a check on paired cancellation and records a provider timeout',
+      async (t) => {
+        const root = await mkdtemp(join(tmpdir(), 'cancel-key-'))
+        t.after(() => rm(root, { recursive: true, force: true }))
+        const store = new VersionStore(join(root, 'key'))
+        const base = { provider, kind: 'key' } as const
+        const run = keyRunner(
+          provider,
+          store,
+          { retire: async () => 'retired', release: async () => {} },
+          async () => Response.json({ data: [] }),
+        )
+        const key = provider === 'claude' ? 'sk-ant-api03-abcdefg12345' : 'sk-proj-abcdefg12345'
+        const held = await run({ ...base, action: 'check', key })
+        assert.equal(held.outcome, 'held')
+        const status = () => run({ ...base, action: 'status', version_id: held.version_id })
+        const before = await status()
+        for (const reason of ['AbortError', 'TimeoutError']) {
+          const started = deferred<void>()
+          const reader = keyCatalogReader(provider, store, async (_url, options) => {
+            const signal = options!.signal!
+            started.resolve()
+            return new Promise<Response>((_, reject) =>
+              signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+            )
+          })
+          const controller = new AbortController()
+          const pending = reader.read(controller.signal, held.version_id, 'api_key')
+          await started.promise
+          controller.abort(new DOMException('read ended', reason))
+          await assert.rejects(pending, { code: 'timeout' })
+          const after = await status()
+          if (reason === 'AbortError') assert.deepEqual(after, before)
+          else assert.ok(after.outcome === 'checked' && after.result === 'unavailable')
+        }
+      },
+    )
+
     test(provider + ' checks, lists and rechecks only the named version', async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'guest-key-'))
       t.after(() => rm(root, { recursive: true, force: true }))

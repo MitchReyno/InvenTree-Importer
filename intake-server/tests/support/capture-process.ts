@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { once } from 'node:events'
 import { createServer as httpServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
@@ -22,7 +23,7 @@ export async function captureProcess(port: number, options: CaptureProcessOption
   const role = `intake_${randomUUID().replaceAll('-', '')}`
   const password = randomUUID()
   await db.pool.query(
-    `CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
+    `CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${WEB_CONNECTION_LIMIT}`,
   )
   await grantFoundation(db.pool, role)
   await grantCapture(db.pool, role)
@@ -127,7 +128,7 @@ export async function captureProcess(port: number, options: CaptureProcessOption
   }
   return {
     db,
-    /** The restricted role the child connects as, limited to four connections. */
+    /** The restricted role the child connects as, limited to the web role's budget. */
     role,
     origin,
     identity,

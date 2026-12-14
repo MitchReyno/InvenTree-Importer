@@ -21,6 +21,7 @@ export const CI_COUNTS = {
   'intake/continuation': 30,
   'intake/continuation-groups': 4,
   'intake/raw-output-storage': 1,
+  'intake/match-sweep-schedule': 400,
   'frontend/write-gate': 120,
   'frontend/personal-claude-credential': 6,
   'frontend/chatgpt-sign-in': 11,

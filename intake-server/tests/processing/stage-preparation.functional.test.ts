@@ -14,6 +14,8 @@ import type {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
+import { driftMemory } from '#/processing/match/drift-memory.ts'
+import { systemClock } from '#/time/clock.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
@@ -80,14 +82,15 @@ describe('stage-preparation', () => {
   }
 
   async function settle(fixture: Fixture) {
+    const looked = driftMemory(systemClock)
     for (;;) {
-      await requestDriftedSearches(fixture.api.pool, processing(fixture))
+      const scan = await requestDriftedSearches(fixture.api.pool, processing(fixture), looked)
       const settled = await settlePendingSearches(
         fixture.api.pool,
         processing(fixture),
         matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
       )
-      if (!settled.length) {
+      if (!settled.length && !scan.pageFilled) {
         return
       }
     }
