@@ -129,20 +129,20 @@ export function selectSubjectDisplay(
     live_lot: boolean
   }>(
     `SELECT s.batch_id,
-            s.id,
-            s.label,
-            (s.kind = 'lot' AND r.lot_id IS NULL) AS live_lot
-       FROM public.capture_subject s
-       JOIN public.capture_batch b
-         ON b.id = s.batch_id
-       LEFT JOIN public.capture_lot_retirement r
-         ON r.batch_id = s.batch_id
-        AND r.lot_id = s.id
-      WHERE b.actor_id = $1
-        AND b.target_id = $2
-        AND b.target_context_id = $3
-        AND s.batch_id = ANY($4::uuid[])
-        AND s.id = ANY($5::uuid[])`,
+              s.id,
+              s.label,
+              (s.kind = 'lot' AND r.lot_id IS NULL) AS live_lot
+         FROM public.capture_subject s
+         JOIN public.capture_batch b
+           ON b.id = s.batch_id
+         LEFT JOIN public.capture_lot_retirement r
+           ON r.batch_id = s.batch_id
+          AND r.lot_id = s.id
+        WHERE b.actor_id = $1
+          AND b.target_id = $2
+          AND b.target_context_id = $3
+          AND s.batch_id = ANY($4::uuid[])
+          AND s.id = ANY($5::uuid[])`,
     [binding.actorId, binding.targetId, binding.targetContextId, subjectBatchIds, subjectIds],
   )
 }

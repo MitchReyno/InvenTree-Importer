@@ -108,15 +108,6 @@ export function insertSource(
   return executeDatabaseQuery(queryDatabase(client).insert(captureSources).values(source))
 }
 
-/** The batch's event stream; its key names the batch. */
-export function insertBatchStream(client: PoolClient, stream: string, id: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(streams)
-      .values({ id: stream, streamKey: `capture:${id}` }),
-  )
-}
-
 export function selectStreamHead(client: PoolClient, b: { stream_id: string }) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -388,11 +379,11 @@ export function selectBatchTitles(
 ) {
   return client.query<{ id: string; title: string }>(
     `SELECT id, title
-       FROM public.capture_batch
-      WHERE actor_id = $1
-        AND target_id = $2
-        AND target_context_id = $3
-        AND id = ANY($4::uuid[])`,
+         FROM public.capture_batch
+        WHERE actor_id = $1
+          AND target_id = $2
+          AND target_context_id = $3
+          AND id = ANY($4::uuid[])`,
     [binding.actorId, binding.targetId, binding.targetContextId, batchIds],
   )
 }

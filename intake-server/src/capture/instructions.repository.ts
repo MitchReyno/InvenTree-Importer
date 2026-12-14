@@ -115,9 +115,9 @@ export function selectInstructedBatchIds(
 ) {
   return client.query<{ id: string }>(
     `SELECT DISTINCT b.id FROM capture_batch b
-       JOIN capture_instruction i ON i.batch_id=b.id
-      WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
-      ORDER BY b.id`,
+         JOIN capture_instruction i ON i.batch_id=b.id
+        WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
+        ORDER BY b.id`,
     [config.actorId, config.targetId, config.targetContextId],
   )
 }

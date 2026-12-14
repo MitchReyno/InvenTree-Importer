@@ -220,8 +220,8 @@ export function insertCorrection(
 ) {
   return client.query(
     `INSERT INTO public.capture_evidence_observation_correction
-       (batch_id,observation_id,revision,before_readings,after_readings)
-     VALUES ($1,$2,$3,$4,$5)`,
+         (batch_id,observation_id,revision,before_readings,after_readings)
+       VALUES ($1,$2,$3,$4,$5)`,
     [
       correction.batchId,
       correction.observationId,

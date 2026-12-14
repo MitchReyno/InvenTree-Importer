@@ -3,7 +3,6 @@ import type { Pool, PoolClient } from 'pg'
 import {
   deleteEditPublication,
   insertBatch,
-  insertBatchStream,
   insertEditPublication,
   insertNote,
   insertRevision,
@@ -19,6 +18,7 @@ import {
   updateBatchTitle,
   updateBatchTitleAndArchive,
 } from './batch.repository.ts'
+import { insertStream } from '#/db/stream.repository.ts'
 import { insertInstruction } from './instructions.repository.ts'
 import { selectRetiredLotIds } from './lot-history.repository.ts'
 import {
@@ -1611,7 +1611,8 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
           namespaceKey: `native_batch:${source}`,
           createdBy: config.actorId,
         })
-        await insertBatchStream(c, stream, id)
+        // The batch's event stream; its key names the batch.
+        await insertStream(c, { id: stream, streamKey: `capture:${id}` })
         await insertBatch(c, {
           id,
           sourceId: source,

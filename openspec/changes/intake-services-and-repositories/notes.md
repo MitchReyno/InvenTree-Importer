@@ -867,3 +867,22 @@ Impact check of the fixes:
 - **State.** None.
 
 Checks on the fixes: typecheck (intake-server, frontend), eslint, prettier, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, and the 18 PostgreSQL files (121 passed).
+
+### PR-D: review round 2 (2026-12-15)
+
+GPT-6.2 Sol on `121271b52`. Two blocking findings, one Low:
+
+1. **Four raw strings lost two spaces of indentation inside the SQL.** These were the batch titles and subject labels reads (from `sessions.ts`), the instruction relay's batch read (from `instructions.ts`) and the correction insert (from `evidence-observations.ts`). Moving them out one level re-indented the text inside the string. It is the same class as round 1, and the round-1 checks could not see it: the runtime trace and the analyser both collapse whitespace. Fixed: each string is copied byte for byte from the base. The class now has an exact check, `rawsql2`. It takes every string or template literal in `intake-server/src` (tests excluded) that starts with a SQL keyword, plus every `sql` template, and compares the multisets byte for byte. Base and head now match: 845 base texts and 832 head texts, the difference being merged duplicates.
+2. **The repository built the stream key.** `insertBatchStream` wrote `capture:${id}`, a domain key. Fixed: `insertStream` in `db/stream.repository.ts` takes `{ id, streamKey }` (design exception 1 lets any module call `db`'s repositories). `captureService.create` passes `capture:${id}` at the same call point, on the same client. Drizzle builds the same `INSERT`. The carry-over's legacy entry `de09ed8c95da9a0c` is removed.
+3. (Low) `intake-server/ARCHITECTURE.md` named `repository.ts` for record edits. It now names `applyRecordEdit` in `capture/capture.service.ts`. A search for bare `` `repository.ts` `` mentions in live docs found no other.
+
+Impact check of the fixes:
+
+- **Readers.** `insertStream`'s only caller is `create`. `insertBatchStream` had no other caller.
+- **Siblings.** A search for composed keys (`` `name:${` ``) in every `*.repository.ts` found three:
+  - `execution/runs.repository.ts` `stock:` and `review/dispatches.repository.ts` `manual-recovery:` are pinned carry-overs, already listed for PR-I;
+  - `execution/writer-lock.repository.ts` `bench-stock-writer:` is the advisory lock's own name, kept in its lock function as the guideline says.
+- **Order.** The stream insert runs at the same point; the string fixes change no order.
+- **State.** None.
+
+Checks on the fixes: typecheck, eslint, `format:check`, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, the exact text comparison above, and the 18 PostgreSQL files (121 passed).

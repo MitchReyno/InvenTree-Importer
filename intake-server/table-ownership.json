@@ -3686,15 +3686,6 @@
     },
     {
       "file": "src/capture/batch.repository.ts",
-      "fingerprint": "de09ed8c95da9a0c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["ui_stream"],
-      "constants": ["streams"]
-    },
-    {
-      "file": "src/capture/batch.repository.ts",
       "fingerprint": "f2898c3e7d67ec08",
       "count": 1,
       "access": "read",
