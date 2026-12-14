@@ -2279,3 +2279,9 @@ In M6, recovery's own write is refused by the same missing grant and rolls back,
 
 - Unchanged from round 28, including the archived reading-lot pill mismatch for the coordinator to file.
 - New: the `replaced` peers' presence in the list against the Processing read (above), for the coordinator to decide.
+
+## 2026-12-14 — #527: main merged at 5f760219 (#803), known issues marked
+
+- The merge of `origin/main` (#803, VM lanes per credential version) was clean. It overlapped with this branch only in `session-runner.ts` (an optional `credentialVersion` on the driver context), `stale-slots.functional.test.ts`, the deployment README and `src/agents/ARCHITECTURE.md`. `0076` is still this change's alone. The merged `stale-slots.functional.test.ts`, run alone, passed 10.
+- The coordinator filed round 29's open decision as #820 (Low, related to #736) and kept the choice. `TODO(#820)` and `TODO(#736)` now mark `groupLotStatus`.
+- The draft PR is opened before the next review round, per main's rule.

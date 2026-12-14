@@ -426,6 +426,7 @@ function retainedOutcome(lot: LotFacts, departed: boolean): SessionLotStatus | n
  * Match, any other its own job.
  */
 function groupLotStatus(lot: LotFacts): SessionLotStatus {
+  // TODO(#820): the list keeps a `replaced` lot as Left this session; Processing's read can't list it.
   const current =
     lot.continuation &&
     lot.continuation.action !== 'replaced' &&
@@ -437,6 +438,7 @@ function groupLotStatus(lot: LotFacts): SessionLotStatus {
       : standing?.departure
         ? { kind: 'left' as const, how: standing.departure }
         : retainedOutcome(lot, standing?.standing === 'departed')
+  // TODO(#736): an archived reading lot reads its job here, superseded on Processing, stored elsewhere.
   return (
     outcome ?? {
       kind: 'job',
