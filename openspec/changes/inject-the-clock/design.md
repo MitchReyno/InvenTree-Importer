@@ -9,38 +9,48 @@ The [proposal](proposal.md) measures 153 direct time reads in 53 intake-server s
 - Root `eslint.config.mjs` already carries per-directory rules for `intake-server/src` and a `no-restricted-syntax` entry for it. `pnpm lint:readability` gates CI (`.github/workflows/lint.yml`).
 - `tooling/data-layer/entries-shrink.cjs` compares a checked-in exception list with the pull request's base and refuses growth. CI runs it in the lint job.
 
-Complexity: the design is small, and the work is wide. One interface gains two members, one lint rule is added, and about 53 files plus their callers change signature. No persisted state, contract, migration or process boundary changes. The risk is in the volume of mechanical edits and in changing the unit a deadline is measured in, not in any new mechanism.
+Complexity: the design is small, and the work is wide. One interface gains one member, one lint rule is added, and about 54 files plus their callers change signature. No persisted state, contract, migration or process boundary changes, and no read changes which clock it uses. The risk is in the volume of mechanical edits.
+
+An earlier draft of this design also moved wall-clock deadlines to the monotonic reading and timers onto the clock. Two review rounds found that each such site has its own semantics, and Mitch chose on 2026-12-14 to narrow this change to the reads. D4 and D5 record what was removed and where it went.
 
 ## Goals and constraints
 
 - Only `time/clock.ts` reads the time. Entry points pass `systemClock` in; nothing else imports it.
 - One type, so a reader does not have to learn which of four shapes a function wants.
-- Deadlines on the monotonic reading. Wall time only for values that are stored, shown, sent, or compared with a stored or sent time.
-- Each conversion PR leaves every existing test passing with the same outcome, apart from tests rewritten to use a manual clock.
+- Every read returns exactly what it returns today: the same clock, the same unit, the same precision.
+- Each conversion PR leaves every existing test passing with the same outcome.
 - The rule is useful from PR-A: a new file cannot read time directly while old files wait on the list.
 - Constraints: the VM guest bundle and every worker import the same module. Open PRs that touch listed files must not be broken by PR-A.
 
 ## Decisions and alternatives
 
-### D1. One `Clock` with a monotonic reading, a wall reading and a timer
+### D1. One `Clock` with a monotonic reading, a wall reading and the timer it has
 
 ```ts
 export interface Clock {
   /** Monotonic milliseconds; only differences between readings mean anything. */
   now(): number
-  /** Wall time, for a value that is stored, shown, sent, or compared with one that was. */
+  /** Wall time. */
   wallNow(): Date
-  /**
-   * Calls `fire` once, `ms` from now. Returns a function that cancels it if it hasn't fired.
-   * A pending timer keeps the process alive unless `background` is set.
-   */
-  after(ms: number, fire: () => void, options?: { background?: boolean }): () => void
+  /** Calls `fire` once, `ms` from now. Returns a function that cancels it if it hasn't fired. */
+  after(ms: number, fire: () => void): () => void
 }
 ```
 
-`systemClock.wallNow` is `() => new Date()`. `background` is `unref()` on the real timer: 15 timers in non-test source are unreferenced today, among them the child's drain wake and the raw-output trailer's expiry, while the provider-status client deliberately keeps its timer referenced so an idle caller stays alive for its reply. Each converted timer keeps the reference behaviour it has. A function that needs one member takes `Pick<Clock, 'wallNow'>` or `Pick<Clock, 'now'>`, as `driftMemory` does today, so its signature says which kind of time it uses.
+`systemClock.wallNow` is `() => new Date(Date.now())`, so a test that mocks only `Date.now` still controls it, as well as one that mocks `Date` whole (D6). `after` is unchanged and keeps its Match users; this change gives it no new ones (D5). A function that needs one member takes `Pick<Clock, 'wallNow'>` or `Pick<Clock, 'now'>`, as `driftMemory` does today, so its signature says which kind of time it uses.
 
-The existing shapes map onto it:
+`time/clock.ts` also exports `processStartedAt(): Date`, the one place that reads `performance.timeOrigin`. The guest credential process writes its start time to a marker file (`shared-vm/credential-process.ts:52`); its entry point calls `processStartedAt()` and passes the value in. Importing it is restricted to entry points, as `systemClock` is.
+
+Every direct read maps to the member that returns the same value:
+
+| Today | Becomes |
+| --- | --- |
+| `new Date()` | `clock.wallNow()` |
+| `Date.now()` | `clock.wallNow().getTime()` |
+| `performance.now()` | `clock.now()` |
+| `new Date(performance.timeOrigin)` | The value of `processStartedAt()`, passed from the entry point |
+
+The existing injected shapes map the same way:
 
 | Today | Becomes |
 | --- | --- |
@@ -49,12 +59,13 @@ The existing shapes map onto it:
 | `now?: () => number` defaulting to `performance.now()` | `clock.now()` |
 | `Clock` with a `systemClock` default | `Clock`, no default |
 | A reading passed as a value (`now: Date`, `LaneOffers.next(waiter, now)`) | Unchanged where the caller already holds the reading; the caller gets it from its clock |
+| A frozen reading passed as a function (`() => greetedAt` in `guest-turn.ts:281`, `() => acceptedAt` in `worker-turn.ts:65`) | The reading passed as a value |
 
 Alternatives rejected:
 
-- **Two interfaces, a wall clock and a monotonic clock.** It would make the kind of time explicit at every signature, but most use cases need both (stamp a row, then wait), so they would carry two arguments. `Pick` gives the same signal where one is enough.
-- **Keep `now()` and add an epoch-milliseconds number.** Two `number` readings on one object are easy to swap. A `Date` cannot be subtracted from a monotonic reading by accident without a visible `.getTime()`.
-- **Rename `now()` to `monotonicNow()`.** Clearer, but it renames working Match code for no change in behaviour. The doc comment and D4 carry the distinction.
+- **Two interfaces, a wall clock and a monotonic clock.** It would make the kind of time explicit at every signature, but many use cases need both, so they would carry two arguments. `Pick` gives the same signal where one is enough.
+- **An epoch-milliseconds number beside `now()`.** Two `number` readings on one object are easy to swap. A `Date` cannot stand in for a monotonic reading without a visible `.getTime()`.
+- **Rename `now()` to `monotonicNow()`.** Clearer, but it renames working Match code for no change in behaviour.
 
 ### D2. No default: the entry point passes the clock
 
@@ -62,12 +73,12 @@ A converted function takes its clock as a required argument: a member of its exi
 
 A function that only needs one reading to do a pure calculation takes the reading as a value from its caller. The clock stops at the use case; helpers below it stay pure. `catalogReadDue(row, now)` and backfill's `claim(…, now)` already work this way.
 
-Rejected: **an optional clock defaulting to `systemClock`.** It keeps test call sites unchanged, which is why 19 files have it today, but then production code runs on real time whenever a caller forgets, and the rule cannot tell an entry point's import from a library's. The Match sweep's production caller shows the result: it passes no clock.
+Rejected: **an optional clock defaulting to `systemClock`.** It keeps call sites unchanged, which is why 19 files have it today, but then production code runs on real time whenever a caller forgets, and the rule cannot tell an entry point's import from a library's. The Match sweep's production caller shows the result: it passes no clock.
 
 Accepted costs:
 
 - **Threading.** The clock is passed down from every entry point that reaches a converted function, through each function on the way, including files that read no time themselves. Those files are not on the legacy list, so they cannot import `systemClock` as a stopgap; the whole path converts in one PR. Where the path already carries a dependencies object (`SessionRunnerDeps`, `SessionToolContext`, `SessionBridgeOptions`, a route's registration arguments), the clock rides in it. How deep these paths are has not been measured; each conversion task measures its own before it starts.
-- **Test call sites.** Tests that call a converted function pass a clock. A `tests/support` builder that wraps the function passes one clock for all its users, and a value argument (the paragraph above) needs no clock at all. Each conversion task counts its test call sites first, so a function with hundreds of direct test callers is noticed and gets a support builder before it is converted.
+- **Test call sites.** Tests that call a converted function pass a clock. Test files may import `systemClock`, and D6 explains why that keeps an existing test's behaviour exactly. A `tests/support` builder that wraps the function passes one clock for all its users, and a value argument (the paragraph above) needs no clock at all. Each conversion task counts its test call sites first.
 
 ### D3. A rule with a legacy list that only shrinks
 
@@ -81,104 +92,83 @@ Accepted costs:
 }
 ```
 
-- **Direct reads.** For every non-test file under `intake-server/src` except `src/time/**` and the `legacy` files: `no-restricted-properties` on `Date.now`, `performance.now` and `performance.timeOrigin`, which reports a call and a read by reference, and `no-restricted-syntax` selectors for `new Date()` with no arguments and for `Date()` called as a function. `new Date(value)` and `Date.parse` stay allowed: they convert, they do not read the clock. Entry points get no exemption from this part; they use `systemClock` like anything else.
-- **The real clock.** `no-restricted-imports` on `systemClock` from `#/time/clock.ts` or a relative path to it, and a `no-restricted-syntax` selector for a dynamic `import()` of that module, as the config already has for `#test/`, for every file except `entryPoints` and `legacy` files. A legacy file on the path to a converted function may pass `systemClock` until its own conversion, which removes both the import and its list entry. A file that is not on the list has no such stopgap.
+- **Direct reads.** For every non-test file under `intake-server/src` except `src/time/clock.ts` and the `legacy` files: `no-restricted-properties` on `Date.now`, `performance.now` and `performance.timeOrigin`, which reports a call and a read by reference, and `no-restricted-syntax` selectors for `new Date()` with no arguments and for `Date()` called as a function. `new Date(value)` and `Date.parse` stay allowed: they convert, they do not read the clock. Entry points get no exemption from this part; they use `systemClock` like anything else.
+- **The real clock.** `no-restricted-imports` on `systemClock` and `processStartedAt` from `#/time/clock.ts` or a relative path to it, and a `no-restricted-syntax` selector for a dynamic `import()` of that module, as the config already has for `#test/`, for every file except `entryPoints` and `legacy` files. A legacy file on the path to a converted function may pass `systemClock` until its own conversion, which removes both the import and its list entry. A file that is not on the list has no such stopgap.
 - **Merging.** `no-restricted-syntax` and `no-restricted-imports` are already set for `intake-server/src`, and flat config replaces a rule's options, so `clock.mjs` exports the selectors and patterns and `eslint.config.mjs` composes one entry per rule. The data-layer blocks set `@typescript-eslint/no-restricted-imports`, a different rule, so they do not collide.
-- **Exceptions.** Code that must measure real time and must not be driven by a fake clock keeps the direct call under `// eslint-disable-next-line <rule> -- real time: <reason>`, and its file is listed under `realTime` with the reason. One site qualifies today: the raw-output `slicer` (`agents/raw-output.ts:211–213`), which yields to the event loop after 1 ms of actual work; under a manual clock it would never yield or always yield.
-- **The list only shrinks, by count.** Each entry carries the number of restricted reads in its file, counted by running the rule on it. `tooling/clock/legacy-shrinks.cjs <base-sha>`, run beside `entries-shrink.cjs` in the lint job, fails when the total for a file rises against the base or a file appears that the base did not list. So a new read in an exempt file fails, as a new statement does in the data-layer list. A moved file is the one allowed new entry: git must report it as a rename of a listed file, its count must not exceed the old entry's, and each old entry can be used once. A tooling test also fails when a listed file's actual count differs from its entry, when a listed file does not exist, or when a disable comment for these rules is not one of the reads a `realTime` entry counts. So converting a file forces its entry out, and a partly converted file must lower its count.
+- **Exceptions.** Code that must measure real time and must not be driven by a fake clock keeps the direct call under `// eslint-disable-next-line <rule> -- real time: <reason>`, and its file is listed under `realTime` with the number of such reads and the reason. One site qualifies today: the raw-output `slicer` (`agents/raw-output.ts:211–213`), which yields to the event loop after 1 ms of actual work; under a manual clock it would never yield or always yield.
+- **The list only shrinks, by count.** Each entry carries the number of restricted reads in its file, counted by running the rule on it. `tooling/clock/legacy-shrinks.cjs <base-sha>`, run beside `entries-shrink.cjs` in the lint job, fails when the count for a file rises against the base or a file appears that the base did not list. A moved file is the one allowed new entry: git must report it as a rename of a listed file, its count must not exceed the old entry's, and each old entry can be used once. A tooling test also fails when a listed file's actual count differs from its entry, when a listed file does not exist, or when a disable comment for these rules is not one of the reads a `realTime` entry counts. So converting a file forces its entry out, and a partly converted file must lower its count.
 - **The end state.** When `legacy` is empty, PR-F deletes the key and the growth check for it. `entryPoints` and `realTime` stay.
 
 Alternatives rejected: a compiler-API policy test (the proposal's table), and a rule with no list that lands only after every file is converted, which would leave new code unchecked for the length of the change.
 
-Known gap: an aliased global (`const D = Date; D.now()`) and `globalThis.Date.now()` are not reported. No such code exists today; the guidelines name the rule's intent so review catches it.
+Known gaps, accepted for a list that lives for six PRs and is then deleted:
 
-### D4. Deadlines move to the monotonic reading, and cross a boundary as a `Deadline`
+- A read removed from a listed file and another added keeps the count, so the swap passes. The data-layer list avoids this with a fingerprint per statement; a time read has no stable text to fingerprint beyond its line, which moves.
+- An inline `/* eslint no-restricted-properties: off */` comment turns the rule off for a file without a disable comment the audit sees. Turning inline configuration off repository-wide would break the justified disables other rules rely on.
+- An aliased global (`const D = Date; D.now()`) and `globalThis.Date.now()` are not reported.
 
-Every deadline, budget and interval reads `clock.now()`. The 55 that use `Date.now()` today change unit from epoch milliseconds to monotonic milliseconds. Comparing a reading in one unit with a deadline in the other is always true or always false, so the change must never be half done for one value.
+None exists in the tree today. The guidelines state the rule's intent so review catches them, and PR-F's closing search (task 9.4) looks for all three.
 
-Three rules prevent that and the other ways a change of clock goes wrong:
+### D4. Every read keeps the clock it uses today
 
-1. **A deadline that changes unit and leaves the function that made it is a `Deadline`, not a number.** `time/deadline.ts` adds:
+A conversion changes where a reading comes from, never which reading it is. `Date.now()` becomes `clock.wallNow().getTime()` even where the value is a deadline, and `performance.now()` becomes `clock.now()` even where the value is logged. A value that is whole milliseconds today stays whole; one that is fractional stays fractional. A reading that feeds both a timestamp and an interval stays one reading.
 
-   ```ts
-   export interface Deadline {
-     /** Whole milliseconds left, rounded down, never negative. */
-     remainingMs(): number
-     expired(): boolean
-   }
-   export function deadlineAfter(clock: Pick<Clock, 'now'>, ms: number): Deadline
-   ```
+This is a rule about the diff, so it can be checked: per file, the number of `Date.now()` and `new Date()` reads removed equals the number of `wallNow()` reads added, and the number of `performance.now()` reads removed equals the number of `now()` reads added, apart from reads replaced by a value argument. Each conversion PR puts that tally in its body.
 
-   A function that receives a `Deadline` cannot compare it with the wrong reading. Inside one function a plain number is fine. `review/prepare-selection.ts` passes such a deadline to `review/match-gate.ts` and `review/part-attachments.ts`.
+What this deliberately leaves alone:
 
-   A deadline that is already a monotonic number does not change unit, so it may stay a number: `agents/raw-output-storage.ts`'s `until`, `agents/credential-commands.ts`'s `commandDeadline`, and the raw-output capture cutoff. The cutoff is read in files of both PR-D (`raw-output.ts`, `session-runner.ts`, `session-adapters.ts`) and PR-E (`coordinator.ts`, `tool-client.ts`, `raw-output-trailer.ts`, `guest-turn.ts`, `worker-turn.ts`). It stays a monotonic `number` in this change, so the two PRs can land in either order without an intermediate interface.
-2. **Before converting a wall-clock deadline, list every reader of that value and every timer set for the same budget**, including other files and other processes, and convert them in the same commit. Each conversion task records the list in its PR. For example, the turn-abort timer in `session-runner.ts` and the raw-output cutoff serve one turn budget.
-3. **A duration handed to an interface that requires an integer stays an integer.** `Date.now()` returns whole milliseconds and `performance.now()` does not. `Deadline.remainingMs()` rounds down, and a conversion that computes a duration from two `clock.now()` readings rounds it the same way before it reaches such an interface, keeping each existing minimum and expiry check. Known integer interfaces: the Match transport's timeout (`inventory/transport.ts:313`), the guest's `within_ms` on status and catalogue requests (`shared-vm/model-catalog.ts:113`, `shared-vm/provider-status.ts:170`), and the raw-output `cutoff_ms` field, which already floors.
+- **Fifty-five deadlines stay on the wall clock**, so a clock step can still stretch or cut those waits, and #481 stays open with its `TODO(#481)`.
+- **No `Deadline` type.** Deadlines stay numbers in the unit they have.
 
-**A time that another process reads, or that is read after a restart, stays on wall time.** A monotonic reading means nothing outside the process that took it. The readings found:
+Both moved to BI-062 (`monotonic-deadlines-and-clock-timers`), whose README lists the sites the review rounds examined and what each needs: the header status's deliberate staleness after a backward step, the channels' wall expiry as a final publish gate, expiries that are persisted or sent, integer-only interfaces, and the VM timing log's monotonic samples.
 
-| Reading | Why it outlives the process | Rule |
-| --- | --- | --- |
-| The credential command's and provider-status request's `expires_at` (`credential-command-channel.ts:423`, `provider-status-channel.ts:246`) | Sent to the session worker, which uses it for admission and for replay bookkeeping | Stamped from `wallNow()`. Admission and the replay fence keep comparing it with `wallNow()`. Every local wait uses a local `Deadline` instead: the sender's from its budget when it creates the request, the receiver's from `expires_at - wallNow()` once at receipt. That covers the client's listener setup and cleanup budget, both `notifyBefore` calls, and the server's reply after its work |
-| The Codex login's `expires` (`shared-vm/codex-login.ts:948`) | Passed to `complete_login` and kept in the completion record, which the version store compares with wall time on later polls, including after a restart (`credential-versions.ts:402`, `:447`) | Stays on `wallNow()`, as an integer. A pending sign-in that needs a local wait gets a separate in-memory `Deadline` |
-| The wake sweep's minute bucket (`session/session-execution.ts:188`) | It is part of a DBOS workflow id that a restarted worker looks up, in the current and previous buckets | Stays on `wallNow()`, with both lookups unchanged |
-| The guest credential process's start time (`shared-vm/credential-process.ts:52`, from `performance.timeOrigin`) | Written to a marker file that says when the process started | `time/clock.ts` exports `processStartedAt(): Date`, the one place that reads `performance.timeOrigin`. The entry point calls it and passes the value in; importing it is restricted to entry points, as `systemClock` is. It is not replaced by `wallNow()` at write time, which would record a different instant |
+Rejected for this change: **moving wall-clock deadlines to the monotonic reading.** It would fix #481 and its class, but it is a behaviour change at 55 sites, each with its own readers, and two review rounds kept finding sites the classification got wrong.
 
-Each conversion task checks its files for more readings of this kind before converting: a value written to a file, row, message or identifier is on wall time whatever it is used for.
+### D5. Timers stay as they are
 
-Turn deadlines that DBOS steps create stay inside their existing `DBOS.runStep` callbacks, so a replay reuses the recorded result as it does today.
+`setTimeout`, `setInterval`, `setImmediate`, `AbortSignal.timeout` and `timers/promises` are not touched, including where a timer is set from a reading that now comes from the clock. The rule does not cover them. `Clock.after` keeps its Match users and gains none.
 
-The raw-output capture cutoff already uses `performance.now()` in each process and is sent between host and guest as a remaining duration, not an instant; it keeps that form, and the frozen greeting and acceptance readings that rebuild the local cutoff stay as they are.
+Consequence: a manual clock controls what converted code reads, not when its timers fire. A test that must control both keeps mocking the timers as it does today (D6). Moving timers onto the clock is BI-062.
 
-Rejected: **leave wall-clock deadlines on wall time and only inject the read.** It would preserve behaviour exactly, but it keeps #481 and every other wait that a clock step can stretch, and a manual clock would need its wall and monotonic readings advanced in step for a test to make sense.
+Rejected for this change: **moving timers that enforce a clock-measured budget onto `Clock.after`.** It would let one manual clock drive a whole wait, but a budget's timers sit in adapters outside the converted file (the inventory transport, the bounded body reader), each with its own reference behaviour, and converting some but not all leaves a test advancing a deadline whose cancellation still waits on real time.
 
-Accepted trade-off: this is a deliberate, small behaviour difference inside a refactor. With rule 3 it is invisible unless the wall clock steps during a wait.
+### D6. Tests keep their behaviour by passing `systemClock`, or take control with a manual clock
 
-### D5. A timer set from a converted deadline uses the same clock
+`systemClock` reads the globals each time it is called: `performance.now()` for `now()`, and `Date.now()` for `wallNow()`. A test that today patches `Date`, `Date.now`, `performance.now` or the timers with `t.mock.timers` or `t.mock.method`, and then calls code that reads those globals, behaves identically when that code reads them through `systemClock` instead. `t.mock.timers`'s `Date` replaces the constructor and its `now` together, and the three files that mock `Date.now` alone are why `wallNow()` is built from it. So the default edit to an existing test is to pass `systemClock`, which test files may import; no mock is removed and no expectation changes.
 
-When a function computes a deadline from `clock.now()` and then waits for it, the wait uses `clock.after`, or `wait(clock, ms, { signal, background })` from a new `time/wait.ts`, a promise over `after` that rejects on abort and cancels its timer. A timer counts as tied when it enforces a budget the function measures on the clock, even if it is set from a duration the function was given rather than from a subtraction: the child's drain wake is set from an effect's `ms` and belongs to the same lifecycle deadline. Otherwise a test advancing a manual clock would move the deadline while the real timer never fired.
+A test may pass `manualClock().clock` instead where that is simpler, and new tests of converted code should. The 22 test files that pass a fake `now` through one of today's shapes change to the `Clock` shape, since the old parameter is gone.
 
-This covers the "tied" timers the proposal counts: about twenty files, including `setTimeout(…, deadline - now)`, poll loops that sleep until a deadline, and `AbortSignal.timeout` set from a computed remaining time. Timers that are not set from a clock reading stay as they are and stay outside the rule: socket and server timeouts, fixed poll sleeps with no deadline, jittered schedules, `AbortSignal.timeout` on a fetch.
+`manualClock(start = 0, wallStart = MANUAL_WALL_START)` gains `wallNow()`, which returns `wallStart` plus the monotonic time elapsed, and `stepWall(ms)`, which moves the wall reading alone. `fastClock` gains a `wallNow()` that advances at its speed. Both stay in `tests/support/clocks.ts`: `Clock` belongs to intake-server, and the test kit has no other user for it. `processing/match/sweep-schedule.test.ts:30–35` builds its own `Clock` with a custom `after` that fires early; it gains `wallNow` and keeps that behaviour.
 
-A poll loop that sleeps a fixed interval inside a deadline (`delay(25)` until `endsAt`) is tied: its sleep becomes `wait(clock, …)`.
-
-### D6. Test doubles
-
-`manualClock(start = 0, wallStart = MANUAL_WALL_START)` gains `wallNow()`, which returns `wallStart` plus the monotonic time elapsed, and `stepWall(ms)`, which moves the wall reading without moving the monotonic one. `stepWall` is how a test shows that a deadline ignores a clock step. `fastClock` gains a `wallNow()` that advances at the same speed. `fastClock` passes `background` on to the real timer it creates; `manualClock` accepts the option and ignores it, since it does not model process liveness. Both stay in `tests/support/clocks.ts`: `Clock` belongs to intake-server, and the test kit has no other user for it. `processing/match/sweep-schedule.test.ts:30–35` builds its own `Clock` with a custom `after` that fires early; it gains `wallNow` and keeps that behaviour.
-
-Tests of converted code pass `manualClock().clock`. A global mock of `Date`, `performance` or the timers is removed from a test when the code it covers no longer reads the global. A test that still needs real timers for an unconverted dependency keeps `t.mock.timers`.
+One caution, which the testing guide states: a value produced on one clock must be read on the same clock. A test that gives a manual clock to the producer of a deadline while a reader of that deadline still reads real time gets nonsense. Passing the same clock to both, or `systemClock` to both, avoids it.
 
 ### D7. Each process has its own clock
 
-A child process, worker or VM guest gets `systemClock` from its own entry point. Nothing sends a clock, or a time offset, across a process boundary, and no environment variable swaps in a fake. A test that needs controlled time calls the unit in-process with a manual clock; a functional test that starts a real process runs on real time, as now. `fastClock` remains the tool for the few in-process tests that need real concurrency at a faster rate.
+A child process, worker or VM guest gets `systemClock` from its own entry point. Nothing sends a clock, or a time offset, across a process boundary, and no environment variable swaps in a fake. A test that needs controlled time calls the unit in-process; a functional test that starts a real process runs on real time, as now.
 
 ## State, authority and failure behavior
 
-- **State.** No stored field is added or changed, so the change has no state table. A value written from JavaScript time today is written from `clock.wallNow()`, which is the same reading at the entry point. A value written by the database's `now()` is untouched.
-- **Two clocks in one comparison.** The two sites that compare JavaScript time with a database timestamp (`agents/tools/handlers.ts:3175`, `media/figure-renders.ts` `sweepFigureRenders`) keep doing so, through `clock.wallNow()`. A test with a manual clock must set its wall start near the database's time for those comparisons to mean anything; the testing guide says so.
+- **State.** No stored field is added or changed, so the change has no state table. A value written from JavaScript time is written from the same reading, obtained through the clock. A value written by the database's `now()` is untouched.
+- **Two clocks in one comparison.** The two sites that compare JavaScript time with a database timestamp (`agents/tools/handlers.ts:3175`, `media/figure-renders.ts` `sweepFigureRenders`) keep doing so, through `clock.wallNow()`.
+- **Values that outlive the process.** The channel expiries, the Codex login expiry kept in its completion record, the wake sweep's minute bucket in a DBOS workflow id and the credential process's start marker are wall time today and stay wall time under D4. Turn deadlines that DBOS steps create stay inside their `DBOS.runStep` callbacks.
 - **Authority and effects.** None change. No route, grant, contract or outbound request changes.
-- **Failure behaviour.** A deadline that expires produces the same error or result as today. `wait` rejects on abort as `timers/promises` `setTimeout` does, with an `AbortError` whose cause is the signal's reason, so a caller that distinguishes abort from timeout still can. A site that waits another way today keeps the rejection its callers match on; each conversion checks it.
-- **Cross-process expiry.** A request's wall-time expiry is still honoured by the receiver. Clock skew between host and guest affects it as it does today.
+- **Failure behaviour.** Unchanged: every deadline, timer, rejection and error path is the code it is today with one expression replaced.
 
 ## Verification strategy
 
 | Outcome or risk | Check | Boundary it establishes |
 | --- | --- | --- |
-| The rule reports each form of direct read and each wrong import, and allows the permitted forms | `tooling/tests/clock-eslint.test.mjs`, running ESLint with the real flat config on fixture sources: `Date.now()`, `Date.now` by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import in a library file; and controls that pass: `new Date(value)`, `Date.parse`, an entry point importing `systemClock`, a `realTime` disable | ESLint configuration only |
+| The rule reports each form of direct read and each wrong import, and allows the permitted forms | `tooling/tests/clock-eslint.test.mjs`, running ESLint with the real flat config on fixture sources: `Date.now()`, `Date.now` by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import and a `processStartedAt` import in a library file; and controls that pass: `new Date(value)`, `Date.parse`, an entry point importing `systemClock`, a test file, a `realTime` disable | ESLint configuration only |
 | The list cannot grow and cannot go stale | `tooling/tests/clock-legacy.test.cjs` for `legacy-shrinks.cjs` (a new file refused, a higher count in a listed file refused, a git rename accepted once, an unrelated file claiming a deleted file's entry refused) and the count check against the real tree | The list file and the tree |
-| A conversion preserved behaviour | The existing unit, policy, integration and functional tests of each converted file, unchanged where they did not patch time. The individual integration and functional files run locally; CI runs the full tiers | Whatever each existing test already establishes |
-| A converted deadline works under a manual clock | For each converted module that had a test patching `Date`, `performance` or timers, that test rewritten on `manualClock`. Where a module with deadline logic had no such test, one unit test of expiry and one of the in-time path | The unit, in memory |
-| A deadline ignores a wall-clock step | `stepWall` regressions for `AgentChild.close()` (#481) and for both channels: a step while a reply is pending does not change the client's or the server's wait, and the credential replay fence still refuses a replayed command | The unit, in memory |
-| A time that outlives the process is still wall time | A Codex sign-in completed and then polled through a fresh store with a different monotonic origin still reads as unexpired until its wall expiry; the wake sweep finds a workflow enqueued under a clock with a different monotonic origin | The unit, in memory |
-| An integer interface never receives a fraction | The Match transport and the guest's status and catalogue parsers called with deadlines from a manual clock at fractional readings | The real parsers, in memory |
-| A converted timer keeps its reference behaviour | A unit test of `systemClock.after` with and without `background`, using the timer's `hasRef()`; review of each converted `unref()` site against the list in the PR body | `systemClock`; the per-site check is review |
-| No value changed unit halfway | Typecheck, since `Deadline` is not a `number`; plus the reader list each task records | Compile time, and review |
+| A conversion preserved behaviour | Every existing unit, policy, integration and functional test of each converted file, with `systemClock` passed in and no expectation changed. The individual integration and functional files run locally; CI runs the full tiers, and `tier-baseline.yml` shows the tiers run the same tests as the base | Whatever each existing test already establishes |
+| No read changed clock | The per-file tally of D4 in each PR body, and review of the diff against it | Review |
+| The doubles and the real clock do what they say | Unit tests of `manualClock`'s `wallNow` and `stepWall` and `fastClock`'s `wallNow`; `systemClock.wallNow()` under `t.mock.method(Date, 'now')` and under `t.mock.timers` with `Date`, and `systemClock.now()` under a mocked `performance.now` | The doubles and `systemClock` |
 | The guest bundle still builds and runs with `time/` in it | `scripts/build-guest.cjs` in PR-E, the guest unit and functional files, and a real-VM smoke run on `bench-agent-m1-local` | The bundle; the smoke run is the only real-guest evidence and needs Mitch's go-ahead |
 | The seeded sequence tests still replay | The Match scheduler and drift sequence tests in PR-A; the child lifecycle and turn-error harnesses in the PR that converts their subject | Each harness |
 
-Mutation check, once per conversion PR: reintroduce one direct read in a converted file and see lint fail; make one converted deadline read `wallNow()` and see its `stepWall` or manual-clock test fail. Restore from a copy made beforehand.
+Mutation check, once per conversion PR: reintroduce one direct read in a converted file and see lint fail. Restore from a copy made beforehand.
 
-Limits: a functional test that starts a child or guest still runs on real time, so this change does not make those tests faster or deterministic. No test proves that every deadline's wait length is unchanged; that rests on review of each constant being carried over.
+Limits: no test would catch a read mapped to the wrong member where both are numbers and no assertion depends on the difference; the tally and review are the guard. A functional test that starts a child or guest still runs on real time.
 
 ## Migration, rollout and recovery
 
@@ -188,11 +178,11 @@ Order: PR-A first. PR-B to PR-E in any order. PR-F after all of them. Deployment
 
 ## Risks and open decisions
 
-- **Mixed units during a conversion.** A wall-clock deadline converted in its producer but not a reader hangs or fires at once. Mitigated by D4's `Deadline` type and reader list, and by keeping each producer and its readers in one PR.
-- **A wall-time value mistaken for a deadline.** Review round 1 found three (the Codex login expiry, the wake bucket and the process start time) that the first classification had filed as deadlines or missed. D4's table and the per-task check cover the class; another may exist.
-- **Threading depth and test call-site churn.** Neither is measured yet. A function deep under a workflow may need its clock passed through many files, and some converted functions have many test callers. Mitigated by D2's dependency objects, builders and value arguments, and by measuring first. A task that finds a path or function it cannot convert without hundreds of edits records it in `notes.md` and raises it before proceeding; PR-B's server wiring is the first real measure.
-- **Merge conflicts with BI-052 and other open PRs** in `agents` and `processing`. Mitigated by short-lived conversion PRs and by the path-replacement allowance in the growth check.
-- **A hidden reader of a global mock.** A test that patches `Date.now` may also cover code this change does not convert. Removing the patch could weaken it without failing. Each task checks what else the patched test exercised.
+- **A read mapped to the wrong member.** `Date.now()` turned into `clock.now()` would compare epoch and monotonic numbers. Mitigated by D4's tally and by `wallNow()` returning a `Date`, so the wall reading needs a visible `.getTime()` to become a number.
+- **Threading depth and test call-site churn.** Neither is measured yet. Mitigated by D2's dependency objects, builders and value arguments, and by measuring first. A task that finds a path or function it cannot convert without hundreds of edits records it in `notes.md` and raises it before proceeding; PR-B's server wiring is the first real measure.
+- **Merge conflicts with BI-052 and other open PRs** in `agents` and `processing`. Mitigated by short-lived conversion PRs and by the rename allowance in the growth check.
 - **Real-guest evidence** for PR-E depends on a VM smoke run that needs Mitch's go-ahead each time. Without it, PR-E's guest evidence is the bundle build and in-process tests, stated as such.
-- **Open, for Mitch:** D2 (no default), D4 (wall-clock deadlines become monotonic) and including `performance.now()` in the rule were decided in this plan without being asked. Each is recorded in the proposal's open decisions with its cost. Reversing D2 or D4 changes most tasks, so they are best settled before PR-B.
-- **Deferred limit:** the two JavaScript-against-database comparisons stay. They belong to no planned change; if one causes a defect it becomes a known issue then.
+- **Decided by Mitch, 2026-12-14:** this change converts reads only (D4, D5). Deadlines on monotonic time, timers on the clock and #481 are BI-062.
+- **Open, for Mitch:** D2 (no default) and including `performance.now()` in the rule were decided in this plan without being asked. Reversing D2 changes most tasks, so it is best settled before PR-B.
+- **Deferred limits, owned by BI-062:** wall-clock deadlines still follow clock steps; a manual clock does not drive timers.
+- **Deferred limit, no owner:** the two JavaScript-against-database comparisons stay. No planned change builds that behaviour; if one causes a defect it becomes a known issue then.

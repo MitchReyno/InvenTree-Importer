@@ -6,23 +6,23 @@ Intake-server code reads the time wherever it needs it. A function that stamps a
 
 - Patching globals does not reach a child process or a worker, and `node:test`'s `mock.timers` does not list `performance.now()` among the APIs it mocks. Fourteen test files patch `Date`, `performance` or the global timers today.
 - A seeded sequence test must control time to replay a seed. The Match sweep's scheduler got an injected `Clock` for that reason; nothing else has one.
-- Fifty-five deadlines are measured on the wall clock, so a clock step can stretch or cut a wait. [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) is one of them.
+- Fifty-five deadlines are measured on the wall clock, so a clock step can stretch or cut a wait. [#481](https://github.com/MitchReyno/InvenTree-Importer/issues/481) is one of them. Moving them is not safe until the reads are in one place to see; this change does not move them.
 - Code that already takes time as an argument uses four different shapes, and almost all of it falls back to the real clock inside the library, so a caller that forgets to pass one silently gets real time.
 
 The outcome sought:
 
 - Services and domain code take one `Clock` as an explicit argument. Only process entry points create the real one.
 - An ESLint rule refuses a direct time read outside entry points and the clock module. Files not yet converted sit on a legacy list that may only shrink, and the change ends with the list empty and removed.
-- Deadlines and intervals are measured on the monotonic reading. Wall time is used only where a value is stored, shown, or compared with a stored or transmitted time.
-- Tests pass a manual clock instead of patching globals, in the files this change converts.
+- Every read returns what it returns today. A conversion changes where a reading comes from, never which clock it is.
+- A test can pass a manual clock to control what converted code reads, without patching globals. Existing tests keep their mocks by passing the real clock.
 
-Product behaviour does not change: the same rows, responses and messages, with the same waits. The one intended difference is that a converted deadline no longer moves when the wall clock steps.
+Product behaviour does not change: the same rows, responses and messages, with the same waits, on the same clocks.
 
 ## Change identity and linked items
 
 - Change name: `inject-the-clock`. Branches and subjects use it, for example `refactor/inject-the-clock-rule` and `refactor(inject-the-clock): add the clock rule and legacy list`.
 - Linked item: BI-055 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
-- Known issues: `Planned fix for #481` (`AgentChild.close()` times its reap on the wall clock). [#508](https://github.com/MitchReyno/InvenTree-Importer/issues/508) (a decoder reservation can outlast its bound) is in a file this change converts and is not fixed by it.
+- Known issues: none fixed. `Related: #481` (`AgentChild.close()` times its reap on the wall clock) and [#508](https://github.com/MitchReyno/InvenTree-Importer/issues/508) (a decoder reservation can outlast its bound) are in files this change converts and stay open. #481 is owned by BI-062.
 
 ## Current behavior and evidence
 
@@ -41,7 +41,7 @@ Measured on `main` at `591ed052b` (2026-12-14) by searching every non-test `.ts`
   | Real work quantum | 2 | `agents/raw-output.ts` `slicer` yields after 1 ms of work |
   | Other | 4 | A workflow id's minute bucket; two stamps built only to validate a DTO; `systemClock` itself |
 
-  Fifty-five of the 107 deadline reads use `Date.now()`. Some of those values are read by another process or after a restart, so they must stay on wall time: the two channel expiries (`credential-command-channel.ts:423`, `provider-status-channel.ts:246`) and the Codex login expiry kept in its completion record (`shared-vm/codex-login.ts:948`). The design lists them.
+  Fifty-five of the 107 deadline reads use `Date.now()`. Some of those values are read by another process or after a restart: the two channel expiries (`credential-command-channel.ts:423`, `provider-status-channel.ts:246`) and the Codex login expiry kept in its completion record (`shared-vm/codex-login.ts:948`).
 - **Existing injection.** Nineteen files already let a caller pass the time, and the direct call is then only the parameter's default. The shapes differ:
 
   | Shape | Default | Where |
@@ -62,17 +62,18 @@ Measured on `main` at `591ed052b` (2026-12-14) by searching every non-test `.ts`
 
 In scope, for `intake-server/src`:
 
-1. **One clock type.** `time/clock.ts` gains a wall-time reading and a cancellable wait beside the monotonic reading and timer it has. The four existing shapes are replaced by it.
+1. **One clock type.** `time/clock.ts` gains a wall-time reading beside the monotonic reading and timer it has. The four existing shapes are replaced by it.
 2. **A rule and a legacy list.** ESLint refuses `Date.now`, `new Date()`, `Date()`, `performance.now` and `performance.timeOrigin`, called or passed by reference, and refuses importing `systemClock`, outside entry points and `time/`. A checked-in list names the files not yet converted with the number of reads in each, and a check refuses any growth in it.
-3. **Conversion of every listed file**, in owner-sized PRs. Each converted function takes a `Clock` with no default, its entry point passes `systemClock`, and a timer set from a converted deadline moves to the same clock.
-4. **Tests** of converted code pass a manual clock. A global `Date`, `performance` or timer mock is removed where the conversion makes it unnecessary.
+3. **Conversion of every listed file**, in owner-sized PRs. Each converted function takes a `Clock` with no default, and its entry point passes `systemClock`. Each read keeps the clock it uses today.
+4. **Tests** of converted code pass a clock: the real one to stay as they are, or a manual one. The manual clock gains a wall reading.
 5. **Guidelines and architecture**: the rule, the two readings and when each applies, and the exception form, in `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md` and both testing guides.
 
 Non-goals:
 
 - Changing any stored value, response, message or wait length. A value that comes from the database's `now()` keeps coming from it.
 - Reconciling JavaScript time with database time at the two comparison sites above.
-- Timers that are not set from a converted deadline, such as socket timeouts, fixed poll sleeps and `AbortSignal.timeout` on an HTTP call. They keep the real timer functions and the rule does not cover them.
+- Moving any deadline from the wall clock to the monotonic one, and so fixing #481. Mitch chose on 2026-12-14 to keep this change to the reads, after two review rounds found that each such deadline has its own readers and semantics. BI-062 (`monotonic-deadlines-and-clock-timers`) owns it.
+- Timers: `setTimeout`, `setInterval`, `AbortSignal.timeout` and the rest keep the real timer functions, and the rule does not cover them. A manual clock therefore controls readings, not when timers fire. BI-062 owns this too.
 - Controlling time inside a child process or VM guest from a test in another process. Each process's entry point passes the real clock; a test controls time by calling the unit in-process.
 - The frontend (27 files read time directly), `tooling`, `media-decoder`, `contracts`, the backend and `intake-server/scripts`.
 - Test files: they may read real time. The rule's `files` exclude them.
@@ -92,7 +93,7 @@ The repository already has the clock type, its test doubles and ESLint. The ques
 | **ESLint `no-restricted-properties` and `no-restricted-syntax`** (ESLint 10.14.0, installed) | `no-restricted-properties` reports `Date.now` and `performance.now` whether called or read by reference. `no-restricted-syntax` reports `new Date()` with no arguments through an AST selector. Runs in `pnpm lint:readability`, which CI gates. | `no-restricted-syntax` is already set for `intake-server/src`, and flat config replaces a rule's options, so the selectors must be merged into one entry. An aliased global (`const D = Date`) is not caught. | [no-restricted-properties](https://eslint.org/docs/latest/rules/no-restricted-properties), [no-restricted-syntax](https://eslint.org/docs/latest/rules/no-restricted-syntax), checked 2026-12-14; root `eslint.config.mjs`; `.github/workflows/lint.yml:59` | The selector for a zero-argument `new Date()` is proved by the rule's own tests in PR-A. |
 | **A policy test on the TypeScript compiler API** | Could follow aliases and report stale list entries. BI-052 built its ownership check this way. | Custom code for a rule that is purely syntactic; ESLint already gates CI and shows the error in the editor. | `intake-server/tests/db/table-ownership.policy.test.ts` | – |
 
-Recommendation: extend the existing `Clock` and its test doubles, and enforce the rule with the two built-in ESLint rules plus a small tooling test that keeps the legacy list shrinking. `mock.timers` stays available to tests but stops being the way converted code is tested. `@sinonjs/fake-timers` is rejected because it would add a dependency and an adapter without removing any production change. A compiler-API policy test is rejected because the rule needs no type or cross-file information.
+Recommendation: extend the existing `Clock` and its test doubles, and enforce the rule with the two built-in ESLint rules plus a small tooling check that keeps the legacy list shrinking. `mock.timers` stays the way tests control timers, since this change leaves timers alone. `@sinonjs/fake-timers` is rejected because it would add a dependency and an adapter without removing any production change. A compiler-API policy test is rejected because the rule needs no type or cross-file information.
 
 ## Capabilities
 
@@ -106,7 +107,7 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 
 ## Impact and dependencies
 
-- `intake-server/src`: the 53 files above and `shared-vm/credential-process.ts`, the callers that must pass a clock down to them, and the 25 entry points. `time/clock.ts` grows; a `time/wait.ts` helper may be added.
+- `intake-server/src`: the 53 files above and `shared-vm/credential-process.ts`, the callers that must pass a clock down to them, and the 25 entry points. `time/clock.ts` grows by one member and one function.
 - Intake-server tests: callers of converted functions pass a clock. `tests/support/clocks.ts` gains the wall reading. Some widely used functions have many test callers, for example `agents/session/sessions.ts` (73 test files import it) and `capture/repository.ts` (43); the design says how those are kept small.
 - Root `eslint.config.mjs`, a new `tooling/eslint/clock.mjs`, a legacy list file in `intake-server`, and a tooling test.
 - Documentation: `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, `intake-server/TESTING.md`, root `TESTING.md`, and the index entry.
@@ -119,7 +120,7 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 ## Open decisions and assumptions
 
 - **Decided here, open to change: a converted function takes the clock with no default.** A default of `systemClock` would keep test call sites unchanged, but it is exactly how a caller ends up on real time without knowing, and the rule could not tell an entry point's use from a library's. The cost is more edited test call sites. This was not put to Mitch; it follows from the index entry's "only entry points create the real one".
-- **Decided here, open to change: `performance.now()` is in the rule.** The index entry counted only `Date.now()` and `new Date()`. Leaving it out would leave 59 calls and most deadlines outside the clock, and the manual clock already replaces it for the Match sweep.
-- **Decided here, open to change: wall-clock deadlines move to the monotonic reading**, except values that another process reads or that are read after a restart, which stay on wall time. This is the one deliberate difference in behaviour, and it is why #481 is a planned fix.
+- **Decided here, open to change: `performance.now()` is in the rule.** The index entry counted only `Date.now()` and `new Date()`. Leaving it out would leave 58 calls and most deadlines outside the clock, and the manual clock already replaces it for the Match sweep.
+- **Decided by Mitch, 2026-12-14: reads only.** The first draft also moved wall-clock deadlines to the monotonic reading and timers onto the clock. Both are now BI-062.
 - **Assumed:** the index entry's "documented exception" for real elapsed time means code that must not be driven by a fake clock, not every deadline. The only such code found is the raw-output `slicer`'s 1 ms work quantum and `time/clock.ts` itself. The guest credential process's start time is read at its entry point and passed in.
 - **Assumed:** test files stay outside the rule.
