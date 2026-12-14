@@ -18,6 +18,7 @@ import {
   jwtSpans,
   partialEnding,
   Redactor,
+  quotingUndone,
 } from '#/agents/raw-output-redaction.ts'
 import { sessionRawOutputRecorder } from '#/agents/session/session-raw-output.ts'
 import {
@@ -254,6 +255,19 @@ describe('raw-output', () => {
   })
 
   // 1.2.2 Stderr.
+
+  test('nested quoting in stderr cannot survive the capture boundary', async () => {
+    const key = 'fixture-worker-key'
+    const rec = recorder({ secrets: [{ value: key, label: 'API_KEY' }] })
+    const escaped = [...key]
+      .map((char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+      .join('')
+    err(rec, 'ordinary diagnostic\n' + JSON.stringify(JSON.stringify(escaped)) + '\n')
+    const record = await finish(rec)
+    assert.ok(record.stderr.text.includes('ordinary diagnostic'))
+    assert.ok(!quotingUndone(JSON.stringify(record))?.text.includes(key))
+    assert.match(record.stderr.text, /redacted: API_KEY/)
+  })
 
   test('the stderr tail is cut on a UTF-8 boundary with an omission marker', async () => {
     const rec = recorder()

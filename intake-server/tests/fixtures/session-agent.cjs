@@ -145,7 +145,7 @@ const codexSignedIn = () => {
   }
 }
 /** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
-const canary = mode === 'raw-output-canary' || settings.canary === true
+const canary = mode === 'raw-output-canary' || mode === 'raw-output-nested' || settings.canary === true
 /**
  * A guest tool session's config as Codex reads it back: the `-c key=value` overrides it was
  * started with laid over the file's, as the real app-server's `config/read` reports them.
@@ -289,6 +289,15 @@ function steppedQuestion(subjectId) {
       },
     ],
   }
+}
+
+function nestedStderr() {
+  if (mode !== 'raw-output-nested') return
+  const key = process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY ?? ''
+  const encoded = [...key]
+    .map(char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+    .join('')
+  process.stderr.write('ordinary stderr diagnostic\n' + JSON.stringify(JSON.stringify(encoded)) + '\n')
 }
 
 async function work(waitForDelivery, opening) {
@@ -819,6 +828,7 @@ if (args[0] === 'app-server') {
           },
         })
         process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+        nestedStderr()
       }
       await work(() => deliveries.next(), frame.params.input[0].text)
       send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
@@ -972,6 +982,7 @@ if (args[0] === 'app-server') {
         },
       })
       process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+      nestedStderr()
     }
     // Claude echoes each tool result, an image included, as one stream-json line.
     if (mode === 'image-echo' || mode === 'guest-image-echo') {

@@ -1434,3 +1434,11 @@ The guest check now requires two completed synthetic journals and one in each pr
 Review of 9151a95ec found a test gap and no unrelated findings. A ping to the selected socket did not establish that the provider request passed through the sidecar under the published policy.
 
 The four admitted key cases now send a provider CONNECT from the controlled CLI through the real listener and Python sidecar. The fixture substitutes DNS and the outbound dial with a local socket pair. The plain test calls the keeper’s policy builder. The tool test reads the file published by the paired supervisor. Checked the shared session fixture’s original ping path for the rotation suite. An in-memory control forced the Codex tool policy to the subscription route while keeping the admitted lane unchanged. The turn failed. No file mutation was needed.
+
+### PR-B review 22 and impact before review 23
+
+Review of 9f7f57bd1 identified nested quoting in retained stderr. The reproduction retained key characters separated by backslashes after Unicode-only decoding. The normal quoting decoder did not reconstruct the original key from that transformed output, but retaining those characters is still a disclosure.
+
+Redaction now checks the original quoting before that information is lost. When it reveals a known credential or pattern, replacement uses that mapped view. The recorder regression preserves an ordinary diagnostic and replaces the complete nested key. The controlled provider fixture emits the same form through raw capture, with a stored-record assertion after the guest boundary.
+
+The first capture rerun exposed a formatting regression and then a mixed-block case where an ordinary credential masked a nested one. Kept the existing view for ordinary redaction and checked each known secret against the original quoting. The regression now runs through the guest’s stored capture as well as the recorder. The shared fixture uses a separate nested-output mode.
