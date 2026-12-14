@@ -88,6 +88,7 @@ export function subscribeToCommits(pool: Pool, clock: Clock): SubscribeToCommits
       }
     }
 
+    // TODO(#849): a listener whose peer goes silent without failing is never detected.
     client.on('notification', (message) => {
       if (listening && message.channel === UI_EVENT_CHANNEL) {
         notified()

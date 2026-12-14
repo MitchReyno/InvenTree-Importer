@@ -66,6 +66,7 @@ import {
 } from './events/log.ts'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { exitAfterDrainDeadline } from '#/drain-deadline.ts'
 
 /** The built browser app, served as static files; secrets must never live under it. */
 const FRONTEND_ASSETS = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
@@ -351,6 +352,7 @@ async function main(log: EventLog) {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
         log.write('web_draining')
+        exitAfterDrainDeadline(log)
         void server!.close()
       })
     }

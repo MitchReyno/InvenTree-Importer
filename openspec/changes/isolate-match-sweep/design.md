@@ -190,4 +190,5 @@ Authority: the trigger runs as whichever role inserts the event, and `pg_notify`
 - The trigger adds a NOTIFY to every event-appending transaction. NOTIFY takes a brief global lock at commit. At this app's commit rate that is negligible; it is not measured under heavy write load.
 - Over-waking during agent activity is capped at one pass a second, today's rate, so it can't be worse than today. Narrowing the wake source is left until a measurement shows a need.
 - The 60 s skip expiry could delay a lot whose identity appears through an unknown path that requests no search. Mitigation: the expiry, and the locked recheck is unchanged.
+- A database peer that stalls rather than fails is bounded at the web process, not per call. The web process exits 10 s after its drain begins (`drain-deadline.ts`, `web_drain_timed_out`), however a held pass or a half-closed socket would otherwise keep it alive. A listener that goes silent while its socket stays open is not detected: the sweep stays on its 15 s fallback (#849). Workers' pools have the same shutdown gap (#847).
 - No open decisions for Mitch.

@@ -184,11 +184,11 @@ Impact check of the fixes:
 - Order: `discardClient` releases first, so pg-pool forgets the client before its socket goes, and the client's own `error` handler stays attached for a late error.
 - Set and clear: the checkout-abort path now discards rather than returning the client, so the stopping pool keeps no idle listener candidate.
 
-### Code round 4 (GPT-6.2 Sol, 3a82380a2): 2 blocking, 3 non-blocking; three fixed, two waiting on Mitch
+### Code round 4 (GPT-6.2 Sol, 3a82380a2): 2 blocking, 3 non-blocking, all resolved
 
-1. Blocking, waiting on Mitch: if the database stops answering the work connection during a pass (for example the retry read) and the API is stopped, `stop()` waits on the pass without bound. This is the fourth case of one class: a database peer that stalls rather than fails can hold the sweep, or the whole API, at shutdown. Rounds 1–3 were the listener's phases, and #840 and #847 hold the merged-code cases. Asked Mitch whether to bound it once at the process (a shutdown deadline in `main.ts`), record it under #847, or bound each sweep call.
+1. Blocking, waiting on Mitch: if the database stops answering the work connection during a pass (for example the retry read) and the API is stopped, `stop()` waits on the pass without bound. This is the fourth case of one class: a database peer that stalls rather than fails can hold the sweep, or the whole API, at shutdown. Rounds 1–3 were the listener's phases, and #840 and #847 hold the merged-code cases. Asked Mitch whether to bound it once at the process (a shutdown deadline in `main.ts`), record it under #847, or bound each sweep call. Mitch chose the deadline. Fixed: `exitAfterDrainDeadline` (`drain-deadline.ts`) starts an unref'd 10 s timer when the web process begins draining. If the process is still alive then, it logs `web_drain_timed_out` and exits 1. That bounds a held pass and a half-closed socket alike. #847 now covers only the worker processes. Adversarial pass on the deadline: a normal drain longer than 10 s, such as a pass inside a slow InvenTree search's 30 s budget, is cut. A committed request stays unsettled and is picked up after restart, a cut transaction rolls back, and the web process sends no inventory writes. The dev supervisor ignores the exit code and would otherwise SIGKILL at 45 s. The timer is unref'd, so a drain that finishes exits 0 at once (the web SIGTERM test checks this, and a unit test checks `hasRef`). Mutation: without `unref` the unit test fails.
 2. Blocking, fixed: the full-page test could pass on a second notification, because `moveQuietly`'s Part edit committed its own event. The Part is now made before the sweep starts, and the move commits in the same transaction as the one event (`quietEvent`'s `alongside`). Removing the full-page rule now fails it.
-3. Non-blocking, waiting on Mitch: a listener whose peer goes silent with the socket still open is never detected, so the sweep stays on the 15 s fallback. Same class as 1.
+3. Non-blocking, filed: a listener whose peer goes silent with the socket still open is never detected, so the sweep stays on the 15 s fallback. Same class as 1. Filed as #849 (Medium) with `TODO(#849)` at the listener, as Mitch agreed.
 4. Non-blocking, fixed: the HTTP-exhausted test joins every checkout (`allSettled`) before raising a failure, so a late checkout is still released.
 5. Non-blocking, fixed: `ARCHITECTURE.md`'s health-fence paragraph says six connections are the HTTP pool's and points to the ledger for the total.
 
@@ -197,4 +197,5 @@ Impact check of the fixes: `quietEvent`'s new optional argument keeps every exis
 ## Open items
 
 - #840: three other listeners send LISTEN with no client-side deadline (Medium).
-- #847: `pool.end()` can leave an idle socket whose peer stalls holding the API's shutdown (Medium).
+- #847: `pool.end()` can leave an idle socket whose peer stalls holding a worker's shutdown; the web process is bounded by its drain deadline (Medium).
+- #849: a sweep listener that goes silent without failing is never detected (Medium).

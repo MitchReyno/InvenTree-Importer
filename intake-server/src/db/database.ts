@@ -45,7 +45,7 @@ export function database(
   pool.on('error', () => {
     /* No reconnect confers writer authority. Apply owns fatal lock loss. */
   })
-  // TODO(#847): `pool.end()` never destroys an idle socket whose peer stalls, so it can hold shutdown.
+  // TODO(#847): `pool.end()` never destroys an idle socket whose peer stalls, so it can hold a worker's shutdown.
   return { pool, orm: queryDatabase(pool), close: () => pool.end() }
 }
 
