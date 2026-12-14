@@ -1480,3 +1480,11 @@ The new seam regression feeds the keeper's actual worker environment into the pr
 Review of 61e952359 found that matching a reply's provider and version did not bind its kind or operation: a sign-in deletion reply could acknowledge a key deletion. The paired client now checks key-kind and action-specific outcomes as well as version, while preserving service-level busy/unavailable and uncertainty after dispatch. Regressions send wrong-kind and wrong-operation replies for every key command and both providers, alongside service-failure and matching controls.
 
 Management and subscription CONNECTs also shared the provider DNS pool. Management now owns a separate bounded pool, leaving all four subscription slots available. The concurrency regression holds one management lookup and three subscription lookups while a fourth subscription destination resolves successfully. It uses the production handler and synthetic DNS/dial seams. The impact pass checks resolver lifetime, refusal/cancellation slot release, production listener routing, command decoders and their channel callers; no persisted state changes.
+
+### PR-B review 29 and impact before review 30
+
+Review of c6ae8a81c found that a credential split into model names shorter than the redactor's fragment threshold crossed the paired catalogue boundary. The regression reproduced the leak with nine-character chunks. Guest output now checks string values joined in wire order and by field across records, in addition to the wire/quoted forms, so punctuation and unrelated model IDs do not hide those pieces. The paired test covers nine-character and single-character chunks beside the ordinary catalogue controls.
+
+The impact pass checks all callers: catalogue pages, session metadata and MCP replies. The walk is iterative and creates linear-size views; the existing known-credential matcher still controls refusal. No new stored state or network authority is introduced.
+
+Open item: #869 tracks the pre-existing Claude subscription catalogue token-reflection defect, High priority and Backlog. It predates this PR on main and is outside the agreed API-key task 3 scope; the owning reader has its TODO. It is not fixed by this PR.

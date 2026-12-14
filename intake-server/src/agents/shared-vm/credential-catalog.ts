@@ -29,6 +29,7 @@ export function claudeCatalogReader(
       if (!token) {
         throw new CatalogReadError('signed_out')
       }
+      // TODO(#869): subscription catalogue metadata can reflect the request token to the coordinator.
       const pages = await anthropicModelPages({ oauthToken: token }, fetcher, signal)
       return { versionId, source: 'api', cliVersion: null, raw: pages.map(trimModelsPage) }
     },

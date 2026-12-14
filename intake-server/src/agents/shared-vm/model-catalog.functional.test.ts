@@ -194,6 +194,21 @@ exec sleep 600
       await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
       { kind: 'failure', failure: 'malformed' },
     )
+    for (const width of [9, 1]) {
+      const chunks = Array.from({ length: Math.ceil(key.length / width) }, (_, i) =>
+        key.slice(i * width, (i + 1) * width),
+      )
+      world.endpoint.answer = async () =>
+        Response.json({
+          data: chunks.map((display_name, i) => ({ id: 'model-' + i, display_name })),
+          has_more: false,
+        })
+      assert.deepEqual(
+        await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
+        { kind: 'failure', failure: 'malformed' },
+        'key split into names of width ' + width,
+      )
+    }
   })
 
   /** An answer held until `release`, which ends with the request's signal like a real fetch. */
