@@ -1,0 +1,99 @@
+# Implementation and delivery tasks
+
+## Plan context
+
+Change `isolate-match-sweep`. See the [proposal and reuse assessment](proposal.md) and the [design](design.md). No spec delta (`skip_specs: true`): Match's requirements are unchanged. No linked BI item.
+
+## Completion and commit ordering
+
+Verify each action, check it and stage the `tasks.md` update with the commit that does the work. Review, CI and merge actions stay unchecked until they happen. Record departures, the review rounds and their pre-review impact checks in [notes.md](notes.md).
+
+## Task map and dependencies
+
+Tasks 1 and 2 are independent. Task 3 uses both. Task 4 follows task 3. Task 5 runs last for the delivery PR, and task 6 after it merges.
+
+## PR delivery map
+
+- **Plan PR.**
+  - Contents: this plan.
+  - Base and branch: base `main`, branch `docs/isolate-match-sweep-plan`.
+  - Subject: `docs(isolate-match-sweep): plan the Match sweep's own connections and wake-ups`.
+  - Gates: plan review rounds until clean, then merge.
+- **Delivery PR: tasks 1–5.**
+  - Contents: the migration, scheduler, skip memory, pool wiring, role limits and docs. They ship together: the pool needs the higher role limit, and the scheduler needs the trigger.
+  - Base and branch: base `main`, branch `perf/isolate-match-sweep`.
+  - Subject: `perf(isolate-match-sweep): run the Match sweep on its own connections and wake it on commits`.
+  - Gates: fast suite, the individual PostgreSQL and process files named below, impact analysis, review rounds until clean on the exact head, green CI including the full intake tiers.
+- **Sync-and-archive PR: task 6.**
+  - Base and branch: base `main`, branch `docs/isolate-match-sweep-archive`.
+  - Subject: `docs(isolate-match-sweep): archive`.
+
+## 1. Notify on committed events
+
+Outcome: each committed transaction that appends `ui_event` rows sends one `bench_ui_event` notification. Type: migration. Acceptance: design, "Waking on committed events".
+
+- [ ] 1.1 RED: in a PostgreSQL test, a listener on one connection receives exactly one notification for a transaction that inserts two events as the app role, and none for a rolled-back one. It fails for lack of the trigger.
+- [ ] 1.2 GREEN: add `migrations/0076_ui_event_notify.sql`, with the function, `REVOKE ALL … FROM PUBLIC` and the statement-level trigger. Confirm the app role's insert commits with `EXECUTE` revoked.
+- [ ] 1.3 Update any schema, grant or migration-list checks that enumerate functions or triggers, and run those test files individually.
+
+## 2. Skip lots already found unsearchable
+
+Outcome: the drift scan locks a lot it cannot search once per binding pair and expiry, with no `updated_at` write. Type: behaviour. Acceptance: design, "Skipping lots already found unsearchable".
+
+- [ ] 2.1 RED: in `match.integration.test.ts`, with a drifted lot that has no identity, two calls with one skip map lock the batch once (counted through the pool) and leave `updated_at` unchanged. Expected failure: a lock and a write on every call.
+- [ ] 2.2 GREEN: `requestDriftedSearches(pool, config, limit, skip?)`. It returns the lots left unsearched with both bindings seen under the lock, filters on unexpired entries in SQL, and drops the `updated_at` bump.
+- [ ] 2.3 Cover these cases:
+  - [ ] 2.3.1 A binding change re-qualifies the lot in the same call.
+  - [ ] 2.3.2 Expiry rechecks it.
+  - [ ] 2.3.3 Fifty-one skipped lots don't starve a searchable one.
+  - [ ] 2.3.4 A `sameBinding`-equal lot is skipped.
+  - [ ] 2.3.5 A search request from another path clears the drift.
+  - [ ] 2.3.6 Callers without a skip map behave as before, apart from the removed write.
+  - [ ] 2.3.7 A lot whose current binding is NULL is skipped too.
+- [ ] 2.4 Audit every `requestSearch` caller and every writer of a `processing_match_binding` input for an event appended in the same transaction, and record the result in `notes.md`.
+
+## 3. Wake-driven scheduler on the sweep's own pool
+
+Outcome: the sweep listens, runs passes by the design's rules and uses only its own pool. Type: behaviour. Prerequisites: 1, 2. Acceptance: design, "The sweep's own pool of two", "Scheduling", and the state table.
+
+- [ ] 3.1 RED: add `sweep.test.ts` scheduler tests with injected timers and fake pass and listener adapters, covering each case in the verification strategy. Add a seeded random sequence test of the events notify, pass end, retry due, listener lost, re-LISTEN and stop, checking the state-table invariants after each step and printing the seed and sequence on failure.
+- [ ] 3.2 GREEN: separate the scheduler from the pass. It uses the listener with a persistent notification handler, the `dirty` flag, the 1 s gap, and a fallback at the sooner of 15 s and the next `retry_after`. Losing the listener means 1 s polling, the `match_listen_failed` and `match_listen_recovered` runs, and re-LISTEN on the fallback. `stop()` aborts the wait and awaits the pass.
+- [ ] 3.3 Add the earliest-`retry_after` read (none or past counts as now), run after each pass, and pass the skip map from `matchSweepRuns`.
+- [ ] 3.4 `registerMatchSweep` takes the sweep's pool. `main.ts` opens `database(url, 2, MATCH_SWEEP_APPLICATION)` and closes it after `preClose`. `tests/support/processing.ts` gives the sweep its own two-connection pool.
+- [ ] 3.5 PostgreSQL:
+  - [ ] 3.5.1 A commit from another connection wakes a running sweep without waiting for the fallback.
+  - [ ] 3.5.2 A sweep on a two-connection pool settles requests.
+  - [ ] 3.5.3 The restart test passes.
+  - [ ] 3.5.4 Run `match.integration.test.ts` and the other files that call the sweep individually.
+
+## 4. Web role limit and docs
+
+Outcome: every setup that runs the API gives the web role 8 connections, and the docs match. Type: configuration and docs. Prerequisite: 3.
+
+- [ ] 4.1 Create the web role at 8 in these files, and raise existing web roles to 8 in development setup with `raiseConnectionLimit`:
+  - `src/dev/readonly-setup.ts`
+  - `tests/support/manual.ts`
+  - `tests/support/dev-legacy.ts`
+  - `tests/operations/operations.functional.test.ts`
+  - any other fixture that runs `main.ts` with a web role (search `CONNECTION LIMIT` and record each match in `notes.md`)
+- [ ] 4.2 Run the individual process files that start the API with a web role, and the dev connection-limit test.
+- [ ] 4.3 Update the docs:
+  - `intake-server/ARCHITECTURE.md`: the connection list and the sweep's description.
+  - `src/processing/ARCHITECTURE.md:107`.
+  - The README ledger: namespaces +2 each, tests and admin 15 → 11.
+  - `tooling/deployment/README.md`: two more API connections, and migration `0076`.
+  - Check every claim against the code.
+
+## 5. Delivery gates
+
+- [ ] 5.1 Run `pnpm test`, the intake typecheck and lint, and the individual PostgreSQL and process files from tasks 1–4. Record the commands, results and SHA in the PR body.
+- [ ] 5.2 Manual: on a `pnpm dev` stack, `pg_stat_activity` shows two `intake-match-sweep` connections, and no sweep queries on the HTTP pool while idle. Put the output in the PR body.
+- [ ] 5.3 Impact analysis per commit. Push a draft PR, run review rounds on the exact head until a round finds nothing new, then mark it ready.
+- [ ] 5.4 Green CI, including the intake database jobs. Merge.
+
+## 6. Sync and archive
+
+- [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked, finishing or asking about any that are not.
+- [ ] 6.2 Run the overlap check. There are no delta specs to sync (`skip_specs`).
+- [ ] 6.3 Record final open items in `notes.md`, each with its known issue where it concerns merged behaviour.
+- [ ] 6.4 Archive the change and update links to it.
