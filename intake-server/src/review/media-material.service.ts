@@ -1,6 +1,4 @@
-import { eq } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { mediaBatches } from '#/media/schema.ts'
+import { selectRetainedMediaBatch } from './foreign-reads.repository.ts'
 import type { PoolClient } from 'pg'
 import { lotLocationGroups, type CaptureSnapshotDto } from '@invimport/contracts'
 import { CaptureError } from '#/capture/model.ts'
@@ -12,7 +10,7 @@ import { materialize, issue, type LotStageInputs, type ManualMaterial } from './
 import { currentImageSelections } from '#/media/image-selections.ts'
 import { fillConfirmations } from '#/records/fills.ts'
 import { loadReviewContext } from '#/capture/review-context.ts'
-import type { ManualConfig } from './authority.ts'
+import type { ManualConfig } from './authority.service.ts'
 
 const MAX_APPROVED_MEDIA_VERSIONS = 64
 const MAX_APPROVED_MEDIA_BYTES = 256n * 1024n * 1024n
@@ -26,12 +24,7 @@ async function unavailableMedia(
   if (config.mediaEnabled === undefined) {
     return material
   }
-  const retained = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ batchId: mediaBatches.batchId })
-      .from(mediaBatches)
-      .where(eq(mediaBatches.batchId, snapshot.id)),
-  )
+  const retained = await selectRetainedMediaBatch(client, snapshot)
   if (retained.length) {
     material.issues.push(
       issue(

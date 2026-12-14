@@ -12,7 +12,7 @@ import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { createServer } from '#/api/server.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -71,7 +71,7 @@ describe('operator-media-retirement', () => {
         origin: 'http://127.0.0.1:9',
         credentialRef: 'owned-test',
       }
-      await operatorRepository(db.pool, operatorConfig).restructure(batch.id, randomUUID(), {
+      await operatorReviewService(db.pool, operatorConfig).restructure(batch.id, randomUUID(), {
         expected_revision: batch.revision,
         preview: false,
         change: {

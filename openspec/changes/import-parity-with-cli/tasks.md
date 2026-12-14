@@ -155,7 +155,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 - Scope and approach:
   - **Plan:** `execution/effects/effects-plan.ts` (`/5` version, decoder, operation kinds, per-version effect limit, D9); `effects-capability.ts` (manifests for `owned-fake-effects/5` and `inventree-effects/2`).
   - **Executor:** `effects-body.service.ts` (stock details in the create); new steps for tags, catalogue creates and existing-Part changes, with their recovery.
-  - **Preparation:** `review/stage-plan.ts`, `effects-plan.ts` and `preparation-tree.ts` (NOS gate, catalogue ordering, expectation reads, binding of stock details into review facts).
+  - **Preparation:** `review/stage-plan.service.ts`, `effects-plan.ts` and `preparation-tree.ts` (NOS gate, catalogue ordering, expectation reads, binding of stock details into review facts).
   - **Contracts:** preview and result rows.
   - **Records:** `records/reader.ts` passes `stockDetails` to the projection, and Batch settings read the same, once the deployment's capability applies stock details, in place of the build constant `STOCK_DETAILS_APPLIED`, so stock records and stock defaults stop saying they are not applied by this deployment yet.
   - **Migration:** operation kinds and result codes.

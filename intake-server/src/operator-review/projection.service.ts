@@ -14,9 +14,9 @@ import {
   type CaptureReviewContext,
 } from '#/capture/review-context.ts'
 import { stockSourceHistory } from '#/execution/source.service.ts'
-import type { ManualConfig } from '#/review/authority.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'
-import { batchDependencies, lotReviewState, retainedReviews } from './review-state.ts'
+import { batchDependencies, lotReviewState, retainedReviews } from './review-state.service.ts'
 
 const MAX_PROJECTION_BYTES = 245760
 

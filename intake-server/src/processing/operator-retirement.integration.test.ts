@@ -11,7 +11,7 @@ import type {
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { describe } from 'node:test'
 
@@ -80,7 +80,7 @@ describe('operator-retirement', () => {
   /** Trusted setup through the real operator restructure command; Processing sees only capture. */
   async function retire(fixture: Fixture, batchId: string, lotId: string) {
     const current = await batch(fixture, batchId)
-    const result = await operatorRepository(fixture.db.pool, fixture.config).restructure(
+    const result = await operatorReviewService(fixture.db.pool, fixture.config).restructure(
       batchId,
       randomUUID(),
       {

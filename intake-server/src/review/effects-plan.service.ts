@@ -1,4 +1,4 @@
-import { plannedPartTransfers } from './part-attachments.ts'
+import { plannedPartTransfers } from './part-attachments.service.ts'
 import { resolvedPartPk, resolvedTarget } from './resolved-target.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
@@ -40,7 +40,7 @@ import {
   selectedAttachments,
 } from './media-plan.ts'
 import type { ManualMaterial } from './model.ts'
-import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.ts'
+import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.service.ts'
 import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Retained source/subject identity is authoritative even when the remote Part has disappeared. */

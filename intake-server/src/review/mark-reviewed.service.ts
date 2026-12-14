@@ -1,12 +1,12 @@
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { manualReviews } from './schema.ts'
+import { transaction } from '#/db/database.ts'
+import { insertReview } from './reviews.repository.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import type { ManualScopeDto } from '@invimport/contracts'
 import { idempotent, appendEvent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
-import type { ManualConfig } from './authority.ts'
-import { commandScope, normalizedScope, checkedSelection } from './selection.ts'
+import type { ManualConfig } from './authority.service.ts'
+import { commandScope, normalizedScope, checkedSelection } from './selection.service.ts'
 
 export async function markReviewed(
   pool: Pool,
@@ -26,16 +26,7 @@ export async function markReviewed(
           fail(selected.issues[0].code, 409)
         }
         for (const subject of selected.material.subjects) {
-          await executeDatabaseQuery(
-            queryDatabase(client).insert(manualReviews).values({
-              id: randomUUID(),
-              batchId,
-              subjectId: subject.subjectId,
-              actorId: config.actorId,
-              dependencyBytes: subject.bytes,
-              dependencyDigest: subject.digest,
-            }),
-          )
+          await insertReview(client, randomUUID(), batchId, subject, config)
         }
         const sequence = await appendEvent(client, selected.capture.streamId, 'manual_reviewed', {
           batch_id: batchId,

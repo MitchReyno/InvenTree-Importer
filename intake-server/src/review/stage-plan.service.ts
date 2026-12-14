@@ -14,12 +14,13 @@ import { currentImageSelections } from '#/media/image-selections.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
 import type { MediaInputVersion } from '#/media/inputs.ts'
 import { mediaSnapshot } from '#/media/read.ts'
-import { requireBoundedClosure } from './media-material.ts'
+import { requireBoundedClosure } from './media-material.service.ts'
 import { confirmedFills } from '#/records/fills.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { evidenceVersion } from './media-plan.ts'
+import { selectLotProposals } from './foreign-reads.repository.ts'
 import { issue, type ManualMaterial } from './model.ts'
-import type { ManualConfig } from './authority.ts'
+import type { ManualConfig } from './authority.service.ts'
 
 /**
  * A fact pass 3 records about the target: shown present, shown absent, or unknown because no read
@@ -149,16 +150,7 @@ export function recordsConfirmedFills(binding: CaptureBinding): ConfirmedFillRea
 
 /** Research's datasheet for the lot: its current `research/1` under the lot's outcome. */
 async function researchDatasheet(client: PoolClient, lotId: string, facts: StageFacts) {
-  const rows = await client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
-    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
-     JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
-     JOIN public.processing_message m ON m.id = p.message_id
-     LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
-     WHERE pm.lot_id = $1 AND pm.outcome_revision = $2 AND pm.identity_revision = $3
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
-     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
-    [lotId, facts.outcome_revision, facts.identity_revision],
-  )
+  const rows = await selectLotProposals(client, lotId, facts)
   for (const row of rows.rows) {
     verifyBytes(row.value_bytes, row.value_digest)
     const value = strictJson(row.value_bytes.toString('utf8')) as {

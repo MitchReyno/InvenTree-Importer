@@ -388,7 +388,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     capture_revision: live.revision,
     cursor: live.cursor,
   }
-  // The operator projection (`operator-review/projection.ts:137-191`): the unchosen Part is the
+  // The operator projection (`operator-review/projection.service.ts:137-191`): the unchosen Part is the
   // lot's one blocking issue (`review/model.ts:393-400`), its note spares it the evidence warning
   // (`review/model.ts:167-186,494-497`), and nothing has been reviewed or approved.
   const operatorReview: OperatorReviewDto = {

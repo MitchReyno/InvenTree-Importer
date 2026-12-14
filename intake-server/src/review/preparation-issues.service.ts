@@ -7,11 +7,12 @@ import {
   type ManualPreparationResultDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { sha256, verifyBytes } from '#/db/authority.ts'
+import { verifyBytes } from '#/db/authority.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
-import { redactRuns } from './run-access.ts'
+import { redactRuns } from './run-access.service.ts'
 import { issue } from './model.ts'
+import { insertIssuePage, selectIssuePage } from './preparation-issues.repository.ts'
 
 type Groups = Extract<PreparationIssuePageDto, { kind: 'groups' }>['groups']
 
@@ -28,10 +29,7 @@ async function pagesOf<T>(
     validate('PreparationIssuePage', page)
     const bytes = Buffer.from(canonicalRecord(page))
     const id = randomUUID()
-    await client.query(
-      'INSERT INTO manual_preparation_issue_page(id,batch_id,page_bytes,page_digest) VALUES ($1,$2,$3,$4)',
-      [id, batchId, bytes, sha256(bytes)],
-    )
+    await insertIssuePage(client, id, batchId, bytes)
     next = id
   }
   if (!next) {
@@ -82,12 +80,7 @@ export async function blockedPreparation(
 
 /** A retained page is visible only inside the batch's actor and target context. */
 export async function readPreparationIssues(pool: Pool, binding: CaptureBinding, id: string) {
-  const result = await pool.query<{ page_bytes: Buffer; page_digest: Buffer }>(
-    `SELECT p.page_bytes,p.page_digest FROM manual_preparation_issue_page p
-     JOIN capture_batch b ON b.id=p.batch_id
-     WHERE p.id=$1 AND b.actor_id=$2 AND b.target_id=$3 AND b.target_context_id=$4`,
-    [id, binding.actorId, binding.targetId, binding.targetContextId],
-  )
+  const result = await selectIssuePage(pool, binding, id)
   const row = result.rows[0]
   if (!row) {
     return fail('preparation_issue_page_missing', 404)

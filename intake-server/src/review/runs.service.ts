@@ -1,26 +1,19 @@
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { streams } from '#/db/schema.ts'
-import { mediaEvidence } from '#/media/schema.ts'
 import {
-  manualPreparations,
-  manualPrepareOutcomes,
-  manualPreparationReviews,
-  manualReviews,
-  manualPreparationLots,
-  manualPrepareCommands,
-  manualReadIntents,
-  manualReadResults,
-  manualRuns,
-  manualApprovals,
-  manualDispatches,
-} from './schema.ts'
-import { preparationColumns, prepareCommandColumns, runColumns } from './row-projections.ts'
+  selectPreparation,
+  selectPreparationLots,
+  selectPreparationOutcome,
+  selectPreparationReviews,
+  selectPrepareCommand,
+} from './preparations.repository.ts'
+import { selectPreparationReads } from './target-reads.repository.ts'
+import { selectRetainedAttachmentLabels } from './foreign-reads.repository.ts'
+import { selectRunIdentity, selectStreamHead } from './runs.repository.ts'
+import { selectLatestDispatchState } from './dispatches.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
-import { matchValidationDigest } from './match-receipts.ts'
-import { requirePartTransferReads } from './part-attachments.ts'
+import { matchValidationDigest } from './match-receipts.service.ts'
+import { requirePartTransferReads } from './part-attachments.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
@@ -39,12 +32,12 @@ import { fail } from '#/capture/model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryMappingDto } from '@invimport/contracts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
-import { requirePreparationMedia } from './media-preparation.ts'
+import { requirePreparationMedia } from './media-preparation.service.ts'
 import { evidencePreview } from './media-preview.ts'
 import { snapshot } from '#/execution/authority.service.ts'
 import { supportedEffectResultState } from './supported-effect-result.ts'
-import type { ManualConfig } from './authority.ts'
-import type { ReviewBinding } from './authority.ts'
+import type { ManualConfig } from './authority.service.ts'
+import type { ReviewBinding } from './authority.service.ts'
 
 function isReviewBinding(value: unknown): value is ReviewBinding {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -76,17 +69,7 @@ export async function retainedPreparation(
   config: ManualConfig,
   preparationId: string,
 ) {
-  const result = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select(preparationColumns)
-      .from(manualPreparations)
-      .where(
-        and(
-          eq(manualPreparations.id, preparationId),
-          eq(manualPreparations.actorId, config.actorId),
-        ),
-      ),
-  )
+  const result = await selectPreparation(client, config, preparationId)
   const row = result[0]
   if (!row) {
     fail('not_found', 404)
@@ -97,16 +80,7 @@ export async function retainedPreparation(
   }
   verifyBytes(row.review_bytes, row.review_digest)
   verifyBytes(row.dependency_bytes, row.dependency_digest)
-  const outcomeResult = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        command_id: manualPrepareOutcomes.commandId,
-        response_bytes: manualPrepareOutcomes.responseBytes,
-        response_digest: manualPrepareOutcomes.responseDigest,
-      })
-      .from(manualPrepareOutcomes)
-      .where(eq(manualPrepareOutcomes.commandId, row.prepare_command_id)),
-  )
+  const outcomeResult = await selectPreparationOutcome(client, row)
   const outcome = outcomeResult[0]
   if (!outcome || outcome.command_id !== row.prepare_command_id) {
     fail('retained_preparation_corrupt', 409)
@@ -144,20 +118,7 @@ export async function retainedPreparation(
     ) {
       fail('retained_preparation_corrupt', 409)
     }
-    const labels = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select({ id: mediaEvidence.id, label: mediaEvidence.label })
-        .from(mediaEvidence)
-        .where(
-          and(
-            eq(mediaEvidence.batchId, row.batch_id),
-            inArray(
-              mediaEvidence.id,
-              plan.attachments.map((attachment) => attachment.evidenceId),
-            ),
-          ),
-        ),
-    )
+    const labels = await selectRetainedAttachmentLabels(client, row, plan)
     const evidenceLabels = new Map(labels.map((evidence) => [evidence.id, evidence.label]))
     for (const attachment of plan.attachments) {
       const shown = checked.attachments.find(
@@ -236,31 +197,7 @@ export async function retainedPreparation(
   ) {
     fail('retained_preparation_corrupt', 409)
   }
-  const indexedReviews = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        subject_id: manualPreparationReviews.subjectId,
-        review_id: manualPreparationReviews.reviewId,
-        actor_id: manualReviews.actorId,
-        dependency_bytes: manualReviews.dependencyBytes,
-        dependency_digest: manualReviews.dependencyDigest,
-      })
-      .from(manualPreparationReviews)
-      .innerJoin(
-        manualReviews,
-        and(
-          eq(manualReviews.batchId, manualPreparationReviews.batchId),
-          eq(manualReviews.subjectId, manualPreparationReviews.subjectId),
-          eq(manualReviews.id, manualPreparationReviews.reviewId),
-        ),
-      )
-      .where(
-        and(
-          eq(manualPreparationReviews.batchId, row.batch_id),
-          eq(manualPreparationReviews.preparationId, row.id),
-        ),
-      ),
-  )
+  const indexedReviews = await selectPreparationReviews(client, row)
   if (indexedReviews.length !== reviews.length) {
     fail('retained_preparation_corrupt', 409)
   }
@@ -281,24 +218,7 @@ export async function retainedPreparation(
       draftLocationLots.add(binding.subjectId)
     }
   }
-  const indexedLots = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        batch_id: manualPreparationLots.batchId,
-        preparation_id: manualPreparationLots.preparationId,
-        lot_id: manualPreparationLots.lotId,
-        review_id: manualPreparationLots.reviewId,
-        source_id: manualPreparationLots.sourceId,
-        contribution_key: manualPreparationLots.contributionKey,
-      })
-      .from(manualPreparationLots)
-      .where(
-        and(
-          eq(manualPreparationLots.batchId, row.batch_id),
-          eq(manualPreparationLots.preparationId, row.id),
-        ),
-      ),
-  )
+  const indexedLots = await selectPreparationLots(client, row)
   if (
     indexedLots.length !== plan.operations.length ||
     indexedLots.some(
@@ -323,18 +243,7 @@ export async function retainedPreparation(
     plan,
     reviews.map((review) => review.subjectId),
   )
-  const commandResult = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select(prepareCommandColumns)
-      .from(manualPrepareCommands)
-      .where(
-        and(
-          eq(manualPrepareCommands.id, row.prepare_command_id),
-          eq(manualPrepareCommands.batchId, row.batch_id),
-          eq(manualPrepareCommands.actorId, config.actorId),
-        ),
-      ),
-  )
+  const commandResult = await selectPrepareCommand(client, config, row)
   const command = commandResult[0]
   if (
     !command ||
@@ -429,24 +338,7 @@ export async function retainedPreparation(
       }
     }
   }
-  const reads = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        model: manualReadIntents.model,
-        pk: manualReadIntents.pk,
-        outcome: manualReadResults.outcome,
-        receipt_bytes: manualReadResults.receiptBytes,
-        receipt_digest: manualReadResults.receiptDigest,
-      })
-      .from(manualReadIntents)
-      .leftJoin(manualReadResults, eq(manualReadResults.intentId, manualReadIntents.id))
-      .where(
-        and(
-          eq(manualReadIntents.batchId, row.batch_id),
-          eq(manualReadIntents.prepareCommandId, row.prepare_command_id),
-        ),
-      ),
-  )
+  const reads = await selectPreparationReads(client, row)
   if (reads.length !== expectedReads.size) {
     fail('retained_preparation_corrupt', 409)
   }
@@ -494,25 +386,7 @@ export async function retainedPreparation(
 }
 
 export async function runIdentity(client: PoolClient, config: ManualConfig, runId: string) {
-  const result = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        ...runColumns,
-        preparation_id: manualApprovals.preparationId,
-        actor_id: manualApprovals.actorId,
-        round_number: sql<string>`${manualApprovals.roundNumber}::text`,
-        approved_at: manualApprovals.createdAt,
-      })
-      .from(manualRuns)
-      .innerJoin(
-        manualApprovals,
-        and(
-          eq(manualApprovals.id, manualRuns.approvalId),
-          eq(manualApprovals.batchId, manualRuns.batchId),
-        ),
-      )
-      .where(and(eq(manualRuns.id, runId), eq(manualApprovals.actorId, config.actorId))),
-  )
+  const result = await selectRunIdentity(client, config, runId)
   const row = result[0]
   if (!row) {
     fail('not_found', 404)
@@ -528,14 +402,7 @@ export async function manualRunSnapshot(
 ): Promise<ManualRunDto> {
   const { row, preparation } = await runIdentity(client, config, runId)
   const journal = await snapshot(client, runId)
-  const dispatchResult = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ state: manualDispatches.state })
-      .from(manualDispatches)
-      .where(eq(manualDispatches.runId, runId))
-      .orderBy(desc(manualDispatches.sequence))
-      .limit(1),
-  )
+  const dispatchResult = await selectLatestDispatchState(client, runId)
   const dispatchState = dispatchResult[0]?.state ?? 'not_requested'
   let state: ManualRunDto['state'] = journal.state
   if (journal.state !== 'recovery_required' && journal.state !== 'settled_complete') {
@@ -608,12 +475,7 @@ export async function manualRunSnapshot(
   })
   const certainties = new Set([...operations, ...attachments].map((value) => value.certainty))
   const effectCertainty = certainties.size > 1 ? 'mixed' : (operations[0]?.certainty ?? 'none')
-  const streamResult = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ head: sql<string>`${streams.head}::text` })
-      .from(streams)
-      .where(eq(streams.id, row.stream_id)),
-  )
+  const streamResult = await selectStreamHead(client, row)
   const supported = isEffectsPlan(preparation.plan)
     ? await supportedStates(client, runId, preparation.plan)
     : null

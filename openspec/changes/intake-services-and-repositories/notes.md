@@ -356,7 +356,7 @@ A tenth round on `207916b2` found no blocking issue.
 - **What the change does:** adds the ownership map, the analyser and its policy test, the ESLint layer rules, the shrink check in the lint workflow, CI path selection and the guideline and architecture sections.
 - **What was tried:**
   - Mutated the analyser four ways (type-only imports ignored, owner repositories refused, function writes not merged, joined-file rule removed); each mutation failed its cases. A stub analyser failed 21 cases, with the 4 pass-only cases passing.
-  - Added a raw `capture_batch` read to `review/cutover.ts` on the real tree: refused as `unlisted-statement`. Restored from a backup.
+  - Added a raw `capture_batch` read to `review/cutover.service.ts` on the real tree: refused as `unlisted-statement`. Restored from a backup.
   - Loosened the ESLint descent pattern and dropped the fragment allowance: the tooling test caught both.
   - Copied a fragment producer into another module at the same fingerprint: the shrink check passed it, because edges were keyed only by fingerprints. **Fixed:** an edge now includes the producer's owner, with a case for it.
   - Checked the shrink step's base on every trigger: pull requests use the base SHA; pushes run only on `main`, where `github.event.before` is the previous tip; a missing commit fails closed.
@@ -560,7 +560,7 @@ Bar as round 1. No behaviour change was found in the whole change or the round-1
      - `insertPartIdentity`'s `logicalEffectKey(…, 'create_part')`: now passed by `effects-index.service.ts`;
      - `insertApplyCommand`'s workflow ID `stock:${runId}`. This one stays: the statement is a carry-over on `db`'s `commands` under a legacy entry, and `entries-shrink.cjs` counts its changed fingerprint as a new exception. The limit is recorded in task 9 for PR-I, which also gives `authority.service.ts`'s check of the same ID one helper.
    - Sweep 2 (every ternary, `if`, arithmetic or comparison, template and clock read anywhere in the new repositories) found eight. Two are the templates above. `selectSentCreates` picks its outcome filter from the caller's `inFlight` option. `selectWitnessedCreate` picks its statement by which journal tables the schema has. All are storage, not domain.
-   - Sibling outside PR-B: `review/part-attachments.ts` writes `manual_transfer_read_result` with the same retention rule inline. The table is Review's, so task 3 now says PR-C passes `journalResponse()` there.
+   - Sibling outside PR-B: `review/part-attachments.service.ts` writes `manual_transfer_read_result` with the same retention rule inline. The table is Review's, so task 3 now says PR-C passes `journalResponse()` there.
 2. **Low, fixed: `probeActivationIdentity` acquired a session lock without saying so.** Renamed `tryLockActivationIdentity`. It has one caller.
 3. **Low, fixed: two more stale paths.** These were `execution/ARCHITECTURE.md`'s `source.ts` and `write-to-real-inventree/proposal.md`'s `source.ts` and `effects/effects-source.ts`. A sweep for every removed or renamed `execution/` or `operations/` path in Markdown, scripts, JSON and YAML outside archives now finds only this file's round records, which name the old files on purpose, and the synthetic paths in `tooling/tests/entries-shrink.test.cjs`.
 
@@ -645,7 +645,7 @@ The fast tier on the round-4 fix failed one test, `shared-vm-codex-login`'s expi
 Bar as round 1. No blocking finding: no behaviour, placement, runtime-path or test-discovery regression. Three Low documentation findings, all fixed:
 
 1. **`structured-intake-logging/notes.md`'s catch inventory kept pre-refactor line numbers under renamed files.** Round 4's citation check read only `` `path:N` `` citations, not the inventory's tables, whose rows give a bare line under a `##### path` heading. A script now pairs every inventory row and inline citation in `main`'s notes with the branch's, finds the cited line in the head file by its surrounding code, and moves each row to the `catch` it names. `main`'s own rows were mostly one line before their handler, so each lands on the nearest `catch` within four lines. Two rows whose `.query` moved into a repository call were placed by hand. 72 table rows and 8 lines of inline citations changed, including readiness `:33` and retained-grants `:38`.
-2. **`write-to-real-inventree`'s task and notes named `cutover.ts` and `authority.ts` bare.** `review/cutover.ts` still exists, so the bare name now points at the wrong module. They name `execution/cutover.service.ts` and `execution/authority.service.ts`. A search for every renamed file whose basename another file still has (`authority.ts`, `cutover.ts`, `delivery.ts`) in active Markdown found only historical search lists and the agents' `delivery.ts`, which are correct as they are.
+2. **`write-to-real-inventree`'s task and notes named `cutover.ts` and `authority.ts` bare.** `review/cutover.service.ts` still exists, so the bare name now points at the wrong module. They name `execution/cutover.service.ts` and `execution/authority.service.ts`. A search for every renamed file whose basename another file still has (`authority.ts`, `cutover.ts`, `delivery.ts`) in active Markdown found only historical search lists and the agents' `delivery.ts`, which are correct as they are.
 3. **The PR body said every statement on execution's tables moved.** It now says single-owner statements and PR-B's joined statements, with other modules' joined reads left to their PRs.
 
 Impact check: documentation and the PR body only; no code, test or configuration changed.
@@ -654,13 +654,13 @@ Impact check: documentation and the PR body only; no code, test or configuration
 
 Bar: a citation that points at the wrong handler or file, or any change outside Markdown, blocks. Four blocking findings, all citations in `structured-intake-logging/notes.md`, and two Low:
 
-1. `review/runner.ts:229` in a row's explanation, which the row's own Sites column already cited as `:232`.
+1. `review/runner.service.ts:163` in a row's explanation, which the row's own Sites column already cited as `:166`.
 2. `execution/supervisor.ts:47` for the no-op `completed` handler, which is `:67`. This was already wrong on `main`.
 3. `operations/effects-activation-main.ts:66`, twice, for the stderr refusal, which is the `main().catch` at `:83`. Also already wrong on `main`.
 4. The ENOENT list's bare `` `:433` `` after `designate.service.ts:200`, still main's number. It is `:380`.
 5. Low: `write-to-real-inventree/notes.md` named `cutover.service.ts` without its directory. Low: the `.catch(() => null)` list included `dev/local-writer.ts:34`, a `catch` that returns `false`. Both reworded.
 
-Round 5's remap read citations only on lines the branch had edited, and treated a bare `` `:N` `` as a continuation only within `path:N` lists, so it missed both these and citations into files this PR changed only through imports. A new audit reads the backticked citations in active Markdown (`` `path:N` ``, bare `` `:N` `` continuations on the same line, range starts and `##### path` inventory rows) and pairs each with `main`'s. Where the cited file changed, it finds `main`'s cited code in the file the doc now names and reports any citation not on that line or on a `catch` within four lines of it. It checked 268 citations. It does not check range ends, `#L` links, unquoted paths or targets outside `intake-server/src`, and a nearby `catch` satisfies it, so it narrows the search rather than proving every citation. Besides the four above, it found three more ranges into import-shifted files, all corrected: `review/authority.ts:92-100` in `docs/agent-sessions.md`, `review/runner.ts:189–204` in `push-agent-activity-live/design.md`, and `dev/local-writer.ts:76` in `structured-intake-logging`'s design and tasks. What it still reports are deliberate: statements that moved into repositories, the two rows placed by hand, and the corrections in items 2 and 3.
+Round 5's remap read citations only on lines the branch had edited, and treated a bare `` `:N` `` as a continuation only within `path:N` lists, so it missed both these and citations into files this PR changed only through imports. A new audit reads the backticked citations in active Markdown (`` `path:N` ``, bare `` `:N` `` continuations on the same line, range starts and `##### path` inventory rows) and pairs each with `main`'s. Where the cited file changed, it finds `main`'s cited code in the file the doc now names and reports any citation not on that line or on a `catch` within four lines of it. It checked 268 citations. It does not check range ends, `#L` links, unquoted paths or targets outside `intake-server/src`, and a nearby `catch` satisfies it, so it narrows the search rather than proving every citation. Besides the four above, it found three more ranges into import-shifted files, all corrected: `review/authority.service.ts:90-98` in `docs/agent-sessions.md`, `review/runner.service.ts:143–151` in `push-agent-activity-live/design.md`, and `dev/local-writer.ts:76` in `structured-intake-logging`'s design and tasks. What it still reports are deliberate: statements that moved into repositories, the two rows placed by hand, and the corrections in items 2 and 3.
 
 Other citations in `structured-intake-logging/notes.md` that are wrong on `main` too, in files whose cited lines this PR did not move, are left to that change. Examples are `dev/setup.ts:184` and `capture/repository.ts:1059`.
 
@@ -668,7 +668,7 @@ Impact check: documentation only.
 
 ### PR-B: review round 7 (2026-12-14, GPT-6.2 Sol, `2ebb796b1`, documentation only)
 
-Two findings under round 6's citation bar, both citations already wrong on `main` that the audit accepted because the cited line had not moved or only shifted: `header/connection.ts:121` (the refusal is the `.catch` at `:125`) and `docs/agent-sessions.md`'s `review/authority.ts` range, which never covered the duplicate-contribution issue (now `:120-133`, with the refusal at `review/approve-preparation.ts:141-154`). Low: `dev/local-writer.ts:77` in `structured-intake-logging/design.md` is the role name; the password is `:78`. Low: the audit's coverage claim was wider than what it checks; this section's round-6 text and the PR body now say what it reads and skips. All fixed.
+Two findings under round 6's citation bar, both citations already wrong on `main` that the audit accepted because the cited line had not moved or only shifted: `header/connection.ts:121` (the refusal is the `.catch` at `:125`) and `docs/agent-sessions.md`'s `review/authority.service.ts` range, which never covered the duplicate-contribution issue (now `:120-133`, with the refusal at `review/approve-preparation.service.ts:131-144`). Low: `dev/local-writer.ts:77` in `structured-intake-logging/design.md` is the role name; the password is `:78`. Low: the audit's coverage claim was wider than what it checks; this section's round-6 text and the PR body now say what it reads and skips. All fixed.
 
 Not changed: the catch inventory's "drops cause" labels that `structured-intake-logging`'s own later work superseded. They record that change's state before its fixes and belong to it.
 
@@ -684,4 +684,118 @@ The first merge (`9f25ccc77`) brought in the Match sweep's own pool (`isolate-ma
 
 The second merge brought in the test move itself (intake-tests-by-subject PR-B). Both sides had moved `execution/designation.functional.test.ts`. It now sits at `main`'s `tests/execution/designation.functional.test.ts` with this branch's imports. This branch's rename of `operations/effects-activation.functional.test.ts` to `.service.functional.test.ts` is reverted, so every test sits where the move's table records it. The path lists in `scripts/run-media-pg.cjs` and `tooling/tests/test-scripts.test.mjs` are `main`'s. `provision-grants-once/design.md` keeps this branch's source citations with the move's test paths.
 
-In the placement table (`tooling/test-placement/intake-subjects.json`), every row's `from`, `to` and register fields are `main`'s, except that one rename, because they record the move as it was made. Only the subjects change: 17 source files this branch renamed or split, across 17 rows. Each is replaced by its successor, which the test imports, re-exports or drives through a fixture. One row's `why`, and its copy in the `tests/placement.json` register, named `execution/source.ts`; both now name `source.service.ts`. The table's rule-1 check names a test beside its subject after the subject's file. So the move's `execution/apply.fourth-effects-sequence.integration.test.ts` becomes `apply.service.fourth-effects-sequence.integration.test.ts`, with its table row and `intake-server/TESTING.md` updated to match. Round 9 found that `operations/history-identity.integration.test.ts` breaks the same rule (its only subject is `history-identity.service.ts`); the checker accepted it only because the file had not moved. It is now `history-identity.service.integration.test.ts`, with its row's `to` updated. Search: every file present at `901435c2d` and gone at the head, and every test path the move retired, over the files this branch changes and over active docs, JSON, scripts and workflows. Nothing else named one.
+In the placement table (`tooling/test-placement/intake-subjects.json`), every row's `from`, `to` and register fields are `main`'s, because they record the move as it was made, with three exceptions described below: two destinations renamed to follow their subjects, and one register `why`. Otherwise only the subjects change: 17 source files this branch renamed or split, across 17 rows. Each is replaced by its successor, which the test imports, re-exports or drives through a fixture. One row's `why`, and its copy in the `tests/placement.json` register, named `execution/source.ts`; both now name `source.service.ts`. The table's rule-1 check names a test beside its subject after the subject's file. So the move's `execution/apply.fourth-effects-sequence.integration.test.ts` becomes `apply.service.fourth-effects-sequence.integration.test.ts`, with its table row and `intake-server/TESTING.md` updated to match. Round 9 found that `operations/history-identity.integration.test.ts` breaks the same rule (its only subject is `history-identity.service.ts`); the checker accepted it only because the file had not moved. It is now `history-identity.service.integration.test.ts`, with its row's `to` updated. Search: every file present at `901435c2d` and gone at the head, and every test path the move retired, over the files this branch changes and over active docs, JSON, scripts and workflows. Nothing else named one.
+
+### PR-C: placement decisions (2026-12-14)
+
+- **Aggregates.** Review's repositories: `reviews` (`manual_review`), `preparations` (prepare commands and outcomes, preparations and their review, lot and media rows), `target-reads` (preparation reads and the Part transfer reads, whose tables task 1 gave Review), `match-validations` (validations, finding pages and Match list reads), `runs` (approvals and runs), `dispatches` and `preparation-issues`. `foreign-reads.repository.ts` holds the single-owner carry-overs on Media's (`media_evidence`, `media_batch`), Capture's (`capture_observation`) and Processing's tables, so each of those owners' PRs empties one file.
+- **Services.** Every file the placement rule names became a service, 21 in all, and a second pass found no more. `review/repository.ts` became `manual.service.ts` (`manualService`), `review/commands.ts` became `run-commands.service.ts` and `operator-review/repository.ts` became `operator-review.service.ts` (`operatorReviewService`). `review/reads.service.ts` is the pass-through for other modules: `operator-review` (reviews, unapproved preparations, a preparation's lots) and `header` (import header runs).
+- **Joined statements.** Four reads and locks moved to `joined`: the dispatch lock with its command (`331bd2629a88e83e`), the undelivered-dispatch read over `outbox` (`fc26cd72c16445d0` at round 1, `360edeb2df78ab17` since round 2 passed its limit), cutover's `FOR SHARE` over `executor_run` (`73633b92fecd8cc7`) and its latest-dispatch read (`b9ad1c6de1c423f3`), all in `dispatches.repository.ts`, and the issue page read over `capture_batch` (`3a222d94ca9ad738`) in `preparation-issues.repository.ts`. Processing's joined read in `processing/match/local-reads.ts` stays for PR-G.
+- **Bound values.** Fourteen statements changed fingerprint, each because a value the statement computed is now computed by the service and passed in, as the repository rule requires: generated IDs (`randomUUID()` for reviews and the start dispatch), the round number's source, the transfer read's key, kind and outcome, the dispatch's settled state and code, the validation result, the preview bytes and validation digest, and `MAX_LISTED_PREPARATIONS` as a `limit`. Each is evaluated at the same point as before, before the statement runs. The transfer read result spreads `journalResponse(responseBytes)`, which writes the same three columns the inline code did, with the same `sha256`.
+- **Schema.** The Part transfer read tables (`manual_transfer_read_intent`, `manual_transfer_read_result`) are now defined in `review/schema.ts`, their owner's schema, rather than `execution/schema.ts`. Their migrations and grants are unchanged.
+- **Names.** Review's approval and run inserts are `insertManualApproval` and `insertManualRun`, so they don't share names with execution's `insertApproval` and `insertRun`.
+- **Carry-over limit.** `insertRecoveryCommand` still derives the `manual-recovery:` workflow ID; tasks.md records it for PR-I.
+
+### PR-C: adversarial pass before round 1 (2026-12-14)
+
+What the change does: moves every statement on Review's tables into Review's repositories; renames Review's and Operator Review's use-case files to services; switches Operator Review's and Header's reads to `review/reads.service.ts`; lists five joined statements; marks `review` migrated.
+
+What I tried, and what I found:
+
+- **Statement set.** For the files the change touches, the base map's 78 legacy statements and fragment producers and the head's 78 statements match by fingerprint, apart from the fourteen above. I compared each of the fourteen's shapes with its base: the only differences are the passed-in values.
+- **Statement order.** PR-B's order check, with the fourteen fingerprints aliased and the pass-throughs expanded, finds every base file's statements in the same order. The four differences it reports are the deleted fragment file, `retainedTransfer` (a column list), two unchanged Processing files and cutover's existing call to `selectDeploymentBuild`, which shares a repository function's name.
+- **Connection.** Each moved statement runs on the receiver it had: the outcome read and the issue page read on `pool`, the undelivered-dispatch read on `pool`, everything else on the caller's `client`. The pass-throughs forward the caller's client.
+- **Transaction bounds.** No repository opens a transaction or sets isolation. `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY` and Operator Review's preview savepoint stay in services.
+- **Digests and bytes.** Repositories hash only bytes they store, with `#/digest.ts`'s `sha256`, the function `db/authority.ts` re-exports. No read moved between its query and its `verifyBytes`.
+- **Paths.** A search for every removed or renamed path over tracked files outside archives finds only this change's own plan text and `capture-boundaries.policy.test.ts`'s matcher inputs, which the task leaves alone. Cited line numbers in Markdown and two frontend test comments were rechecked against the moved code.
+- **Impact report.** The report ran out of memory: a helper script had written `table-ownership.json` as one line, and the report's path search joins every run of quoted pieces on a matched line. The map is formatted again, as `ownership.cjs generate` writes it. The search's blow-up is filed as [#867](https://github.com/MitchReyno/InvenTree-Importer/issues/867), with a `TODO(#867)` at `joinedPieces`.
+- **Names in text.** The placement table's `why` strings named `manualRepository` and `operatorRepository`, and four plan lines named `prepare-selection.ts` or `stage-plan.ts` bare. They now name the successors. Bare `commands.ts`, `effects-plan.ts` and `repository.ts` mentions elsewhere are other modules' files, and notes that record past rounds are left as written.
+- Fixes: the two inserts' names, above, the map's formatting and the stale names.
+
+### PR-C: review round 1 (2026-12-15, GPT-6.2 Sol, `a41721a59`)
+
+1. **Blocking: two preparation values were computed after the validation-journal reads.** The base converted the target revision with `BigInt` and hashed the review bytes inside the insert's values, before `matchValidationDigest` ran its two queries. `insertPreparation` computed them after those queries. Fixed: `prepare-selection.service.ts` computes both before the call, in the base's order, and the repository takes them as values.
+2. **Medium: the PR body did not list moved statements no test reaches.** PR-B's symbol-resolved call graph, starting from every test file, reaches every function in Review's repositories, so the body now says there are none.
+3. **Low: two fixture citations kept their pre-move line numbers** (`BatchRevision.test.tsx`). Fixed.
+
+Impact check before round 2:
+
+- **Same class (a value computed in a repository whose base position preceded another statement).** I searched every call to a Review repository function for an `await` in its arguments: only `insertPreparation`, now fixed. I also searched Review's repositories for throwing conversions: `BigInt`, `randomUUID`, `Date`. Only the approval's round number (`runs.repository.ts`) remains, and the base computed it inline in that insert's values too, with nothing awaited between.
+- **Readers of the changed signature.** `insertPreparation` has one caller. Typecheck is clean. `routes.preparation-tree.integration` and `manual.functional` pass (12 tests).
+- **Citations.** The citation audit now covers every tracked text file, not only Markdown. It checked 59 citations and flags only the four judged earlier.
+- **Formatting.** Prettier listed nine files this change left unformatted, because the rename scripts lengthened lines. They were formatted at base, and CI's lint job runs `pnpm format:check`. They are formatted now, `pnpm format:check` passes over the repository, and the ownership check still passes, so no fingerprint changed.
+
+### PR-C: merge of `main` after round 1
+
+`main` gained intake-tests-by-subject's PR-C ([#865](https://github.com/MitchReyno/InvenTree-Importer/pull/865)), which split four test files and removed the move tooling, including the placement table `tooling/test-placement/intake-subjects.json`. That table's edits on this branch (one subject path and three `why` strings) go with it. `tests/placement.json` keeps `main`'s rows, plus this branch's `runner.service.ts` in one `why`. None of the split files names a path or export this branch renamed. On the merge: typecheck, `format:check`, the placement check, the ownership check and `test:tooling` (794/794) pass.
+
+### PR-C: review round 2
+
+Round 2 reviewed `cabf0f037` and found one blocking problem and two Low ones.
+
+1. **Blocking: repositories set workflow limits.** This is the same class as PR-B's domain values. The activity and header run reads hard-coded `101`, the workspace's unapproved preparations `21` and the runner's undelivered dispatches `10`. Fixed: each takes a `limit`. `manual.service.ts` keeps `ACTIVITY_RUNS` (100) and `LISTED_PREPARATIONS` (20), `header/imports.ts` keeps `IMPORT_RUNS` (100), and each passes its cap plus one and uses the same constant to slice and to decide truncation. `runner.service.ts` keeps `DISPATCHES_PER_PASS` (10). Bound values and statement order are unchanged. The dispatch read is a joined entry, so its fingerprint in the map changed with it; its tables and access did not.
+2. **Low: joined entries had no reason.** The design asks for a one-line reason per entry. None of the eleven had one, including PR-B's six; all eleven now do. `ownership.cjs generate` keeps the field.
+3. **Low: three fixture citations in `BatchRevision.test.tsx` shifted** when round 1 formatted `selection.service.ts`. Fixed. Rerunning the citation audit on the current tree found twelve more citations to Review files shifted by the formatting and this round's constants, in `docs/agent-sessions.md`, `import-parity-with-cli/design.md`, `match-outcome-levels/notes.md` and `provision-grants-once/design.md`; each now moves by its measured offset. Citations in this file's earlier round records are left as written, since they describe the code at that round. The audit's two remaining flags are the `runner.ts` ones judged earlier.
+
+Impact check:
+
+- Readers: each changed repository function has one caller, the service named above, or `reads.service.ts` for the header read, whose one caller is `header/imports.ts`.
+- Siblings: searched every Review and operator-review repository for `.limit(<n>)` and `LIMIT <n>`. Only two `.limit(1)` latest-row reads remain, the same shape PR-B kept. `operator-review/impact.service.ts` already passed `MAX_LISTED_PREPARATIONS`.
+- Order and state: the limits are constants, evaluated before each statement as the literals were. Nothing stored changes.
+- Tests: header routes and header-work, attention, operator-review, `manual.functional` and `effects-cutover-scheduler.functional` pass (39/39).
+
+### PR-C: review round 3
+
+Round 3 reviewed `50c40df1c`. It found two blocking problems and two Low ones.
+
+1. **Blocking: repositories still wrote workflow values.** These are the dispatch transitions' states and codes (`interrupted`/`verification_only_runner`, `running`, `finished`/`null`, `interrupted`/`original_run_inspection_required`) and the approval round's `count(*)+1`. This is the third round in a row to find a case of one class: round 1's evaluation order, round 2's limits, now these. So the loop stopped patching cases and wrote the rule down:
+   - **The rule:** every value a repository writes, or limits a read by, comes from a parameter or a storage mapping of one. Literals and arithmetic in written values are not allowed; literals in predicates are query shape. It is now in `intake-server/CODE_GUIDELINES.md`, so PR-D to PR-I are written and reviewed against it.
+   - **The sweep:** a script listed every literal in `values()` and `set()` objects, every quoted literal in raw `INSERT`/`UPDATE`/`SELECT` text, and every arithmetic, clock or `LIMIT n` in SQL, across Review's repositories and PR-B's. Results:
+     - The four dispatch transitions become `settleDispatch` (already there, the same statement shape as the verification-only one), `setDispatchState` and `settleRunningDispatch`. `runner.service.ts` passes the state and code at each point the base wrote them.
+     - `selectNextRound` becomes `selectApprovalCount`. `approve-preparation.service.ts` computes `BigInt(count) + 1n` right before the insert, which now takes a `bigint`.
+     - One sibling in PR-B's merged code: `insertStockReadIntent` wrote `kind: 'get_stock'`. `verification.service.ts`, its one caller, now passes it.
+     - Two literals remain, in the carry-over `commands` inserts on `db`'s table (`kind`, `queueName` in `insertApplyCommand` and `insertRecoveryCommand`). Their fingerprints are pinned until PR-I, as with their workflow IDs, so tasks.md's PR-I items now list them too.
+     - The raw-SQL hits are `'hex'` encodings (storage) and predicate literals, which the rule allows.
+   - **Making it a test:** tasks.md's PR-I adds this rule to the policy test, so CI runs the sweep.
+2. **Blocking: `match-validations.repository.ts` imported `ValidationPin` from Processing's `validation.ts`,** a use-case module not yet renamed `*.service.ts`, so ESLint's rule did not see it. The pin's four fields are now typed from the table's insert type. A sweep of every type import in Review, Execution and Operations repositories found only plain modules (plans, journal response, config, transport types).
+3. **Low, fixed:** three repository comments still named fixed limits; they now say `limit`.
+4. **Low, fixed:** the design's joined-statement example pointed at `cutover.service.ts`; it now names `selectLatestTargetDispatches` in `dispatches.repository.ts`.
+
+Impact check:
+
+- Readers: each changed function has one caller: `runner.service.ts`, `approve-preparation.service.ts`, `verification.service.ts` or `match-gate.service.ts`. Typecheck is clean.
+- Order: each passed value is a constant, or (for the round) is computed from the count read just before the insert, with no awaited statement between, as before. The guarded `running` updates keep their predicate and the `rowCount` check before publication.
+- Fingerprints: none of the changed statements is a joined, legacy or fragment entry. The ownership check reports 0 failures and entries-shrink did not grow.
+- Tests: `manual.functional`, `effects-cutover.functional`, `effects-cutover-scheduler.functional`, `match-validation.integration`, `executor.functional` and `routes.preparation-tree.integration` pass (97/97).
+
+### PR-C: review round 4
+
+Round 4 reviewed `671208fee`. It reported five blocking cases and one Low case against round 3's written rule.
+
+- **Two were domain values the sweep missed** in PR-B's merged code. Its regex looked for `+ 1` only after `count(*)` in a Drizzle `sql` template, and did not look for `coalesce` defaults.
+  - `selectNextStockReadAttempt` returned `count(*)::int+1`. Now `selectStockReadAttempts` returns the count, and `verification.service.ts` adds one between the same read and insert.
+  - `selectCancelVersion` mapped no cancellation to `0` with `coalesce`. It now returns `max(id)::text` or null, and `cancellation.service.ts` applies `?? '0'` right after the query.
+- **Three were storage shape that round 3's wording had dropped:**
+  - `LIMIT 1` on six single-row reads;
+  - `NULL` clearing the guards' `activeRun`;
+  - `gen_random_uuid()` for the restored history identity. PR-B round 2's rule had allowed generated row IDs.
+
+  The guideline now lists these as storage shape that stays in the repository, along with predicate literals. PR-I's policy check allows the same shapes. This is a correction to the rule's wording, not an exception, so those cases are unchanged.
+- **Low:** the designation update writes the profile `'designated-inventree'` in a carry-over on `db`'s `target`. It is added to PR-I's list with the two `commands` inserts.
+
+Sweep, widened: `coalesce(`, `gen_random_uuid`, `random()`, `now()`, `clock_timestamp`, `+ <n>`, `greatest`, `least` and `CASE WHEN` over every Review, Execution and Operations repository and operator-review module. Remaining matches: the history identity's generated ID (allowed) and a `CASE WHEN` in an `ORDER BY` (query shape).
+
+Impact check: `cancellationVersion` has five callers and returns the same string as before. `verifyKnownStock` is the attempt read's only caller. Neither statement is a joined, legacy or fragment entry: the ownership check reports 0 failures and entries-shrink did not grow. The checks run were typecheck, eslint on `src/execution` and `src/review`, and `format:check`. `executor.functional`, `executor-dbos.functional`, `manual.functional`, `effects-cutover.functional` and the fourth-effects sequence test pass (69/69).
+
+### PR-C: review round 5
+
+Round 5 reviewed `d8602f81e` and found no blocking problem. Two Low documentation findings are fixed:
+
+- The undelivered-dispatch fingerprint in the placement notes and the PR body was round 1's; both now give round 2's as well.
+- The design's carry-over example named `run-commands.service.ts` as holding the `command` and `outbox` inserts; it now names `dispatches.repository.ts` for the statements and the service for their order.
+
+The review loop stops here.
+
+### PR-C: gates
+
+On `f99e2c8bb`, CI passed, including the full PostgreSQL and process tiers. The tier-baseline comparison of `main` (`53d71950b`, run 49296969722) with the head (run 49306823608) gives 2131 cases each, across 7 shards. PostgreSQL has 1011 cases and process parallel 1111 (19 skipped on both sides). Process serial has 9. No test failed on either side, and no case was added or lost.

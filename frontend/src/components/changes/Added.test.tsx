@@ -206,7 +206,7 @@ describe('Added', () => {
     expect(strip).not.toHaveTextContent('Test InvenTree')
   })
 
-  // A `/4` stock line whose create reply was lost, as the run reports it (`review/runs.ts`).
+  // A `/4` stock line whose create reply was lost, as the run reports it (`review/runs.service.ts`).
   const lostFourth = (n: number) =>
     run(n, {
       capability: 'inventree-effects/1',

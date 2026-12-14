@@ -20,7 +20,7 @@ import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { imageSelections } from '#/media/image-selections.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.ts'
 import { database, transaction } from '#/db/database.ts'
@@ -354,7 +354,7 @@ describe('media-image-selection', () => {
       // A lot retired by a split keeps its history and takes no new images.
       const capture = captureRepository(fixture.db.pool, fixture.binding)
       const current = captureValue(await capture.read(fixture.batch.id))
-      await operatorRepository(fixture.db.pool, {
+      await operatorReviewService(fixture.db.pool, {
         ...fixture.binding,
         origin: 'http://127.0.0.1:9',
         credentialRef: 'owned-test',

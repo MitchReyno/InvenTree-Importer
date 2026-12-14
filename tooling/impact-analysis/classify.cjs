@@ -128,6 +128,7 @@ function namesFile(path, text, readerPath) {
 }
 
 /** Paths built from quoted pieces on one line, such as `ROOT / "backend" / "README.md"`. */
+// TODO(#867): every contiguous join is built, so a line with thousands of quoted pieces exhausts the heap.
 function joinedPieces(text) {
   const pieces = [...text.matchAll(/(['"`])([^'"`\s]+)\1/g)].map((match) => match[2])
   const joined = []

@@ -172,7 +172,7 @@ None.
   - capture repository and migrations;
   - records read and projections;
   - catalogue assessment;
-  - preparation (`review/stage-plan.ts`, `effects-plan.ts`, `preparation-tree.ts`);
+  - preparation (`review/stage-plan.service.ts`, `effects-plan.ts`, `preparation-tree.ts`);
   - executor kinds and bodies;
   - provenance and archive builders;
   - media derivation for page extracts;

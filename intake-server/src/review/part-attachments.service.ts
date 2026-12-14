@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
-import { sha256, verifyBytes } from '#/db/authority.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { transferReadIntents, transferReadResults } from '#/execution/schema.ts'
+import { verifyBytes } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { journalResponse } from '#/execution/journal-response.ts'
+import {
+  insertTransferReadIntent,
+  insertTransferReadResult,
+  selectTransferReads,
+} from './target-reads.repository.ts'
 import { fail } from '#/capture/model.ts'
 import type { ManualMaterial } from './model.ts'
 import { issue } from './model.ts'
@@ -209,29 +213,16 @@ export async function observePartTransfers(
       }
       const bytes = Buffer.from(canonical(spec))
       await transaction(pool, async (client) => {
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(transferReadIntents)
-            .values({
-              id: intentId,
-              batchId: input.batchId,
-              prepareCommandId: input.commandId,
-              transferKey: partTransferKey(transfer),
-              targetId: input.targetId,
-              contextId: input.contextId,
-              originalKey: input.originalSourceKey,
-              partSubjectId: transfer.partSubjectId,
-              destinationKey: transfer.destinationKey,
-              versionId: transfer.version.versionId,
-              blobDigest: Buffer.from(transfer.version.blobDigest, 'hex'),
-              originalRunId: prior.runId,
-              originalOperationKey: prior.operationKey,
-              originalIntentId: prior.intentId,
-              kind,
-              metadataParentId: kind === 'file' ? metadataIntentId : null,
-              requestBytes: bytes,
-              requestDigest: sha256(bytes),
-            }),
+        await insertTransferReadIntent(
+          client,
+          intentId,
+          input,
+          partTransferKey(transfer),
+          transfer,
+          prior,
+          kind,
+          kind === 'file' ? metadataIntentId : null,
+          bytes,
         )
       })
       let verified = false
@@ -276,19 +267,13 @@ export async function observePartTransfers(
         }),
       )
       await transaction(pool, async (client) => {
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(transferReadResults)
-            .values({
-              intentId,
-              outcome: verified ? 'verified' : 'unavailable',
-              status,
-              responseBytes: responseBytes && responseBytes.length <= 65536 ? responseBytes : null,
-              responseDigest: responseBytes ? sha256(responseBytes) : null,
-              responseSize: responseBytes ? BigInt(responseBytes.length) : null,
-              receiptBytes: receipt,
-              receiptDigest: sha256(receipt),
-            }),
+        await insertTransferReadResult(
+          client,
+          intentId,
+          verified ? 'verified' : 'unavailable',
+          status,
+          journalResponse(responseBytes),
+          receipt,
         )
       })
       if (!verified) {
@@ -311,25 +296,7 @@ export async function requirePartTransferReads(
   commandId: string,
   plan: EffectsPlan,
 ) {
-  const reads = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        intent: transferReadIntents,
-        outcome: transferReadResults.outcome,
-        receiptBytes: transferReadResults.receiptBytes,
-        receiptDigest: transferReadResults.receiptDigest,
-        responseDigest: transferReadResults.responseDigest,
-        responseSize: transferReadResults.responseSize,
-      })
-      .from(transferReadIntents)
-      .leftJoin(transferReadResults, eq(transferReadResults.intentId, transferReadIntents.id))
-      .where(
-        and(
-          eq(transferReadIntents.batchId, batchId),
-          eq(transferReadIntents.prepareCommandId, commandId),
-        ),
-      ),
-  )
+  const reads = await selectTransferReads(client, batchId, commandId)
   const expected = plan.partAttachments.filter((transfer) => transfer.prior !== null)
   if (reads.length !== expected.length * 2) {
     throw new Error('part_transfer_read_authority_missing')

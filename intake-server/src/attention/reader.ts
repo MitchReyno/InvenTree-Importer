@@ -1,9 +1,9 @@
 import type { Pool } from 'pg'
 import type { BatchAttentionDto } from '@invimport/contracts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import type { recordsReader } from '#/records/reader.ts'
-import { manualRepository } from '#/review/repository.ts'
-import type { ManualConfig } from '#/review/authority.ts'
+import { manualService } from '#/review/manual.service.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
 import { projectAttention } from './projection.ts'
 
 /**
@@ -15,8 +15,8 @@ export function attentionReader(
   manualConfig: ManualConfig,
   readRecords: ReturnType<typeof recordsReader>['withProcessing'],
 ) {
-  const review = operatorRepository(pool, manualConfig)
-  const manual = manualRepository(pool, manualConfig)
+  const review = operatorReviewService(pool, manualConfig)
+  const manual = manualService(pool, manualConfig)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
     const [operatorReview, workspace, { records, processing, match, matchWork, stageWork }] =

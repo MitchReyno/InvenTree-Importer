@@ -83,7 +83,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - `inventory/transport.ts`: rename `requireOwnedMutationTarget` to `requireWritableTarget` with an explicit designated branch (D1); add manifest-driven `effectsAllowed` (D7); make the read-only verifier's `readSupported` accept a designated profile.
   - `execution/effects/effects-capability.ts`: add a `holder` profile kind and the admitted kinds to each manifest.
   - `review/runner-config.ts`: accept designated profiles, refusing with `apply_runner_profile_refused`.
-  - `review/selection.ts` and `stage-plan.ts`: read capability names from manifests.
+  - `review/selection.service.ts` and `stage-plan.service.ts`: read capability names from manifests.
 - Prerequisites: None.
 - Acceptance: spec scenarios:
   - "Designated server accepts one write";
@@ -162,7 +162,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - **Plan:** `execution/effects/effects-plan.ts` (`EFFECTS_VERSIONS` `/4`, decoder, `link_stock_barcode` and `stock_attachment` operations); `effects-capability.ts` (`/4` and `inventree-effects/1` manifests).
   - **Executor:** `effects-body.service.ts` (stock create without barcode); a new `effects/stock-attribution.service.ts` for the four steps; `effects-evidence.ts` and `response.ts` (`/4` decoders, D5); `effects-recovery.service.ts` (link resume and verify); attachments via the Part attachment path (D6).
   - **Transport:** the own-key scan read.
-  - **Preparation and review:** `review/effects-plan.ts` and `stage-plan.ts` choose `/4` by deployment, plus preview labels; `review/supported-effect-result.ts` maps the new outcomes.
+  - **Preparation and review:** `review/effects-plan.service.ts` and `stage-plan.service.ts` choose `/4` by deployment, plus preview labels; `review/supported-effect-result.ts` maps the new outcomes.
   - **Contracts:** new codes and preview rows.
   - **Migration:** operation kinds and result codes.
   - **Limits found by task 4 (the `/4` fake follows the recordings, so `/3` shortcuts fail there):**
@@ -209,7 +209,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
   - `execution/cutover-policy.service.ts` and `execution/cutover.service.ts` take an ordered build list instead of the `/3` constant;
   - a migration generalises the `0065` partial indexes;
   - `src/dev/setup.ts` provisions the mock on `/4` with the cutover;
-  - `review/cutover.ts` follows;
+  - `review/cutover.service.ts` follows;
   - **limit from task 5:** `execution/cutover.service.ts`'s `earlierRunFinding` counts a write offer only as a `none` effect or an untouched attachment. A `/4` run whose only offer is `resend_link` (an unknown link, its read-back finding no owner) would not block the switch. No build follows `/4` yet, so this is unreachable until the build list goes past it; when it does, treat `resend_link` as a pending write.
 - Prerequisites: task 5; BI-022 PR-G2c merged (its `/3` activation and cutover run).
 - Acceptance: "Owned fake moves to the fourth version", and the existing `/2`→`/3` scenarios still pass.

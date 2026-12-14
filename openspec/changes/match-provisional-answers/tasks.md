@@ -68,7 +68,7 @@ PR-A takes the next free migration number when it is cut (`0069` is free today).
 - Scope:
   - The immutable `processing_match_confirmation` table, in task 1's migration, with the authenticated operator's ID.
   - The confirm route (Capture, then Match locks in lot-ID order), its pins and `match_provisional_changed`.
-  - `provisionalRefusals`, called only from `requireMatchValidations` after `pinnedValidationRefusal`, which stays unchanged (`review/match-gate.ts`).
+  - `provisionalRefusals`, called only from `requireMatchValidations` after `pinnedValidationRefusal`, which stays unchanged (`review/match-gate.service.ts`).
   - The notice in `ManualWorkspace`.
 - Verification: PG tests for preparation succeeding with unconfirmed answers, Confirm writing a row and the live notice clearing, approval refused naming every lot and then allowed without a new preparation, a stale Confirm refused, and Change leaving the list; frontend tests for the notice.
 
