@@ -7,10 +7,12 @@ import { connect } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once, setMaxListeners } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
+const key = process.env.INTAKE_VM_API_KEY_PROVIDER
 const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
 const subscription = process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'
 const [vm, port, directory, image, coordinator] = process.argv.slice(2)
 if (
+  (key !== undefined && (codex || subscription || !['claude', 'codex'].includes(key))) ||
   (codex && subscription) ||
   !/^[a-z0-9][a-z0-9-]*$/.test(vm) ||
   !isAbsolute(directory) ||
@@ -108,7 +110,8 @@ async function connectCoordinator(signal) {
 const delivery = process.env.INTAKE_VM_EVIDENCE_DELIVERY || 'file'
 if (delivery !== 'inline' && delivery !== 'file') throw new Error('invalid_evidence_delivery')
 const tools = process.env.INTAKE_VM_BUILTIN_TOOLS === '1'
-if (tools && !(codex || subscription)) throw new Error('tool_worker_requires_selected_provider')
+if (tools && !(codex || subscription || key))
+  throw new Error('tool_worker_requires_selected_provider')
 /** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.ts). */
 const DEFAULT_RELAY_TURNS = 8
 const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RELAY_TURNS)
@@ -279,7 +282,7 @@ const TURN_CLAIMED_MARKER = 'bench-turn-claimed'
 const UNCLAIMED_RETRY_MS = 500
 
 /** This relay's route, as the turn keeper names it (tooling/deployment/keeper/container-specs.mjs). */
-const ROUTE = codex ? 'codex' : subscription ? 'claude' : 'none'
+const ROUTE = key ? key + '-key' : codex ? 'codex' : subscription ? 'claude' : 'none'
 
 /**
  * The guest command for one turn connection. The turn keeper creates and removes the launch's
@@ -368,8 +371,8 @@ function watchGuestErrors(stream, onClaimed) {
 const LANE_OFFER =
   [
     'bench-lane/2',
-    ROUTE,
-    ROUTE === 'none' ? 'none' : 'subscription',
+    key ?? ROUTE,
+    key ? 'api_key' : ROUTE === 'none' ? 'none' : 'subscription',
     tools ? 'tools' : 'plain',
   ].join(' ') + '\n'
 /**

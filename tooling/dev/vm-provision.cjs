@@ -70,10 +70,11 @@ const SERVICE_MOUNTS = {
   // today's store, which the import empties on every start; `egress` serves the token checks.
   'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
   // The model catalogue: the versions it reads, the Anthropic-only egress and the pairing identity.
-  'bench-claude-catalog': ['claude-versions', 'egress', 'guest'],
-  'bench-codex-egress': ['codex-egress'],
+  'bench-claude-catalog': ['claude-versions', 'claude-versions/key/checks', 'egress', 'guest'],
+  'bench-codex-egress': ['codex-egress', 'codex-management-egress'],
   'bench-codex-management': [
     'codex-egress',
+    'codex-management-egress',
     'codex-state',
     'codex-threads/subscription',
     'codex-versions',

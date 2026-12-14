@@ -130,6 +130,8 @@ export interface NewSecretVersion {
   modelCount: number | null
   /** The import's match; a checked secret's hash is worked out from it. */
   contentHash?: string
+  /** Make any initial check result before the version is listed. */
+  prepareCheck?: (id: string) => Promise<void>
 }
 
 export type RemoveOutcome = 'removed' | 'is_default'
@@ -152,8 +154,7 @@ function newVersionId() {
 }
 
 /** Replaces `path` with `text`: written beside it, synced, renamed over it, its directory synced. */
-async function replaceDurably(path: string, text: string) {
-  const incoming = `${path}.tmp`
+export async function replaceDurably(path: string, text: string, incoming = `${path}.tmp`) {
   const file = await open(incoming, 'w', 0o600)
   try {
     await file.writeFile(text)
@@ -511,7 +512,8 @@ export class VersionStore {
   /** Stores a token or key as a new version, whole or not at all, and answers its ID. */
   async createSecret(version: NewSecretVersion): Promise<string> {
     return this.create(
-      async (incoming) => {
+      async (incoming, id) => {
+        await version.prepareCheck?.(id)
         await writeFile(join(incoming, SECRET_FILE), version.secret, { mode: 0o600 })
       },
       {
@@ -527,7 +529,7 @@ export class VersionStore {
    * filled, and its record written beside it after, so a listed version is always whole.
    */
   async create(
-    fill: (incoming: string) => Promise<void>,
+    fill: (incoming: string, id: string) => Promise<void>,
     facts: { checked: CheckedBy; modelCount: number | null; contentHash: string },
   ): Promise<string> {
     return this.serially(async () => {
@@ -539,7 +541,7 @@ export class VersionStore {
       const incoming = join(this.directory, `${INCOMING_PREFIX}${versionId}`)
       await mkdir(incoming, { mode: 0o700 })
       try {
-        await fill(incoming)
+        await fill(incoming, versionId)
         await rename(incoming, this.path(versionId))
       } catch (error) {
         await rm(incoming, { recursive: true, force: true })

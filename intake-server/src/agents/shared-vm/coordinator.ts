@@ -26,6 +26,7 @@ import {
 import {
   isVersionId,
   laneBinding,
+  providerRoute,
   commandCredential,
   turnCredential,
   type LaneBinding,
@@ -256,7 +257,7 @@ export async function startSessionBridge(
   const rich = new WeakSet<TLSSocket>()
   const reapPeers = new WeakSet<TLSSocket>()
   const probePeers = new WeakSet<TLSSocket>()
-  const subscriptions = new WeakMap<TLSSocket, string>()
+  const providerRoutes = new WeakMap<TLSSocket, string>()
   const connected = new Set<TLSSocket>()
   const turnSockets = new Set<TLSSocket>()
   const statusSockets = new Set<TLSSocket>()
@@ -362,11 +363,25 @@ export async function startSessionBridge(
           }
           // A turn greeting's service flags say nothing about support: each service's own
           // connection decides it.
+          const keyProvider = greeting.apiKeyProvider
+          if (keyProvider !== undefined) {
+            if (
+              (keyProvider !== 'claude' && keyProvider !== 'codex') ||
+              greeting.claudeSubscription === true ||
+              greeting.codexSubscription === true
+            ) {
+              throw new Error('runner_lane_mismatch')
+            }
+            providerRoutes.set(socket, providerRoute(keyProvider, 'api_key'))
+          }
+          if (greeting.claudeSubscription === true && greeting.codexSubscription === true) {
+            throw new Error('runner_lane_mismatch')
+          }
           if (greeting.claudeSubscription === true) {
-            subscriptions.set(socket, 'claude')
+            providerRoutes.set(socket, 'claude')
           }
           if (greeting.codexSubscription === true) {
-            subscriptions.set(socket, 'codex')
+            providerRoutes.set(socket, 'codex')
           }
           if (greeting.builtinTools === true) {
             // An older tool-worker supervisor would ignore protected_hosts and the sealed web
@@ -664,7 +679,7 @@ export async function startSessionBridge(
   }
 
   /**
-   * Asks the guest for a provider's subscription model list, read with one concrete version. A
+   * Asks the guest for a provider's model list, read with one concrete version. A
    * read that runs out closes its connection, which stops the guest's reader; the guest answers
    * `timeout` itself once it has reaped one.
    */
@@ -672,6 +687,7 @@ export async function startSessionBridge(
     provider: StatusProvider,
     versionId: string,
     signal?: AbortSignal,
+    method: 'subscription' | 'api_key' = 'subscription',
   ): Promise<BridgeCatalogAnswer> {
     const budgetMs = catalogTiming.readMs
     const deadline = AbortSignal.timeout(budgetMs)
@@ -700,7 +716,7 @@ export async function startSessionBridge(
       const request = {
         catalog: 'read',
         within_ms: withinMs,
-        method: 'subscription',
+        method,
         version_id: versionId,
       }
       await frames.send(request, CATALOG_FRAME_BYTES)
@@ -961,7 +977,9 @@ export async function startSessionBridge(
 
   /** Whether an admitted turn connection serves `route`. */
   function servesRoute(socket: TLSSocket, route: GuestRoute) {
-    return subscriptions.get(socket) === route.subscription && rich.has(socket) === route.toolWorker
+    return (
+      providerRoutes.get(socket) === route.providerRoute && rich.has(socket) === route.toolWorker
+    )
   }
 
   /**
@@ -993,7 +1011,7 @@ export async function startSessionBridge(
   }
 
   function socketRouteKey(socket: TLSSocket) {
-    return routeKey({ subscription: subscriptions.get(socket), toolWorker: rich.has(socket) })
+    return routeKey({ providerRoute: providerRoutes.get(socket), toolWorker: rich.has(socket) })
   }
 
   /** Whether an admitted turn connection of the route is open, so its turns are busy. */
@@ -1586,7 +1604,7 @@ function noConnection(route: GuestRoute, relaySeen: boolean) {
   if (relaySeen) {
     return new SessionCapacityUnavailable()
   }
-  if (route.subscription && !route.toolWorker) {
+  if (route.providerRoute && !route.toolWorker) {
     return new NativeSessionError('agent_login_required')
   }
   return new NativeSessionError('agent_vm_unavailable')
@@ -1594,17 +1612,21 @@ function noConnection(route: GuestRoute, relaySeen: boolean) {
 
 type GuestRoute = ReturnType<typeof guestRoute>
 
-function routeKey(route: { subscription: unknown; toolWorker: boolean }) {
-  return `${String(route.subscription ?? 'none')}:${route.toolWorker ? 'tools' : 'plain'}`
+function routeKey(route: { providerRoute: unknown; toolWorker: boolean }) {
+  return `${String(route.providerRoute ?? 'none')}:${route.toolWorker ? 'tools' : 'plain'}`
 }
 
-/** The guest route a manifest needs: a tool worker for `/3` and `/4`, and its subscription relay if any. */
+/** The guest route a manifest needs: a tool worker for `/3` and `/4`, and its credential relay if any. */
 function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
   const profile = manifest.profile_id
   const agent = isRecord(manifest.agent) ? manifest.agent : undefined
-  const subscription =
-    vmAgentProfile(profile) && agent?.authentication === 'subscription' ? agent.provider : undefined
-  return { toolWorker: vmToolProfile(profile), subscription }
+  const selected =
+    vmAgentProfile(profile) &&
+    (agent?.provider === 'claude' || agent?.provider === 'codex') &&
+    (agent.authentication === 'api_key' || agent.authentication === 'subscription')
+      ? providerRoute(agent.provider, agent.authentication)
+      : undefined
+  return { toolWorker: vmToolProfile(profile), providerRoute: selected }
 }
 
 /** `receivedAt` dates a guest's answer; Codex's comes from a check `age_ms` before it. */

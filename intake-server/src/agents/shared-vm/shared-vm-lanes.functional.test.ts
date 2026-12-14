@@ -15,7 +15,15 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { closes, guestRoot, pairedGuestSocket } from '#test/support/vm-hops.ts'
+import { isolatedToolTurnAt } from './tool-client.ts'
+import {
+  closes,
+  guestRoot,
+  pairedGuestSocket,
+  controlledProxy,
+  toolWorkerListening,
+  viaProxy,
+} from '#test/support/vm-hops.ts'
 import {
   laneContext,
   laneGreeting,
@@ -45,6 +53,68 @@ describe('shared-vm-lanes', () => {
 
   function failureCode(error: unknown) {
     return error instanceof NativeSessionError ? error.code : error
+  }
+
+  for (const provider of ['claude', 'codex'] as const) {
+    for (const kind of ['plain', 'tools'] as const) {
+      test(
+        provider + ' key on ' + kind + ' reaches its provider and resumes across rotation',
+        async (t) => {
+          const world = await laneWorld(t)
+          world.keeper.versions.add(V1).add(V2)
+          const route = provider === 'claude' ? 'claude-key' : 'codex-key'
+          const seen: (string | undefined)[] = []
+          for (const credentialVersion of [V1, V2]) {
+            await world.offer(route, kind)
+            const turn = laneContext(laneManifest(provider, kind, 'api_key'), { credentialVersion })
+            const resume = credentialVersion === V2 ? 'thread-one' : undefined
+            const running = settledWith(world.bridge.driver({ ...laneTurn, resume }, turn.value))
+            const started = await world.started()
+            assert.equal(started.binding.route, route)
+            assert.equal(started.binding.version_id, credentialVersion)
+            const turnThroughProxy =
+              (port: number): NonNullable<Parameters<typeof realGuest>[2]> =>
+              async (context, opening) => {
+                assert.equal(context.manifest.agent?.authentication, 'api_key')
+                assert.equal(await viaProxy(port), 'pong')
+                seen.push(opening.resume)
+              }
+            if (kind === 'tools') {
+              const worker = await toolWorkerListening(
+                t,
+                turnThroughProxy,
+                provider,
+                undefined,
+                'api_key',
+              )
+              await realGuest(world, started, isolatedToolTurnAt(worker.socketPath))
+              await worker.running
+            } else {
+              const { port } = await controlledProxy(t, provider)
+              await realGuest(world, started, turnThroughProxy(port))
+            }
+            assert.equal(await running, undefined)
+          }
+          assert.deepEqual(seen, [undefined, 'thread-one'])
+        },
+      )
+    }
+  }
+
+  for (const kind of ['plain', 'tools'] as const) {
+    test('a missing key on ' + kind + ' starts no turn even with a subscription', async (t) => {
+      const world = await laneWorld(t)
+      world.keeper.versions.add(V1)
+      world.keeper.defaults.codex = V1
+      await world.offer('codex-key', kind)
+      const turn = laneContext(laneManifest('codex', kind, 'api_key'))
+      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+      const started = await world.started()
+      assert.equal(started.binding.credential_missing, true)
+      await realGuest(world, started, async () => assert.fail('started')).catch(() => undefined)
+      assert.equal(failureCode(await running), 'agent_login_required')
+      assert.deepEqual(turn.children, [])
+    })
   }
 
   test('the relay fixture preserves guest bytes after a split start line', async (t) => {
@@ -353,6 +423,15 @@ describe('shared-vm-lanes', () => {
       const journals = await readdir(join(root, 'sessions', sent.lineage)).catch(() => [])
       assert.deepEqual(journals, [], JSON.stringify(credential))
     }
+    assert.deepEqual(runs, [])
+    const mismatch = await pairedGuestSocket(t, root)
+    const rejected = serveGuestTurn(mismatch.socket, options)
+    await mismatch.coordinator.frame()
+    mismatch.coordinator.send({
+      ...command(own),
+      manifest: laneManifest('claude', 'plain', 'api_key'),
+    })
+    await assert.rejects(rejected, /wrong_guest_route/)
     assert.deepEqual(runs, [])
     // Its own credential runs.
     const peer = await pairedGuestSocket(t, root)

@@ -11,16 +11,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { FIXTURES } from '#test/support/paths.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-codex-threads', () => {
   const FAKE = join(FIXTURES, 'session-agent.cjs')
 
   /** Sends one request to the fake app-server running with `home` as `CODEX_HOME`, and answers it. */
-  async function appServer(home: string, method: string, params: Record<string, unknown>) {
+  async function appServer(
+    home: string,
+    method: string,
+    params: Record<string, unknown>,
+    key?: string,
+  ) {
     const child = spawn(process.execPath, [FAKE, 'app-server'], {
       cwd: home,
-      env: { PATH: process.env.PATH, CODEX_HOME: home },
+      env: { PATH: process.env.PATH, CODEX_HOME: home, OPENAI_API_KEY: key },
       stdio: ['pipe', 'pipe', 'ignore'],
     })
     const lines = createInterface({ input: child.stdout })
@@ -69,6 +75,36 @@ describe('shared-vm-codex-threads', () => {
     await mountVersion(home, 'version-b', threads)
     const resumed = await appServer(home, 'thread/resume', { threadId })
     assert.equal(resumed.error, undefined, JSON.stringify(resumed))
+  })
+
+  test('a key thread resumes in the same home after rotation and deletion', async (t) => {
+    const root = await scratch(t)
+    const keys = new VersionStore(join(root, 'codex-versions', 'key'))
+    const home = join(root, 'codex-threads', 'api_key')
+    await mkdir(home, { recursive: true })
+    const first = await keys.createSecret({
+      secret: 'fixture-a',
+      checked: 'provider',
+      modelCount: 1,
+    })
+    const threadId = threadIdOf(
+      await appServer(home, 'thread/start', {}, await keys.readSecret(first)),
+    )
+    const second = await keys.createSecret({
+      secret: 'fixture-b',
+      checked: 'provider',
+      modelCount: 1,
+    })
+    await keys.remove(first)
+    assert.equal(await keys.readSecret(first), undefined)
+    const resumed = await appServer(
+      home,
+      'thread/resume',
+      { threadId },
+      await keys.readSecret(second),
+    )
+    assert.equal(resumed.error, undefined)
+    assert.equal(threadIdOf(resumed), threadId)
   })
 
   test('without the thread store, the same replacement loses the thread', async (t) => {

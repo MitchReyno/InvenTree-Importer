@@ -1226,3 +1226,29 @@ No blocker under the agreed task 14 bar. The reviewer confirmed the plain and to
 No review blocker. CI's first functional shard found a sign-in refusal test still connecting its guest directly to the turn bridge. The coordinator correctly refused that unbound guest. Reproduced the disconnect at the first command read. The fixture now offers a Claude plain lane before starting the session, waits for its start and greets with its binding. The same provider refusal now reaches the original waiting-for-login and last-session assertions.
 
 Pre-review impact traced the fixture's offer, start, greeting, command, refusal and socket cleanup. Checked sibling turn greetings for lane binding and distinguished service connections from turn guests. The test uses the real session runner and retains its provider and attempt assertions. No production admission rule changed.
+
+## 2026-12-14 — PR-B, task 3.0
+
+Mitch approved PM-6. The tool worker runs the provider. Its paired supervisor and the egress sidecar need no credential. Check the read-only mount and the child environment separately for each route. Decision 6 carries the selected version on the turn command alongside the sealed manifest. Corrected the task 14 acceptance reference to the main spec's current heading.
+
+PR-B starts at 5f760219f after #803. Review blocks on task 3 failures, exposure or fallback, wrong route or version, widened egress, broken thread continuity, regressions and missing required tests.
+
+Task 3.1 confirmed the subscription-only offers and tool worker, the missing API-key catalogue route and the shared Codex management and subscription socket. Keep a separate management socket for API access. Plain key turns need their own egress sidecar. Both launchers will bind the same codex-threads/api_key directory at /run/codex-api so thread paths survive rotation.
+
+### Task 3 implementation
+
+The key lanes initially selected the general relay, guest environments accepted ambient keys and the egress policy lacked a route. The new HTTP fixture belongs to the unit tier because it starts only a loopback server. Real guest admission tests exercise both profiles and both providers, with a controlled socket behind the loopback proxy. The Codex thread test replaces the key and deletes its predecessor before the second app-server process resumes.
+
+The keeper writes the plain key policy outside the provider container. The tool supervisor publishes its policy after checking the manifest. Both use policy version 2, with the provider and method checked against the sidecar route. The Codex management process uses a second loopback port for key requests. Sign-in processes retain the existing proxy. Claude catalogue reads update a per-version check file through a writable checks mount while the versions themselves stay read-only.
+
+Controlled CLI failures showed both adapters reporting a generic failure for refused API keys. Classify a final authentication rejection as login required without retrying another method. A retryable Codex frame and non-authentication errors retain their existing handling. PR-C owns in-use resolution and page saves. A held version alone cannot enable turns or refreshes.
+
+### PR-B pre-review impact check
+
+Fast-forwarded to 78a743382 for the merged logging changes. Traced credential commands through the coordinator, guest stores, check results and catalogue replies. Checked both launchers, the keeper, relay offers, terminal probes, Docker mounts, smoke fixtures and operator guidance. The app still needs PR-C to resolve the version in use.
+
+Tried a mismatched lane, missing mount, ambient key, provider refusal, a late check during replacement, public-page access to the API host and thread resume after deleting the original key. Corrected rejection reporting, kept plain policy writes outside the provider container, restricted API access even with public pages enabled and moved the remaining session and smoke fixtures onto explicit key lanes. Checked that smoke cleanup tracks the new plain guests and sidecars. The general synthetic guest remains covered by #478.
+
+The fast suite passed before the fast-forward. Selected intake runs passed 256 and 21 tests. Deployment passed 106 tests and the smoke and launch fixtures passed 16. Intake typecheck, guest build, known-issue checks, strict OpenSpec validation and lint for readability, tests, tooling, unused code and Markdown passed. No live provider, VM or inventory run. Full database and process tiers stay in CI.
+
+A concurrent run failed the raw-output gap, sign-in expiry and installer alarm tests. Repeating the suites sequentially without changing timeouts passed all 1,799 intake and 480 development cases.

@@ -13,6 +13,7 @@ import { Frames } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { claudeStatusReader, startStatusService } from '#/agents/shared-vm/credential-status.ts'
+import { catalogByMethod, keyCatalogReader, keyRunner } from './api-key.ts'
 import { claudeCatalogReader, startCatalogService } from '#/agents/shared-vm/credential-catalog.ts'
 import {
   CATALOG_PROTOCOL,
@@ -101,6 +102,7 @@ exec sleep 600
       endpoint.seen.push(headers)
       return endpoint.answer(headers, init!.signal!)
     }
+    const keys = new VersionStore(join(root, 'claude-versions', 'key'))
     const guestPair = join(root, 'bench-guest')
     const status = await startStatusService(
       'claude',
@@ -110,7 +112,10 @@ exec sleep 600
     )
     const catalog = await startCatalogService(
       'claude',
-      claudeCatalogReader(tokens, fetcher),
+      catalogByMethod(
+        claudeCatalogReader(tokens, fetcher),
+        keyCatalogReader('claude', keys, fetcher),
+      ),
       guestPair,
       join(sockets, 'bench-claude-catalog.catalog.sock'),
     )
@@ -141,6 +146,34 @@ exec sleep 600
     endpoint.seen.length = 0
     return { root, port, bridge, tokens, versionId, endpoint }
   }
+
+  test('a paired catalogue read carries the key method and cannot use a token version', async (t) => {
+    const world = await topology(t)
+    const keys = new VersionStore(join(world.root, 'claude-versions', 'key'))
+    const run = keyRunner(
+      'claude',
+      keys,
+      { retire: async () => 'retired', release: async () => {} },
+      async () => Response.json(modelsPage(MODEL_IDS)),
+    )
+    const key = 'sk-ant-api03-synthetic-claude-key'
+    const held = await run({ provider: 'claude', kind: 'key', action: 'check', key })
+    assert.ok(held.outcome === 'held')
+    const read = await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key')
+    assert.ok(read.kind === 'read')
+    assert.equal(read.read.versionId, held.version_id)
+    assert.equal(world.endpoint.seen[0]?.get('x-api-key'), key)
+    assert.equal(world.endpoint.seen[0]?.get('authorization'), null)
+    assert.deepEqual(
+      await world.bridge.modelCatalog('claude', world.versionId, undefined, 'api_key'),
+      { kind: 'failure', failure: 'signed_out' },
+    )
+    assert.deepEqual(await world.bridge.modelCatalog('claude', held.version_id), {
+      kind: 'failure',
+      failure: 'signed_out',
+    })
+    assert.equal(world.endpoint.seen.length, 1)
+  })
 
   /** An answer held until `release`, which ends with the request's signal like a real fetch. */
   function heldAnswer() {
@@ -299,7 +332,7 @@ exec sleep 600
       await once(older, 'secureConnect')
       await new Frames(older).send({ ready: LEGACY_CATALOG_PROTOCOL, provider: 'codex' })
       await once(older, 'close')
-      assert.deepEqual(await bridge.modelCatalog('codex', versionId), {
+      assert.deepEqual(await bridge.modelCatalog('codex', versionId, undefined, 'api_key'), {
         kind: 'failure',
         failure: 'guest_outdated',
       })

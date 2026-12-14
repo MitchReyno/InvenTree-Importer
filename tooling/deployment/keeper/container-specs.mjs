@@ -1,8 +1,8 @@
 // The Docker arguments for every container of a turn launch. Only the turn keeper uses them, so
 // no launcher can create or remove a turn container itself.
 
-/** The routes a launch may name: a provider's subscription, or neither (an API-key turn). */
-export const ROUTES = new Set(['claude', 'codex', 'none'])
+/** The routes a launch may name: a provider's subscription or API key, or a synthetic turn. */
+export const ROUTES = new Set(['claude', 'codex', 'claude-key', 'codex-key', 'none'])
 /** How a launch runs: one bounded guest container, or the tool worker with its peer and egress. */
 export const KINDS = new Set(['plain', 'tools'])
 export const DELIVERIES = new Set(['inline', 'file'])
@@ -18,15 +18,17 @@ const WORKER_ENTRY = [...NODE, 'dist/guest/tool-worker.mjs']
 const EGRESS_ENTRY = ['python3', '/opt/guest-tools/guest-egress.py']
 
 /** Every container name a launch can create, so removal never depends on how far a create got. */
-export function containerNames(runId, kind) {
+export function containerNames(runId, kind, route) {
   if (kind === 'tools') {
     const name = 'bench-tool-' + runId
     return { worker: name, peer: name + '-peer', egress: name + '-egress' }
   }
-  return { turn: 'bench-turn-' + runId }
+  const turn = 'bench-turn-' + runId
+  return route?.endsWith('-key') ? { turn, egress: turn + '-egress' } : { turn }
 }
 
 function providerFlag(route) {
+  if (route.endsWith('-key')) return 'INTAKE_VM_API_KEY_PROVIDER=' + route.slice(0, -4)
   return route === 'codex' ? 'INTAKE_VM_CODEX_SUBSCRIPTION=1' : 'INTAKE_VM_CLAUDE_SUBSCRIPTION=1'
 }
 
@@ -78,9 +80,14 @@ function removalRecordMounts(selector, removalRecords) {
 /** The paths a Codex turn's thread store covers inside its `CODEX_HOME` (design decision 7). */
 export const CODEX_THREAD_PATHS = ['sessions', 'archived_sessions', 'thread-writer-locks']
 
-/** Where a version of a route's subscription credential lives in the guest directory. */
+export function versionKind(route) {
+  if (route.endsWith('-key')) return route.slice(0, -4) + '-versions/key'
+  return route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+}
+
+/** The only credential directory visible to this turn. */
 export function versionPath(guestDir, route, versionId) {
-  const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+  const kind = versionKind(route)
   return `${guestDir}/${kind}/${versionId}`
 }
 
@@ -99,6 +106,15 @@ export function versionMounts(guestDir, route, versionId) {
     return []
   }
   const version = versionPath(guestDir, route, versionId)
+  if (route.endsWith('-key')) {
+    const mounts = ['--mount', 'type=bind,src=' + version + ',dst=/run/api-key,readonly']
+    if (route === 'codex-key')
+      mounts.push(
+        '--mount',
+        'type=bind,src=' + guestDir + '/codex-threads/api_key,dst=/run/codex-api',
+      )
+    return mounts
+  }
   if (route === 'claude') {
     return ['--mount', `type=bind,src=${version},dst=/run/claude-token,readonly`]
   }
@@ -115,8 +131,32 @@ export function versionMounts(guestDir, route, versionId) {
   ]
 }
 
+function egressSpec(names, dirs, flag, image) {
+  const egress = [
+    'run',
+    '-d',
+    '--name',
+    names.egress,
+    '--read-only',
+    '--cap-drop=ALL',
+    '--security-opt=no-new-privileges',
+    '--pids-limit=24',
+    '--memory=64m',
+    '--env',
+    flag,
+    '--volume',
+    `${dirs.egress}:/run/egress`,
+    '--volume',
+    `${dirs.policy}:/run/policy:ro`,
+    image,
+    ...EGRESS_ENTRY,
+  ]
+  return { role: 'egress', name: names.egress, args: egress }
+}
+
 /** The plain launch: one container the launcher attaches to, created but not started. */
 export function plainTurn({
+  turnDir,
   runId,
   route,
   guestDir,
@@ -126,28 +166,30 @@ export function plainTurn({
   credentialMissing = false,
   removalRecords,
 }) {
-  const { turn } = containerNames(runId, 'plain')
+  const names = containerNames(runId, 'plain', route)
+  const { turn } = names
   const lane = { runId, selector, versionId, credentialMissing }
-  const providerMounts = {
-    codex: [
-      '-e',
-      'INTAKE_VM_CODEX_SUBSCRIPTION=1',
-      ...versionMounts(guestDir, 'codex', versionId),
-      '--mount',
-      `type=bind,src=${guestDir}/codex-egress,dst=/run/egress,readonly`,
-    ],
-    claude: [
-      '-e',
-      'INTAKE_VM_CLAUDE_SUBSCRIPTION=1',
-      ...versionMounts(guestDir, 'claude', versionId),
-      '--mount',
-      `type=bind,src=${guestDir}/egress,dst=/run/egress,readonly`,
-      '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
-      '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
-    ],
-    none: [],
-  }
+  const dirs = names.egress ? toolTurnDirectories(turnDir) : undefined
+  const socket = dirs?.egress ?? guestDir + (route === 'codex' ? '/codex-egress' : '/egress')
+  const providerMounts =
+    route === 'none'
+      ? []
+      : [
+          '-e',
+          providerFlag(route),
+          ...versionMounts(guestDir, route, versionId),
+          '--mount',
+          'type=bind,src=' + socket + ',dst=/run/egress,readonly',
+
+          ...(route.startsWith('claude')
+            ? [
+                '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
+                '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
+              ]
+            : []),
+        ]
   return {
+    ...(dirs ? { egress: egressSpec(names, dirs, providerFlag(route), image) } : {}),
     attach: turn,
     role: 'supervisor',
     name: turn,
@@ -169,7 +211,7 @@ export function plainTurn({
       `type=bind,src=${guestDir}/sessions,dst=/home/node/sessions`,
       ...laneEnvironment('-e', lane),
       ...removalRecordMounts(selector, removalRecords),
-      ...providerMounts[route],
+      ...providerMounts,
       image,
       ...GUEST_ENTRY,
     ],
@@ -221,41 +263,17 @@ export function toolTurn({
   const lane = { runId, selector, versionId, credentialMissing }
   const dirs = toolTurnDirectories(turnDir)
   const flag = providerFlag(route)
-  const credentialMounts =
-    route === 'claude'
-      ? [
-          ...versionMounts(guestDir, 'claude', versionId),
-          '--volume',
-          `${dirs.egress}:/run/egress:ro`,
-          '--tmpfs',
-          '/home/node/.claude:uid=1000,gid=1000,mode=700,size=32m',
-          '--tmpfs',
-          '/home/node/.config:uid=1000,gid=1000,mode=700,size=4m',
-        ]
-      : [
-          ...versionMounts(guestDir, 'codex', versionId),
-          '--volume',
-          `${dirs.egress}:/run/egress:ro`,
-        ]
-  const egress = [
-    'run',
-    '-d',
-    '--name',
-    names.egress,
-    '--read-only',
-    '--cap-drop=ALL',
-    '--security-opt=no-new-privileges',
-    '--pids-limit=24',
-    '--memory=64m',
-    '--env',
-    flag,
-    '--volume',
-    `${dirs.egress}:/run/egress`,
-    '--volume',
-    `${dirs.policy}:/run/policy:ro`,
-    image,
-    ...EGRESS_ENTRY,
-  ]
+  const credentialMounts = route.startsWith('claude')
+    ? [
+        ...versionMounts(guestDir, route, versionId),
+        '--volume',
+        `${dirs.egress}:/run/egress:ro`,
+        '--tmpfs',
+        '/home/node/.claude:uid=1000,gid=1000,mode=700,size=32m',
+        '--tmpfs',
+        '/home/node/.config:uid=1000,gid=1000,mode=700,size=4m',
+      ]
+    : [...versionMounts(guestDir, route, versionId), '--volume', `${dirs.egress}:/run/egress:ro`]
   const worker = [
     'run',
     ...ISOLATED,
@@ -314,7 +332,7 @@ export function toolTurn({
   ]
   return {
     attach: names.peer,
-    egress: { role: 'egress', name: names.egress, args: egress },
+    egress: egressSpec(names, dirs, flag, image),
     worker: { role: 'worker', name: names.worker, args: worker },
     peer: { role: 'supervisor', name: names.peer, args: peer },
     workerSocket: `${dirs.rpc}/worker.sock`,

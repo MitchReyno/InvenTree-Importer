@@ -21,6 +21,7 @@ import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
 import { nativeTurn } from './native-turn.ts'
+import { providerRoute } from './lane-binding.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
 import {
@@ -34,7 +35,7 @@ import {
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 
 export interface GuestTurnOptions {
-  /** The subscription this peer serves, if any. */
+  /** The provider this peer serves, if any. */
   provider: 'claude' | 'codex' | undefined
   /** True for the paired supervisor of a tool worker. */
   isolated: boolean
@@ -162,8 +163,9 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     evidenceRelease: isolated ? 1 : undefined,
     // This supervisor publishes each tool turn's egress policy from the command.
     turnPolicy: isolated,
-    claudeSubscription: provider === 'claude',
-    codexSubscription: provider === 'codex',
+    claudeSubscription: lane.route === 'claude',
+    apiKeyProvider: lane.route.endsWith('-key') ? provider : undefined,
+    codexSubscription: lane.route === 'codex',
     // This image's credential services answer the read-only provider status.
     providerStatus: true,
     // And they read each provider's model list on a catalogue connection.
@@ -212,12 +214,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     throw new Error('invalid_profile')
   }
   if (
-    provider &&
-    !(
-      vmAgentProfile(manifest.profile_id) &&
-      manifest.agent?.provider === provider &&
-      manifest.agent.authentication === 'subscription'
-    )
+    vmAgentProfile(manifest.profile_id)
+      ? !manifest.agent ||
+        manifest.agent.provider !== provider ||
+        providerRoute(manifest.agent.provider, manifest.agent.authentication) !== lane.route
+      : provider !== undefined || lane.route !== 'none'
   ) {
     throw new Error('wrong_guest_route')
   }

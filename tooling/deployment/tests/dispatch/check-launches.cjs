@@ -24,6 +24,7 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 // Every guest name the launchers use, and the run and role it stands for.
 const IDENTITIES = [
   [new RegExp(`^bench-turn-(${UUID})$`), 'supervisor'],
+  [new RegExp(`^bench-turn-(${UUID})-egress$`), 'egress'],
   [new RegExp(`^bench-tool-(${UUID})$`), 'worker'],
   [new RegExp(`^bench-tool-(${UUID})-peer$`), 'supervisor'],
   [new RegExp(`^bench-tool-(${UUID})-egress$`), 'egress'],

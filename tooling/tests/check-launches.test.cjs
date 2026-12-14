@@ -42,6 +42,20 @@ function started(runs, { roles = ['egress', 'worker', 'supervisor'], end = true 
   return [...names, ...(end ? [MARKER] : [])].map((name) => name + '\n').join('')
 }
 
+test('a plain key guest and its egress each need a matching record', () => {
+  const name = 'bench-turn-' + A
+  const sidecar = name + '-egress'
+  const witness = [sidecar, name, MARKER, ''].join('\n')
+  const turn = dispatch(A) + record(A, 'supervisor', { name })
+  assert.deepEqual(
+    launchProblems(turn + record(A, 'egress', { name: sidecar }), witness, MARKER),
+    [],
+  )
+  assert.deepEqual(launchProblems(turn, witness, MARKER), [
+    sidecar + ' started without a launch record',
+  ])
+})
+
 test('every started container with its own bundle record passes, whatever the image is called', () => {
   // B stopped after its worker: Docker never started its supervisor.
   const log =

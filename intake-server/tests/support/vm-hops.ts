@@ -145,20 +145,9 @@ export async function viaProxy(port: number) {
   }
 }
 
-export type ControlledTurn = (proxyPort: number, events: string[]) => typeof nativeTurn
-
-/**
- * The real tool worker entrypoint, listening, with a real provider proxy relaying to a controlled
- * provider and `turn` in place of the provider CLI. `events` records, in order, each frame the
- * worker writes, its end of the connection and the proxy's close; the turn may add its own.
- */
-export async function toolWorkerListening(
-  t: TestContext,
-  turn: ControlledTurn,
-  provider: Provider,
-  rawOutputHandshake?: boolean,
-) {
-  const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
+/** A real provider proxy and a disposable upstream socket for one guest. */
+export async function controlledProxy(t: TestContext, provider: Provider) {
+  const root = await mkdtemp(join(tmpdir(), 'egress-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const egressRoot = join(root, 'egress')
   await mkdir(egressRoot)
@@ -173,6 +162,26 @@ export async function toolWorkerListening(
   const proxy = await providerProxy(provider, { port, egressRoot })
   t.after(() => proxy.close())
 
+  return { proxy, port }
+}
+
+export type ControlledTurn = (proxyPort: number, events: string[]) => typeof nativeTurn
+
+/**
+ * The real tool worker entrypoint, listening, with a real provider proxy relaying to a controlled
+ * provider and `turn` in place of the provider CLI. `events` records, in order, each frame the
+ * worker writes, its end of the connection and the proxy's close; the turn may add its own.
+ */
+export async function toolWorkerListening(
+  t: TestContext,
+  turn: ControlledTurn,
+  provider: Provider,
+  rawOutputHandshake?: boolean,
+  authentication: 'subscription' | 'api_key' = 'subscription',
+) {
+  const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const { proxy, port } = await controlledProxy(t, provider)
   const events: string[] = []
   const server = createNetServer()
   server.on('connection', (socket: Socket) => {
@@ -193,6 +202,7 @@ export async function toolWorkerListening(
   t.after(() => server.close())
 
   const running = runToolWorker({
+    authentication,
     provider,
     delivery: 'file',
     server,
@@ -275,18 +285,23 @@ export const GUEST_LANE: LaneBinding = {
   credential_missing: false,
 }
 
-/** What a command to a guest on `GUEST_LANE` names, as the coordinator copies it from the greeting. */
-export const GUEST_CREDENTIAL = { route: 'none', version_id: null, run_id: GUEST_LANE.run_id }
+export function guestCredential(route: LaneBinding['route'] = 'claude-key') {
+  return { route, version_id: route === 'none' ? null : FIXTURE_VERSION, run_id: GUEST_LANE.run_id }
+}
 
-export function guestOptions(root: string) {
+export const GUEST_CREDENTIAL = guestCredential()
+
+export function guestOptions(root: string, route: LaneBinding['route'] = 'claude-key') {
+  const provider: Provider | undefined =
+    route === 'none' ? undefined : route.startsWith('claude') ? 'claude' : 'codex'
   return {
-    provider: undefined,
+    provider,
     isolated: false,
     reapProof: false,
     sessionsRoot: join(root, 'sessions'),
     reapPath: join(root, 'reap'),
     policyPath: join(root, 'policy.json'),
-    lane: GUEST_LANE,
+    lane: { ...GUEST_LANE, ...guestCredential(route) },
   }
 }
 

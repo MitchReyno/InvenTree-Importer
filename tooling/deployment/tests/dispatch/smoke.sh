@@ -79,10 +79,11 @@ probe() {
 }
 
 # This run's guest containers: each turn its relays launched, by the run ID the guard recorded.
-# TODO(#478): tool turns only; the default mode's bench-turn-<run> guests are neither removed nor checked.
+# TODO(#478): the default mode's synthetic general guest is still outside this check.
 run_guests() {
   if [[ -n $state && -f $state/guest-runs ]]; then
-    awk '{ print "bench-tool-" $0; print "bench-tool-" $0 "-peer"; print "bench-tool-" $0 "-egress" }' "$state/guest-runs"
+    awk '$2=="plain" { print "bench-turn-" $1; print "bench-turn-" $1 "-egress"; next }
+         { print "bench-tool-" $1; print "bench-tool-" $1 "-peer"; print "bench-tool-" $1 "-egress" }' "$state/guest-runs"
   fi
 }
 
@@ -112,7 +113,7 @@ cleanup() {
   # The keeper owns every turn container: each run is stopped through it, which removes its
   # containers and confirms them gone. A run it already removed answers at once.
   if [[ -n $guests && -f $state/guest-runs ]]; then
-    while read -r run_id; do
+    while read -r run_id _kind; do
       bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn stop "$run_id"
     done < "$state/guest-runs"
   fi
@@ -125,7 +126,7 @@ cleanup() {
   if [[ -n $body ]] && kill -0 -- "-$body" 2>/dev/null; then left+=("process group $body"); fi
   if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
     'if [ -e "$1" ]; then echo "directory $1"; fi; if [ -e "$2" ]; then echo "witness $2"; fi
-    docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
+    docker ps -a --format "{{.Names}}" --filter name=bench-tool- --filter name=bench-turn-' \
     sh "$remote" "$witness_file"; then
     out=$(< "$scratch")
     if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
@@ -203,7 +204,9 @@ for ((i = 0; i < \${#args[@]}; i++)); do
     echo "smoke: refused a VM command into a personal service: \$refused" >&2
     exit 97
   fi
-  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch && \${args[i + 3]:-} != none && \${args[i + 4]:-} == tools ]]; then printf '%s\n' "\${args[i + 2]:-}" >> "$state/guest-runs"; fi
+  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch && ( \${args[i + 4]:-} == tools || \${args[i + 3]:-} == *-key ) ]]; then
+    printf '%s %s\n' "\${args[i + 2]:-}" "\${args[i + 4]:-}" >> "$state/guest-runs"
+  fi
 done
 exec "$real" "\$@"
 EOF
@@ -305,6 +308,10 @@ check_launches() {
     wait "$sibling" 2>/dev/null || true
     sibling=''
   fi
+  if [[ -n $key_relay ]]; then
+    kill "$key_relay" 2>/dev/null || true
+    wait "$key_relay" 2>/dev/null || true
+  fi
   witness_finish "$marker" "$image" || return 1
   "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log" "$marker"
 }
@@ -389,7 +396,7 @@ scenarios() {
   # The tests remove their own guests; cleanup only confirms it.
   local guests left
   guests=$(run_guests)
-  left=$(comm -12 <(sort <<< "$guests") <(guest docker ps -a --format '{{.Names}}' --filter name=bench-tool- | sort) | wc -l)
+  left=$(comm -12 <(sort <<< "$guests") <(guest docker ps -a --format '{{.Names}}' --filter name=bench-tool- --filter name=bench-turn- | sort) | wc -l)
   if ((left != 0)); then
     echo "smoke: $left guest containers of this run left in the VM after $lifecycle" >&2
     return 1
@@ -404,6 +411,7 @@ run_body() {
   set +m
   relay=''
   sibling=''
+  key_relay=''
   guard_vm
   # Status and catalogue forwarding starts processes in the provider's containers. A VM that
   # already holds containers (a personal installation's services) gets none: forwarding is off,
@@ -436,6 +444,10 @@ run_body() {
     guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
     # Even a controlled worker needs a default before the coordinator dispatches.
     guest sh -s -- "$remote" "$lifecycle" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
+      < "$root/tooling/deployment/tests/dispatch/seed-versions.sh"
+  fi
+  if [[ -z $lifecycle ]]; then
+    guest sh -s -- "$remote" keys "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
       < "$root/tooling/deployment/tests/dispatch/seed-versions.sh"
   fi
   pw=$(openssl rand -hex 32)
@@ -492,6 +504,11 @@ run_body() {
     check_launches
     exit
   fi
+  # The general relay serves synthetic sessions only. Each fake provider gets its own key lane.
+  INTAKE_VM_API_KEY_PROVIDER=claude "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
+  sibling=$!
+  INTAKE_VM_API_KEY_PROVIDER=codex "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
+  key_relay=$!
   "${test_node[@]}" --import tsx --test tests/agents/shared-vm.functional.test.ts
   "${test_node[@]}" --import tsx --test --test-name-pattern='^(?:.+ )?the session worker runs a synthetic session, waits for an answer and resumes with it$' tests/agents/session-worker.functional.test.ts
   count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)

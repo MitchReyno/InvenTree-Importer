@@ -42,7 +42,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * A models page cut down to what the normaliser reads, so the answer fits the catalogue frame.
  * Anything not shaped as a page or an entry is passed on as it is, for the normaliser to refuse.
  */
-function trimModelsPage(page: unknown): unknown {
+export function trimModelsPage(page: unknown): unknown {
   if (!isRecord(page) || !Array.isArray(page.data)) {
     return page
   }

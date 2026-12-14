@@ -167,7 +167,14 @@ const VERSION = '0123456789abcdef0123456789abcdef'
 
 async function plainTurn(route, versionId) {
   const { plainTurn } = await import(SPECS)
-  return plainTurn({ runId: RUN, route, guestDir: GUEST, image: 'runner:test', versionId })
+  return plainTurn({
+    runId: RUN,
+    route,
+    guestDir: GUEST,
+    image: 'runner:test',
+    versionId,
+    turnDir: TURN,
+  })
 }
 
 async function toolTurnWith(route, versionId) {
@@ -335,6 +342,40 @@ test("only a probe's paired guest binds the keeper's removal records, read-only"
     const turn = await boundLaunch(kind, { selector: 'default', versionId: VERSION })
     for (const args of [turn.guest, ...turn.others]) {
       assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)), kind)
+    }
+  }
+})
+
+test('only the provider container mounts the named API key across rotations', async () => {
+  for (const provider of ['claude', 'codex']) {
+    const route = provider + '-key'
+    for (const version of [VERSION, 'a'.repeat(32)]) {
+      for (const args of await credentialContainers(route, version)) {
+        const mounts = mountsByTarget(args)
+        const src = GUEST + '/' + provider + '-versions/key/' + version
+        assert.deepEqual(mounts['/run/api-key'], { src, readonly: true })
+        assert.deepEqual(
+          bindSources(args).filter((s) => s.includes('-versions')),
+          [src],
+        )
+        if (provider === 'codex') {
+          assert.deepEqual(mounts['/run/codex-api'], {
+            src: GUEST + '/codex-threads/api_key',
+            readonly: false,
+          })
+        }
+      }
+      const tool = await toolTurnWith(route, version)
+      const plain = await plainTurn(route, version)
+      for (const args of [tool.peer.args, tool.egress.args, plain.egress.args]) {
+        assert.ok(!bindSources(args).some((s) => s.includes('-versions')))
+      }
+    }
+    for (const args of [
+      ...(await credentialContainers(provider, VERSION)),
+      ...(await credentialContainers(route, null)),
+    ]) {
+      assert.ok(!bindSources(args).some((s) => s.includes('/key/')))
     }
   }
 })

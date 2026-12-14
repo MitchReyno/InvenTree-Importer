@@ -7,6 +7,11 @@ import { keeperRetireClient } from './keeper-retire.ts'
 
 process.umask(0o077)
 const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
+// Node fetch for key checks and lists has its own API-only socket. Account CLI
+// processes keep the subscription proxy at 14316.
+if (provider === 'codex') {
+  await providerProxy(provider, { port: 14318, egressRoot: '/run/management-egress' })
+}
 await startCredentialProcess(
   provider,
   {

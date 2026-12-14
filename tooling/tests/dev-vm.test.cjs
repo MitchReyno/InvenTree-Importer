@@ -113,14 +113,19 @@ test('stopping runs limactl stop and reports a failure without the command outpu
   await assert.rejects(stopVm(PLAN, { exec: failing.exec }), { message: 'vm_stop_failed' })
 })
 
-test('one relay per provider starts with tools, and no credential tunnel or forward', () => {
+test('one relay per provider and method starts with tools, and no credential tunnel or forward', () => {
   const { launch, launched } = fakeLaunch()
   const items = startVmChildren(PLAN, { ...CONTEXT, launch })
   assert.deepEqual(
     items.map((item) => item.name),
-    ['vm-relay-claude', 'vm-relay-codex'],
+    ['vm-relay-claude', 'vm-relay-codex', 'vm-relay-claude-key', 'vm-relay-codex-key'],
   )
-  assert.deepEqual(VM_CHILD_NAMES, ['vm-relay-claude', 'vm-relay-codex'])
+  assert.deepEqual(VM_CHILD_NAMES, [
+    'vm-relay-claude',
+    'vm-relay-codex',
+    'vm-relay-claude-key',
+    'vm-relay-codex-key',
+  ])
   assert.ok(launched.every((item) => item.command !== 'ssh'))
   const everyArg = launched.flatMap((item) => item.args).join(' ')
   for (const port of ['14315', '14317']) {
@@ -128,7 +133,11 @@ test('one relay per provider starts with tools, and no credential tunnel or forw
   }
 
   const [claude, codex] = launched
-  for (const relay of [claude, codex]) {
+  assert.deepEqual(
+    launched.slice(2).map((r) => r.options.env.INTAKE_VM_API_KEY_PROVIDER),
+    ['claude', 'codex'],
+  )
+  for (const relay of launched) {
     assert.equal(relay.command, '/opt/node/bin/node')
     assert.deepEqual(relay.args, [
       '/checkout/tooling/deployment/bridge/relay.mjs',
@@ -154,7 +163,11 @@ test('relays start without tools when tools are off, and honour LIMA_HOME', () =
     { ...CONTEXT, baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' }, launch },
   )
   const [claude, codex] = launched
-  for (const relay of [claude, codex]) {
+  assert.deepEqual(
+    launched.slice(2).map((r) => r.options.env.INTAKE_VM_API_KEY_PROVIDER),
+    ['claude', 'codex'],
+  )
+  for (const relay of launched) {
     assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, undefined)
     assert.equal(relay.options.env.LIMA_HOME, '/lima')
   }
@@ -504,7 +517,7 @@ test('the guest lookup runs the real limactl on PATH by default', async (t) => {
 test('both provider relays receive the explicit evidence delivery mode', () => {
   const { launch, launched } = fakeLaunch()
   startVmChildren({ ...PLAN, evidenceDelivery: 'file' }, { ...CONTEXT, launch })
-  assert.equal(launched.length, 2)
+  assert.equal(launched.length, 4)
   for (const relay of launched) {
     assert.equal(relay.options.env.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
   }

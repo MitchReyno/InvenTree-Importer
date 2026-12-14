@@ -53,7 +53,7 @@ describe('stage-profile-admission', () => {
 
   test('shared-vm-agent/4 reads subscription model lists in the guest, as /3 does', () => {
     assert.equal(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
-    assert.equal(catalogRoute('shared-vm-agent/4', 'api_key'), undefined)
+    assert.equal(catalogRoute('shared-vm-agent/4', 'api_key'), 'guest')
   })
 
   test('a session worker never launches decoders itself for its image tools', () => {

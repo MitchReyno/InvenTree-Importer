@@ -1,6 +1,7 @@
 // Claude's model catalogue service. It runs in a container of its own with no network, so its
 // models-endpoint reads reach only the Anthropic-only egress socket, never the management
 // container's network. It mounts the token versions read-only.
+import { catalogByMethod, keyCatalogReader } from './api-key.ts'
 import { providerProxy } from './provider-proxy.ts'
 import { claudeCatalogReader, startCatalogService } from './credential-catalog.ts'
 import { VersionStore } from './credential-versions.ts'
@@ -10,7 +11,10 @@ process.umask(0o077)
 await providerProxy('claude')
 await startCatalogService(
   'claude',
-  claudeCatalogReader(new VersionStore('/run/claude-versions/token')),
+  catalogByMethod(
+    claudeCatalogReader(new VersionStore('/run/claude-versions/token')),
+    keyCatalogReader('claude', new VersionStore('/run/claude-versions/key')),
+  ),
   '/run/bench-pair',
   CATALOG_SOCKET,
 )

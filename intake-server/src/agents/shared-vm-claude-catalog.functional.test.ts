@@ -341,7 +341,7 @@ describe('shared-vm-claude-catalog', () => {
       // Version 1's requests: a generation-only read, and a read naming no version.
       { catalog: 'generation' },
       { catalog: 'read', within_ms: 5000 },
-      { ...good, method: 'api_key' },
+      { ...good, method: 'unknown' },
       { ...good, version_id: 'not-a-version' },
       { ...good, extra: true },
     ]

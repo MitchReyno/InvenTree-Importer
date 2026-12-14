@@ -364,7 +364,9 @@ describe('shared-vm-policy', () => {
           },
         }
       })
-      assert.deepEqual(seen, [{ version: 1, public_pages: false, protected_hosts: protectedHosts }])
+      assert.deepEqual(seen, [
+        { version: 2, route: 'claude', public_pages: false, protected_hosts: protectedHosts },
+      ])
       assert.equal(outcome, 'done')
     },
   )

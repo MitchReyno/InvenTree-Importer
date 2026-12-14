@@ -346,6 +346,29 @@ test('a lane offers its provider, sign-in method and kind under bench-lane/2', a
   }
 })
 
+test('API key offers reach the keeper with the method and version intact', async (t) => {
+  for (const provider of ['claude', 'codex']) {
+    for (const kind of ['tools', 'plain']) {
+      const offer = 'bench-lane/2 ' + provider + ' api_key ' + kind + '\n'
+      const server = await coordinator(t, { offer })
+      const { calls } = await argsRelay(t, server, {
+        INTAKE_VM_CLAUDE_SUBSCRIPTION: '',
+        INTAKE_VM_API_KEY_PROVIDER: provider,
+        INTAKE_VM_BUILTIN_TOOLS: kind === 'tools' ? '1' : '',
+      })
+      await until(
+        () => server.open().length === 1 && server.received(server.open()[0]) === offer,
+        offer,
+      )
+      await server.start(server.open()[0], 'claim\n', VERSION)
+      await until(async () => (await calls()).length === 1, 'launch')
+      const [call] = await calls()
+      assert.deepEqual(call.slice(3, 5), [provider + '-key', kind])
+      assert.equal(call.at(-1), VERSION)
+    }
+  }
+})
+
 test("each start line's selector reaches the turn keeper's launch", async (t) => {
   const server = await coordinator(t)
   const { calls } = await argsRelay(t, server, { INTAKE_VM_RELAY_TURNS: '3' })

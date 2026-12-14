@@ -9,7 +9,7 @@ import { pairing } from './pair.ts'
 import { providerProxy } from './provider-proxy.ts'
 import { TURN_POLICY_PATH } from './turn-policy.ts'
 import { TURN_CLAIMED_MARKER } from './turn-claimed.ts'
-import { laneFromEnvironment } from './lane-binding.ts'
+import { laneFromEnvironment, guestProvider, providerRoute } from './lane-binding.ts'
 
 /** Where the keeper binds its removal records into a probe's guest (`container-specs.mjs`). */
 const REMOVAL_RECORDS = '/run/keeper-runs'
@@ -22,12 +22,14 @@ async function main() {
   })
   try {
     await once(socket, 'secureConnect')
-    const subscription = process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'
-    const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
-    const provider = codex ? 'codex' : subscription ? 'claude' : undefined
+    const selected = guestProvider(process.env)
+    const provider = selected?.provider
     const isolated = process.env.INTAKE_VM_TOOL_WORKER === '1'
     // What the keeper started this guest for and mounted, which its greeting reports.
-    const lane = laneFromEnvironment(process.env, provider ?? 'none')
+    const lane = laneFromEnvironment(
+      process.env,
+      selected ? providerRoute(selected.provider, selected.authentication) : 'none',
+    )
     if (provider && !isolated) {
       const egress = await providerProxy(provider)
       socket.once('close', () => egress.close())

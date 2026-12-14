@@ -76,6 +76,24 @@ for (const lifecycle of ['', 'controlled']) {
   })
 }
 
+test('default smoke seeds only inert key versions for both plain relays', async (t) => {
+  const { TurnKeeper } = await import('../deployment/keeper/keeper.mjs')
+  const { versionPath } = await import('../deployment/keeper/container-specs.mjs')
+  const keeper = new TurnKeeper({})
+  const dir = await mkdtemp(join(tmpdir(), 'smoke-key-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const run = await smoke(t, { INTAKE_TEST_VM_LIFECYCLE: '', FAKE_PAIR: dir })
+  assert.ok(run.calls.includes('seeded'), run.stderr)
+  for (const route of ['claude-key', 'codex-key']) {
+    const binding = keeper.resolveSelector({ route, selector: 'default', guest_dir: dir })
+    assert.equal(binding.credential_missing, false)
+    assert.equal(
+      await readFile(join(versionPath(dir, route, binding.version_id), 'secret'), 'utf8'),
+      'fixture-only',
+    )
+  }
+})
+
 test('the capacity and raw-output fixtures supply the keeper with inert defaults', async (t) => {
   const { TurnKeeper } = await import('../deployment/keeper/keeper.mjs')
   const { versionPath } = await import('../deployment/keeper/container-specs.mjs')

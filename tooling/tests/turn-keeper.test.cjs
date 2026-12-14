@@ -74,6 +74,12 @@ switch (args[0]) {
     fs.rmSync(inflight, { force: true })
     if (counter('create-failures')) process.exit(1)
     fs.writeFileSync(path.join(containers, name()), JSON.stringify(args))
+    if (args.includes('/opt/guest-tools/guest-egress.py') && name().startsWith('bench-turn-')) {
+      const mount=args.find(a=>a.endsWith(':/run/egress')).split(':')[0]
+      const provider=args.find(a=>a.startsWith('INTAKE_VM_API_KEY_PROVIDER=')).split('=')[1]
+      require('node:net').createServer().listen(path.join(mount,provider+'.sock'),()=>process.exit(0))
+      break
+    }
     if (args.includes('dist/guest/tool-worker.mjs')) {
       const rpc = args.find((a) => a.endsWith(':/run/turn')).split(':')[0]
       require('node:net').createServer().listen(path.join(rpc, 'worker.sock'), () => process.exit(0))
@@ -804,7 +810,11 @@ const VERSION_B = 'b'.repeat(32)
 
 /** A guest versions store for `route` with `versions`, as the management process writes it. */
 async function versionsStore(w, route, versions, chosen) {
-  const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+  const kind = route.endsWith('-key')
+    ? route.slice(0, -4) + '-versions/key'
+    : route === 'codex'
+      ? 'codex-versions/signin'
+      : 'claude-versions/token'
   const directory = join(w.guestDir, kind)
   for (const id of versions) {
     await mkdir(join(directory, id), { recursive: true })
@@ -827,6 +837,39 @@ async function retireRequest(w, body) {
 
 const mountOf = (args, destination) =>
   args.find((arg) => arg.startsWith('type=bind,') && arg.includes(`,dst=${destination}`))
+
+test('a plain key turn owns its sidecar until removal, including after launcher loss', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
+  const id = runId(80)
+  const launch = w.launch(id, { route: 'codex-key', selector: VERSION_B })
+  await w.until(async () => (await w.containers()).includes('bench-turn-' + id), 'plain key turn')
+  assert.deepEqual((await w.containers()).sort(), [
+    'bench-turn-' + id,
+    'bench-turn-' + id + '-egress',
+  ])
+  const create = (await w.calls()).find((args) => args[0] === 'create')
+  assert.equal(
+    mountOf(create, '/run/api-key'),
+    'type=bind,src=' +
+      w.guestDir +
+      '/codex-versions/key/' +
+      VERSION_B +
+      ',dst=/run/api-key,readonly',
+  )
+  assert.ok((await stat(join(w.guestDir, 'codex-threads/api_key'))).isDirectory())
+  assert.equal(mountOf(create, '/run/policy'), undefined)
+  assert.deepEqual(JSON.parse(await readFile(join(w.turns, id, 'policy', 'policy.json'), 'utf8')), {
+    version: 2,
+    route: 'codex-key',
+    public_pages: false,
+    protected_hosts: [],
+  })
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+  assert.deepEqual(await w.containers(), [])
+  await assert.rejects(stat(join(w.turns, id)), { code: 'ENOENT' })
+})
 
 test('a turn mounts its route default, resolved and journaled when the keeper starts it', async (t) => {
   const w = await openWorld(t)

@@ -26,12 +26,17 @@ from guest_destinations import (
 )
 
 CODEX = os.environ.get("INTAKE_VM_CODEX_SUBSCRIPTION") == "1"
+KEY_PROVIDER = os.environ.get("INTAKE_VM_API_KEY_PROVIDER")
+ROUTE = KEY_PROVIDER + "-key" if KEY_PROVIDER else ("codex" if CODEX else "claude")
 HOSTS = {"auth.openai.com", "chatgpt.com"} if CODEX else {"api.anthropic.com"}
-SOCKET = Path("/run/egress/codex.sock" if CODEX else "/run/egress/claude.sock")
+if ROUTE == "codex-key":
+    HOSTS = set()
+MANAGEMENT = Path("/run/management-egress/codex.sock")
+SOCKET = Path("/run/egress/codex.sock" if ROUTE.startswith("codex") else "/run/egress/claude.sock")
 # Mounted read-only from the supervisor's turn directory; absent outside tool turns.
 POLICY_PATH = Path("/run/policy/policy.json")
-POLICY_VERSION = 1
-POLICY_KEYS = {"version", "public_pages", "protected_hosts"}
+POLICY_VERSION = 2
+POLICY_KEYS = {"version", "route", "public_pages", "protected_hosts"}
 # Both limits match intake-server/src/agents/shared-vm/turn-policy.ts, which refuses larger.
 MAX_PROTECTED_HOSTS = 32
 MAX_POLICY_BYTES = 16384
@@ -257,6 +262,8 @@ def load_policy():
     # `type(...) is int` keeps JSON true from passing as version 1.
     if (not isinstance(policy, dict) or set(policy) != POLICY_KEYS
             or type(policy["version"]) is not int or policy["version"] != POLICY_VERSION):
+        return None
+    if policy["route"] != ROUTE:
         return None
     hosts = policy["protected_hosts"]
     if (not isinstance(policy.get("public_pages"), bool) or not isinstance(hosts, list)
@@ -564,7 +571,7 @@ def abort(writer):
         transport.abort()
 
 
-async def handle(reader, client):
+async def handle(reader, client, management=False):
     global public_tunnels, provider_tunnels
     upstream = None
     tunnel = None
@@ -574,8 +581,13 @@ async def handle(reader, client):
     drop = False
     try:
         host, port = await read_request(reader)
-        provider = host in HOSTS and port == 443
         policy, protected = current_protection()
+        provider = not management and host in HOSTS and port == 443
+        if host.lower().rstrip(".") == "api.openai.com":
+            # Never let the public-pages branch grant this provider destination.
+            if host != "api.openai.com" or port != 443 or not (management or (ROUTE == "codex-key" and policy)):
+                raise Refused("protected_destination")
+            provider = True
         if provider:
             if provider_tunnels >= MAX_PROVIDER_TUNNELS:
                 raise Refused("too_many_connections")
@@ -645,7 +657,17 @@ async def main():
     SOCKET.unlink(missing_ok=True)
     server = await asyncio.start_unix_server(handle, SOCKET, limit=8192)
     async with server:
-        await server.serve_forever()
+        if CODEX and os.environ.get("INTAKE_VM_MANAGEMENT_EGRESS") == "1":
+            MANAGEMENT.unlink(missing_ok=True)
+
+            async def manage(reader, client):
+                await handle(reader, client, management=True)
+
+            separate = await asyncio.start_unix_server(manage, MANAGEMENT, limit=8192)
+            async with separate:
+                await asyncio.gather(server.serve_forever(), separate.serve_forever())
+        else:
+            await server.serve_forever()
 
 
 if __name__ == "__main__":

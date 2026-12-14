@@ -259,7 +259,7 @@ export async function runClaudeSession(
     if (
       message.type === 'assistant' &&
       message.error === 'authentication_failed' &&
-      host.guestClaudeToken
+      (host.guestClaudeToken || selection.authentication === 'api_key')
     ) {
       throw new NativeSessionError('agent_login_required', {
         providerError: providerError('claude', { kind: message.error }),
@@ -291,7 +291,10 @@ export async function runClaudeSession(
       throw new NativeSessionError('agent_protocol_invalid')
     }
     if (message.is_error !== false || message.subtype !== 'success') {
-      throw new NativeSessionError('agent_turn_failed', {
+      const login =
+        selection.authentication === 'api_key' &&
+        (message.api_error_status === 401 || message.api_error_status === 403)
+      throw new NativeSessionError(login ? 'agent_login_required' : 'agent_turn_failed', {
         providerError: providerError('claude', {
           kind: assistantError,
           result: message.subtype,
@@ -691,11 +694,7 @@ export async function runCodexSession(
       if (completed) {
         const ended = record(record(completed.params).turn)
         if (ended.status !== 'completed') {
-          throw providerFailure(
-            new NativeSessionError('agent_turn_failed', {
-              providerError: codexTurnError(ended.error),
-            }),
-          )
+          throw providerFailure(codexFailure(ended.error, selection.authentication))
         }
         ending.succeed()
         break
@@ -705,11 +704,7 @@ export async function runCodexSession(
         (item) => item.method === 'error' && record(item.params).willRetry !== true,
       )
       if (failure) {
-        throw providerFailure(
-          new NativeSessionError('agent_turn_failed', {
-            providerError: codexTurnError(record(failure.params).error),
-          }),
-        )
+        throw providerFailure(codexFailure(record(failure.params).error, selection.authentication))
       }
       if (!(await pump())) {
         throw new NativeSessionError('agent_result_missing')
@@ -767,6 +762,17 @@ function requireAppItem(
   if (!appCall) {
     throw new NativeSessionError('agent_tool_refused')
   }
+}
+
+/** Only a final rejection settles a key turn as waiting for login. */
+function codexFailure(error: unknown, method: AgentSelectionDto['authentication']) {
+  const detail = codexTurnError(error)
+  const login =
+    method === 'api_key' &&
+    (detail.kind === 'unauthorized' || detail.http_status === 401 || detail.http_status === 403)
+  return new NativeSessionError(login ? 'agent_login_required' : 'agent_turn_failed', {
+    providerError: detail,
+  })
 }
 
 /**

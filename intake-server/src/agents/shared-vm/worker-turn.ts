@@ -19,6 +19,7 @@ import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-tra
 import { rawOutputHandshake } from './tool-client.ts'
 
 export interface ToolWorkerOptions {
+  authentication?: 'subscription' | 'api_key'
   provider: 'claude' | 'codex'
   delivery: EvidenceDelivery
   /** Listening for the supervisor's one connection. */
@@ -73,7 +74,7 @@ async function workerTurn(
   if (
     !vmToolProfile(manifest.profile_id) ||
     manifest.agent?.provider !== options.provider ||
-    manifest.agent.authentication !== 'subscription' ||
+    manifest.agent.authentication !== (options.authentication ?? 'subscription') ||
     !/^[0-9a-f-]{36}$/.test(identity.lineage)
   ) {
     throw new Error('invalid_tool_worker_route')

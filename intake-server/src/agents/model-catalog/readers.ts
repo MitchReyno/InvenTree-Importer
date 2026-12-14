@@ -60,6 +60,7 @@ export interface GuestCatalog {
     provider: CatalogProvider,
     versionId: string,
     signal?: AbortSignal,
+    method?: CatalogAuthentication,
   ): Promise<BridgeCatalogAnswer>
   credentialCommand(command: CredentialCommand, budgetMs: number): Promise<BridgeCommandAnswer>
 }
@@ -78,13 +79,19 @@ function guestFailure(failure: AgentCatalogFailure) {
  * The version a guest list is read with: the kind's default, from the guest's `list`. Null when
  * there is no default, which reads as signed out. Any other answer is a failed read.
  */
-async function guestDefaultVersion(catalog: GuestCatalog, provider: CatalogProvider) {
+async function guestDefaultVersion(
+  catalog: GuestCatalog,
+  provider: CatalogProvider,
+  method: CatalogAuthentication,
+) {
   const command: CredentialCommand =
-    provider === 'claude'
-      ? { provider, action: 'list', kind: 'token' }
-      : { provider, action: 'list', kind: 'signin' }
+    method === 'api_key'
+      ? { provider, kind: 'key', action: 'list' }
+      : provider === 'claude'
+        ? { provider, action: 'list', kind: 'token' }
+        : { provider, action: 'list', kind: 'signin' }
   const answer = await catalog.credentialCommand(command, GUEST_LIST_MS)
-  if (answer.outcome === 'versions') {
+  if (answer.outcome === 'versions' && answer.kind === command.kind) {
     return answer.default.version_id
   }
   if (answer.outcome === 'timeout') {
@@ -97,25 +104,49 @@ async function guestDefaultVersion(catalog: GuestCatalog, provider: CatalogProvi
 }
 
 /**
- * The guest's list for a subscription, read by its credential process through the relay. Every
+ * The guest's list for one credential method, read by its credential process through the relay. Every
  * read is bound to a concrete version, the kind's default, and its generation is that version.
  */
-export function guestReader(catalog: GuestCatalog, provider: CatalogProvider): CatalogReader {
+export function guestReader(
+  catalog: GuestCatalog,
+  provider: CatalogProvider,
+  method: CatalogAuthentication = 'subscription',
+): CatalogReader {
   return {
     readIn: 'vm',
     source: 'cli',
     fenced: true,
     async read(signal) {
-      const versionId = await guestDefaultVersion(catalog, provider)
+      const versionId = await guestDefaultVersion(catalog, provider, method)
       if (versionId === null) {
         throw new CatalogReadError('signed_out')
       }
-      const answer = await catalog.modelCatalog(provider, versionId, signal)
+      const answer = await catalog.modelCatalog(provider, versionId, signal, method)
       if (answer.kind === 'failure') {
         throw guestFailure(answer.failure)
       }
       const { raw, source, cliVersion } = answer.read
       const read = { generation: answer.read.versionId, cliVersion, source }
+      if (method === 'api_key') {
+        if (provider === 'codex') {
+          if (
+            source !== 'cli' ||
+            !raw ||
+            typeof raw !== 'object' ||
+            !('pages' in raw) ||
+            !Array.isArray(raw.pages) ||
+            !('ids' in raw) ||
+            !Array.isArray(raw.ids) ||
+            !raw.ids.every((id) => typeof id === 'string')
+          ) {
+            throw new CatalogReadError('malformed')
+          }
+          return { ...read, models: codexModels(raw.pages, new Set<string>(raw.ids)) }
+        }
+        if (source !== 'api') {
+          throw new CatalogReadError('malformed')
+        }
+      }
       if (!Array.isArray(raw)) {
         throw new CatalogReadError('malformed')
       }
@@ -140,7 +171,7 @@ export function guestReader(catalog: GuestCatalog, provider: CatalogProvider): C
       }
     },
     async generation() {
-      return (await guestDefaultVersion(catalog, provider)) ?? GUEST_SIGNED_OUT_GENERATION
+      return (await guestDefaultVersion(catalog, provider, method)) ?? GUEST_SIGNED_OUT_GENERATION
     },
   }
 }
@@ -199,7 +230,7 @@ function codexArgs(authentication: CatalogAuthentication) {
 }
 
 /** The host Codex app-server's `model/list` in the worker's dedicated home for that mode. */
-async function hostCodexPages(
+export async function hostCodexPages(
   host: NativeAgentHost,
   authentication: CatalogAuthentication,
   signal: AbortSignal,
@@ -252,6 +283,12 @@ export function apiKeyGeneration(secret: string, provider: CatalogProvider, key:
     .update(provider + '\n' + key)
     .digest('hex')
     .slice(0, 32)
+}
+
+export async function openAiModels(key: string, fetcher: typeof fetch, signal: AbortSignal) {
+  return openAiModelIds(
+    await fetchJson(fetcher, OPENAI_MODELS, { authorization: 'Bearer ' + key }, signal),
+  )
 }
 
 /** A provider models API's reply, bounded; `signed_out` when it refuses the key. */
@@ -425,9 +462,7 @@ export function hostCodexApiReader(
     async read(signal) {
       const key = requireKey(keySource)
       const { cliVersion, pages } = await hostCodexPages(host, 'api_key', signal)
-      const usable = openAiModelIds(
-        await fetchJson(fetcher, OPENAI_MODELS, { authorization: `Bearer ${key}` }, signal),
-      )
+      const usable = await openAiModels(key, fetcher, signal)
       return {
         generation: apiKeyGeneration(secret, 'codex', key),
         cliVersion,
@@ -440,8 +475,8 @@ export function hostCodexApiReader(
 
 /**
  * Where a profile reads a sign-in mode's list: in the guest, on the host, or nowhere, which keeps
- * the built-in list. Shared-VM profiles (and the synthetic profile when it has a bridge) read
- * subscriptions in the guest; their API-key modes have no key there, since no relay passes one.
+ * the built-in list. VM profiles read both methods in the guest. A synthetic bridge serves
+ * subscriptions only.
  * Host profiles read every mode. The API answers the built-in list for a mode with no route, so
  * a list stored under another profile is never served.
  */
@@ -449,7 +484,10 @@ export function catalogRoute(
   profileId: string | undefined,
   authentication: CatalogAuthentication,
 ): 'guest' | 'host' | undefined {
-  const guestProfile = vmAgentProfile(profileId) || profileId === 'synthetic-session/1'
+  if (vmAgentProfile(profileId)) {
+    return 'guest'
+  }
+  const guestProfile = profileId === 'synthetic-session/1'
   if (guestProfile) {
     return authentication === 'subscription' ? 'guest' : undefined
   }
@@ -480,6 +518,10 @@ export function profileCatalogReaders(options: {
   if (guest && catalogRoute(options.profileId, 'subscription') === 'guest') {
     readers.set('claude:subscription', guestReader(guest, 'claude'))
     readers.set('codex:subscription', guestReader(guest, 'codex'))
+    if (catalogRoute(options.profileId, 'api_key') === 'guest') {
+      readers.set('claude:api_key', guestReader(guest, 'claude', 'api_key'))
+      readers.set('codex:api_key', guestReader(guest, 'codex', 'api_key'))
+    }
   } else if (catalogRoute(options.profileId, 'subscription') === 'host') {
     readers.set('claude:subscription', hostClaudeSubscriptionReader(host))
     readers.set('codex:subscription', hostCodexSubscriptionReader(host))

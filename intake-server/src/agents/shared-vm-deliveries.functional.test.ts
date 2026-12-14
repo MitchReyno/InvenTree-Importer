@@ -34,7 +34,8 @@ describe('shared-vm-deliveries', () => {
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
     t.after(() => bridge.close())
     // Greets once the turn starts it.
-    const { greeted } = await offerGuest(t, { port, root }, 'none', 'plain', {
+    const { greeted } = await offerGuest(t, { port, root }, 'claude-key', 'plain', {
+      apiKeyProvider: 'claude',
       ready: protocol,
       reapProof: true,
       terminalProbe: true,

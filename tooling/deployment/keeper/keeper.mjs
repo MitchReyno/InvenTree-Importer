@@ -2,7 +2,7 @@
 // journaled before Docker is asked for anything, and a run leaves the journal only once Docker
 // reports every container of it gone and its removal record is written.
 import { existsSync, readFileSync } from 'node:fs'
-import { chown, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
+import { chown, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -21,6 +21,7 @@ import {
   plainTurn,
   toolTurn,
   toolTurnDirectories,
+  versionKind,
   versionPath,
 } from './container-specs.mjs'
 
@@ -64,7 +65,9 @@ export class KeeperError extends Error {
 /** Every container name a journal entry may have, all of both kinds when its kind is unknown. */
 function entryContainers(entry) {
   const kinds = KINDS.has(entry.kind) ? [entry.kind] : [...KINDS]
-  return kinds.flatMap((kind) => Object.values(containerNames(entry.run_id, kind)))
+  return kinds.flatMap((kind) =>
+    Object.values(containerNames(entry.run_id, kind, entry.route ?? 'codex-key')),
+  )
 }
 
 function checkVersionId(versionId) {
@@ -242,7 +245,9 @@ export class TurnKeeper {
       // that will mount a version, and a later change of default never changes this run's.
       ...this.resolveSelector(request),
       phase: 'creating',
-      ...(request.kind === 'tools' ? { turn_dir: join(this.turnsDir, request.run_id) } : {}),
+      ...(request.kind === 'tools' || request.route.endsWith('-key')
+        ? { turn_dir: join(this.turnsDir, request.run_id) }
+        : {}),
     }
     const run = { entry, owner, removal: undefined, progress }
     this.runs.set(entry.run_id, run)
@@ -289,7 +294,7 @@ export class TurnKeeper {
 
   /** The route's default as its versions store names it; null when it names none or can't be read. */
   guestDefault(route, guestDir) {
-    const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+    const kind = versionKind(route)
     try {
       return JSON.parse(readFileSync(join(guestDir, kind, 'store.json'), 'utf8')).default ?? null
     } catch {
@@ -323,6 +328,10 @@ export class TurnKeeper {
    * directories, owned by the guest user, since the turn container is read-only.
    */
   async prepareCodexMounts(entry) {
+    if (entry.route === 'codex-key' && entry.version_id) {
+      await guestDirectory(join(entry.guest_dir, 'codex-threads/api_key'), this.ownsGuestFiles)
+      return
+    }
     if (entry.route !== 'codex' || !entry.version_id) {
       return
     }
@@ -363,19 +372,31 @@ export class TurnKeeper {
 
   async createPlainTurn(run) {
     const { entry } = run
+    if (entry.turn_dir) await this.prepareTurnDirectory(entry)
+    const image = entry.turn_dir ? (await this.inspectImage(entry.image)).id : entry.image
     const spec = plainTurn({
+      turnDir: entry.turn_dir,
       runId: entry.run_id,
       route: entry.route,
       guestDir: entry.guest_dir,
-      image: entry.image,
+      image,
       ...this.laneOf(entry),
     })
-    await this.launch(run, { role: spec.role, name: spec.name, args: spec.create })
+    if (spec.egress) {
+      // Plain guests run the provider themselves. Keep the policy outside that container
+      // so the provider cannot enable public pages by editing it.
+      const policy = { version: 2, route: entry.route, public_pages: false, protected_hosts: [] }
+      const policyPath = join(entry.turn_dir, 'policy', 'policy.json')
+      await writeFile(policyPath, JSON.stringify(policy), { mode: 0o444, flag: 'wx' })
+      if (this.ownsGuestFiles) await chown(policyPath, GUEST_USER, GUEST_USER)
+      await this.launch(run, { ...spec.egress, image })
+      await this.waitForSocket(join(entry.turn_dir, 'egress', entry.route.slice(0, -4) + '.sock'))
+    }
+    await this.launch(run, { image, role: spec.role, name: spec.name, args: spec.create })
     return spec.attach
   }
 
-  async createToolTurn(run) {
-    const { entry } = run
+  async prepareTurnDirectory(entry) {
     const owned = this.ownsGuestFiles
     await mkdir(entry.turn_dir, { mode: 0o700 })
     for (const path of Object.values(toolTurnDirectories(entry.turn_dir))) {
@@ -384,7 +405,12 @@ export class TurnKeeper {
     // On disk before the peer can write its reap claim into them.
     await syncDirectory(entry.turn_dir)
     await syncDirectory(this.turnsDir)
-    await guestDirectory(join(entry.guest_dir, 'tool-sessions'), owned)
+  }
+
+  async createToolTurn(run) {
+    const { entry } = run
+    await this.prepareTurnDirectory(entry)
+    await guestDirectory(join(entry.guest_dir, 'tool-sessions'), this.ownsGuestFiles)
     const seccompPath = join(entry.guest_dir, 'browser-seccomp.json')
     const { id, handshake } = await this.inspectImage(entry.image)
     const spec = toolTurn({

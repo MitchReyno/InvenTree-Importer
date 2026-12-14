@@ -77,9 +77,10 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(item.stop)
         self.addCleanup(self.directory.cleanup)
 
-    def write_policy(self, public_pages=True, protected_hosts=()):
+    def write_policy(self, public_pages=True, protected_hosts=(), route="claude"):
         self.policy.write_text(json.dumps({
-            "version": 1,
+            "version": 2,
+            "route": route,
             "public_pages": public_pages,
             "protected_hosts": list(protected_hosts),
         }))
@@ -108,7 +109,7 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         stream.feed_data(f"CONNECT {target} HTTP/1.1\r\n\r\n".encode())
         stream.feed_eof()
         client = stream_writer()
-        await egress.handle(stream, client)
+        await egress.handle(stream, client, management=egress.ROUTE == "codex-management")
         client.close.assert_called_once()
         self.lookups = self.guest_dns.call_count
         return b"".join(call.args[0] for call in client.write.call_args_list)
@@ -121,6 +122,28 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
     def assert_connected(self, written, upstream, address):
         self.assertTrue(written.startswith(b"HTTP/1.1 200"), written)
         upstream.assert_called_once_with(address, 443)
+
+    async def test_openai_api_spelling_cannot_enter_the_public_branch(self):
+        with patch.object(egress, "ROUTE", "codex"):
+            self.write_policy(route="codex")
+            for target in ("API.OPENAI.COM:443", "api.openai.com.:443", "api.openai.com:80"):
+                written, upstream = await self.connect(target, {"api.openai.com": [OTHER_PUBLIC]})
+                self.assert_refused(written, upstream, "protected_destination")
+
+    async def test_openai_api_needs_both_key_lane_and_policy_or_management_socket(self):
+        table = {"api.openai.com": [OTHER_PUBLIC]}
+        for lane in ("codex", "codex-key", "claude-key", "codex-management"):
+            for route in ("codex", "codex-key", None):
+                with self.subTest(lane=lane, route=route), patch.object(egress, "ROUTE", lane):
+                    if route:
+                        self.write_policy(route=route)
+                    else:
+                        self.policy.unlink(missing_ok=True)
+                    written, upstream = await self.connect("api.openai.com:443", table)
+                    if lane == "codex-management" or lane == route == "codex-key":
+                        self.assert_connected(written, upstream, OTHER_PUBLIC)
+                    else:
+                        self.assert_refused(written, upstream, "protected_destination")
 
     async def test_provider_host_is_allowed_with_and_without_a_policy(self):
         table = {"api.anthropic.com": [OTHER_PUBLIC]}

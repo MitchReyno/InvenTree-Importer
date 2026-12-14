@@ -52,6 +52,7 @@ export async function nativeTurn(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
   guestTools = false,
   delivery: EvidenceDelivery = 'file',
+  keyMount = '/run/api-key',
 ) {
   const delivered = new AcceptedDeliveries()
   let version: string | undefined
@@ -87,6 +88,17 @@ export async function nativeTurn(
       ...process.env,
       INTAKE_AGENT_STATE_ROOT: '/home/node/sessions/provider',
     })
+    host.guest = true
+    if (
+      selection.authentication === 'api_key' &&
+      selection.provider === process.env.INTAKE_VM_API_KEY_PROVIDER
+    ) {
+      const key = await readFile(join(keyMount, 'secret'), 'utf8').catch(() => undefined)
+      if (!key) {
+        throw new NativeSessionError('agent_login_required')
+      }
+      host.guestKey = { provider: selection.provider, key }
+    }
     host.guestTools = guestTools
     // A guest tool worker runs in its own memory-limited container.
     host.containerOomKills = guestTools ? containerOomKills : undefined

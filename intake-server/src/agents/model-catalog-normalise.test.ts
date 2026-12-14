@@ -269,6 +269,26 @@ describe('model-catalog-normalise', () => {
     assert.equal(codexRead.generation, VERSION_A)
     assert.equal(codexRead.source, 'cli')
     assert.deepEqual(codexRead.models, codexModels([codexLive]))
+    const ids = [codexRead.models[0]!.id]
+    const keyed = fakeGuest(
+      (versionId) => ({
+        kind: 'read',
+        read: { versionId, source: 'cli', cliVersion: '0.166.0', raw: { pages: [codexLive], ids } },
+      }),
+      VERSION_A,
+      {
+        provider: 'codex',
+        kind: 'key',
+        outcome: 'versions',
+        versions: [],
+        default: { version_id: VERSION_A, epoch: EPOCH, generation: 1 },
+      },
+    )
+    const list = await guestReader(keyed.catalog, 'codex', 'api_key').read(
+      AbortSignal.timeout(5000),
+    )
+    assert.deepEqual(keyed.commands, [{ provider: 'codex', kind: 'key', action: 'list' }])
+    assert.deepEqual(list.models, codexModels([codexLive], new Set(ids)))
     // Codex has no models-endpoint list: an `api` answer for it is refused.
     const codexApi = fakeGuest((versionId) => ({
       kind: 'read',

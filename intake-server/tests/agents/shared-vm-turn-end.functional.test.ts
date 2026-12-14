@@ -26,6 +26,7 @@ import {
   guestManifest,
   guestOptions,
   GUEST_CREDENTIAL,
+  guestCredential,
   guestRoot,
   pairedGuestSocket,
   toolWorker,
@@ -633,8 +634,7 @@ describe('shared-vm-turn-end', () => {
     const root = await guestRoot(t)
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
-      ...guestOptions(root),
-      provider: 'codex',
+      ...guestOptions(root, 'codex'),
       isolated: true,
       runNative: isolatedToolTurnAt(worker.socketPath),
     })
@@ -651,7 +651,7 @@ describe('shared-vm-turn-end', () => {
       tools: [],
       protected_hosts: [],
       evidenceRelease: 1,
-      credential: GUEST_CREDENTIAL,
+      credential: guestCredential('codex'),
     })
     assert.deepEqual(await turn.coordinator.frame(), {
       failure: 'agent_turn_failed',
@@ -685,6 +685,7 @@ describe('shared-vm-turn-end', () => {
     profile: 'shared-vm-agent/1' | 'synthetic-session/1',
     error: unknown,
   ) {
+    const route = profile === 'synthetic-session/1' ? 'none' : 'claude-key'
     const command = {
       protocol,
       attemptId: randomUUID(),
@@ -694,7 +695,7 @@ describe('shared-vm-turn-end', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
-      credential: GUEST_CREDENTIAL,
+      credential: guestCredential(route),
     }
 
     const end = async () => {
@@ -705,7 +706,7 @@ describe('shared-vm-turn-end', () => {
 
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
-      ...guestOptions(root),
+      ...guestOptions(root, route),
       runNative: end,
       runSynthetic: async () => {
         await end()
@@ -724,7 +725,7 @@ describe('shared-vm-turn-end', () => {
     await serving
 
     const probe = await pairedGuestSocket(t, root)
-    const probing = serveGuestTurn(probe.socket, guestOptions(root))
+    const probing = serveGuestTurn(probe.socket, guestOptions(root, route))
     assert.equal((await probe.coordinator.frame()).ready, protocol)
     probe.coordinator.send({ inspectTerminal: command })
     const answer = await probe.coordinator.frame()

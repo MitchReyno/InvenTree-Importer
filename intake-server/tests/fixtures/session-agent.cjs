@@ -716,20 +716,20 @@ if (args[0] === 'app-server') {
         })
       }
       // The provider's own error kind, and text that must never be retained.
-      if (mode === 'codex-context-error') {
+      if (mode === 'codex-context-error'||mode==='codex-key-refused') {
         send({
           method: 'turn/completed',
           params: {
             turn: {
               id: turnId,
               status: 'failed',
-              error: { message: 'secret provider text', codexErrorInfo: 'contextWindowExceeded' },
+              error: { message: 'secret provider text', codexErrorInfo: mode==='codex-key-refused'?'unauthorized':'contextWindowExceeded' },
             },
           },
         })
         return
       }
-      if (mode === 'codex-http-error') {
+      if (mode === 'codex-http-error'||mode==='codex-http-refused') {
         send({
           method: 'error',
           params: {
@@ -738,7 +738,7 @@ if (args[0] === 'app-server') {
             willRetry: false,
             error: {
               message: 'secret provider text',
-              codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } },
+              codexErrorInfo: { httpConnectionFailed: { httpStatusCode: mode==='codex-http-refused'?401:503 } },
             },
           },
         })
@@ -964,11 +964,11 @@ if (args[0] === 'app-server') {
         })
       }
     }
-    if (mode === 'claude-api-error' || mode === 'claude-unlisted-error') {
+    if (mode === 'claude-api-error' || mode === 'claude-unlisted-error'||mode==='claude-key-refused') {
       const unlisted = mode === 'claude-unlisted-error'
       send({
         type: 'assistant',
-        error: unlisted ? 'brand_new_kind' : 'invalid_request',
+        error: mode==='claude-key-refused'?'authentication_failed':unlisted ? 'brand_new_kind' : 'invalid_request',
         message: { content: [{ type: 'text', text: 'API Error: 400 secret provider text' }] },
       })
       send({
@@ -976,7 +976,7 @@ if (args[0] === 'app-server') {
         subtype: unlisted ? 'error_unheard_of' : 'error_during_execution',
         is_error: true,
         session_id: sessionId,
-        api_error_status: unlisted ? 42 : 529,
+        api_error_status: mode==='claude-key-refused'?401:unlisted ? 42 : 529,
       })
       return
     }
