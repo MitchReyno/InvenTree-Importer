@@ -67,6 +67,12 @@ describe('test clocks', () => {
 
     assert.equal(time.clock.epochMs(), MANUAL_WALL_START)
 
+    const fractional = manualClock(0, 5_000.5)
+    fractional.advance(1)
+
+    assert.equal(fractional.clock.epochMs(), 5_001)
+    assert.equal(fractional.clock.wallNow().getTime(), 5_001)
+
     let real = 1_000
     t.mock.method(performance, 'now', () => real)
     t.mock.method(Date, 'now', () => MANUAL_WALL_START)

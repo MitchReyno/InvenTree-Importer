@@ -25,7 +25,8 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
   }
 
   // Floored before the epoch is added: a sum that large rounds a fraction just under 1 ms up.
-  const epochMs = () => wallStart + Math.floor(now - start + wallStep)
+  const wallWhole = Math.floor(wallStart)
+  const epochMs = () => wallWhole + Math.floor(wallStart - wallWhole + now - start + wallStep)
 
   const clock: Clock = {
     now: () => now,
@@ -73,7 +74,8 @@ export function fastClock(speed: number, dropAfterMs = Number.POSITIVE_INFINITY)
   const origin = performance.now()
   const wallOrigin = Date.now()
   const now = () => (performance.now() - origin) * speed
-  const epochMs = () => wallOrigin + Math.floor(now())
+  const wallWhole = Math.floor(wallOrigin)
+  const epochMs = () => wallWhole + Math.floor(wallOrigin - wallWhole + now())
   return {
     now,
     wallNow: () => new Date(epochMs()),

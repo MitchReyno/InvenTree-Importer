@@ -44,6 +44,17 @@ Six blocking, two non-blocking. 2026-12-15T01:50+11:00:
 - **Fixed (wording):** the guidelines name the rename allowance; the guidelines and architecture say the list is the files that still read time directly.
 - **Declined: the first-list check accepts an existing file that gained its first read.** That branch runs only while the base has no list, which is this PR alone. The reviewer confirmed the list is exactly the 156 reads in 54 files the plan counted on `main`, so nothing was grandfathered, and the branch is dead once this merges.
 - **Declined: `tests/support/processing.ts` importing `#/time/clock.ts` breaks the smoke run on an image older than the clock module.** That file already imports `#/operations/history-identity.service.ts`, added in 9631f1371, after the clock module (510caa419, an ancestor of it). An image without the clock module cannot load the file today, so this import changes nothing; `tests/support/lot-pipeline.ts` imports the clock on `main` as well.
-- **Accepted, non-blocking: the fixture test assembles its own config**, so removing the `clockConfig` spread from the root config would not fail it. The whole-tree lint and the real-tree staleness test would: an unlisted direct read is then unreported, but so is every listed one, and `lint:readability` runs on the real config in CI. Left as is.
+- **Accepted in round 1, fixed in round 2: the fixture test assembles its own config**, so removing the `clockConfig` spread from the root config would not fail it. My round 1 reason was wrong: the staleness test builds its own ESLint instance too, and whole-tree lint has nothing left to report at this head.
 
 Impact check of the fixes: `manualClock`'s `epochMs` and `stepWall`, and `fastClock`'s `epochMs`, are read only through `Clock` (search: `grep -rn "stepWall\|wallOffset\|wallStep" intake-server`: the doubles and their test). The readings are unchanged for whole-millisecond inputs, which every existing caller uses. `capturedClock` has no caller yet. The disable check's wider rule list is read by `disableFailures` alone; the real tree has no such comment.
+
+### PR-A, round 2 (GPT-6.2 Sol, on `d15bb7b45`)
+
+Three blocking, one non-blocking. 2026-12-15T01:55+11:00:
+
+- **Fixed: `manualClock` with a fractional wall start gave a fractional `epochMs()`** that disagreed with `wallNow()`. Both doubles now floor the start's fraction with the elapsed time. No caller passes one.
+- **Fixed: the guidelines said only entry points may import `systemClock`.** Lint also allows a `legacy` file to, as D3's bridge; both the no-default bullet and the lint summary now say so, and that the import goes when the file leaves the list.
+- **Fixed: the guidelines said a manual clock does not control when a timer fires.** It fires timers set through `clock.after()`, which Match uses; the statement is now limited to platform timers, in the guidelines and the testing guide.
+- **Fixed: no test ran the root config.** `clock-eslint.test.mjs` now lints text through the real `eslint.config.mjs` at an unlisted source path and at `src/main.ts`. Removing the `clockConfig` spread fails it.
+
+Impact check of the fixes: the doubles' arithmetic is unchanged for a whole-millisecond start, which every caller uses (search as in round 1). The new test reads the real `clock-rule.json`: it lints `processing/match/sweep.ts`, which this PR converts and no later task lists again, and `src/main.ts`, which stays an entry point.

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { ESLint } from 'eslint'
 import tseslint from 'typescript-eslint'
 import { testSupportAllowed, testSupportImports, testSupportSyntax } from '../../eslint.config.mjs'
 import clockConfig from '../eslint/clock.mjs'
+
+const REPOSITORY = resolve(import.meta.dirname, '../..')
 
 const RULE = {
   entryPoints: ['src/main.ts', 'src/dev/fake-main.ts', 'src/legacy-main.ts'],
@@ -142,6 +144,24 @@ test('the clock rules refuse direct reads and the real clock outside the listed 
   const root = fixture(t, RULE)
 
   assert.deepEqual(await refusedLines(root), REFUSED)
+})
+
+test('the root config applies the clock rules to an intake source that is not listed', async () => {
+  // The text is linted at the path of a real file: the typed parser needs one it knows.
+  const eslint = new ESLint({ cwd: REPOSITORY })
+  const lint = async (file) => {
+    const [result] = await eslint.lintText(
+      "import { systemClock } from '#/time/clock.ts'\nexport const at = Date.now() + systemClock.now()\n",
+      { filePath: join(REPOSITORY, file) },
+    )
+    return result.messages.map((message) => `${message.line}: ${message.ruleId}`)
+  }
+
+  assert.deepEqual(await lint('intake-server/src/processing/match/sweep.ts'), [
+    '1: no-restricted-imports',
+    '2: no-restricted-properties',
+  ])
+  assert.deepEqual(await lint('intake-server/src/main.ts'), ['2: no-restricted-properties'])
 })
 
 test('the clock rules need the rule file', () => {

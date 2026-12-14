@@ -59,7 +59,7 @@ Code that takes a `Clock` gets one from the test (see the [code guidelines](CODE
 - **`fastClock(speed)`** runs real time faster for a process under test.
 - **`capturedClock()`** stays on real time after a later mock. Use it for a subject that the test builds before it mocks `Date`, where the old code captured `Date.now` by reference.
 
-Give a value's producer and its readers the same clock: a deadline made on a manual clock and compared on the real one is meaningless. A manual clock does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`.
+Give a value's producer and its readers the same clock: a deadline made on a manual clock and compared on the real one is meaningless. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`.
 
 ## Distinct test tiers
 
