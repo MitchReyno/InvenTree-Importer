@@ -20,7 +20,7 @@ import {
   unsavedAgentSettings,
 } from '#/agents/settings.ts'
 import { transaction } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.ts'
 import { createSessionAttempt } from '#/processing/session-attempts.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'

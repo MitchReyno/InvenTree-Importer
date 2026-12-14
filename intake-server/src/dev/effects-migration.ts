@@ -4,13 +4,13 @@ import { access, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Pool } from 'pg'
 import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.ts'
-import { replaceDurably } from '#/execution/ownership.ts'
+import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.service.ts'
+import { replaceDurably } from '#/execution/ownership.service.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
 import {
   activateEffectsDeployment,
   effectsRunnerConfigNames,
-} from '#/operations/effects-activation.ts'
+} from '#/operations/effects-activation.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 import { parseDevState, readDevState, type FakeDevState } from './state.ts'
 

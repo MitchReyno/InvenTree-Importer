@@ -1,6 +1,6 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
-import { DesignationRefusal } from './designate.ts'
+import { DesignationRefusal } from './designate.service.ts'
 
 /** Codes the command raises itself; anything else is reported as `designation_failed`. */
 const COMMAND_CODES = new Set([

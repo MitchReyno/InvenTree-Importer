@@ -150,7 +150,7 @@ These fixes were not reviewed again: the plan reached its five-round limit with 
   - Advice pins and the display rule: the Match read, the drawer, Needs you, `match_advice`.
   - `operator_only`: the provisional check, `routeQuestion`'s item.
   - Level and uncoded stock facts: `nextStep` through `coveredOf` and `questionCoveredOf`, `validationFindings`, the provisional check, the preparation tree.
-  - The `/4` plan: the decoder, preconditions, dispatch, receipts, `effects-sent-body.ts`.
+  - The `/4` plan: the decoder, preconditions, dispatch, receipts, `effects-sent-body.service.ts`.
   - The follow-up row and `follow_up_id`: the context check, `matchWork`, the popover.
 - **Sibling call sites, by search** (`grep -rnF` over `intake-server/src` and `contracts/src`):
   - `openMatchQuestion(`: `settle.ts:583`, `identity-work.ts:421`, `commands.ts:277`. All three call `routeQuestion`, as does the reply reopen.

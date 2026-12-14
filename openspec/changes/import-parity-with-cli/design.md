@@ -28,7 +28,7 @@ Grounding, from the investigation of 2026-12-11:
   - `review/stage-plan.ts`, `review/effects-plan.ts` and `review/preparation-tree.ts` build the plan.
   - `review/prepare-selection.ts:103` refuses a selection whose plan exceeds `MAX_PLAN_EFFECTS` (100) or `MAX_PLAN_BYTES` (262144) from `execution/effects/effects-plan.ts:275-280`.
 - **Executor.**
-  - Bodies are in `execution/effects/effects-body.ts` (`copy_category_parameters: false` for new Parts).
+  - Bodies are in `execution/effects/effects-body.service.ts` (`copy_category_parameters: false` for new Parts).
   - Expected-value re-reads exist for `/3` fills (`effects/stage-effects-*`).
   - Attachment responses are bounded at 20 MiB (`execution/response.ts`).
 - **Media.**

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'

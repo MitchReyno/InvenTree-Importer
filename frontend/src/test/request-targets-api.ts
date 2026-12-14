@@ -47,7 +47,7 @@ export function requestTargetsApi() {
     // `registerHeader` (header/routes.ts): with no target URL, `connectionStatus`'s
     // `unconfigured()` (header/connection.ts) answers without probing. `kind` is the fake
     // profile's (`devConfig`, config.ts); the writes are `applyTarget`'s for an owned test
-    // deployment (operations/apply-target.ts), as `main.ts` passes them in.
+    // deployment (operations/apply-target.service.ts), as `main.ts` passes them in.
     .on('GET /api/v1/connection-status', () => ({
       ...identity,
       target: {

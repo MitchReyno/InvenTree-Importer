@@ -21,7 +21,7 @@ import {
   priorPartTransfer,
   priorTransferComment,
   TransferRefusal,
-} from '#/execution/attachments/part-attachment-index.ts'
+} from '#/execution/attachments/part-attachment-index.service.ts'
 import {
   partAttachmentMetadata,
   samePartAttachmentBytes,

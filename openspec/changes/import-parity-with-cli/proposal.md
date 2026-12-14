@@ -38,7 +38,7 @@ What the app already holds, and where it stops:
 | CLI writes | App holds today | In Review | In the plan |
 | --- | --- | --- | --- |
 | Stock batch (date code) | Examine `date_code` in `examine-identity/1` (`contracts/src/processing.ts`). Match uses a batch code only to narrow stock. | No. Review's "D/C" reads a Part parameter (`frontend/src/operator/part-facts.ts`). | No |
-| Stock tags (`NOS`, `nsn:`) | Lot context `tags` (migration 0012), batch `shared_tags`, Examine `nos_signals` and `nsn` | Only as Part tags | No. Part tags at create only (`effects-body.ts`). |
+| Stock tags (`NOS`, `nsn:`) | Lot context `tags` (migration 0012), batch `shared_tags`, Examine `nos_signals` and `nsn` | Only as Part tags | No. Part tags at create only (`effects-body.service.ts`). |
 | Packaging and seal; condition; notes | Examine `packaging {kind, seal}` and free-text `condition`; human lot notes (`capture_note`); Research notes | Packaging and condition: no. Notes: in Capture only. | No |
 | Purchase price and currency | Catalogue `supplier.price` in proposal `/5` only | "Supplier prices are not supported yet" (`contracts/src/records-projection.ts`) | No |
 | Part IPN, keywords, link | Research `datasheet.url`; `ipn` only as a Match identifier | No | No (`InventoryPartSpec` has none) |

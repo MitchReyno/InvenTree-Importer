@@ -7,10 +7,11 @@ import {
 } from '#/execution/attachments/part-attachment-plan.ts'
 import { capabilityAdmits, stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 import { fourthEffects } from '#/execution/effects/fourth-effects-scope.ts'
-import { and, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { partIdentities, recordIdentities } from '#/execution/schema.ts'
+import {
+  selectSourcePartIdentity,
+  selectSourceRecordIdentity,
+} from '#/execution/effects/identities.service.ts'
 import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
@@ -29,9 +30,9 @@ import {
   type EffectsPlan,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
-import type { EffectsDeployment } from '#/execution/effects/effects-source.ts'
-import { supportedStates } from '#/execution/effects/effects-state.ts'
-import { loadRun } from '#/execution/authority.ts'
+import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { loadRun } from '#/execution/authority.service.ts'
 import {
   evidenceVersion,
   retainedEvidence,
@@ -51,18 +52,7 @@ export async function knownPartBindings(
   const parts: PartBinding[] = []
   for (const part of material.parts) {
     const specDigest = partSpecDigest(part.spec)
-    const retained = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select()
-        .from(partIdentities)
-        .where(
-          and(
-            eq(partIdentities.targetId, source.targetId),
-            eq(partIdentities.originalKey, source.originalSourceKey),
-            eq(partIdentities.partSubjectId, part.subjectId),
-          ),
-        ),
-    )
+    const retained = await selectSourcePartIdentity(client, source, part)
     const prior = retained[0]
     if (!prior) {
       parts.push({ ...part, specDigest, prior: null })
@@ -108,20 +98,7 @@ export async function knownRecordBindings(
   material: ManualMaterial,
 ): Promise<RecordBindings> {
   async function prior(draftId: string, operationKey: string, specDigest: string) {
-    const retained = (
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .select()
-          .from(recordIdentities)
-          .where(
-            and(
-              eq(recordIdentities.targetId, source.targetId),
-              eq(recordIdentities.originalKey, source.originalSourceKey),
-              eq(recordIdentities.draftId, draftId),
-            ),
-          ),
-      )
-    )[0]
+    const retained = (await selectSourceRecordIdentity(client, source, draftId))[0]
     if (!retained) {
       return null
     }
