@@ -78,25 +78,32 @@ test('failure and retry events choose a level, and a health miss is a warning', 
   )
 })
 
-test('a stop event keeps its message and stays on one line', () => {
+test('a stop record shows its error and cause beneath one head line', () => {
   const line = JSON.stringify({
+    time: new Date(2026, 11, 8, 12, 48, 1).toISOString(),
+    level: 'error',
+    role: 'dev-media',
     event: 'development_decoder_stopped',
-    name: 'Error',
-    message: 'socket hang up',
-    code: 'ECONNRESET',
-    stack: 'Error: socket hang up\n    at connect',
+    error: {
+      type: 'UnexpectedError',
+      message: 'socket hang up',
+      caught_by: 'development_decoder_stopped',
+      cause: {
+        type: 'Error',
+        code: 'ECONNRESET',
+        message: 'socket hang up',
+        stack: 'Error: socket hang up\n    at connect',
+      },
+    },
   })
-  const rendered = plain(line, 'media')
-  assert.equal(rendered.includes('\n'), false)
-  assert.equal(rendered.includes('\r'), false)
-  assert.match(rendered, / error media\s+development decoder stopped\s/)
-  assert.match(rendered, /message="socket hang up"/)
-  assert.match(rendered, /name=Error/)
-  assert.match(rendered, /code=ECONNRESET/)
-  assert.match(rendered, /stack="Error: socket hang up\\n {4}at connect"/)
-  const withReturn = plain(JSON.stringify({ event: 'note', detail: 'left\rright' }), 'api')
-  assert.equal(withReturn.includes('\r'), false)
-  assert.match(withReturn, /detail="left\\rright"/)
+  const [head, ...detail] = plain(line, 'media').split('\n')
+  assert.match(head, /^12:48:01 error media\s+development decoder stopped/)
+  assert.equal(head.includes('role='), false)
+  assert.equal(detail.length > 0, true)
+  const below = detail.join('\n')
+  assert.match(below, /socket hang up/)
+  assert.match(below, /ECONNRESET/)
+  assert.match(below, /at connect/)
 })
 
 test('an envelope record shows its own time and level, and hides its role', () => {
@@ -223,20 +230,20 @@ test('colour paints time, level, service and fields, and NO_COLOR removes it', (
   assert.equal(useColor({ isTTY: true }, { NO_COLOR: '' }), true)
 })
 
-test('chunks join into lines, a trailing piece waits, and a huge piece is released', () => {
+test('chunks join into lines, a trailing piece waits, and an over-long line becomes the marker', () => {
   const lines = []
-  const writer = createLineWriter((line) => lines.push(line), { maxPending: 8 })
+  const writer = createLineWriter((line) => lines.push(line), { maxLineBytes: 16 })
   writer.push('DEV_')
-  writer.push('UI_READY\n{"event":"web_ready"}\n')
-  assert.deepEqual(lines, ['DEV_UI_READY', '{"event":"web_ready"}'])
+  writer.push('UI_READY\n{"event":"x"}\n')
+  assert.deepEqual(lines, ['DEV_UI_READY', '{"event":"x"}'])
   writer.push('partial')
   assert.equal(lines.length, 2)
   writer.flush()
   assert.equal(lines[2], 'partial')
   const overflow = []
-  const capped = createLineWriter((line) => overflow.push(line), { maxPending: 8 })
-  capped.push('123456789')
-  assert.deepEqual(overflow, ['123456789'])
+  const capped = createLineWriter((line) => overflow.push(line), { maxLineBytes: 2 * 1024 * 1024 })
+  capped.push(`${'x'.repeat(2 * 1024 * 1024 + 1)}\n`)
+  assert.deepEqual(overflow, ['[dev] line over 2 MiB discarded (2097153 bytes)'])
 })
 
 test('an aggregate error shows each of its errors, with their causes', () => {

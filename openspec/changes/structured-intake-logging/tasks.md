@@ -225,9 +225,9 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - Verification: `pnpm test:dev`, plus one manual `pnpm dev` start and stop, with the resulting directory listing on the PR.
 - Risks and decisions: setup and migration output (inherited stdio) is not saved. Record it as a limit in `notes.md`.
 
-- [ ] 6.1 Baseline: run the launcher's existing `tooling/tests`.
-- [ ] 6.2 RED: add the cases above.
-- [ ] 6.3 GREEN: implement the launcher's redaction of every child line, canonical root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
+- [x] 6.1 Baseline: run the launcher's existing `tooling/tests`.
+- [x] 6.2 RED: add the cases above.
+- [x] 6.3 GREEN: implement the launcher's redaction of every child line, canonical root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
 - [ ] 6.4 Run a manual `pnpm dev` start and stop, and attach the directory listing to the PR.
 
 ## 7. Sync specs and archive
