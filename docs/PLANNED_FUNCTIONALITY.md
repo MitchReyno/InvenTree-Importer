@@ -624,7 +624,7 @@ BI-060 left 202 of the intake server's 363 test files under `tests/`, because it
 
 - Change: `intake-tests-by-subject`
 - Status: Planned
-- Size: M — a reviewed table of 202 files, a rename-only move, a few hand splits and two placement rules.
+- Size: M — a reviewed table of all 363 files, a rename-only move, a few hand splits and two placement rules.
 - Prerequisites: BI-060 (`intake-tests-by-name`) is Done (satisfied). Coordinates with BI-052 (`intake-services-and-repositories`), whose owner moves carry colocated tests: whichever has a PR open when the other merges takes a merge of `main`.
 - OpenSpec: [intake-tests-by-subject](../openspec/changes/intake-tests-by-subject/)
 

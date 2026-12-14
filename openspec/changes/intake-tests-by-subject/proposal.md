@@ -45,7 +45,7 @@ Measured on `main` at `7472713c8` (2026-12-14).
 - **Files that cannot move.** The deployment smoke scripts (`smoke.sh`, `live-tools.sh`) name nine files under `tests/agents/`, and the VM image mounts that directory tree.
 - **Readers of test paths.** After BI-060 few readers name a test file:
   - `intake-server/scripts/run-media-pg.cjs` lists about 35 paths;
-  - `.github/workflows/deep.yml` names two;
+  - `.github/workflows/deep.yml` names five, two of them under `tests/`;
   - `.github/scripts/test_ci_paths.py` names the required audits;
   - `tooling/test-budgets/allow.json` keys its entries by path;
   - fourteen active OpenSpec changes, the intake testing guide and one qualification README mention paths in prose.

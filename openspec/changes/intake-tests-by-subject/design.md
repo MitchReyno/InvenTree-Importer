@@ -122,7 +122,7 @@ A tooling test checks the table for consistency, which catches slips but not jud
 - rule 1: `to` is in the subject's directory and starts with the subject's stem;
 - rule 2: `to` is in the closest directory that holds every subject;
 - rule 3: the register entry is valid by the check's own rules;
-- each subject is imported at run time by the file, or the row has `drives`;
+- each subject is imported at run time by the file, directly or through a module that re-exports the name from the subject, or the row has `drives`. `session-resume-ended.test.ts` imports its subject's function through `session-adapters.ts`, which re-exports it;
 - a `vm-mounted` file has `from` equal to `to`;
 - a row with a new kind names a file that imports the server or a route module's `register` function, directly or through listed support;
 - each part of a `split` row has its own kind, checked like a file's: a part that neither assembles the app nor reaches a database is not integration.
@@ -173,8 +173,8 @@ Found by searching every file outside archives for an intake test path (`tests/<
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---- |
 | `intake-server/scripts/run-media-pg.cjs` | About 35 listed paths, including the `formerPg` set that keeps some functional files in `all-pg`, and nine named suites | Rewritten by the move script. No listed file is split. `all-pg` and `all-process` are otherwise found by suffix in both roots, so they follow the kind changes | 3 |
 | `tooling/tests/test-scripts.test.mjs` | The real tree for `all-pg` and `all-process`, by suffix, with its own copy of the `formerPg` set | The copy is rewritten with the runner's by the move script | 3 |
-| `tooling/tests/intake-runners.test.mjs` | Deep's named entries: exactly five, with the 60 s deadline only on `child-differential` | None expected: no file that changes kind reads the run profile. If the table finds one, it joins Deep's list and this test is updated with it | 3 |
-| `.github/workflows/deep.yml` | Two named files; the named matrix | Paths rewritten. A file joins the named list only if it reads the run profile and leaves the fast suite | 3 |
+| `tooling/tests/intake-runners.test.mjs` | Deep's named entries: exactly five, with the 60 s deadline only on `child-differential` | Also asserts that every matrix path exists. The count changes only if the table finds a kind-changing file that reads the run profile; none does today | 1, 3 |
+| `.github/workflows/deep.yml` | Five named files in its matrix, two under `tests/` and three under `src/` | Paths rewritten for any that move; all five are pinned. A file joins the named list only if it reads the run profile and leaves the fast suite | 3 |
 | `.github/scripts/test_ci_paths.py`                                                                                        | `REQUIRED_AUDITS` by path                               | Rewritten by the move script; the negative case is kept                                                                     | 3    |
 | `tooling/test-budgets/allow.json`                                                                                         | Entries keyed by path                                   | Keys rewritten by the move script                                                                                           | 3    |
 | `tooling/deployment/tests/dispatch/smoke.sh`, `live-tools.sh`                                                             | Nine paths under `tests/agents/`                        | None: those files do not move, and the register and the table both enforce it                                               | none |

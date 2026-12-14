@@ -75,3 +75,16 @@ Two blocking findings and two minor, all accepted. Round 3 confirmed round 2's f
 - **Readers of the table:** the consistency test, the move script, the case comparison in tasks 3.6 and 4.2, and the old-path search in 3.7. Each already skips or accepts a row with `from` equal to `to` since round 1, so the 161 new rows need nothing more from them.
 - **The register and `src/` rows:** the register lists only rule 3 rows. A `src/` test that the review sends to `tests/` gets an entry like any other.
 - **When the consistency test runs:** in PR-A (before mode), in the rehearsal and PR-B (after mode), and in PR-C until the table is deleted. In PR-C a split file's `to` no longer exists, which the after mode as first written would fail. The after mode now accepts a `split` row as the whole file or all of its parts, so the test and the table stay until the comparison in task 4.2 has used them.
+
+### Round 4 (2026-12-14, GPT-6.2 Sol, reviewed `88aad513`)
+
+One blocking finding and two minor, all accepted. Round 4 confirmed round 3's fixes.
+
+1. **The consistency test rejected a subject reached through a re-export**, which the design's own example uses. Fixed: a re-export chain counts as importing the subject, with a fixture in both modes.
+2. **Minor:** Deep's matrix names five files, not two. All five are pinned, and the runner test asserts each exists (task 1.7).
+3. **Minor:** the index entry sizes the table at 363 files.
+
+### Impact check before round 5 (on the round 4 fixes)
+
+- **Other indirect ways a test reaches its subject:** a re-export, a support helper, a worker program, a script, HTTP and a child process. The first is now import evidence. The rest are `drives`, which is free text a reviewer checks.
+- **Search for the count of Deep entries in the plan:** searched the plan for "two" near `deep.yml`. The proposal and the reader table said two; both now say five.
