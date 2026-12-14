@@ -71,9 +71,9 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Risks and decisions: None.
 
 - [ ] 1.1 RED: unit tests for `deadlineAfter` (remaining time falls with the clock, is a whole number at fractional readings, never negative, `expired` at and after the instant) and `wait` (resolves when the clock reaches the time, rejects on abort with an `AbortError` whose cause is the signal's reason, cancels its timer on abort, rejects at once for an already aborted signal). They fail for lack of the modules.
-- [ ] 1.2 GREEN: add `wallNow()` and the `background` option to `Clock` and `systemClock`, and add `time/deadline.ts` and `time/wait.ts`. Test with `hasRef()` that a `background` timer is unreferenced and a default one is not.
-- [ ] 1.3 Extend `manualClock` with `wallNow()` and `stepWall(ms)`, and `fastClock` with `wallNow()`. Test that `stepWall` moves the wall reading and leaves `now()` and pending timers alone, and that advancing moves both.
-- [ ] 1.4 Run the five Match test files that use these doubles and confirm they pass unchanged.
+- [ ] 1.2 GREEN: add `wallNow()` and the `background` option to `Clock` and `systemClock`, export `processStartedAt()`, and add `time/deadline.ts` and `time/wait.ts`. Test with `hasRef()` that a `background` timer is unreferenced and a default one is not.
+- [ ] 1.3 Extend `manualClock` with `wallNow()` and `stepWall(ms)`, and `fastClock` with `wallNow()` and `background` passed to its real timer. Test that `stepWall` moves the wall reading and leaves `now()` and pending timers alone, and that advancing moves both.
+- [ ] 1.4 Give the hand-built `Clock` in `processing/match/sweep-schedule.test.ts` a `wallNow`, keeping its early-firing `after`. Run the five Match test files and `pnpm typecheck:intake`, and confirm they pass with no other change.
 
 ## 2. Rule, legacy list and checks
 
@@ -88,8 +88,8 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, and a static and a dynamic `systemClock` import in a library file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a test file, and a `realTime` file's disable comment with a reason.
 - [ ] 2.2 GREEN: write `clock.mjs` and `clock-rule.json`.
-  - [ ] 2.2.1 Generate `legacy` with per-file counts by running the rule on the tree, and review it against the proposal's 53 files, the two by-reference sites and `shared-vm/credential-process.ts`. Record the command and its totals in `notes.md`.
-  - [ ] 2.2.2 Build `entryPoints` as exact paths from what launches a process: `package.json` scripts, the Compose files and Dockerfiles under `tooling/deployment`, `tooling/dev.cjs` and its profile, `scripts/build-guest.cjs`, and every `fork`, `spawn` and `Worker` of an intake source file. Expect the 25 files the design names; record any difference in `notes.md`.
+  - [ ] 2.2.1 Generate `legacy` with per-file counts by running the rule on the tree, and review it against the proposal's inventory: 153 calls in 53 files, plus the two by-reference sites and the `performance.timeOrigin` read in `shared-vm/credential-process.ts`, so 156 sites in 54 files. Record the command and its totals in `notes.md`.
+  - [ ] 2.2.2 Build `entryPoints` as exact paths from what launches a process: `package.json` scripts, the Compose files and Dockerfiles under `tooling/deployment`, `tooling/dev.cjs` and its profile, `scripts/build-guest.cjs`, and every `fork`, `spawn` and `Worker` of an intake source file. Expect the 25 files the design names, with `operations/deployment-provision.ts` under whatever name `main` then gives it (it has since become `deployment-provision.service.ts`); record any difference in `notes.md`.
 - [ ] 2.3 Compose the selectors and patterns into `eslint.config.mjs`. Confirm the existing `#test/` import and dynamic-import refusals still fire, and that `dev/fake-main.ts` keeps its exemption from them, by their own tests or a fixture.
 - [ ] 2.4 RED then GREEN: `tooling/tests/clock-legacy.test.cjs` and `legacy-shrinks.cjs`.
   - [ ] 2.4.1 A new `legacy` or `realTime` file against the base fails, and so does a higher count for a listed file.
@@ -206,7 +206,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - [ ] 8.4 Convert the raw-output trailer and the two turn files, keeping the cutoff a monotonic number in process and a remaining duration on the wire, the frozen greeting and acceptance readings as value arguments, and the trailer expiry timer unreferenced.
 - [ ] 8.5 Convert the credential files and `codex-login.ts`, replacing their `() => Date` and monotonic options with one clock.
   - [ ] 8.5.1 The Codex login's `expires` stays on `wallNow()` as an integer, because it is kept in the completion record. Test a completed sign-in polled through a fresh store under a clock with a different monotonic origin.
-  - [ ] 8.5.2 `credential-process.ts` takes the process start time as a value from its entry point, which reads `performance.timeOrigin`. The marker's content is unchanged.
+  - [ ] 8.5.2 `credential-process.ts` takes the process start time as a value from its entry point, which gets it from `processStartedAt()` in `time/clock.ts`. The marker's content is unchanged.
 - [ ] 8.6 Convert `turn-timing.ts`.
 - [ ] 8.7 Build the guest bundle and run the guest unit and functional files.
 - [ ] 8.8 Run the conversion checks and delist all twelve files.
