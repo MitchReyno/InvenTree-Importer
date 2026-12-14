@@ -1048,3 +1048,5 @@ Impact check of the round 1 fixes, before round 2:
 3. Out of scope, PR-H: the brief-view advisory lock still runs inline in `agents/tools/brief-read.ts`. It becomes a named lock function when agents moves.
 
 Impact check of the fixes: the only reader of the allowance is the producer loop. A producer whose key the base lists, or that replaces a removed one, keeps the cap it had before round 1. `SESSION_PEER_LOTS` is a new producer, so the real map still passes. The guideline and design changes are wording only.
+
+The extraction allowance's shared rule, after two rounds of findings in it: a removed legacy statement S may fund consumers of producer P only when P is a single-statement producer of S's exact text, P is new to the map (not listed in the base and not replacing a removed producer), P's owner owns every table S names, and the funded consumers are no more than S's removed occurrences, each spent once across producers and `joined` entries. Each clause has a tooling test that fails when the clause is removed.
