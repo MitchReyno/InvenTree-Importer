@@ -6,7 +6,7 @@ Status: the taxonomy, the placement checks, the speed report, the shared test ki
 
 ## Kinds of test
 
-**Intake server.** Use [the intake naming and placement rules](intake-server/TESTING.md#layout-and-scripts) instead of the general directory taxonomy below. A unit or policy test may use temporary files and SQLite, look up localhost and talk to its own loopback servers and temporary Unix sockets. PostgreSQL makes a test integration. Starting a worker or child makes it functional, including when setup starts it. The suffix selects the runner in both `src/` and `tests/`. Intake rejects placement allowances.
+**Intake server.** Use [the intake naming and placement rules](intake-server/TESTING.md#layout-and-scripts) instead of the general directory taxonomy below. A unit or policy test may use temporary files and SQLite, look up localhost and talk to its own loopback servers and temporary Unix sockets. PostgreSQL makes a test integration, and so does assembling the app: importing the server or a route module's `register` function. A test sits beside its subject, and one that stays under `tests/` is listed in `intake-server/tests/placement.json` with its reason. Starting a worker or child makes it functional, including when setup starts it. The suffix selects the runner in both `src/` and `tests/`. Intake rejects placement allowances.
 
 A test's **kind** says how much of the system it makes real. Its **tier** says what it needs to run (a database, real processes, a serial slot). The two are separate.
 

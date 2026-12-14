@@ -79,7 +79,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 ## 3. Characterize the `AgentChild` lifecycle
 
 - PR delivery: PR-B.
-- Outcome: process-level tests in `intake-server/tests/agents/agent-child-lifecycle.functional.test.ts` covering every ordering the design lists, passing on today's code.
+- Outcome: process-level tests in `intake-server/src/agents/child.lifecycle.functional.test.ts` covering every ordering the design lists, passing on today's code.
 - Scope and approach: scripted fake CLIs with `node -e`, as `child.functional.test.ts` does, and the same `within` read deadline and `finally` cleanup. Cases: exit before and after the last output; close before and after a memory exit's deadline; output and error output after the deadline but before the timer, with the mocked clock; an early drain timer; a failure followed by a memory exit; a write refused by a CLI that dies, and by one that exits 0 after a result; cancellation before and after output; a group that ignores `SIGTERM`; each limit refusal; `json` framing with a trailing body and with a malformed one; a `send` after `close`; the last queued frame read after the drain deadline with the clock advanced but the timer not dispatched, then the memory exit on the next read; a group that needs several reap kills.
 - Prerequisites: None.
 - Acceptance: design, verification, "`AgentChild` characterization".

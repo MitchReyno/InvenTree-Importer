@@ -1,6 +1,7 @@
 const { spawn, spawnSync } = require('node:child_process')
+const { existsSync } = require('node:fs')
 const { mkdir, writeFile, rename } = require('node:fs/promises')
-const { resolve } = require('node:path')
+const { relative, resolve } = require('node:path')
 const { randomBytes } = require('node:crypto')
 const { Pool } = require('pg')
 // Reuse the runtime grant contract and dev identity through pinned Node's native type stripping.
@@ -33,9 +34,14 @@ const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 /** Tiers that run against the disposable test server rather than the shared one. */
 const TEST_ACTIONS = { test: 'test:pg', 'test:process': 'test:process' }
 
+/** Named files against the test server: what a change runs locally, since CI runs the tiers. */
+const TEST_FILES = 'test:files'
+const TEST_FILE = /\.(integration|functional|functional\.serial)\.test\.ts$/
+
 const ACTIONS = [
   'start',
   'test',
+  TEST_FILES,
   'e2e',
   'migrate',
   'test:process',
@@ -80,6 +86,43 @@ async function runTestTier(command, env, docker, run) {
   process.exitCode = result.status ?? 1
 }
 
+/** The files to run, each an existing integration or functional test, by its path in the package. */
+function testFiles(argv) {
+  const files = argv[0] === '--' ? argv.slice(1) : argv
+  const packageRoot = resolve(__dirname, '..')
+  const valid = (file) =>
+    TEST_FILE.test(file) &&
+    relative(packageRoot, resolve(packageRoot, file)) === file &&
+    existsSync(resolve(packageRoot, file))
+  if (!files.length || !files.every(valid))
+    throw new Error('test_files_must_be_integration_or_functional_files')
+  return files
+}
+
+async function runTestFiles(files, env, docker, run) {
+  const adminUrl = await ensureTestPg(env, docker, run)
+  process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
+  // The tiers' runner flags, without their globs: the setup sweeps databases a stopped run left.
+  // Functional files start children with real deadlines, so two files at a time, as that tier
+  // runs them, and one at a time when any is serial.
+  const serial = files.some((file) => file.endsWith('.functional.serial.test.ts'))
+  const runner = [
+    'tsx',
+    '--test',
+    '--test-timeout=60000',
+    '--import',
+    '../tooling/test-placement/guard.mjs',
+    '--test-global-setup=tests/support/global-setup.ts',
+    `--test-concurrency=${serial ? 1 : 2}`,
+  ]
+  const result = spawnSync(
+    'pnpm',
+    ['--filter', '@invimport/intake-server', 'exec', ...runner, ...files],
+    { stdio: 'inherit', env: testPgEnvironment(env, adminUrl) },
+  )
+  process.exitCode = result.status ?? 1
+}
+
 /** The test server's admin configuration, as every tier on it receives it. */
 function testPgEnvironment(env, adminUrl) {
   return {
@@ -119,9 +162,11 @@ async function runEndToEnd(script, rest, env, docker, run) {
 
 async function main() {
   const action = process.argv[2] ?? 'status'
+  // Refused before anything is inspected or started.
+  const files = action === TEST_FILES ? testFiles(process.argv.slice(3)) : []
   // Tests never read root `.env`; the test server keeps no checkout state to find through it.
   const settings =
-    TEST_ACTIONS[action] || action === 'e2e'
+    TEST_ACTIONS[action] || action === TEST_FILES || action === 'e2e'
       ? {}
       : await developmentEnvironment(resolve(__dirname, '../..'))
   const env = {
@@ -146,6 +191,10 @@ async function main() {
   if (!ACTIONS.includes(action)) throw new Error('unsupported_service_action')
   if (TEST_ACTIONS[action]) {
     await runTestTier(TEST_ACTIONS[action], env, docker, run)
+    return
+  }
+  if (action === TEST_FILES) {
+    await runTestFiles(files, env, docker, run)
     return
   }
   if (action === 'e2e') {

@@ -339,7 +339,7 @@ On origin/main's adapters with only the observation calls added, all eight cases
   - `rg -n "deliveryFailureHandler\(" intake-server` matches the definition (`turn-error.ts`), the two adapter sites (`session-adapters.ts` Claude and Codex) and three uses in `turn-error.test.ts`.
   - Both adapter sites pass the live `child`, and each now has a test that a snapshot breaks.
 - **Fixture modes.**
-  - `rg -n "'(stop-wins|steer-refused-in-teardown|refused-write-then-results|output-after-refused-write|oversize-on-release)'" intake-server` matches the fixture, `session-effort.test.ts` and `tests/agents/sessions.functional.test.ts` (stop-wins only).
+  - `rg -n "'(stop-wins|steer-refused-in-teardown|refused-write-then-results|output-after-refused-write|oversize-on-release)'" intake-server` matches the fixture, `session-effort.test.ts` and `src/agents/session/sessions.functional.test.ts` (stop-wins only).
   - No other test uses the changed or renamed modes.
 - **What moved.**
   - `release-result` is now written when the held write starts, not when the poll hands the item out.
@@ -438,7 +438,7 @@ These are the calls each adapter makes in a turn, and what can land between them
   - `rg -n "killedForMemory" intake-server/src/agents/session` finds the two `turnError` call sites in `session-adapters.ts` and its reads in `turn-error.ts`.
   - The Claude site has the new test. The Codex site has no out-of-memory reader.
 - **Fixture modes.**
-  - `rg -n "'(stop-wins|output-after-refused-write|input-closed|success-then-crash|refused-write-then-oom|steer-refused)'" intake-server` matches only the fixture, `session-effort.test.ts` and `tests/agents/sessions.functional.test.ts`.
+  - `rg -n "'(stop-wins|output-after-refused-write|input-closed|success-then-crash|refused-write-then-oom|steer-refused)'" intake-server` matches only the fixture, `session-effort.test.ts` and `src/agents/session/sessions.functional.test.ts`.
   - `rg -n "release-(exit|results|crash)" intake-server` matches only those files. `release-exit` was already used by the `no-result` mode, which the new `stop-wins` trigger doesn't touch.
 - **What moved.** Neither fixture waits for SIGTERM alone any more:
   - `output-after-refused-write` writes on whichever of the confirmed-refusal release and SIGTERM comes first;
@@ -743,7 +743,7 @@ Every other match is about pausing batches, archived batches, uploads or executo
 ### Tests
 
 - `intake-server/src/agents/session-failures.policy.test.ts`: `recoveryFor` for every state against hand-written advice; the settlement rows (host remaps and every VM-wrapped cause) checked at the state each settles in; and a rule that a message is offered exactly in `RESUMABLE`'s states and a fresh session in the stopped ones.
-- `intake-server/tests/agents/session-failures.integration.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
+- `intake-server/src/agents/session-failures.integration.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
 - `SessionChatPanel.test.tsx`, `ProcessingJobCard.test.tsx`: every session state's line against hand-written copy, and the same rule.
 
 The Processing fixture page (`frontend/tests/fixtures/processing.html`) takes `?images=interrupted` (a host CLI crash, settled `interrupted`) or `?images=vm-crash` (the same crash on a VM, settled `failed`), so both states can be shown without an agent; in both, the Images session has an answered question it hadn't read. The default page is unchanged.
@@ -838,7 +838,7 @@ Missed pairs found by the pass and fixed: the page header for a replaced attempt
 
 ### Tests and RED
 
-New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/src/agents/session-failures.policy.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/tests/agents/session-failures.integration.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
+New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/src/agents/session-failures.policy.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/src/agents/session-failures.integration.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
 
 On origin/main fc48c0fa they fail: frontend 47 of 146, intake unit 4 advice tests (`recoveryFor` absent), PG 8 of 12, all on advice assertions, and the contracts test can't load the module. On 9d1eef32, the surfaces test fails the `resume_unavailable` pair in the lot table, counts and group pills.
 
@@ -866,7 +866,7 @@ Round 2 found five more cases of round 1's class: advice worked out from part of
 
 ### The generator's fact space
 
-`intake-server/tests/agents/session-continuation.integration.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
+`intake-server/src/agents/session/session-continuation.integration.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
 
 - **One-lot cases** (`CONTINUATION_CASES`, default 40): the session state (every `SessionState` except `waiting_for_capacity`, which no session path writes); the attempt's standing: current, replaced through the Start fresh route or a later attempt, back in the queue (hand-set as `queueLotWork` writes it, cited), or cancelled through the cancellation route before the sweep; the batch paused (`setBatchPause`) and archived (the batch edits route). After arranging, a case reads the Processing read, the Agents list row and its lots, and the history read's attempt and lots, and checks they agree; then it checks the gates: a `message` session wakes on a send once each step in `needs` is cleared in order, a `queued` one is enqueued by the wake sweep, a `fresh` one's Start fresh eligibility matches `fresh_refusal`, a `replaced` or `history` one refuses sends with `session_not_reading`, and any other wakes on no send.
 - **Group cases** (`CONTINUATION_GROUP_CASES`, default 16) on one formed batch of three research lots after its first turn: the session state (`waiting_input`, `finished`, `interrupted`, `failed`), Match holds on a random subset of lots through the `/match/checks` route, the viewing lot, pause and archive; halfway, a lot leaves through the cancellation route, and three quarters in, Match requeues one (hand-set as `lot-groups.test.ts` does). Read cursors are acknowledged directly before each case, as the session's `read_inbox` does, so each wake is decided by the case's own send.
@@ -928,7 +928,7 @@ Each extraction moved code without changing it; the runner calls the extracted f
 
 ### The generator
 
-`tests/agents/session-continuation.integration.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
+`src/agents/session/session-continuation.integration.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
 
 - whether the inbox takes a send from each lot (`submitSessionInbox` through the route);
 - whether the wake sweep queues the session (`wakePendingSessions` with a recording scheduler);

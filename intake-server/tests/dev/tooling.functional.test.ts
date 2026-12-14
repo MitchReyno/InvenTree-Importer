@@ -354,6 +354,7 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
     Ports: '127.0.0.1:55434->5432/tcp',
   }
   const testSecret = '7'.repeat(48)
+  const SERIAL_FILE = 'tests/dev/dev-stack.functional.serial.test.ts'
   const testServerInspect = {
     Config: {
       Labels: { 'bench-intake.owner': 'intake-test' },
@@ -369,6 +370,42 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
       'e2e',
       ['--filter', '@invimport/e2e', 'test:journeys', '-g', 'photo'],
       ['test:journeys', '--', '-g', 'photo'],
+    ],
+    [
+      'test:files',
+      [
+        '--filter',
+        '@invimport/intake-server',
+        'exec',
+        'tsx',
+        '--test',
+        '--test-timeout=60000',
+        '--import',
+        '../tooling/test-placement/guard.mjs',
+        '--test-global-setup=tests/support/global-setup.ts',
+        '--test-concurrency=2',
+        'src/header/routes.integration.test.ts',
+        'tests/dev/tooling.functional.test.ts',
+      ],
+      ['--', 'src/header/routes.integration.test.ts', 'tests/dev/tooling.functional.test.ts'],
+    ],
+    [
+      'test:files',
+      [
+        '--filter',
+        '@invimport/intake-server',
+        'exec',
+        'tsx',
+        '--test',
+        '--test-timeout=60000',
+        '--import',
+        '../tooling/test-placement/guard.mjs',
+        '--test-global-setup=tests/support/global-setup.ts',
+        '--test-concurrency=1',
+        'src/header/routes.integration.test.ts',
+        SERIAL_FILE,
+      ],
+      ['src/header/routes.integration.test.ts', SERIAL_FILE],
     ],
   ] as const) {
     test(`${[action, ...rest].join(' ')} runs against the disposable test server, never the shared one`, () => {
@@ -435,6 +472,31 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
       }
     })
   }
+
+  test('test:files refuses anything but existing integration and functional files, before Docker', () => {
+    for (const rest of [
+      [],
+      ['src/config.test.ts'],
+      ['src/header/routes.integration.test.ts', 'src/missing.integration.test.ts'],
+      ['../intake-server/src/header/routes.integration.test.ts'],
+      ['--test-only'],
+    ]) {
+      const h = harness()
+      const pnpm = fakePnpm(h.root)
+      try {
+        const result = h.invoke(
+          {},
+          { action: 'test:files', rest, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+        )
+        assert.equal(result.status, 1, rest.join(' '))
+        assert.match(result.stderr, /^test_files_must_be_integration_or_functional_files$/m)
+        assert.deepEqual(h.recorded(), [])
+        assert.deepEqual(pnpm.calls(), [])
+      } finally {
+        rmSync(h.root, { recursive: true })
+      }
+    }
+  })
 
   test('a test run retries once when another checkout creates the test server first', () => {
     const h = harness()

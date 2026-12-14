@@ -223,16 +223,17 @@ test('ESLint refuses the server and register names in an intake unit file', asyn
   assert.deepEqual(await lint(spawn, intakeAppAssemblyRule), refused)
 })
 
-test('the real intake package has the subject placement rules off', async () => {
-  assert.equal(rules.subjectPlacement, false)
+test('the real intake package has the subject placement rules on', async () => {
+  assert.equal(rules.subjectPlacement, true)
   const intake = PACKAGES.find((pkg) => pkg.name === 'intake-server')
   assert.equal(intake.subjectPlacement, rules.subjectPlacement)
-  assert.deepEqual(await lint(SERVER, intakeUnitRule), [])
+  const refused = ['@typescript-eslint/no-restricted-imports']
+  assert.deepEqual(await lint(SERVER, intakeUnitRule), refused)
   const eslint = new ESLint({ cwd: root })
   const filePath = join(root, 'intake-server/src/a/x.test.ts')
   const [result] = await eslint.lintText(SERVER + '\n', { filePath })
   assert.deepEqual(
     result.messages.map((message) => message.ruleId),
-    [],
+    refused,
   )
 })
