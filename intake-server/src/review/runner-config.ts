@@ -11,7 +11,7 @@ import { registerConfigSecrets } from '#/redaction/secrets.ts'
 import { capabilityAdmits, capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { id } from '#/execution/plan.ts'
-import type { ManualRunnerConfig } from './runner.ts'
+import type { ManualRunnerConfig } from './runner.service.ts'
 
 /** Development setup and the process tests wait for "manual runner ready" in this line. */
 export function runnerReadyLine(profile: Pick<ManualRunnerConfig['profile'], 'kind'>) {

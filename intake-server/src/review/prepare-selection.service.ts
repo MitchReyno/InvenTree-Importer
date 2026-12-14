@@ -12,33 +12,35 @@ import {
 } from '#/execution/effects/effects-plan.ts'
 import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 import { uploadsOverServerLimit } from '#/execution/effects/fourth-effects-scope.ts'
-import { and, eq, inArray, sql } from 'drizzle-orm'
-import { mediaEvidence } from '#/media/schema.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import {
-  manualPrepareCommands,
-  manualReadIntents,
-  manualReadResults,
-  manualPreparations,
-  manualPreparationReviews,
-  manualPreparationLots,
-  manualPrepareOutcomes,
-} from './schema.ts'
+  insertPreparation,
+  insertPreparationLot,
+  insertPreparationReview,
+  insertPrepareCommand,
+  insertPrepareOutcome,
+  selectPrepareOutcome,
+} from './preparations.repository.ts'
+import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
+import {
+  selectAttachmentEvidenceLabels,
+  selectOversizedEvidenceLabels,
+} from './foreign-reads.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import {
   selectedPartTransfers,
   observePartTransfers,
   type ManualAttachmentRead,
-} from './part-attachments.ts'
+} from './part-attachments.service.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
-import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.ts'
+import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
-import { redactRuns } from './run-access.ts'
-import { blockedPreparation } from './preparation-issues.ts'
-import { retainedPreparation } from './runs.ts'
-import { matchValidationDigest } from './match-receipts.ts'
+import { redactRuns } from './run-access.service.ts'
+import { blockedPreparation } from './preparation-issues.service.ts'
+import { retainedPreparation } from './runs.service.ts'
+import { matchValidationDigest } from './match-receipts.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -55,7 +57,7 @@ import { fail } from '#/capture/model.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaPreview } from './media-preview.ts'
-import { retainPreparationMedia } from './media-preparation.ts'
+import { retainPreparationMedia } from './media-preparation.service.ts'
 import { preparedPlan } from './media-plan.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import {
@@ -68,18 +70,18 @@ import {
   isEffectsBinding,
   type DeploymentBinding,
   type ReviewBinding,
-} from './authority.ts'
-import { evidenceWithinBounds, materializeWithMedia } from './media-material.ts'
-import { commandScope, normalizedScope, warningIssues, checkedSelection } from './selection.ts'
+} from './authority.service.ts'
+import { evidenceWithinBounds, materializeWithMedia } from './media-material.service.ts'
+import { commandScope, normalizedScope, warningIssues, checkedSelection } from './selection.service.ts'
 import {
   decisionOf,
   matchStandings,
   publishValidations,
   runValidations,
   type MatchGateDeps,
-} from './match-gate.ts'
+} from './match-gate.service.ts'
 import type { ValidationStanding } from '#/processing/match/validation.ts'
-import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.ts'
+import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
@@ -234,15 +236,7 @@ async function observePreparation(
         }
         const intentId = randomUUID()
         await transaction(pool, async (client) => {
-          await executeDatabaseQuery(
-            queryDatabase(client).insert(manualReadIntents).values({
-              id: intentId,
-              batchId: context.capture.snapshot.id,
-              prepareCommandId: context.commandId,
-              model: request.model,
-              pk: request.pk,
-            }),
-          )
+          await insertReadIntent(client, intentId, context, request)
         })
         let outcome: 'found' | 'unavailable' = 'unavailable'
         let label: string | null = null
@@ -302,11 +296,7 @@ async function observePreparation(
           }),
         )
         await transaction(pool, async (client) => {
-          await executeDatabaseQuery(
-            queryDatabase(client)
-              .insert(manualReadResults)
-              .values({ intentId, outcome, receiptBytes: receipt, receiptDigest: sha256(receipt) }),
-          )
+          await insertReadResult(client, intentId, outcome, receipt)
         })
       }),
     )
@@ -326,17 +316,7 @@ async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
   if (!oversized.length) {
     return []
   }
-  const labels = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: mediaEvidence.id, label: mediaEvidence.label })
-      .from(mediaEvidence)
-      .where(
-        inArray(
-          mediaEvidence.id,
-          oversized.map((file) => file.version.evidenceId),
-        ),
-      ),
-  )
+  const labels = await selectOversizedEvidenceLabels(client, oversized)
   return oversized.map((file) => {
     const evidence = labels.find((row) => row.id === file.version.evidenceId)
     const label = evidence?.label ?? `File version ${file.version.versionId}`
@@ -464,21 +444,14 @@ export async function prepareSelection(
         const partTransfers = selectedTransfers.transfers.filter(
           (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
         )
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(manualPrepareCommands)
-            .values({
-              id: commandId,
-              batchId,
-              actorId: config.actorId,
-              deploymentId: binding.deploymentId,
-              targetId: binding.targetId,
-              contextId: binding.contextId,
-              dependencyBytes: selected.material.bytes,
-              dependencyDigest: selected.material.digest,
-              reviewBytes,
-              reviewDigest: sha256(reviewBytes),
-            }),
+        await insertPrepareCommand(
+          client,
+          commandId,
+          batchId,
+          config,
+          binding,
+          selected.material,
+          reviewBytes,
         )
         context = {
           commandId,
@@ -506,15 +479,7 @@ export async function prepareSelection(
       ...(started.issue_groups ? { issue_groups: started.issue_groups } : {}),
     })
   }
-  const previous = await executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({
-        response_bytes: manualPrepareOutcomes.responseBytes,
-        response_digest: manualPrepareOutcomes.responseDigest,
-      })
-      .from(manualPrepareOutcomes)
-      .where(sql`${manualPrepareOutcomes.commandId} = ${started.command_id ?? null}`),
-  )
+  const previous = await selectPrepareOutcome(pool, started.command_id)
   if (previous[0]) {
     verifyBytes(previous[0].response_bytes, previous[0].response_digest)
     const retained: unknown = strictJson(previous[0].response_bytes.toString('utf8'))
@@ -648,20 +613,7 @@ export async function prepareSelection(
       const preparationId = randomUUID()
       const evidenceLabels = new Map<string, string>()
       if (plan.version !== 'bench-stock-plan/1' && plan.attachments.length) {
-        const labels = await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({ id: mediaEvidence.id, label: mediaEvidence.label })
-            .from(mediaEvidence)
-            .where(
-              and(
-                eq(mediaEvidence.batchId, batchId),
-                inArray(
-                  mediaEvidence.id,
-                  plan.attachments.map((attachment) => attachment.evidenceId),
-                ),
-              ),
-            ),
-        )
+        const labels = await selectAttachmentEvidenceLabels(client, batchId, plan)
         for (const evidence of labels) {
           evidenceLabels.set(evidence.id, evidence.label)
         }
@@ -705,64 +657,34 @@ export async function prepareSelection(
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),
       }
       validate('ManualPreview', preview)
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .insert(manualPreparations)
-          .values({
-            id: preparationId,
-            batchId,
-            prepareCommandId: retained.commandId,
-            actorId: config.actorId,
-            targetRevision: BigInt(binding!.targetRevision),
-            planBytes: encoded.bytes,
-            planDigest: encoded.digest,
-            reviewBytes: retained.reviewBytes,
-            reviewDigest: sha256(retained.reviewBytes),
-            dependencyBytes: material.bytes,
-            dependencyDigest: material.digest,
-            previewBytes: Buffer.from(canonical(preview)),
-            matchValidationDigest: await matchValidationDigest(client, batchId, retained.commandId),
-          }),
+      await insertPreparation(
+        client,
+        preparationId,
+        batchId,
+        retained.commandId,
+        config,
+        binding!,
+        encoded,
+        retained.reviewBytes,
+        material,
+        Buffer.from(canonical(preview)),
+        await matchValidationDigest(client, batchId, retained.commandId),
       )
       if (plan.version !== 'bench-stock-plan/1') {
         await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)
       }
       for (const review of reviews) {
-        await executeDatabaseQuery(
-          queryDatabase(client).insert(manualPreparationReviews).values({
-            batchId,
-            preparationId,
-            subjectId: review.subjectId,
-            reviewId: review.reviewId,
-          }),
-        )
+        await insertPreparationReview(client, batchId, preparationId, review)
       }
       for (const effect of material.effects) {
         const review = reviews.find((value) => value.subjectId === effect.lot_id)!
-        await executeDatabaseQuery(
-          queryDatabase(client).insert(manualPreparationLots).values({
-            batchId,
-            preparationId,
-            lotId: effect.lot_id,
-            reviewId: review.reviewId,
-            sourceId: capture.sourceId,
-            contributionKey: effect.contribution_key,
-          }),
-        )
+        await insertPreparationLot(client, batchId, preparationId, effect, review, capture)
       }
       response = { status: 'prepared', preparation: preview }
     }
     validate('ManualPreparationResult', response)
     const bytes = Buffer.from(canonical(response))
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .insert(manualPrepareOutcomes)
-        .values({
-          commandId: retained.commandId,
-          responseBytes: bytes,
-          responseDigest: sha256(bytes),
-        }),
-    )
+    await insertPrepareOutcome(client, retained.commandId, bytes)
     await appendEvent(
       client,
       capture.streamId,

@@ -6,7 +6,7 @@ import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import {
   changeStales,
@@ -184,7 +184,7 @@ describe('stage-outputs-stale-identities', () => {
     assert.equal(published.ok, true, JSON.stringify(published))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const current = await snapshotOf(fixture, batchId)
-    await operatorRepository(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+    await operatorReviewService(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
       expected_revision: current.revision,
       preview: false,
       change: {

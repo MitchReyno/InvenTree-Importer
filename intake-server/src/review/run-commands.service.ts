@@ -1,20 +1,23 @@
-import { eq } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { commands, outbox } from '#/db/schema.ts'
-import { manualDispatches } from './schema.ts'
+import {
+  insertRecoveryCommand,
+  insertRecoveryDispatch,
+  insertRecoveryOutbox,
+  insertStartDispatch,
+  selectCommandDispatch,
+} from './dispatches.repository.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
-import { publishManualRun } from './events.ts'
+import { publishManualRun } from './events.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import type { ManualRunDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { idempotent, sha256 } from '#/db/authority.ts'
+import { idempotent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
 import { cancelRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
-import { lockedCapture, type ManualConfig } from './authority.ts'
-import { manualRunSnapshot, runIdentity } from './runs.ts'
+import { lockedCapture, type ManualConfig } from './authority.service.ts'
+import { manualRunSnapshot, runIdentity } from './runs.service.ts'
 
 export async function runCommand(
   pool: Pool,
@@ -69,12 +72,7 @@ export async function runCommand(
           return accepted
         }
         if (action === 'start') {
-          const existing = await executeDatabaseQuery(
-            queryDatabase(client)
-              .select({ id: manualDispatches.id })
-              .from(manualDispatches)
-              .where(eq(manualDispatches.commandId, authority.commandId)),
-          )
+          const existing = await selectCommandDispatch(client, authority)
           if (existing[0] || current.state === 'settled_complete') {
             return accepted
           }
@@ -82,18 +80,7 @@ export async function runCommand(
             fail('original_recovery_required', 409)
           }
           const bytes = Buffer.from(canonical([]))
-          await executeDatabaseQuery(
-            queryDatabase(client)
-              .insert(manualDispatches)
-              .values({
-                id: randomUUID(),
-                runId,
-                actorId: config.actorId,
-                commandId: authority.commandId,
-                recoveryBytes: bytes,
-                recoveryDigest: sha256(bytes),
-              }),
-          )
+          await insertStartDispatch(client, randomUUID(), runId, config, authority, bytes)
           await publishManualRun(client, runId)
           return accepted
         }
@@ -170,36 +157,10 @@ export async function runCommand(
             recoveryIds,
           }),
         )
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(commands)
-            .values({
-              id: commandId,
-              actorId: config.actorId,
-              targetId: config.targetId,
-              targetContextId: config.targetContextId,
-              kind: 'recover',
-              handlerVersion: authority.plan.build,
-              workflowId: `manual-recovery:${dispatchId}`,
-              queueName: 'bench-apply',
-              payloadBytes: bytes,
-              payloadDigest: sha256(bytes),
-            }),
-        )
-        await executeDatabaseQuery(queryDatabase(client).insert(outbox).values({ commandId }))
+        await insertRecoveryCommand(client, commandId, config, authority, dispatchId, bytes)
+        await insertRecoveryOutbox(client, commandId)
         const recoveryBytes = Buffer.from(canonical(recoveryIds))
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(manualDispatches)
-            .values({
-              id: dispatchId,
-              runId,
-              actorId: config.actorId,
-              commandId,
-              recoveryBytes,
-              recoveryDigest: sha256(recoveryBytes),
-            }),
-        )
+        await insertRecoveryDispatch(client, dispatchId, runId, config, commandId, recoveryBytes)
         await publishManualRun(client, runId)
         return accepted
       },

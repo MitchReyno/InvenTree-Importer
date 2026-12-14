@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import type {
@@ -31,11 +30,17 @@ import { resolvedTarget } from './resolved-target.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import { decidedTarget } from '#/processing/match/outcome.ts'
 import { targetAgrees } from '@invimport/contracts'
-import { redactRuns } from './run-access.ts'
-import type { ConfirmedFillReader, StageFacts } from './stage-plan.ts'
-import { matchReadDigest, type MatchReadReceipt } from './match-receipts.ts'
-import { manualListReadIntents, manualListReadResults, manualMatchValidations } from './schema.ts'
-import type { ManualConfig } from './authority.ts'
+import { redactRuns } from './run-access.service.ts'
+import type { ConfirmedFillReader, StageFacts } from './stage-plan.service.ts'
+import { matchReadDigest, type MatchReadReceipt } from './match-receipts.service.ts'
+import {
+  insertListReadIntent,
+  insertListReadResult,
+  insertMatchFindingPage,
+  insertMatchValidation,
+  selectMatchValidations,
+} from './match-validations.repository.ts'
+import type { ManualConfig } from './authority.service.ts'
 
 /** What preparation and approval need to apply Match's gate: absent in a manual-only setup. */
 export interface MatchGateDeps {
@@ -173,19 +178,7 @@ export function journalledReader(
     const readSequence = ++sequence
     const bytes = Buffer.from(canonicalRecord(intent))
     await transaction(pool, (client) =>
-      executeDatabaseQuery(
-        queryDatabase(client)
-          .insert(manualListReadIntents)
-          .values({
-            id: intentId,
-            batchId: scope.batchId,
-            prepareCommandId: scope.commandId,
-            lotId: scope.lotId,
-            sequence: readSequence,
-            intentBytes: bytes,
-            intentDigest: sha256(bytes),
-          }),
-      ),
+      insertListReadIntent(client, intentId, scope, readSequence, bytes),
     )
     const refused = {
       outcome: 'unavailable' as const,
@@ -215,16 +208,7 @@ export function journalledReader(
     }
     const receiptBytes = Buffer.from(canonicalRecord(receipt.receipt))
     await transaction(pool, (client) =>
-      executeDatabaseQuery(
-        queryDatabase(client)
-          .insert(manualListReadResults)
-          .values({
-            intentId,
-            outcome: receipt.outcome,
-            receiptBytes,
-            receiptDigest: sha256(receiptBytes),
-          }),
-      ),
+      insertListReadResult(client, intentId, receipt, receiptBytes),
     )
     receipts[readSequence - 1] = {
       id: intentId,
@@ -636,32 +620,18 @@ export async function publishValidations(
       )
     }
     const pin = validation.standing.pin
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .insert(manualMatchValidations)
-        .values({
-          prepareCommandId: scope.commandId,
-          batchId: scope.batchId,
-          lotId,
-          kind: validation.search.kind,
-          result: resultOf(validation.findings, changed !== null),
-          searchGeneration: pin.generation,
-          identityRevision: pin.identityRevision,
-          outcomeRevision: pin.outcomeRevision,
-          keysDigest: pin.keysDigest,
-          localBytes: local,
-          localDigest: sha256(local),
-          findingsBytes: findings,
-          findingsDigest: sha256(findings),
-        }),
+    await insertMatchValidation(
+      client,
+      scope,
+      lotId,
+      validation,
+      resultOf(validation.findings, changed !== null),
+      pin,
+      local,
+      findings,
     )
     for (const [index, page] of pages.entries()) {
-      await client.query(
-        `INSERT INTO public.manual_match_finding_page
-          (prepare_command_id,lot_id,page,findings_bytes,findings_digest)
-         VALUES ($1,$2,$3,$4,$5)`,
-        [scope.commandId, lotId, index + 1, page, sha256(page)],
-      )
+      await insertMatchFindingPage(client, scope, lotId, index + 1, page)
     }
   }
   return redactRuns(client, config, issues)
@@ -702,17 +672,7 @@ export async function requireMatchValidations(
   if (!(await matchPipelineActive(client, deps.processing, batchId))) {
     return facts
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(manualMatchValidations)
-      .where(
-        and(
-          eq(manualMatchValidations.batchId, batchId),
-          eq(manualMatchValidations.prepareCommandId, prepareCommandId),
-        ),
-      ),
-  )
+  const rows = await selectMatchValidations(client, batchId, prepareCommandId)
   for (const lotId of [...lotIds].sort()) {
     const recorded = rows.find((row) => row.lotId === lotId)
     if (!recorded || recorded.result !== 'passed') {

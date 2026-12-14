@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import { selectReadableRuns } from '#/execution/runs.service.ts'
-import type { ManualConfig } from './authority.ts'
+import type { ManualConfig } from './authority.service.ts'
 
 /**
  * The runs among these that the operator may read: approved by their actor under the current

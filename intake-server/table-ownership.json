@@ -252,7 +252,7 @@
       }
     }
   },
-  "migratedModules": ["execution", "operations"],
+  "migratedModules": ["execution", "operations", "review"],
   "functions": {
     "executor_origin_listener": {
       "migration": "0065_effects_cutover.sql",
@@ -1311,15 +1311,15 @@
     {
       "producer": {
         "owner": "review",
-        "file": "src/review/row-projections.ts",
+        "file": "src/review/dispatches.repository.ts",
         "name": "dispatchColumns",
         "fingerprint": "40f7fa63ea1f9cdd"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/review/runner.ts",
-          "function": "executeManualDispatch",
+          "file": "src/review/dispatches.repository.ts",
+          "function": "lockWorkflowDispatch",
           "fingerprint": "331bd2629a88e83e",
           "count": 1
         }
@@ -1328,15 +1328,15 @@
     {
       "producer": {
         "owner": "review",
-        "file": "src/review/row-projections.ts",
+        "file": "src/review/preparations.repository.ts",
         "name": "preparationColumns",
         "fingerprint": "8117278cdcb1ef00"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/review/runs.ts",
-          "function": "retainedPreparation",
+          "file": "src/review/preparations.repository.ts",
+          "function": "selectPreparation",
           "fingerprint": "dc602c860f9c5f3f",
           "count": 1
         }
@@ -1345,15 +1345,15 @@
     {
       "producer": {
         "owner": "review",
-        "file": "src/review/row-projections.ts",
+        "file": "src/review/preparations.repository.ts",
         "name": "prepareCommandColumns",
         "fingerprint": "4423aa56fedadb5d"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/review/runs.ts",
-          "function": "retainedPreparation",
+          "file": "src/review/preparations.repository.ts",
+          "function": "selectPrepareCommand",
           "fingerprint": "2aff97e94fffff52",
           "count": 1
         }
@@ -1362,15 +1362,15 @@
     {
       "producer": {
         "owner": "review",
-        "file": "src/review/row-projections.ts",
+        "file": "src/review/runs.repository.ts",
         "name": "runColumns",
         "fingerprint": "a3520f5ea904ca4f"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/review/runs.ts",
-          "function": "runIdentity",
+          "file": "src/review/runs.repository.ts",
+          "function": "selectRunIdentity",
           "fingerprint": "2ca01c717d9bf7f7",
           "count": 1
         }
@@ -1438,6 +1438,53 @@
         "processing_match": "processing/match",
         "processing_match_own_part": "processing/match"
       }
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "331bd2629a88e83e",
+      "count": 1,
+      "access": "lock",
+      "tables": { "command": "db", "manual_dispatch": "review" },
+      "constants": ["commands"],
+      "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"]
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "73633b92fecd8cc7",
+      "count": 1,
+      "access": "lock",
+      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
+      "locks": ["FOR SHARE OF d"]
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "b9ad1c6de1c423f3",
+      "count": 1,
+      "access": "read",
+      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
+      "constants": ["executorRuns"]
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "fc26cd72c16445d0",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review",
+        "outbox": "db"
+      },
+      "constants": ["outbox"]
+    },
+    {
+      "file": "src/review/preparation-issues.repository.ts",
+      "fingerprint": "3a222d94ca9ad738",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" }
     }
   ],
   "legacy": [
@@ -5063,15 +5110,6 @@
       "constants": ["targets"]
     },
     {
-      "file": "src/header/imports.ts",
-      "fingerprint": "cf65a73ce744fd7c",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval", "manual_preparation", "manual_prepare_command", "manual_run"],
-      "writes": [],
-      "constants": ["manualApprovals", "manualPreparations", "manualPrepareCommands", "manualRuns"]
-    },
-    {
       "file": "src/header/processing.ts",
       "fingerprint": "a769e3eaa14fcdd5",
       "count": 1,
@@ -6148,33 +6186,6 @@
       "access": "read",
       "reads": ["target"],
       "writes": []
-    },
-    {
-      "file": "src/operator-review/impact.ts",
-      "fingerprint": "872982edac74d390",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_preparation_lot"],
-      "writes": [],
-      "constants": ["manualPreparationLots"]
-    },
-    {
-      "file": "src/operator-review/impact.ts",
-      "fingerprint": "b4a06288ae69153b",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval", "manual_preparation"],
-      "writes": [],
-      "constants": ["manualApprovals", "manualPreparations"]
-    },
-    {
-      "file": "src/operator-review/review-state.ts",
-      "fingerprint": "3e96d6e409bc0de2",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_review"],
-      "writes": [],
-      "constants": ["manualReviews"]
     },
     {
       "file": "src/processing/answered-questions.ts",
@@ -8895,79 +8906,7 @@
       "writes": []
     },
     {
-      "file": "src/review/approve-preparation.ts",
-      "fingerprint": "67ef60ae5edee17e",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval"],
-      "writes": []
-    },
-    {
-      "file": "src/review/approve-preparation.ts",
-      "fingerprint": "822a54929161dd0d",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval"],
-      "writes": []
-    },
-    {
-      "file": "src/review/approve-preparation.ts",
-      "fingerprint": "9080c9f1fd705ce4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_run"]
-    },
-    {
-      "file": "src/review/approve-preparation.ts",
-      "fingerprint": "b9cf5b70845b2d61",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_approval"]
-    },
-    {
-      "file": "src/review/approve-preparation.ts",
-      "fingerprint": "ea98268fd29bf241",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_run"],
-      "writes": []
-    },
-    {
-      "file": "src/review/authority.ts",
-      "fingerprint": "37a68c248e7a726d",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_review"],
-      "writes": []
-    },
-    {
-      "file": "src/review/commands.ts",
-      "fingerprint": "150aba87159ed337",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_dispatch"]
-    },
-    {
-      "file": "src/review/commands.ts",
-      "fingerprint": "33a89998110a4791",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_dispatch"],
-      "writes": []
-    },
-    {
-      "file": "src/review/commands.ts",
-      "fingerprint": "4453af0346372420",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_dispatch"]
-    },
-    {
-      "file": "src/review/commands.ts",
+      "file": "src/review/dispatches.repository.ts",
       "fingerprint": "8b2b81aeee985c8a",
       "count": 1,
       "access": "write",
@@ -8976,7 +8915,7 @@
       "constants": ["outbox"]
     },
     {
-      "file": "src/review/commands.ts",
+      "file": "src/review/dispatches.repository.ts",
       "fingerprint": "cb227bd7df0ae7bc",
       "count": 1,
       "access": "write",
@@ -8985,404 +8924,7 @@
       "constants": ["commands"]
     },
     {
-      "file": "src/review/cutover.ts",
-      "fingerprint": "73633b92fecd8cc7",
-      "count": 1,
-      "access": "lock",
-      "reads": ["executor_run", "manual_dispatch"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/review/cutover.ts",
-      "fingerprint": "b9ad1c6de1c423f3",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_run", "manual_dispatch"],
-      "writes": [],
-      "joined": true,
-      "constants": ["executorRuns"]
-    },
-    {
-      "file": "src/review/events.ts",
-      "fingerprint": "ad87e3b49985791f",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_run"],
-      "writes": []
-    },
-    {
-      "file": "src/review/mark-reviewed.ts",
-      "fingerprint": "63c3499dbc272008",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_review"]
-    },
-    {
-      "file": "src/review/match-gate.ts",
-      "fingerprint": "0d6655a0b5def86b",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_match_validation"],
-      "writes": []
-    },
-    {
-      "file": "src/review/match-gate.ts",
-      "fingerprint": "2f970fc412c707de",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_match_validation"]
-    },
-    {
-      "file": "src/review/match-gate.ts",
-      "fingerprint": "6e58c8b2153d26ab",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_list_read_result"]
-    },
-    {
-      "file": "src/review/match-gate.ts",
-      "fingerprint": "8d4b767ad8a5a02e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_list_read_intent"]
-    },
-    {
-      "file": "src/review/match-gate.ts",
-      "fingerprint": "cdc8a663d885ccb3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_match_finding_page"]
-    },
-    {
-      "file": "src/review/match-receipts.ts",
-      "fingerprint": "0a5db220e86aac74",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_match_validation"],
-      "writes": []
-    },
-    {
-      "file": "src/review/match-receipts.ts",
-      "fingerprint": "b7e62d55cc9fddfd",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_list_read_intent", "manual_list_read_result"],
-      "writes": []
-    },
-    {
-      "file": "src/review/media-material.ts",
-      "fingerprint": "e94281161357f725",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_batch"],
-      "writes": [],
-      "constants": ["mediaBatches"]
-    },
-    {
-      "file": "src/review/media-preparation.ts",
-      "fingerprint": "5ad448e073d3d5ed",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_preparation_media"]
-    },
-    {
-      "file": "src/review/media-preparation.ts",
-      "fingerprint": "c6eb3f1ea8700f86",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_preparation_media"],
-      "writes": []
-    },
-    {
-      "file": "src/review/part-attachments.ts",
-      "fingerprint": "5914d9b19822dd0f",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_transfer_read_intent", "manual_transfer_read_result"],
-      "writes": []
-    },
-    {
-      "file": "src/review/part-attachments.ts",
-      "fingerprint": "6a2b172b66c8e053",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_transfer_read_intent"]
-    },
-    {
-      "file": "src/review/part-attachments.ts",
-      "fingerprint": "a335898a8e5781c4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_transfer_read_result"]
-    },
-    {
-      "file": "src/review/preparation-issues.ts",
-      "fingerprint": "3a222d94ca9ad738",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "manual_preparation_issue_page"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/review/preparation-issues.ts",
-      "fingerprint": "b55e1fc6d8f1d7ae",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_preparation_issue_page"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "17a0f4592d577eb0",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_preparation"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "1f92b08c347711b3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_prepare_outcome"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "3e63dbab92a2dbac",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_evidence"],
-      "writes": [],
-      "constants": ["mediaEvidence"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "6c5511d19931489a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_preparation_lot"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "768dfb1a82ddac9e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_read_intent"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "89f6865dce347638",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_prepare_outcome"],
-      "writes": []
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "92807d3a680384d2",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_read_result"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "ccb1f3dcd422924e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_preparation_review"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "cdb4f9189ff820a4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_prepare_command"]
-    },
-    {
-      "file": "src/review/prepare-selection.ts",
-      "fingerprint": "cf7cd1a151af5853",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_evidence"],
-      "writes": [],
-      "constants": ["mediaEvidence"]
-    },
-    {
-      "file": "src/review/repository.ts",
-      "fingerprint": "0d9d8bf29cc8ef4c",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval", "manual_preparation"],
-      "writes": []
-    },
-    {
-      "file": "src/review/repository.ts",
-      "fingerprint": "5124442c67540e8e",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_evidence"],
-      "writes": [],
-      "constants": ["mediaEvidence"]
-    },
-    {
-      "file": "src/review/repository.ts",
-      "fingerprint": "670e67709f295f11",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval", "manual_run"],
-      "writes": []
-    },
-    {
-      "file": "src/review/repository.ts",
-      "fingerprint": "96572d7d642abbbc",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": [],
-      "constants": ["captureObservations"]
-    },
-    {
-      "file": "src/review/repository.ts",
-      "fingerprint": "ad5a7ee4a8d9e50d",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval", "manual_preparation", "manual_prepare_command", "manual_run"],
-      "writes": []
-    },
-    {
-      "file": "src/review/repository.ts",
-      "fingerprint": "cc27c7e20e8f72c9",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval", "manual_run"],
-      "writes": []
-    },
-    {
-      "file": "src/review/repository.ts",
-      "fingerprint": "dcf74eea721a40b6",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": [],
-      "constants": ["captureObservations"]
-    },
-    {
-      "file": "src/review/row-projections.ts",
-      "fingerprint": "66156a32b06255da",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_preparation"],
-      "writes": []
-    },
-    {
-      "file": "src/review/row-projections.ts",
-      "fingerprint": "87bc1cca02d64d6b",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_run"],
-      "writes": []
-    },
-    {
-      "file": "src/review/row-projections.ts",
-      "fingerprint": "8a58f1c03d683239",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_prepare_command"],
-      "writes": []
-    },
-    {
-      "file": "src/review/row-projections.ts",
-      "fingerprint": "b36eb423816bb519",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_dispatch"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runner.ts",
-      "fingerprint": "0a1534bdbfa844d7",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_dispatch"]
-    },
-    {
-      "file": "src/review/runner.ts",
-      "fingerprint": "2e0b8b7108994e82",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_dispatch"]
-    },
-    {
-      "file": "src/review/runner.ts",
-      "fingerprint": "331bd2629a88e83e",
-      "count": 1,
-      "access": "lock",
-      "reads": ["command", "manual_dispatch"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/review/runner.ts",
-      "fingerprint": "5394eae38a99f7fe",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_dispatch"]
-    },
-    {
-      "file": "src/review/runner.ts",
-      "fingerprint": "83a35ef1f4b6581e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_dispatch"]
-    },
-    {
-      "file": "src/review/runner.ts",
-      "fingerprint": "cf4f2c944e03dbc8",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["manual_dispatch"]
-    },
-    {
-      "file": "src/review/runner.ts",
-      "fingerprint": "fc26cd72c16445d0",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "manual_approval",
-        "manual_dispatch",
-        "manual_preparation",
-        "manual_prepare_command",
-        "manual_run",
-        "outbox"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["outbox"]
-    },
-    {
-      "file": "src/review/runs.ts",
+      "file": "src/review/foreign-reads.repository.ts",
       "fingerprint": "08aec97d0ae6d2c7",
       "count": 1,
       "access": "read",
@@ -9391,80 +8933,7 @@
       "constants": ["mediaEvidence"]
     },
     {
-      "file": "src/review/runs.ts",
-      "fingerprint": "1d770d72372c13e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_preparation_review", "manual_review"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "2aff97e94fffff52",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_prepare_command"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "2ca01c717d9bf7f7",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_approval", "manual_run"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "90edd4d87336d0fa",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_prepare_outcome"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "d56ac9b09342f5e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["ui_stream"],
-      "writes": [],
-      "constants": ["streams"]
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "dc602c860f9c5f3f",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_preparation"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "ec8bf5dedea41822",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_preparation_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "f0c84581d44feb0e",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_read_intent", "manual_read_result"],
-      "writes": []
-    },
-    {
-      "file": "src/review/runs.ts",
-      "fingerprint": "f1ef9c642bec4948",
-      "count": 1,
-      "access": "read",
-      "reads": ["manual_dispatch"],
-      "writes": []
-    },
-    {
-      "file": "src/review/stage-plan.ts",
+      "file": "src/review/foreign-reads.repository.ts",
       "fingerprint": "3757966ce284a471",
       "count": 1,
       "access": "read",
@@ -9476,6 +8945,69 @@
         "processing_proposal_stale"
       ],
       "writes": []
+    },
+    {
+      "file": "src/review/foreign-reads.repository.ts",
+      "fingerprint": "3e63dbab92a2dbac",
+      "count": 1,
+      "access": "read",
+      "reads": ["media_evidence"],
+      "writes": [],
+      "constants": ["mediaEvidence"]
+    },
+    {
+      "file": "src/review/foreign-reads.repository.ts",
+      "fingerprint": "5124442c67540e8e",
+      "count": 1,
+      "access": "read",
+      "reads": ["media_evidence"],
+      "writes": [],
+      "constants": ["mediaEvidence"]
+    },
+    {
+      "file": "src/review/foreign-reads.repository.ts",
+      "fingerprint": "96572d7d642abbbc",
+      "count": 1,
+      "access": "read",
+      "reads": ["capture_observation"],
+      "writes": [],
+      "constants": ["captureObservations"]
+    },
+    {
+      "file": "src/review/foreign-reads.repository.ts",
+      "fingerprint": "cf7cd1a151af5853",
+      "count": 1,
+      "access": "read",
+      "reads": ["media_evidence"],
+      "writes": [],
+      "constants": ["mediaEvidence"]
+    },
+    {
+      "file": "src/review/foreign-reads.repository.ts",
+      "fingerprint": "dcf74eea721a40b6",
+      "count": 1,
+      "access": "read",
+      "reads": ["capture_observation"],
+      "writes": [],
+      "constants": ["captureObservations"]
+    },
+    {
+      "file": "src/review/foreign-reads.repository.ts",
+      "fingerprint": "e94281161357f725",
+      "count": 1,
+      "access": "read",
+      "reads": ["media_batch"],
+      "writes": [],
+      "constants": ["mediaBatches"]
+    },
+    {
+      "file": "src/review/runs.repository.ts",
+      "fingerprint": "d56ac9b09342f5e3",
+      "count": 1,
+      "access": "read",
+      "reads": ["ui_stream"],
+      "writes": [],
+      "constants": ["streams"]
     },
     {
       "file": "src/workers/delivery.ts",

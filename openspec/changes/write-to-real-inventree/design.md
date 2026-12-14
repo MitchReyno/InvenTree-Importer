@@ -195,7 +195,7 @@ A settled link counts as settled and not attributed: the stock item stays confir
 ### D7. Manifest-driven capability gating
 
 **Decision:**
-- `effectsAllowed` in `transport.ts` and the preparation checks in `review/selection.ts` and `stage-plan.ts` read the kinds a capability admits from its manifest, rather than listing capability names in each rule.
+- `effectsAllowed` in `transport.ts` and the preparation checks in `review/selection.service.ts` and `stage-plan.service.ts` read the kinds a capability admits from its manifest, rather than listing capability names in each rule.
 - A capability also records the profile kind allowed to hold it.
 - Spec "Target effect capability gating" states the resulting table.
 

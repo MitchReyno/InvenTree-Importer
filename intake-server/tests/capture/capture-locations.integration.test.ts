@@ -9,7 +9,7 @@ import {
 } from '@invimport/contracts'
 import { captureRepository } from '#/capture/repository.ts'
 import { editMedia } from '#/media/edit.ts'
-import { materializeWithMedia } from '#/review/media-material.ts'
+import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { mediaScopeFixture } from '#test/support/media-input-scopes.ts'
 import { describe } from 'node:test'
 

@@ -12,7 +12,7 @@ import {
   type AttachmentOperation,
 } from '#/execution/media-plan.ts'
 import type { ManualMaterial } from './model.ts'
-import { stockPlan, type DeploymentBinding } from './authority.ts'
+import { stockPlan, type DeploymentBinding } from './authority.service.ts'
 
 export function evidenceVersion(
   version: MediaInputVersion,

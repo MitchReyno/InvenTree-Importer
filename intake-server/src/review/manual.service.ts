@@ -1,8 +1,5 @@
 import { discardLog, type EventLog } from '#/events/log.ts'
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { manualRuns, manualApprovals, manualPreparations, manualPrepareCommands } from './schema.ts'
-import type { ManualAttachmentRead } from './part-attachments.ts'
+import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   validate,
@@ -16,28 +13,37 @@ import { fail } from '#/capture/model.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { stockSourceHistory } from '#/execution/source.service.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
-import { deploymentBinding, currentReviews, type ManualConfig } from './authority.ts'
+import { deploymentBinding, currentReviews, type ManualConfig } from './authority.service.ts'
 import { issue } from './model.ts'
-import { redactRuns } from './run-access.ts'
-import { materializeWithMedia } from './media-material.ts'
-import { manualRunSnapshot, retainedPreparation } from './runs.ts'
+import { redactRuns } from './run-access.service.ts'
+import { materializeWithMedia } from './media-material.service.ts'
+import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
 import {
   accountsForPlan,
   preparationTree,
   type TreeNames,
   type UntickedLot,
 } from './preparation-tree.ts'
-import { operatorReview } from '#/operator-review/projection.ts'
-import { captureObservations } from '#/capture/schema.ts'
+import { operatorReview } from '#/operator-review/projection.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
-import { mediaEvidence } from '#/media/schema.ts'
-import { approvePreparation } from './approve-preparation.ts'
-import type { MatchGateDeps } from './match-gate.ts'
-import { markReviewed } from './mark-reviewed.ts'
-import { prepareSelection } from './prepare-selection.ts'
-import { warningIssues } from './selection.ts'
-import { runCommand } from './commands.ts'
+import { approvePreparation } from './approve-preparation.service.ts'
+import type { MatchGateDeps } from './match-gate.service.ts'
+import { markReviewed } from './mark-reviewed.service.ts'
+import { prepareSelection } from './prepare-selection.service.ts'
+import { warningIssues } from './selection.service.ts'
+import { runCommand } from './run-commands.service.ts'
+import {
+  selectObservationLabels,
+  selectStageEvidenceLabels,
+  selectTemplateLabels,
+} from './foreign-reads.repository.ts'
+import {
+  selectActivityRuns,
+  selectBatchRuns,
+  selectLatestRoundRun,
+} from './runs.repository.ts'
+import { selectUnapprovedPreparationIds } from './preparations.repository.ts'
 
 /**
  * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and
@@ -61,32 +67,9 @@ async function stageNames(
     fill.kind === 'parameter' ? [fill.template] : [],
   )
   const evidenceRows = evidenceIds.length
-    ? await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ id: mediaEvidence.id, label: mediaEvidence.label })
-          .from(mediaEvidence)
-          .where(
-            and(
-              eq(mediaEvidence.batchId, batchId),
-              inArray(mediaEvidence.id, [...new Set(evidenceIds)]),
-            ),
-          ),
-      )
+    ? await selectStageEvidenceLabels(client, batchId, evidenceIds)
     : []
-  const templateRows = templates.length
-    ? await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ pk: captureObservations.pk, label: captureObservations.label })
-          .from(captureObservations)
-          .where(
-            and(
-              eq(captureObservations.batchId, batchId),
-              eq(captureObservations.model, 'parameter_template'),
-              inArray(captureObservations.pk, [...new Set(templates)]),
-            ),
-          ),
-      )
-    : []
+  const templateRows = templates.length ? await selectTemplateLabels(client, batchId, templates) : []
   const evidenceLabels = new Map(evidenceRows.map((value) => [value.id, value.label]))
   const templateLabels = new Map(templateRows.map((value) => [value.pk, value.label]))
   return {
@@ -110,7 +93,7 @@ function untickedReason(lot: OperatorReviewDto['lots'][number]) {
   return lot.review_state === 'reviewed' ? 'Not ticked' : 'Needs review'
 }
 
-export function manualRepository(
+export function manualService(
   pool: Pool,
   config: ManualConfig,
   read?: CaptureRead,
@@ -122,26 +105,7 @@ export function manualRepository(
     async activity() {
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        const rows = await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({ id: manualRuns.id })
-            .from(manualRuns)
-            .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
-            .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
-            .innerJoin(
-              manualPrepareCommands,
-              eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
-            )
-            .where(
-              and(
-                eq(manualApprovals.actorId, config.actorId),
-                eq(manualPrepareCommands.targetId, config.targetId),
-                eq(manualPrepareCommands.contextId, config.targetContextId),
-              ),
-            )
-            .orderBy(manualRuns.id)
-            .limit(101),
-        )
+        const rows = await selectActivityRuns(client, config)
         const runs = []
         for (const row of rows.slice(0, 100)) {
           const run = await manualRunSnapshot(client, config, row.id)
@@ -165,19 +129,7 @@ export function manualRepository(
               ...(spec.supplier ? [spec.supplier.company.observation_id] : []),
             ])
           : []
-        const rows = ids.length
-          ? await executeDatabaseQuery(
-              queryDatabase(client)
-                .select({ id: captureObservations.id, label: captureObservations.label })
-                .from(captureObservations)
-                .where(
-                  and(
-                    eq(captureObservations.batchId, row.batch_id),
-                    inArray(captureObservations.id, [...new Set(ids)]),
-                  ),
-                ),
-            )
-          : []
+        const rows = ids.length ? await selectObservationLabels(client, row, ids) : []
         const labels = new Map(rows.map((value) => [value.id, value.label]))
         const review = await operatorReview(client, config, row.batch_id)
         const selected = new Set(preview.selected_lot_ids)
@@ -293,33 +245,12 @@ export function manualRepository(
             issues: await redactRuns(client, config, issues),
           })
         }
-        const runsResult = await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({ id: manualRuns.id })
-            .from(manualRuns)
-            .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
-            .where(eq(manualRuns.batchId, batchId))
-            .orderBy(manualApprovals.roundNumber),
-        )
+        const runsResult = await selectBatchRuns(client, batchId)
         const runs: ManualWorkspaceDto['runs'] = []
         for (const row of runsResult) {
           runs.push(await manualRunSnapshot(client, config, row.id))
         }
-        const preparationsResult = await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({ id: manualPreparations.id })
-            .from(manualPreparations)
-            .leftJoin(manualApprovals, eq(manualApprovals.preparationId, manualPreparations.id))
-            .where(
-              and(
-                eq(manualPreparations.batchId, batchId),
-                eq(manualPreparations.actorId, config.actorId),
-                isNull(manualApprovals.id),
-              ),
-            )
-            .orderBy(desc(manualPreparations.createdAt), desc(manualPreparations.id))
-            .limit(21),
-        )
+        const preparationsResult = await selectUnapprovedPreparationIds(client, config, batchId)
         const preparations: ManualPreviewDto[] = []
         for (const row of preparationsResult.slice(0, 20)) {
           const retained = await retainedPreparation(client, config, row.id)
@@ -372,15 +303,7 @@ export function manualRepository(
 
 /** Latest original round for an already scoped batch; retained outcome, never replay authority. */
 export async function latestInboxRound(client: PoolClient, config: ManualConfig, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: manualRuns.id })
-      .from(manualRuns)
-      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
-      .where(and(eq(manualRuns.batchId, batchId), eq(manualApprovals.actorId, config.actorId)))
-      .orderBy(desc(manualApprovals.roundNumber))
-      .limit(1),
-  )
+  const rows = await selectLatestRoundRun(client, config, batchId)
   if (!rows[0]) {
     return null
   }

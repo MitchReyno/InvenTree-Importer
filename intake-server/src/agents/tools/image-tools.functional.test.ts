@@ -19,7 +19,7 @@ import type { SessionImageOperations } from '#/agents/tools/image-tools.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.ts'
 import { transaction } from '#/db/database.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { editMedia } from '#/media/edit.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { describe } from 'node:test'
@@ -410,7 +410,7 @@ describe('image-tools', () => {
               'SELECT revision::text FROM capture_batch WHERE id=$1',
               [batch.batchId],
             )
-            await operatorRepository(fixture.db.pool, fixture.config).restructure(
+            await operatorReviewService(fixture.db.pool, fixture.config).restructure(
               batch.batchId,
               randomUUID(),
               {

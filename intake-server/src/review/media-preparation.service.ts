@@ -1,13 +1,11 @@
 import type { PoolClient } from 'pg'
-import { and, asc, eq } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { manualPreparationMedia } from './schema.ts'
+import { insertPreparationMedia, selectPreparationMedia } from './preparations.repository.ts'
 import { canonical } from '@invimport/contracts/json'
 import { decodeMediaInputs, type MediaInputs } from '#/media/inputs.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaManifestDigest, retainedEvidence } from './media-plan.ts'
 import type { ManualMaterial } from './model.ts'
-import { stageEvidenceIds, stockImageKey } from './stage-plan.ts'
+import { stageEvidenceIds, stockImageKey } from './stage-plan.service.ts'
 
 export async function retainPreparationMedia(
   client: PoolClient,
@@ -17,16 +15,7 @@ export async function retainPreparationMedia(
   material: ManualMaterial,
 ) {
   for (const [subjectId, inputs] of material.mediaInputs ?? []) {
-    await executeDatabaseQuery(
-      queryDatabase(client).insert(manualPreparationMedia).values({
-        batchId,
-        preparationId,
-        subjectId,
-        actorId,
-        manifestBytes: inputs.bytes,
-        manifestDigest: inputs.digest,
-      }),
-    )
+    await insertPreparationMedia(client, batchId, preparationId, subjectId, actorId, inputs)
   }
 }
 
@@ -41,22 +30,7 @@ export async function requirePreparationMedia(
   if (plan.version === 'bench-stock-plan/1') {
     return
   }
-  const result = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        subjectId: manualPreparationMedia.subjectId,
-        manifestBytes: manualPreparationMedia.manifestBytes,
-        manifestDigest: manualPreparationMedia.manifestDigest,
-      })
-      .from(manualPreparationMedia)
-      .where(
-        and(
-          eq(manualPreparationMedia.batchId, batchId),
-          eq(manualPreparationMedia.preparationId, preparationId),
-        ),
-      )
-      .orderBy(asc(manualPreparationMedia.subjectId)),
-  )
+  const result = await selectPreparationMedia(client, batchId, preparationId)
   const inputsBySubject = new Map<string, MediaInputs>()
   for (const retained of result) {
     const inputs = decodeMediaInputs(retained.manifestBytes, retained.manifestDigest)

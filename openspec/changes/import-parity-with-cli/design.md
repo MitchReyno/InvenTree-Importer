@@ -25,8 +25,8 @@ Grounding, from the investigation of 2026-12-11:
 - **Records.**
   - Proposed values and the "Not supported yet" texts are in `contracts/src/records-proposed.ts` (`existingPartUnsupported`), `contracts/src/catalogue-assessment.ts` and `contracts/src/records-projection.ts`.
 - **Preparation.**
-  - `review/stage-plan.ts`, `review/effects-plan.ts` and `review/preparation-tree.ts` build the plan.
-  - `review/prepare-selection.ts:103` refuses a selection whose plan exceeds `MAX_PLAN_EFFECTS` (100) or `MAX_PLAN_BYTES` (262144) from `execution/effects/effects-plan.ts:275-280`.
+  - `review/stage-plan.service.ts`, `review/effects-plan.service.ts` and `review/preparation-tree.ts` build the plan.
+  - `review/prepare-selection.service.ts:105` refuses a selection whose plan exceeds `MAX_PLAN_EFFECTS` (100) or `MAX_PLAN_BYTES` (262144) from `execution/effects/effects-plan.ts:275-280`.
 - **Executor.**
   - Bodies are in `execution/effects/effects-body.service.ts` (`copy_category_parameters: false` for new Parts).
   - Expected-value re-reads exist for `/3` fills (`effects/stage-effects-*`).
@@ -242,7 +242,7 @@ Attachments can't be made on locations or categories. Their provenance goes into
 - **Per-version effect limit.** `/5` sets it to 300, because a lot can now carry up to a dozen effects: create, link, tags, image, two datasheets times two records, and provenance per record.
 - **Plan bytes.** Stay at 262144, since bases and the archive are referenced by digest.
 - **Earlier versions.** Keep 100.
-- **Selection guard.** The existing guard in `prepare-selection.ts` still refuses an oversized selection, so the operator approves fewer lots.
+- **Selection guard.** The existing guard in `prepare-selection.service.ts` still refuses an oversized selection, so the operator approves fewer lots.
 
 Task 5 measures a realistic 20-lot batch from a fixture and records the effect count in `notes.md`.
 

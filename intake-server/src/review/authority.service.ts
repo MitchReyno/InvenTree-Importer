@@ -3,9 +3,7 @@ import {
   catalogueCreationAdmitted,
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
-import { and, desc, eq } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { manualReviews } from './schema.ts'
+import { selectSubjectReviews } from './reviews.repository.ts'
 import {
   effectsDeployment,
   type EffectsDeployment,
@@ -25,7 +23,7 @@ import { mediaDeployment, type MediaDeployment } from '#/execution/media-source.
 import type { StockPlan } from '#/execution/plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { issue, type ManualMaterial } from './model.ts'
-import { redactRuns } from './run-access.ts'
+import { redactRuns } from './run-access.service.ts'
 
 export interface ManualConfig extends DevConfig {
   deploymentId?: string
@@ -146,19 +144,7 @@ export async function currentReviews(
 ): Promise<ReviewBinding[]> {
   const bindings: ReviewBinding[] = []
   for (const subject of material.subjects) {
-    const result = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select({
-          id: manualReviews.id,
-          dependency_bytes: manualReviews.dependencyBytes,
-          dependency_digest: manualReviews.dependencyDigest,
-        })
-        .from(manualReviews)
-        .where(
-          and(eq(manualReviews.batchId, batchId), eq(manualReviews.subjectId, subject.subjectId)),
-        )
-        .orderBy(desc(manualReviews.createdAt), desc(manualReviews.id)),
-    )
+    const result = await selectSubjectReviews(client, batchId, subject)
     const matching = result.find((row) => {
       verifyBytes(row.dependency_bytes, row.dependency_digest)
       return row.dependency_bytes.equals(subject.bytes)

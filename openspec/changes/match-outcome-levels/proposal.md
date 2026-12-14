@@ -34,7 +34,7 @@ Paths are under `intake-server/src` unless noted.
   - A lot can carry several ranked MPNs, aliases, makers named only by name, name-only MPNs and supplier-less SKUs (`processing/match/keys.ts`: `examineKeys`, `aliasKey`, `operatorKeys`); only the operator's draft keys carry company pks.
   - The reader checks that a list's rows are in scope only for Part parameters, attachments and Part-filtered stock, not for manufacturer or supplier Part reads (`inventory/match-reads.ts`, `rowMatchesOperation`).
   - Search accepts a manufacturer or supplier row when its `mpnKey` equals the lot's (`processing/match/keys.ts`). InvenTree's MPN and SKU filters are exact, so search asks for several spellings and runs a case-insensitive search (`search.ts`); that finds candidates but can't prove absence.
-- **Pass 3.** Pass 3 re-runs the search at preparation (`review/prepare-selection.ts`). `nextStep` keeps a question or outcome only while its covered fingerprint is unchanged (`processing/match/outcome.ts`).
+- **Pass 3.** Pass 3 re-runs the search at preparation (`review/prepare-selection.service.ts`). `nextStep` keeps a question or outcome only while its covered fingerprint is unchanged (`processing/match/outcome.ts`).
 
 ## Scope and non-goals
 

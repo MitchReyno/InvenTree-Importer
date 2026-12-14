@@ -1,18 +1,15 @@
-import { desc, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { switchEffectsDeployment } from '#/execution/cutover.service.ts'
 import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import { selectDeploymentBuild } from '#/execution/deployments.service.ts'
 import { readRunnerConfig } from './runner-config.ts'
-import type { ManualRunnerConfig } from './runner.ts'
-import { executorRuns } from '#/execution/schema.ts'
+import type { ManualRunnerConfig } from './runner.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { verificationOnlySelection } from '#/execution/verification-entry.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { strictJson } from '@invimport/contracts/json'
-import { manualDispatches } from './schema.ts'
+import { selectLatestTargetDispatches, shareTargetDispatches } from './dispatches.repository.ts'
 
 /**
  * Runs of the target whose latest manual dispatch could still write: running, or queued with
@@ -22,24 +19,8 @@ import { manualDispatches } from './schema.ts'
 async function activeManualDispatches(client: PoolClient, targetId: string) {
   // A runner moving a dispatch to running holds its row: the switch waits and then sees it, and a
   // runner arriving later waits for the switch and then sees it recorded.
-  await client.query(
-    `SELECT d.id FROM manual_dispatch d JOIN executor_run r ON r.id=d.run_id
-     WHERE r.target_id=$1 FOR SHARE OF d`,
-    [targetId],
-  )
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([manualDispatches.runId], {
-        runId: manualDispatches.runId,
-        state: manualDispatches.state,
-        recoveryBytes: manualDispatches.recoveryBytes,
-        recoveryDigest: manualDispatches.recoveryDigest,
-      })
-      .from(manualDispatches)
-      .innerJoin(executorRuns, eq(executorRuns.id, manualDispatches.runId))
-      .where(eq(executorRuns.targetId, targetId))
-      .orderBy(manualDispatches.runId, desc(manualDispatches.sequence)),
-  )
+  await shareTargetDispatches(client, targetId)
+  const rows = await selectLatestTargetDispatches(client, targetId)
   const active: string[] = []
   for (const row of rows) {
     if (row.state === 'running') {

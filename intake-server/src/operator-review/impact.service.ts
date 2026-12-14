@@ -1,11 +1,9 @@
 import type { PoolClient } from 'pg'
-import { and, asc, desc, eq, isNull } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { manualPreparations, manualApprovals, manualPreparationLots } from '#/review/schema.ts'
+import { preparationLotIds, unapprovedPreparations } from '#/review/reads.service.ts'
 import type { OperatorImpactDto } from '@invimport/contracts'
 import { verifyBytes } from '#/db/authority.ts'
-import type { BatchDependencies } from './review-state.ts'
-import { subjectReviewState } from './review-state.ts'
+import type { BatchDependencies } from './review-state.service.ts'
+import { subjectReviewState } from './review-state.service.ts'
 
 /** The workspace lists at most this many unapproved preparations; impact uses the same window. */
 const MAX_LISTED_PREPARATIONS = 20
@@ -21,35 +19,11 @@ export async function pendingPreparations(
   batchId: string,
   actorId: string,
 ): Promise<PendingPreparation[]> {
-  const result = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        id: manualPreparations.id,
-        dependencyBytes: manualPreparations.dependencyBytes,
-        dependencyDigest: manualPreparations.dependencyDigest,
-      })
-      .from(manualPreparations)
-      .leftJoin(manualApprovals, eq(manualApprovals.preparationId, manualPreparations.id))
-      .where(
-        and(
-          eq(manualPreparations.batchId, batchId),
-          eq(manualPreparations.actorId, actorId),
-          isNull(manualApprovals.id),
-        ),
-      )
-      .orderBy(desc(manualPreparations.createdAt), desc(manualPreparations.id))
-      .limit(MAX_LISTED_PREPARATIONS),
-  )
+  const result = await unapprovedPreparations(client, batchId, actorId, MAX_LISTED_PREPARATIONS)
   const preparations: PendingPreparation[] = []
   for (const row of result) {
     verifyBytes(row.dependencyBytes, row.dependencyDigest)
-    const lots = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select({ lotId: manualPreparationLots.lotId })
-        .from(manualPreparationLots)
-        .where(eq(manualPreparationLots.preparationId, row.id))
-        .orderBy(asc(manualPreparationLots.lotId)),
-    )
+    const lots = await preparationLotIds(client, row.id)
     preparations.push({
       id: row.id,
       dependencyBytes: row.dependencyBytes,

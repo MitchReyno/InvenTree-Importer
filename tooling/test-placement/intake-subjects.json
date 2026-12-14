@@ -793,7 +793,7 @@
     "from": "src/capture/evidence-observations.integration.test.ts",
     "rule": 1,
     "subjects": ["src/capture/evidence-observations.ts"],
-    "why": "most cases call recordObservation/proposeLot/regroup and read the batch over HTTP; three start startSessionToolServer and assert tool listing, tool_not_allowed, tool_failed and ask results; two call operatorRepository restructure/bulkEdit and assert the result; one runs migrate() from before 0019. Not split: several cases have two subjects and most share the withLead fixture. Placed with capture, which nearly every case asserts.",
+    "why": "most cases call recordObservation/proposeLot/regroup and read the batch over HTTP; three start startSessionToolServer and assert tool listing, tool_not_allowed, tool_failed and ask results; two call operatorReviewService restructure/bulkEdit and assert the result; one runs migrate() from before 0019. Not split: several cases have two subjects and most share the withLead fixture. Placed with capture, which nearly every case asserts.",
     "to": "src/capture/evidence-observations.integration.test.ts"
   },
   {
@@ -922,7 +922,7 @@
     "subjects": [
       "src/operations/designate.service.ts",
       "src/execution/designation.service.ts",
-      "src/review/runner.ts"
+      "src/review/runner.service.ts"
     ],
     "why": "most cases call designate() and assert the deployment, gate and refusals, and one runs the designation command; others call bindDesignatedProfile/requireDesignatedWriter, publishExclusive and reserveApprovedStock (execution), applyTarget (operations) and executeManualDispatch (review) and assert their own results. Pinned, so not split",
     "register": {
@@ -2132,7 +2132,7 @@
   {
     "from": "tests/capture/capture-locations.integration.test.ts",
     "rule": 3,
-    "subjects": ["src/capture/repository.ts", "src/review/media-material.ts"],
+    "subjects": ["src/capture/repository.ts", "src/review/media-material.service.ts"],
     "why": "the first case asserts captureRepository Part and group location edits; the other two assert the locations and issues materializeWithMedia resolves per lot after capture and media edits. They share a 130-line setup, so no split",
     "register": {
       "reason": "cross-area",
@@ -2423,7 +2423,7 @@
   {
     "from": "tests/execution/effects-cutover-scheduler.functional.test.ts",
     "rule": 3,
-    "subjects": ["src/execution/ownership.service.ts", "src/review/cutover.ts"],
+    "subjects": ["src/execution/ownership.service.ts", "src/review/cutover.service.ts"],
     "why": "both cases start the web and runner processes, settle a fenced run through the scheduler, switch the deployment and assert a verify-only runner checks it while ExternalGate and WriterConnection hold the /3 writer",
     "register": {
       "reason": "cross-area",
@@ -2436,7 +2436,7 @@
     "rule": 3,
     "subjects": [
       "src/execution/ownership.service.ts",
-      "src/review/cutover.ts",
+      "src/review/cutover.service.ts",
       "src/operations/retained-apply.service.ts",
       "src/dev/retained-grants.ts"
     ],
@@ -2524,7 +2524,7 @@
   {
     "from": "tests/execution/supported-effects.functional.test.ts",
     "rule": 3,
-    "subjects": ["src/review/runner.ts", "src/execution/effects/effects-state.service.ts"],
+    "subjects": ["src/review/runner.service.ts", "src/execution/effects/effects-state.service.ts"],
     "why": "cases take a Capture choice through Review's HTTP prepare, approve, start and recover, run executeManualDispatch and assert both the run Review reports and execution's effects, intents and requests to the fake",
     "register": {
       "reason": "cross-area",
@@ -2659,9 +2659,9 @@
   {
     "from": "tests/inventory/match-validation-identity.integration.test.ts",
     "rule": 1,
-    "subjects": ["src/review/match-gate.ts"],
+    "subjects": ["src/review/match-gate.service.ts"],
     "why": "the one case calls matchStandings, runValidations, publishValidations and requireMatchValidations and asserts their issues and refusals while Research's identity work is pending and its question open; identity-work, transport and tools only move the lot",
-    "to": "src/review/match-gate.identity-work.integration.test.ts"
+    "to": "src/review/match-gate.service.identity-work.integration.test.ts"
   },
   {
     "from": "tests/inventory/transport-fourth.test.ts",
@@ -2700,7 +2700,7 @@
       "src/capture/routes.ts",
       "src/processing/routes.ts",
       "src/review/routes.ts",
-      "src/review/runner.ts"
+      "src/review/runner.service.ts"
     ],
     "why": "one journey: autosave conflict on capture edits, a Processing estimate, review, preparation, approval and a supervised run, asserting each step and the records created",
     "drives": "HTTP through manualFixture, plus claimProcessingCommand and executeManualDispatch",
@@ -2802,8 +2802,8 @@
   {
     "from": "tests/media/media-executor.functional.test.ts",
     "rule": 3,
-    "subjects": ["src/review/runner.ts", "src/execution/supervisor.ts"],
-    "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner.ts is the alternative",
+    "subjects": ["src/review/runner.service.ts", "src/execution/supervisor.ts"],
+    "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner.service.ts is the alternative",
     "drives": "review HTTP routes, then executeManualDispatch starts the supervised apply",
     "register": {
       "reason": "cross-area",
@@ -2820,7 +2820,7 @@
       "src/media/worker.ts",
       "src/media/inputs.ts"
     ],
-    "why": "cases confirm lot images through the media editor and assert imageSelections, the refusals, the queued derivations the worker makes ready and the scoped inputs; operatorRepository only retires a lot",
+    "why": "cases confirm lot images through the media editor and assert imageSelections, the refusals, the queued derivations the worker makes ready and the scoped inputs; operatorReviewService only retires a lot",
     "drives": "editMedia through support/media-removal.ts mediaEditor; the worker through support/media-decode.ts",
     "to": "src/media/media-image-selection.functional.test.ts"
   },
@@ -2938,7 +2938,7 @@
     "from": "tests/media/operator-media-retirement.integration.test.ts",
     "rule": 2,
     "subjects": ["src/media/edit.ts", "src/media/routes.ts"],
-    "why": "the one case retires a lot, then asserts the media route and editMedia refuse a link or attachment selection with lot_retired; operatorRepository.restructure is the setup",
+    "why": "the one case retires a lot, then asserts the media route and editMedia refuse a link or attachment selection with lot_retired; operatorReviewService.restructure is the setup",
     "to": "src/media/operator-media-retirement.integration.test.ts"
   },
   {
@@ -3003,7 +3003,7 @@
   {
     "from": "tests/operator-review/operator-review.integration.test.ts",
     "rule": 2,
-    "subjects": ["src/operator-review/routes.ts", "src/operator-review/repository.ts"],
+    "subjects": ["src/operator-review/routes.ts", "src/operator-review/operator-review.service.ts"],
     "why": "cases drive the operator-review, bulk-edits, restructures, issue-dispositions and instructions routes and assert their results, lineage and refusals; preparations are read to show staleness",
     "drives": "HTTP through manualFixture.http",
     "to": "src/operator-review/operator-review.integration.test.ts"
@@ -3063,7 +3063,7 @@
   {
     "from": "tests/processing/match-validation.integration.test.ts",
     "rule": 3,
-    "subjects": ["src/processing/match/validation.ts", "src/review/match-gate.ts"],
+    "subjects": ["src/processing/match/validation.ts", "src/review/match-gate.service.ts"],
     "why": "the earlier cases prepare and approve over review's routes and assert the pass 3 validation rows and refusals; the later ones call validationSearch, validationFindings and journalledReader directly",
     "drives": "review preparation and approval routes through manualFixture.http",
     "register": {
@@ -3333,9 +3333,9 @@
     "from": "tests/processing/stage-preparation.functional.test.ts",
     "rule": 3,
     "subjects": [
-      "src/review/preparation-issues.ts",
+      "src/review/preparation-issues.service.ts",
       "src/review/routes.ts",
-      "src/review/runner.ts",
+      "src/review/runner.service.ts",
       "src/execution/effects/stage-effects-apply.service.ts"
     ],
     "why": "cases prepare over the review routes and assert blocked issues, pages and replays (review); about a dozen also approve, run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup",
@@ -3403,7 +3403,7 @@
     "from": "tests/records/record-effects.functional.test.ts",
     "rule": 3,
     "subjects": [
-      "src/review/runner.ts",
+      "src/review/runner.service.ts",
       "src/review/routes.ts",
       "src/execution/effects/effects-apply.service.ts"
     ],
@@ -3418,9 +3418,9 @@
   {
     "from": "tests/records/record-media-closure.test.ts",
     "rule": 1,
-    "subjects": ["src/review/media-material.ts"],
+    "subjects": ["src/review/media-material.service.ts"],
     "why": "the one case calls requireBoundedClosure at the 64-version and 256 MiB bounds and asserts its result",
-    "to": "src/review/media-material.bounded-closure.test.ts"
+    "to": "src/review/media-material.service.bounded-closure.test.ts"
   },
   {
     "from": "tests/records/records-existing.test.ts",
@@ -3563,8 +3563,8 @@
     "from": "tests/review/manual-runner.functional.test.ts",
     "rule": 2,
     "subjects": [
-      "src/review/runner.ts",
-      "src/review/approve-preparation.ts",
+      "src/review/runner.service.ts",
+      "src/review/approve-preparation.service.ts",
       "src/review/routes.ts",
       "src/review/runner-main.ts"
     ],
@@ -3575,7 +3575,7 @@
   {
     "from": "tests/review/manual.functional.test.ts",
     "rule": 2,
-    "subjects": ["src/review/routes.ts", "src/review/runner.ts"],
+    "subjects": ["src/review/routes.ts", "src/review/runner.service.ts"],
     "why": "nine cases prepare, approve, start, cancel and recover over the review routes and run executeManualDispatch, asserting approval authority, replay refusals and how many POSTs the fake inventory got. Doubt: '0004 upgrades retained native capture identity\u2026' runs migrations/0004_manual_review.sql directly, a subject outside src, and the file is pinned so that case cannot be split out",
     "drives": "review routes through manualFixture().http",
     "to": "src/review/manual.functional.test.ts"

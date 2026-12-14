@@ -1,18 +1,17 @@
 import type { Pool } from 'pg'
-import { publishManualRun } from './events.ts'
+import { publishManualRun } from './events.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { database, executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { and, eq, isNull } from 'drizzle-orm'
-import { commands, outbox } from '#/db/schema.ts'
+import { database, transaction } from '#/db/database.ts'
 import {
-  manualDispatches,
-  manualRuns,
-  manualApprovals,
-  manualPreparations,
-  manualPrepareCommands,
-} from './schema.ts'
-import { dispatchColumns } from './row-projections.ts'
+  finishRunningDispatch,
+  interruptRunningDispatch,
+  lockWorkflowDispatch,
+  markDispatchRunning,
+  markDispatchVerificationOnly,
+  selectUndeliveredDispatches,
+  settleDispatch,
+} from './dispatches.repository.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
@@ -46,30 +45,7 @@ export async function dispatchManualCommands(
   scheduler: DBOSClient,
   config: ManualRunnerConfig,
 ) {
-  const result = await executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({ command_id: manualDispatches.commandId })
-      .from(manualDispatches)
-      .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
-      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
-      .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
-      .innerJoin(
-        manualPrepareCommands,
-        eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
-      )
-      .innerJoin(outbox, eq(outbox.commandId, manualDispatches.commandId))
-      .where(
-        and(
-          eq(manualPrepareCommands.deploymentId, config.deploymentId),
-          eq(manualPrepareCommands.targetId, config.profile.targetId),
-          eq(manualPrepareCommands.contextId, config.profile.contextId),
-          isNull(outbox.ackedAt),
-          isNull(outbox.conflictCode),
-        ),
-      )
-      .orderBy(manualDispatches.sequence)
-      .limit(10),
-  )
+  const result = await selectUndeliveredDispatches(pool, config)
   for (const row of result) {
     await deliverCommand(pool, scheduler, row.command_id)
   }
@@ -90,25 +66,7 @@ export async function executeManualDispatch(
   // Before the dispatch is claimed, so a changed writer leaves it queued.
   await requireDesignatedWriter(pool, config.deploymentId, config.profile, send)
   const retained = await transaction(pool, async (client) => {
-    const result = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select({
-          ...dispatchColumns,
-          payload_bytes: commands.payloadBytes,
-          payload_digest: commands.payloadDigest,
-          command_actor: commands.actorId,
-          target_id: commands.targetId,
-          target_context_id: commands.targetContextId,
-          kind: commands.kind,
-          handler_version: commands.handlerVersion,
-          queue_name: commands.queueName,
-          workflow_id: commands.workflowId,
-        })
-        .from(manualDispatches)
-        .innerJoin(commands, eq(commands.id, manualDispatches.commandId))
-        .where(eq(commands.workflowId, workflowId))
-        .for('update', { of: manualDispatches }),
-    )
+    const result = await lockWorkflowDispatch(client, workflowId)
     const row = result[0]
     if (!row) {
       throw new Error('manual_dispatch_authority_missing')
@@ -167,12 +125,7 @@ export async function executeManualDispatch(
     }
     const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
     if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .update(manualDispatches)
-          .set({ state: 'interrupted', safeCode: 'verification_only_runner' })
-          .where(eq(manualDispatches.id, row.id)),
-      )
+      await markDispatchVerificationOnly(client, row)
       await publishManualRun(client, row.run_id)
       return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
     }
@@ -182,26 +135,17 @@ export async function executeManualDispatch(
       (!verificationOnly && original.state === 'settled_complete')
     ) {
       if (row.state === 'running') {
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .update(manualDispatches)
-            .set({
-              state: original.state === 'settled_complete' ? 'finished' : 'interrupted',
-              safeCode:
-                original.state === 'settled_complete' ? null : 'original_run_inspection_required',
-            })
-            .where(eq(manualDispatches.id, row.id)),
+        await settleDispatch(
+          client,
+          row,
+          original.state === 'settled_complete' ? 'finished' : 'interrupted',
+          original.state === 'settled_complete' ? null : 'original_run_inspection_required',
         )
         await publishManualRun(client, row.run_id)
       }
       return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
     }
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .update(manualDispatches)
-        .set({ state: 'running' })
-        .where(eq(manualDispatches.id, row.id)),
-    )
+    await markDispatchRunning(client, row)
     await publishManualRun(client, row.run_id)
     return { launch: true as const, runId: row.run_id, dispatchId: row.id, recoveryIds, readOnly }
   })
@@ -213,17 +157,7 @@ export async function executeManualDispatch(
       ? await verifyInProcess(config, retained.runId, retained.recoveryIds)
       : await superviseApply(config, retained.runId, retained.recoveryIds)
     await transaction(pool, async (client) => {
-      const changed = await executeDatabaseQuery(
-        queryDatabase(client)
-          .update(manualDispatches)
-          .set({ state: 'finished', safeCode: null })
-          .where(
-            and(
-              eq(manualDispatches.id, retained.dispatchId),
-              eq(manualDispatches.state, 'running'),
-            ),
-          ),
-      )
+      const changed = await finishRunningDispatch(client, retained)
       if (changed.rowCount) {
         await publishManualRun(client, retained.runId)
       }
@@ -231,17 +165,7 @@ export async function executeManualDispatch(
     return result
   } catch (error) {
     await transaction(pool, async (client) => {
-      const changed = await executeDatabaseQuery(
-        queryDatabase(client)
-          .update(manualDispatches)
-          .set({ state: 'interrupted', safeCode: 'original_run_inspection_required' })
-          .where(
-            and(
-              eq(manualDispatches.id, retained.dispatchId),
-              eq(manualDispatches.state, 'running'),
-            ),
-          ),
-      )
+      const changed = await interruptRunningDispatch(client, retained)
       if (changed.rowCount) {
         await publishManualRun(client, retained.runId)
       }

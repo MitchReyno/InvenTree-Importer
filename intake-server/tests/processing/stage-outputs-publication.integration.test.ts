@@ -9,7 +9,7 @@ import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
@@ -784,7 +784,7 @@ describe('stage-outputs-publication', () => {
     const running7 = await running(fixture, crystalResearch.attemptId)
     const split = async (lotId: string) => {
       const current = await snapshotOf(fixture, batchId)
-      await operatorRepository(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+      await operatorReviewService(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
         expected_revision: current.revision,
         preview: false,
         change: {

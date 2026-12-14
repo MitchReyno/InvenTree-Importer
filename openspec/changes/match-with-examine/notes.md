@@ -133,7 +133,7 @@ These fixes were not reviewed again: the plan reached its five-round limit with 
   - Frozen apply authority: the new effects had no typed plan bindings or recovery checks (8).
 - **Dispositions:**
   1. Fixed: immutable `processing_match_provisional` and `processing_match_confirmation` rows, and a live Review › Ready notice.
-  2. Fixed: `match_advice` runs in one write-tool transaction (Capture, job, attempt and session, Match), re-runs every check, then calls the answer core with its locking moved to callers. The claim that approval might not take Capture first was wrong and is corrected (`review/approve-preparation.ts`).
+  2. Fixed: `match_advice` runs in one write-tool transaction (Capture, job, attempt and session, Match), re-runs every check, then calls the answer core with its locking moved to callers. The claim that approval might not take Capture first was wrong and is corrected (`review/approve-preparation.service.ts`).
   3. Fixed: `stageToolSet(manifest)` feeds both `sessionToolNames` and the tool server; the `/7` decoder and claim guard accept `/1` or `/2`; admission tested through both adapters.
   4. Fixed: pins are question ID, outcome revision and identity revision; a "when advice shows" rule; `routeQuestion` at every question-opening path.
   5. Fixed: complete `everyRow` reads give an uncoded stock fact (`none`, `some` with a digest, `unknown`) separate from the display sample.

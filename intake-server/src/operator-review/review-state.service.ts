@@ -1,11 +1,9 @@
 import type { PoolClient } from 'pg'
-import { eq } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { manualReviews } from '#/review/schema.ts'
+import { batchReviews } from '#/review/reads.service.ts'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { verifyBytes } from '#/db/authority.ts'
-import type { ManualConfig } from '#/review/authority.ts'
-import { materializeWithMedia } from '#/review/media-material.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+import { materializeWithMedia } from '#/review/media-material.service.ts'
 import type { ManualMaterial, SubjectDependency } from '#/review/model.ts'
 import type { CaptureReviewContext } from '#/capture/review-context.ts'
 
@@ -49,16 +47,7 @@ export async function retainedReviews(
   client: PoolClient,
   batchId: string,
 ): Promise<Map<string, Buffer[]>> {
-  const result = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        subjectId: manualReviews.subjectId,
-        dependencyBytes: manualReviews.dependencyBytes,
-        dependencyDigest: manualReviews.dependencyDigest,
-      })
-      .from(manualReviews)
-      .where(eq(manualReviews.batchId, batchId)),
-  )
+  const result = await batchReviews(client, batchId)
   const reviews = new Map<string, Buffer[]>()
   for (const row of result) {
     verifyBytes(row.dependencyBytes, row.dependencyDigest)

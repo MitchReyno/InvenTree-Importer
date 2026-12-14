@@ -9,7 +9,7 @@ import { HISTORY_HEADER, schemas } from '@invimport/contracts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { grantMedia } from '#/media/grants.ts'
 import type { BlobStore } from '#/media/blob-store.ts'
-import { manualRepository } from '#/review/repository.ts'
+import { manualService } from '#/review/manual.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
@@ -215,7 +215,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
         registerMediaRoutes(app, api.pool, config, web.mediaStore)
       }
       if (web.readOnlyInventoryActivity) {
-        const inventory = manualRepository(db.pool, config)
+        const inventory = manualService(db.pool, config)
         app.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
           inventory.activity(),
         )

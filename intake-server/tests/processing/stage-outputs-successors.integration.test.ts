@@ -6,7 +6,7 @@ import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
@@ -252,7 +252,7 @@ describe('stage-outputs-successors', () => {
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
     // Split without moving its observations: nothing the identity kept changes but the lot's life.
     const current = await snapshotOf(fixture, batchId)
-    await operatorRepository(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+    await operatorReviewService(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
       expected_revision: current.revision,
       preview: false,
       change: {

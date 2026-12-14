@@ -192,3 +192,35 @@ export const manualMatchValidations = pgTable(
   },
   (table) => [primaryKey({ columns: [table.prepareCommandId, table.lotId] })],
 )
+
+export const transferReadIntents = pgTable('manual_transfer_read_intent', {
+  id: uuid().primaryKey(),
+  batchId: uuid('batch_id').notNull(),
+  prepareCommandId: uuid('prepare_command_id').notNull(),
+  transferKey: uuid('transfer_key').notNull(),
+  targetId: uuid('target_id').notNull(),
+  contextId: uuid('context_id').notNull(),
+  originalKey: uuid('original_key').notNull(),
+  partSubjectId: uuid('part_subject_id').notNull(),
+  destinationKey: text('destination_key').notNull(),
+  versionId: uuid('version_id').notNull(),
+  blobDigest: bytea('blob_digest').notNull(),
+  originalRunId: uuid('original_run_id').notNull(),
+  originalOperationKey: uuid('original_operation_key').notNull(),
+  originalIntentId: uuid('original_intent_id').notNull(),
+  kind: text().$type<'metadata' | 'file'>().notNull(),
+  metadataParentId: uuid('metadata_parent_id'),
+  requestBytes: bytea('request_bytes').notNull(),
+  requestDigest: bytea('request_digest').notNull(),
+})
+
+export const transferReadResults = pgTable('manual_transfer_read_result', {
+  intentId: uuid('intent_id').primaryKey(),
+  outcome: text().$type<'verified' | 'unavailable'>().notNull(),
+  status: integer(),
+  responseBytes: bytea('response_bytes'),
+  responseDigest: bytea('response_digest'),
+  responseSize: bigint('response_size', { mode: 'bigint' }),
+  receiptBytes: bytea('receipt_bytes').notNull(),
+  receiptDigest: bytea('receipt_digest').notNull(),
+})

@@ -1,8 +1,13 @@
-import { and, eq, sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { manualApprovals, manualRuns } from './schema.ts'
-import { selectedPartTransfers } from './part-attachments.ts'
-import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.ts'
+import { transaction } from '#/db/database.ts'
+import {
+  insertManualApproval,
+  insertManualRun,
+  selectApprovalRun,
+  selectNextRound,
+  selectPreparationApproval,
+} from './runs.repository.ts'
+import { selectedPartTransfers } from './part-attachments.service.ts'
+import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
@@ -21,12 +26,12 @@ import {
   requireReviews,
   type ManualConfig,
   isEffectsBinding,
-} from './authority.ts'
-import { materializeWithMedia } from './media-material.ts'
-import { retainedPreparation } from './runs.ts'
-import { commandScope, warningIssues } from './selection.ts'
-import { requireMatchValidations, requireTargetsAgree, type MatchGateDeps } from './match-gate.ts'
-import { datasheetSubjects, stageScope } from './stage-plan.ts'
+} from './authority.service.ts'
+import { materializeWithMedia } from './media-material.service.ts'
+import { retainedPreparation } from './runs.service.ts'
+import { commandScope, warningIssues } from './selection.service.ts'
+import { requireMatchValidations, requireTargetsAgree, type MatchGateDeps } from './match-gate.service.ts'
+import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 
 /**
@@ -81,24 +86,9 @@ export async function approvePreparation(
           fail('approval_binding_mismatch', 409)
         }
         const capture = await lockedCapture(client, config, preview.batch_id)
-        const previous = await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({ id: manualApprovals.id })
-            .from(manualApprovals)
-            .where(
-              and(
-                eq(manualApprovals.preparationId, preview.id),
-                eq(manualApprovals.actorId, config.actorId),
-              ),
-            ),
-        )
+        const previous = await selectPreparationApproval(client, preview, config)
         if (previous[0]) {
-          const runResult = await executeDatabaseQuery(
-            queryDatabase(client)
-              .select({ id: manualRuns.id })
-              .from(manualRuns)
-              .where(eq(manualRuns.approvalId, previous[0].id)),
-          )
+          const runResult = await selectApprovalRun(client, previous[0].id)
           if (!runResult[0]) {
             fail('run_authority_missing', 409)
           }
@@ -221,32 +211,9 @@ export async function approvePreparation(
           bytes: preparation.row.plan_bytes,
           digest: preparation.row.plan_digest,
         })
-        const roundResult = await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({ next: sql<string>`(count(*)+1)::text` })
-            .from(manualApprovals)
-            .where(eq(manualApprovals.batchId, preview.batch_id)),
-        )
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .insert(manualApprovals)
-            .values({
-              id: approved.approvalId,
-              batchId: preview.batch_id,
-              preparationId: preview.id,
-              actorId: config.actorId,
-              roundNumber: BigInt(roundResult[0].next),
-            }),
-        )
-        await executeDatabaseQuery(
-          queryDatabase(client).insert(manualRuns).values({
-            id: approved.runId,
-            batchId: preview.batch_id,
-            approvalId: approved.approvalId,
-            actorId: config.actorId,
-            streamId: capture.streamId,
-          }),
-        )
+        const roundResult = await selectNextRound(client, preview)
+        await insertManualApproval(client, approved, preview, config, roundResult[0].next)
+        await insertManualRun(client, approved, preview, config, capture)
         await appendEvent(client, capture.streamId, 'manual_approved', {
           batch_id: preview.batch_id,
           run_id: approved.runId,

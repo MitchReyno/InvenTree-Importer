@@ -23,12 +23,12 @@ import {
   recordInstruction,
   type StructuralOutcome,
 } from '#/capture/operator-commands.ts'
-import type { ManualConfig } from '#/review/authority.ts'
-import { materializeWithMedia } from '#/review/media-material.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'
-import { operatorImpact, pendingPreparations, type PendingPreparation } from './impact.ts'
-import { operatorReview, sourceHistory } from './projection.ts'
-import { batchDependencies, retainedReviews } from './review-state.ts'
+import { operatorImpact, pendingPreparations, type PendingPreparation } from './impact.service.ts'
+import { operatorReview, sourceHistory } from './projection.service.ts'
+import { batchDependencies, retainedReviews } from './review-state.service.ts'
 
 type OperatorOutcome = BulkEditResultDto | RestructureResultDto
 
@@ -200,7 +200,7 @@ async function requireCurrentWarning(
   }
 }
 
-export function operatorRepository(pool: Pool, config: ManualConfig) {
+export function operatorReviewService(pool: Pool, config: ManualConfig) {
   function command<T>(
     action: string,
     batchId: string,
