@@ -113,7 +113,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 - Risks and decisions: if `logController` doesn't behave as its source reads, use the `onResponse` fallback and record it.
 
-- [ ] 3.1 Baseline: run the web API's HTTP tests and `startup.functional.test.ts`.
+- [x] 3.1 Baseline: run the web API's HTTP tests and `startup.functional.test.ts`.
 - [x] 3.2 RED:
   - [x] 3.2.1 A route throwing a database error answers 500, and exactly one `request_failed` shares its `correlation_id`.
   - [x] 3.2.2 A 409 refusal writes only `request_completed`.
@@ -228,7 +228,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - [x] 6.1 Baseline: run the launcher's existing `tooling/tests`.
 - [x] 6.2 RED: add the cases above.
 - [x] 6.3 GREEN: implement the launcher's redaction of every child line, canonical root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
-- [ ] 6.4 Run a manual `pnpm dev` start and stop, and attach the directory listing to the PR.
+- [x] 6.4 Run a manual `pnpm dev` start and stop, and attach the directory listing to the PR.
 
 ## 7. Sync specs and archive
 
@@ -237,9 +237,9 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - Prerequisites: tasks 1–6 complete, with PR-A–PR-D merged.
 - Verification: `pnpm openspec:overlap --change structured-intake-logging`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 7.2 Run `pnpm openspec:overlap --change structured-intake-logging`, then sync both deltas (`server-logging` and the `operations-backup-restore` web drain modification), and confirm neither is left pending. The `operations-backup-restore` delta was already synced by PR-A (task 3.7); confirm it is not applied twice.
-- [ ] 7.3 Record the final open items in `notes.md`, archive the change and update the index links to the archived path.
+- [x] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
+- [x] 7.2 Run `pnpm openspec:overlap --change structured-intake-logging`, then sync both deltas (`server-logging` and the `operations-backup-restore` web drain modification), and confirm neither is left pending. The `operations-backup-restore` delta was already synced by PR-A (task 3.7); confirm it is not applied twice.
+- [x] 7.3 Record the final open items in `notes.md`, archive the change and update the index links to the archived path.
 
 ## Delivery evidence and lifecycle follow-up
 

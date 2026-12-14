@@ -374,10 +374,10 @@ Checkouts on one machine that target the same VM and runner tag, as they all do 
 When an intake-server process fails, its logs often can't say why: unexpected request errors answer `internal_error` with a correlation ID that matches no log line, retry loops log a bare event without the error, and about 69 hand-written writes mix JSON, bare words and prose with no time, level or process. Every process instead writes one JSON record shape (time, level, role, event) through a small typed facade, with each error's full detail (message, Postgres detail, stack and causes) and auth tokens and keys redacted. Every request gets a random ID and a completion record, every unexpected failure is logged under the ID the client receives, and absorbed failures keep their cause. `pnpm dev` keeps the last ten runs' logs per service; ready markers, the VM guest's protocol line and command results keep their exact text.
 
 - Change: `structured-intake-logging`
-- Status: Planned — plan in review; planned fix for #507, related to #441, #443 and #631.
+- Status: Done — PR-A to PR-D merged in #737, #811, #832 and #850, and the change archived. #832 fixed #507; #441, #443 and #631 stay open, and the follow-ups are Low known issues listed in the change's notes.
 - Size: L — a logging layer, the web API's request records, and a migration across every intake-server process and the dev launcher, in four PRs after the plan.
 - Prerequisites: None. Coordinates with `name-agent-failure-causes` (BI-032) on the agent and VM events it adds.
-- OpenSpec: [structured-intake-logging](../openspec/changes/structured-intake-logging/)
+- OpenSpec: [structured-intake-logging](../openspec/changes/archive/2026-12-14-structured-intake-logging/)
 
 ### Unassessed
 

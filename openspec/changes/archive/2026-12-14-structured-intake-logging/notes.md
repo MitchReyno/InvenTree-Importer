@@ -1980,3 +1980,26 @@ No blocking findings. The seven Low findings sit outside the bar and are filed a
 | #858 | The saved-log tests leave temporary directories behind |
 
 Pre-round-2 impact check: the follow-up commit adds only comments, so it has no readers, siblings, ordering or state to check.
+
+## 2026-12-14 — PR-Z (task 7): reconcile, sync and archive
+
+### 7.1 Reconciling `tasks.md`
+
+Two boxes outside task 7 were open:
+
+- **3.1, the web baseline.** PR-A never ran it before its changes (see its notes), so it was run here on `3241b2985`, the commit before PR-A merged, in a throwaway worktree. `npx tsx --test tests/functional/local/api/api.test.ts tests/functional/local/app/startup.test.ts` passed 11 of 11. Those are the web API HTTP tests and the startup test that existed then; the other files PR-A ran were its own new tests.
+- **6.4, the manual `pnpm dev` run.** It was run on `abeae536c`, after PR-D merged, while another `pnpm dev` kept running. The second launcher used its own `INTAKE_APP_STATE` and port, the disposable test PostgreSQL through `INTAKE_DEV_ADMIN_URL`, and the default mock agents, so it managed no VM. It was ready in 27 seconds and stopped on `SIGTERM` with exit 0.
+  - The run directory was `0700`, with seven `0600` service files (`agents`, `api`, `apply`, `apply-verify`, `inventory`, `media`, `ui`) and an owner record carrying `ended_at`.
+  - `DEV_UI_READY`, `DEV_MEDIA_READY` and the `web_ready` marker were saved unchanged, and the database password appeared in no output or file.
+  - The saved runs live under `INTAKE_DEV_STATE`, which defaulted to the shared state directory. The run was removed from there afterwards. The listing is on the PR.
+
+### 7.2 Spec sync
+
+`pnpm openspec:overlap --change structured-intake-logging` reported no sync conflicts. It found one delta operation already applied: the `operations-backup-restore` web drain modification that PR-A synced (task 3.7). The main spec's requirement matched the delta word for word, so `openspec archive` rewrote it with identical text, and `operations-backup-restore/spec.md` is unchanged. The archive created `openspec/specs/server-logging/spec.md` with the 12 added requirements. Neither delta is left pending.
+
+### 7.3 Final open items
+
+- **Delivered:** PR-A [#737](https://github.com/MitchReyno/InvenTree-Importer/pull/737), PR-B [#811](https://github.com/MitchReyno/InvenTree-Importer/pull/811), PR-C [#832](https://github.com/MitchReyno/InvenTree-Importer/pull/832) (which fixed #507) and PR-D [#850](https://github.com/MitchReyno/InvenTree-Importer/pull/850), then this archive PR.
+- **Related issues still open**, outside this change's fix: #441, #443 and #631.
+- **Open known issues** found by this change's audits and reviews, each with its priority on the issue and a `TODO(#n)` where it sits at one site: #631, #692, #693, #694, #695, #696, #697, #702, #703, #705, #706, #707, #719, #724, #725, #739, #741, #743, #744, #745, #746, #747, #748, #780, #781, #808, #809, #810, #812, #814, #815, #819, #829, #830, #833, #834, #835, #836, #838, #839, #841, #843, #844, #845, #846, #852, #853, #854, #855, #856, #857, #858.
+- **Plan limit carried to its owner:** setup, migration and image-build output in `pnpm dev` still runs with inherited stdio, unsaved and unredacted by the launcher. No item owns it yet; #854 covers the Lima part.
