@@ -14,13 +14,13 @@ The outcome sought: every unexpected failure the server handles produces one str
 
 Change name: `structured-intake-logging`. Branches and subjects use it, for example `feat/structured-intake-logging-core` and `feat(structured-intake-logging): log unexpected request errors`.
 
-BI item: [BI-056](../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
+BI item: [BI-056](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
 
 Related known issues:
 
 - Planned fix for [#507](https://github.com/MitchReyno/InvenTree-Importer/issues/507) (a failed VM photo release write records no diagnostic).
 - Related: [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443). This change makes the guest log its error's code; sending the cause to the coordinator stays with that issue.
-- Related: [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441), owned by the [`name-agent-failure-causes`](../name-agent-failure-causes/) plan.
+- Related: [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441), owned by the [`name-agent-failure-causes`](../../name-agent-failure-causes/) plan.
 - Related: [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631) (Hono prints raw errors from inside the MCP transport). This change records the tool server's request status but leaves that boundary.
 
 ## Current behavior and evidence
