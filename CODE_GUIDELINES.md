@@ -19,6 +19,10 @@ Prefer existing helpers, public framework APIs and suitable maintained packages.
 
 No package is required for trivial logic. Do not substitute a library list for research or rewrite qualified code without a reason. Explain custom policy that packages cannot own, especially exact bytes, payload-bound idempotency and protected-target authority.
 
+## Database contents
+
+Until real batches exist, rows written before a change need not stay readable. [AGENTS.md](AGENTS.md#database-contents) states the rule. When the change cannot read some of those rows, the plan names them and they are removed: usually the batches and related data. Configuration and unaffected rows stay. When the change stores a new shape, it adds a migration for that shape only, and it adds no backfill, dual-read or stored-shape shim. Applied migration files, the schema compatibility gate and external-effect rules stay.
+
 ## Readability and responsibility
 
 - Use domain names, explicit control flow and units where needed. Explain constraints/tradeoffs; remove stale comments and obsolete callers.
@@ -39,7 +43,7 @@ Before review, run `pnpm format:readability`, `pnpm format`, `pnpm lint:readabil
 
 ### Import paths
 
-Import a file in the same folder, or below it, with `./`. Import anything else in the package's `src` from its root with `#/`, for example `#/db/database.ts` or `#/components/ui`. Tests keep relative paths to their own support and fixture files, which live outside `src`. Import other workspace packages by name, such as `@invimport/contracts`, never by a relative path into their folders.
+Import a file in the same folder, or below it, with `./`. Import anything else in the package's `src` from its root with `#/`, for example `#/db/database.ts` or `#/components/ui`. Intake-server tests import support and fixtures through `#test/support/` and `#test/fixtures/`. Support and fixture modules keep relative imports among themselves. The VM smoke tests also keep relative imports so they load over older app images. Other packages keep relative paths to test support and fixtures outside `src`. Import other workspace packages by name, such as `@invimport/contracts`, never by a relative path into their folders.
 
 The intake server defines `#/` as a `package.json` subpath import, which Node resolves natively, so plain-Node tools and type-stripped utilities load the same specifiers as `tsx`. The frontend defines it in `tsconfig.json` `paths` and the Vite alias, and keeps its extensionless specifiers. `#` rather than `@` keeps these paths distinct from scoped packages.
 

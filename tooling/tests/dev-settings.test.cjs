@@ -49,7 +49,7 @@ test('the processing switches select each supported profile', () => {
     ],
     [
       { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM },
-      'shared-vm-agent/3',
+      'shared-vm-agent/4',
     ],
   ]
   for (const [settings, profile] of cases) {
@@ -168,7 +168,7 @@ test('an explicit mock overrides the real-server settings and names them', () =>
   ])
 })
 
-test('the read-only switch applies to the mock and refuses writes to a real server', () => {
+test('the read-only switch applies to the mock and the local stack, and an external server needs designating', () => {
   assert.equal(resolveDevelopmentSettings({ INTAKE_INVENTREE_READ_ONLY: 'true' }).readOnly, true)
   assert.equal(
     resolveDevelopmentSettings({
@@ -177,11 +177,26 @@ test('the read-only switch applies to the mock and refuses writes to a real serv
     }).readOnly,
     true,
   )
-  refusal(
-    { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_INVENTREE_READ_ONLY: 'false' },
-    'inventree_writes_not_supported',
-  )
-  refusal({ ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: '0' }, 'inventree_writes_not_supported')
+  const writable = resolveDevelopmentSettings({
+    INTAKE_USE_LOCAL_INVENTREE: 'true',
+    INTAKE_INVENTREE_READ_ONLY: 'false',
+  })
+  assert.equal(writable.readOnly, false)
+  assert.deepEqual(writable.targetSettings, { INTAKE_TARGET_PROFILE: 'local-inventree' })
+  for (const value of ['false', '0']) {
+    assert.throws(
+      () => resolveDevelopmentSettings({ ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: value }),
+      (error) => {
+        const lines = settingsRefusalLines(error).join('\n')
+        return (
+          error.message === 'inventree_writes_need_designation' &&
+          /INTAKE_INVENTREE_READ_ONLY: .*pnpm apply:designate/.test(lines) &&
+          !lines.includes('synthetic-read-token') &&
+          !lines.includes('inventory.example.invalid')
+        )
+      },
+    )
+  }
 })
 
 test('contradictory or incomplete inventory settings are refused', () => {
@@ -477,6 +492,16 @@ test('the startup summary names the inventory, access, profile and ignored setti
     ),
     /^Inventory: local InvenTree \(read-only\)\./,
   )
+  assert.match(
+    startupSummary(
+      'local-inventree',
+      resolveDevelopmentSettings({
+        INTAKE_USE_LOCAL_INVENTREE: 'true',
+        INTAKE_INVENTREE_READ_ONLY: 'false',
+      }),
+    ),
+    /^Inventory: local InvenTree \(writable: approvals add records to it\)\./,
+  )
 })
 
 test('the target policy accepts every derived credential reference', async () => {
@@ -673,7 +698,7 @@ test('the startup summary names the managed VM and every default it filled in', 
   const summary = startupSummary('fake', resolveDevelopmentSettings(REAL_VM_AGENTS, STATE))
   assert.equal(
     summary,
-    'Inventory: mock (writable).\nProcessing: shared-vm-agent/3 in the VM.\n' +
+    'Inventory: mock (writable).\nProcessing: shared-vm-agent/4 in the VM.\n' +
       'VM: bench-agent, started with the app and stopped with it if this run starts it.\n' +
       'Defaults used: INTAKE_VM_PAIR=/state/vm-pair, INTAKE_VM_PORT=14313, ' +
       'INTAKE_VM_NAME=bench-agent, INTAKE_VM_GUEST_DIR=bench-intake-guest in the guest home, ' +
@@ -718,5 +743,71 @@ test('VM evidence delivery validates and defaults before launch', () => {
   assert.deepEqual(
     refusedNames({ INTAKE_VM_EVIDENCE_DELIVERY: 'typo' }, 'invalid_development_setting'),
     ['INTAKE_VM_EVIDENCE_DELIVERY'],
+  )
+})
+
+test('catalogue creation is admitted for a local run only with owned_test and the mock inventory', () => {
+  assert.equal(resolveDevelopmentSettings({}).catalogueCreation, false)
+  assert.equal(
+    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' }).catalogueCreation,
+    true,
+  )
+  assert.equal(
+    resolveDevelopmentSettings({ INTAKE_TEST_CATALOGUE_CREATION: '' }).catalogueCreation,
+    false,
+  )
+  assert.deepEqual(
+    refusedNames({ INTAKE_TEST_CATALOGUE_CREATION: 'true' }, 'invalid_development_setting'),
+    ['INTAKE_TEST_CATALOGUE_CREATION'],
+  )
+  assert.deepEqual(
+    refusedNames(
+      { ...EXTERNAL, INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
+      'invalid_development_setting',
+    ),
+    ['INTAKE_TEST_CATALOGUE_CREATION'],
+  )
+  assert.deepEqual(
+    refusedNames(
+      { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' },
+      'invalid_development_setting',
+    ),
+    ['INTAKE_TEST_CATALOGUE_CREATION'],
+  )
+})
+
+test('the drain setting serves shared-vm-agent/3 with the fence, and only for real VM agents with tools', () => {
+  const drain = { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_DRAIN: 'true' }
+  const resolved = resolveDevelopmentSettings(drain, STATE)
+  assert.equal(resolved.profile, 'shared-vm-agent/3')
+  assert.equal(resolved.drain, true)
+  assert.match(startupSummary('fake', resolved), /Cutover: draining shared-vm-agent\/3/)
+  // Off, unset or empty, nothing changes.
+  for (const value of ['false', '0', '', undefined]) {
+    const off = resolveDevelopmentSettings(
+      { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_DRAIN: value },
+      STATE,
+    )
+    assert.equal(off.drain, false)
+    assert.doesNotMatch(startupSummary('fake', off), /Cutover/)
+  }
+  for (const settings of [
+    { INTAKE_VM_AGENT_DRAIN: 'true' },
+    { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_TOOLS: 'false', INTAKE_VM_AGENT_DRAIN: 'true' },
+    { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_VM_AGENT_DRAIN: 'true' },
+  ]) {
+    assert.deepEqual(refusedNames(settings, 'vm_agent_drain_requires_vm_agents'), [
+      'INTAKE_VM_AGENT_DRAIN',
+      'INTAKE_RUN_AGENTS_IN_VM',
+      'INTAKE_USE_MOCK_AI_AGENTS',
+      'INTAKE_VM_AGENT_TOOLS',
+    ])
+  }
+  assert.deepEqual(
+    refusedNames(
+      { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_DRAIN: 'drain' },
+      'invalid_development_setting',
+    ),
+    ['INTAKE_VM_AGENT_DRAIN'],
   )
 })

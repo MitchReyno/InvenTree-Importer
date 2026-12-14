@@ -114,10 +114,10 @@ Give each processing agent its own job, the context earlier stages found, and an
 - Research and Images sessions each handle several lots, up to separate configurable caps per stage.
 
 - Change: `agent-stage-inputs-outputs`
-- Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320), the effects cutover (#328), the lot group views (#338), the VM stage profile (PR-G2a, #510) and Match within Examine and Research in the activity popover (PR-G2b, #600) have merged. The switch-on was split on 2026-12-11: PR-G2c1 (the `/3` effects activation), PR-G2c2 (the `/3` drain fence), PR-G2c3 (the upgrade action) and PR-G2c4 (the lead-less transition) come next, then PR-G2c (activation and the live requalification on the VM), the last implementation PR, and finally PR-Z, which syncs the specs and archives the change. All-candidate Match pagination is still open.
-- Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, multi-lot sessions with their caps, and a new profile with its cutover, upgrade action and a live requalification, in nineteen implementation PRs and a sync-and-archive PR after the plan.
+- Status: Done. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306), Records and approval effects (#316), the multi-lot session core and its settings (#320), the effects cutover (#328), the lot group views (#338), the VM stage profile (PR-G2a, #510) and Match within Examine and Research in the activity popover (PR-G2b, #600) have merged. Effects activation (#669) and the drain fence (#755) have merged. Fresh-batch routing (#793) has merged. Activation merged in #799. Mitch accepted the Claude and Codex live evidence on 2026-12-13. All-candidate Match pagination remains open.
+- Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, multi-lot sessions with their caps, and a new profile with a drain, fresh-batch switch-on and live requalification.
 - Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2a (#510) waited for, is satisfied. The live requalification needs Mitch's go-ahead.
-- OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/agent-stage-inputs-outputs/)
+- OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/archive/2026-12-13-agent-stage-inputs-outputs/)
 
 #### BI-023 — Exact agent models, effort and step instructions
 
@@ -184,7 +184,7 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 Bench Intake can apply an approved plan only to its own fake inventory: the transport, the apply runner and the launcher all refuse to write to a real server, and every write capability is `owned-fake-*`. Extend the app's executor to write to a designated InvenTree, first the local development server and then an external server Mitch designates with `pnpm apply:designate`, keeping its guarantees (one committed intent per request, at most one send, unknown outcomes stay unknown, recovery only under the original run). Real stock is attributed as the CLI does it: scan the lot's own key, create, link the key, then read it back, under a new `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0, and the local server is qualified before any external write.
 
 - Change: `write-to-real-inventree`
-- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) is in progress.
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings) merged in #596. PR-B (designated profile and designation) merged in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D (`bench-effects-plan/4` with barcode attribution) merged in #649. PR-F (writable local profile, local media proxy and approval target labels) is in progress.
 - Size: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a generalised cutover, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
 - Prerequisites: [BI-009](#bi-009--local-development-inventree) (Done) supplies the local InvenTree. [BI-022](#bi-022--agent-stage-inputs-and-outputs) PR-G2c (activation, which switches on the `/3` effects deployment) before PR-E, and BI-022's archive (its PR-Z) before this change syncs, because both modify the same requirements. Any external write needs Mitch's go-ahead at the time. Related: [BI-043](#bi-043--import-parity-with-the-cli), [BI-005](#bi-005--purchase-order-support).
 - OpenSpec: [write-to-real-inventree](../openspec/changes/write-to-real-inventree/)
@@ -194,7 +194,7 @@ Bench Intake can apply an approved plan only to its own fake inventory: the tran
 The app's apply writes much less than `invimport import-stock`: a stock item gets only its Part, quantity, location and barcode, and a new Part only its name, category and tags. Bring over what the CLI records, each value confirmed in Review first: stock batch, tags, packaging, condition, notes and price; category, parameter template and manufacturer creation (in InvenTree only); datasheets on the Part and ManufacturerPart, with page extracts and fetched copies; provenance attachments; the import archive; and parameter changes on existing Parts, under a new `bench-effects-plan/5`. Purchase orders stay with BI-005, descriptions with BI-015, and automatic IPN numbering is deferred.
 
 - Change: `import-parity-with-cli`
-- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings for the new write kinds) merged in #611. PR-B (stock details in Capture and Review) is in review.
+- Status: In progress. The plan merged in #587. PR-A (InvenTree 1.5.0 recordings for the new write kinds) merged in #611. PR-B (stock details in Capture and Review) merged in #624. PR-C (catalogue drafts in Capture and Review) is in progress.
 - Size: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, provenance and archive builders, a cutover and a local qualification, in eight PRs after the plan.
 - Prerequisites: [BI-042](#bi-042--write-approved-imports-to-a-real-inventree) (`write-to-real-inventree`) PR-D (`/4` and manifest gating) before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E (cutover), PR-F (local media proxy) and PR-G (local qualification) before this change's PR-H; BI-042 PR-C adds the local media proxy to BI-042's plan. This change's Capture and Review PRs (PR-B, PR-C) can start now. BI-022's and BI-042's archives before this change syncs. Related: [BI-005](#bi-005--purchase-order-support), [BI-015](#bi-015--design-refresh-backend-follow-ups).
 - OpenSpec: [import-parity-with-cli](../openspec/changes/import-parity-with-cli/)
@@ -282,7 +282,7 @@ Carry the refined design and design system into the app: a calmer masthead and b
 Settings › Agents asks for the personal runner management key because the sign-in dialogs post straight to the guest, through a dev proxy and an SSH tunnel, instead of the intake API. That is the only programmatic request the frontend sends outside `/api/v1`. Claude token save and removal, and ChatGPT sign-in, cancel and disconnect, become intake API commands that the paired session worker carries to the guest. The dialogs stop asking for the key. The dev proxy, the credential-port tunnel and the guest's browser-facing management listener go away, and every fetch and WebSocket the frontend opens stays on the intake API. Links the operator clicks, such as InvenTree, the ChatGPT device page and agent-cited web pages, stay ordinary navigation.
 
 - Change: `route-frontend-through-intake-api`
-- Status: Done — PR-A to PR-C merged in #380, #483 and #511. Open items are #403, #475, #476, #495, #496, #497, #500, #502, #505 and #519.
+- Status: Done — PR-A to PR-C merged in #380, #483 and #511. Open items are #403, #475, #476, #495, #496, #500, #502, #505 and #519.
 - Size: L — a paired credential-command channel, intake API commands, the Settings dialogs, and removal of the proxy, tunnel and guest management listener, in three delivery PRs and a final sync-and-archive PR.
 - Prerequisites: The paired provider-status path from BI-020 (`polish-ui-styling-and-loading`) is merged. None otherwise.
 - OpenSpec: [route-frontend-through-intake-api](../openspec/changes/archive/2026-12-09-route-frontend-through-intake-api/)
@@ -473,10 +473,10 @@ While agents work, the browser polls the session list, Settings session totals, 
 
 #### BI-029 — Show raw agent output
 
-Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Eligible turns will keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+Eligible turns keep the start and end of their stdout and the end of their stderr, with secrets and image data redacted where the CLI runs, for 14 days, so a failed or surprising turn can be explained without reproducing it by hand; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
 
 - Change: `capture-agent-raw-output`
-- Status: Proposed — plan written and reviewed; not started.
+- Status: In progress — PR-A to PR-F merged, with retention on since #704; real VM turns on the merged build (task 7.7) and the archive remain.
 - Size: L — a bounded, redacted recorder in the agent child, storage at turn settlement with a retention sweep, a separate, negotiated, optional trailing frame carried through the VM worker, guest and coordinator, two scoped reads and a dialog, in four PRs.
 - Prerequisites: None.
 - OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
@@ -510,6 +510,26 @@ The evidence viewer and the question picture dialog zoom only by their buttons a
 - Size: M — a shared zoom helper and hook with wheel, pinch and drag handling, wired into two previews, with a seeded sequence test.
 - Prerequisites: None.
 - OpenSpec: [zoom-previews-by-wheel-and-drag](../openspec/changes/archive/2026-12-11-zoom-previews-by-wheel-and-drag/)
+
+#### BI-057 — Zoom previews with a pan-and-zoom library
+
+The custom wheel zoom and drag pan from BI-047 feel unpolished: zooms snap, drags stop dead, the page and the preview fight over the wheel, and there is no double-click or touch. Switch the evidence viewer and the question picture dialog to `react-zoom-pan-pinch`, so they get eased buttons and double-click, drag momentum and touch, with thin adapters of our own where the app needs exact behaviour. A plain scroll moves around a zoomed picture, and a new scroll gesture that the picture can't take goes to the page, while a pinch or ctrl+scroll zooms. The stepped sharper-image requests, the button levels and the settled announcement are kept.
+
+- Change: `zoom-previews-with-pan-zoom-library`
+- Status: Done — plan merged in #676; PR-A merged in #731 with its demo recording, review record and browser-matrix results on the PR. Manual checks on a trackpad, Safari's real pinch, a phone or tablet and a pen are listed there.
+- Size: M — a library wrapper and wheel guard wired into two previews, replacing the custom gesture hook, with a proof of fit first.
+- Prerequisites: BI-047 (Done, satisfied).
+- OpenSpec: [zoom-previews-with-pan-zoom-library](../openspec/changes/archive/2026-12-11-zoom-previews-with-pan-zoom-library/)
+
+#### BI-058 — Keep agent reasoning in raw output
+
+Raw output records keep the provider's readable reasoning, since it is often what explains a surprising turn, through the same secret redaction as other text; encrypted reasoning keeps only its size. Stdout keeps a 64 KiB head and a 512 KiB tail, counted as the bytes stored, so kept reasoning is much less likely to push a turn's failure out of the record. The raw output capture and redaction requirements were audited against the recorder and corrected.
+
+- Change: `keep-agent-reasoning-in-raw-output`
+- Status: Done — plan merged in #738; PR-A (stdout budgets counted as stored bytes) in #766 and PR-B (readable reasoning kept, encrypted reasoning sized) in #770, which closed #664, #665, #666, #429 and #430. Open items, none blocking, are known issues listed in the archived notes.
+- Size: M — mostly deleting the reasoning search while keeping secret redaction as it is, plus one stored-bytes measure shared by the recorder, the contract and storage, in two PRs.
+- Prerequisites: BI-029 (`capture-agent-raw-output`, merged with retention on in #704, satisfied).
+- OpenSpec: [keep-agent-reasoning-in-raw-output](../openspec/changes/archive/2026-12-12-keep-agent-reasoning-in-raw-output/)
 
 ## Maintenance
 
@@ -569,14 +589,34 @@ Separately deployed parts disagree late: a server that seals a manifest field an
 
 #### BI-041 — Test kinds and a shared test kit
 
-The TypeScript tests are grouped by the environment they need, not by kind. The "fast" suites mix unit tests with process and functional tests, and rules are mostly checked through large feature suites that every change has to edit. Seeded harnesses, fixtures and fakes are rebuilt file by file, and nothing runs the UI against the real server. The tests move to directories and Vitest projects by kind (unit, integration, functional, system, policy), checked by lint and a placement check, with speed budgets and run profiles. A shared test kit, contract-validated builders and a contract-checked fake transport replace the duplicates, and the largest files are split. A few Playwright journeys add an end-to-end layer.
+The TypeScript tests were grouped by the environment they needed, not by kind. The "fast" suites mixed unit tests with process and functional tests, and rules were mostly checked through large feature suites that every change had to edit. Seeded harnesses, fixtures and fakes were rebuilt file by file, and nothing ran the UI against the real server. The tests moved to directories and Vitest projects by kind (unit, integration, functional, system, policy), checked by lint and a placement check, with speed budgets and run profiles. A shared test kit, contract-validated builders and a contract-checked fake transport replaced the duplicates, the largest files were split, and five Playwright journeys added an end-to-end layer.
 
 - Change: `test-kinds-and-test-kit`
-- Status: Planned
+- Status: Done — PR-A to PR-H merged in #619, #652, #675, #733, #761, #767, #773 and #782, with PR-A's known-issue markers in #640; the archive PR checks every task. The tests sit in directories by kind, checked by the placement check with enforced budgets; the test kit, builders and fake transport are in use; and the `End-to-end` job passed on #782. Known issues left open are listed in the archived notes.
 - Size: L — about 600 files moved, a test-kit package, builders and a fake transport, five large files split, and an end-to-end package, in eight delivery PRs and a final sync-and-archive PR; no product change.
 - Prerequisites: None. The move PRs rename most TypeScript test paths, so other changes' open branches pick up the renames on their next merge from `main`.
-- Follow-up: moving the local screenshot and masthead proofs into Playwright, and committing their baselines, waits until the new `e2e` check is required; the plan defers it.
-- OpenSpec: [test-kinds-and-test-kit](../openspec/changes/test-kinds-and-test-kit/)
+- Follow-up: moving the local screenshot and masthead proofs into Playwright is BI-059 (`move-screenshot-proofs-to-e2e`).
+- OpenSpec: [test-kinds-and-test-kit](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/)
+
+#### BI-059 — Screenshot and masthead proofs in the end-to-end layer
+
+Two visual proofs run only by hand, so CI never checks them. The screenshot diff (`frontend/scripts/check-screenshots.cjs`) compares every fixture page, in both themes at desktop and phone width, against a baseline kept in gitignored `frontend/.screenshots/`. The masthead check (`check-masthead-mask.cjs`) samples six masthead frames per scenario on each run, with no stored baseline. At 1440 and 1100 px it fails when the electronics drawing shows inside a text box. With reduced motion at 1440 px, it fails when the first and last frames differ by more than its pixel threshold, or when no parts are drawn. Once Mitch decides it, this item first makes BI-041's `End-to-end` check required, then moves both proofs into Playwright, with committed baselines for the screenshot diff and the masthead's assertions kept, and retires the scripts with a mapped list of their assertions.
+
+- Change: `move-screenshot-proofs-to-e2e`
+- Status: Blocked — waiting on Mitch's decision to make `End-to-end` a required check, due once it has run for two weeks without a flaky failure, the earliest being 2026-12-26.
+- Size: M — making the check required, Playwright screenshot assertions with committed baselines and a fixed render setup, and retiring two scripts.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done (satisfied). Mitch's decision to make `End-to-end` required (not yet made).
+- OpenSpec: [move-screenshot-proofs-to-e2e](../openspec/changes/move-screenshot-proofs-to-e2e/)
+
+#### BI-060 — Intake tests named by kind, next to their code
+
+Intake server tests use filename suffixes to select unit, policy, integration and functional tests independently. Tests sit next to the code they cover or in `tests/<area>/` when they span areas. Each file groups its cases under one outer suite. CI reports results by type, and the optional deep profile expands seeded coverage.
+
+- Change: `intake-tests-by-name`
+- Status: Done — the plan merged in #794, the placement rules in #801, the moves and type jobs in #802 and suite enforcement in #804.
+- Size: M — 358 files across three delivery PRs and a separate archive PR.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done. BI-052 follows this work.
+- OpenSpec: [intake-tests-by-name](../openspec/changes/archive/2026-12-13-intake-tests-by-name/)
 
 #### BI-052 — Intake services and repositories
 
@@ -585,12 +625,12 @@ The intake server's SQL sits inside its logic files, and modules read and write 
 - Change: `intake-services-and-repositories`
 - Status: Planned
 - Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
-- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout. Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command.
+- Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout (satisfied: BI-041 is Done). Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command. BI-060 (`intake-tests-by-name`) is Done. Its move PR updated this plan’s test paths, so each owner move carries its colocated tests.
 - OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
 
 #### BI-011 — Remove unused legacy code
 
-Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
+Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. Until real batches exist, [database contents](../AGENTS.md#database-contents) need not stay readable, so a path kept only to load pre-change rows is removed and those rows are dropped. Once real batches exist, keep a legacy path only where a migration cannot preserve records continuing functionality needs, and otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
 
 - Change: `remove-unused-legacy-code`
 - Status: Proposed
@@ -627,5 +667,5 @@ Thirty-seven intake-server files, 21 of them in `agents`, read the time directly
 - Change: `inject-the-clock`
 - Status: Proposed
 - Size: Unknown — 37 files and 92 calls on 2026-12-11.
-- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
+- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
 - OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)

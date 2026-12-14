@@ -5,6 +5,13 @@ import { readModelError } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { routeIdContext } from '#/errors/foreign.ts'
+
+/** An unexpected failure reading a batch's attention; the original error is its cause. */
+class AttentionReadFailed extends IntakeError {
+  readonly code = 'attention_read_failed'
+}
 
 /** A read model only: it never grants command authority. */
 export function registerAttention(
@@ -14,7 +21,16 @@ export function registerAttention(
 ) {
   const configured = bootstrap(config).status === 'configured'
   app.register(async (scope) => {
-    scope.setErrorHandler(readModelError('Batch attention is unavailable.'))
+    scope.setErrorHandler(
+      readModelError(
+        'Batch attention is unavailable.',
+        (cause, request) =>
+          new AttentionReadFailed('attention_read_failed', {
+            cause,
+            context: routeIdContext(request),
+          }),
+      ),
+    )
     scope.get(
       '/api/v1/batches/:id/attention',
       { schema: { response: { 200: schemas.BatchAttention } } },

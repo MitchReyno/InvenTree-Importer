@@ -147,6 +147,8 @@ export const ManualRun = object({
   round_number: Revision,
   /** When the round was approved; absent from runs read before it was carried. */
   approved_at: Type.Optional(IsoTime),
+  /** The approved plan's capability; absent from runs read before it was carried. */
+  capability: Type.Optional(capability),
   state: Type.Union(
     (
       [
@@ -217,6 +219,9 @@ export const ManualRun = object({
       ),
       remote_pk: Type.Union([PositivePk, Type.Null()]),
       recovery_allowed: Type.Boolean(),
+      /** Where the approved line puts its stock, so a lost create can say where to look. */
+      part_label: Type.Optional(text),
+      location_label: Type.Optional(text),
     }),
   ),
   cursor,

@@ -1,3 +1,6 @@
+import { IntakeError } from '#/errors/intake-error.ts'
+import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { readPreparationIssues } from './preparation-issues.ts'
 import type { ManualAttachmentRead } from './part-attachments.ts'
 import type { FastifyInstance } from 'fastify'
@@ -30,6 +33,11 @@ const safeCodes = new Set([
   'earlier_build_fenced',
 ])
 
+/** An unexpected failure inside Review's routes; the original error is its cause. */
+class ReviewFailed extends IntakeError {
+  readonly code = 'review_failed'
+}
+
 export function registerManual(
   app: FastifyInstance,
   pool: Pool,
@@ -42,14 +50,22 @@ export function registerManual(
    * of the operator's confirmed key-parameter fills.
    */
   match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
+  log: EventLog = discardLog(),
 ) {
-  const repository = manualRepository(pool, config, read, attachmentRead, {
-    processing,
-    reader: match.reader,
-    confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
-  })
+  const repository = manualRepository(
+    pool,
+    config,
+    read,
+    attachmentRead,
+    {
+      processing,
+      reader: match.reader,
+      confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
+    },
+    log,
+  )
   const configured = bootstrap(config).status === 'configured'
-  registerOperatorReview(app, pool, config)
+  registerOperatorReview(app, pool, config, log)
   app.register(async (scope) => {
     scope.addHook('preHandler', async () => {
       if (!configured) {
@@ -60,7 +76,10 @@ export function registerManual(
       const known = error instanceof CaptureError
       const code = error instanceof Error ? error.message : ''
       if (!known && !safeCodes.has(code)) {
-        throw error
+        throw wrapForeign(
+          error,
+          (cause) => new ReviewFailed('review_failed', { cause, context: routeIdContext(request) }),
+        )
       }
       reply.code(known ? error.statusCode : 409).send({
         code: known ? error.code : code,

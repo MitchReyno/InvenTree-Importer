@@ -1,21 +1,33 @@
 import globals from 'globals'
+import suites from './tooling/test-placement/suites.mjs'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import readability from './tooling/eslint/readability.mjs'
 import typedRules from './tooling/eslint/typed-rules.mjs'
-import { nodeUnitTestFiles, unitTestImportRule } from './tooling/test-placement/eslint.mjs'
+import {
+  intakeUnitFiles,
+  intakeUnitRule,
+  nodeUnitTestFiles,
+  unitTestImportRule,
+} from './tooling/test-placement/eslint.mjs'
 
 const frontendSources = ['frontend/src/**/*.{ts,tsx}']
 // Plain JavaScript run by Node: the dev launcher, its tests and other repository tools.
-const toolingScripts = ['tooling/**/*.cjs', 'intake-server/scripts/**/*.cjs']
+const toolingScripts = [
+  'tooling/**/*.cjs',
+  'intake-server/scripts/**/*.cjs',
+  'test-kit/scripts/**/*.cjs',
+]
 const toolingModules = ['tooling/**/*.mjs', 'intake-server/scripts/**/*.mjs']
 // The frontend lints itself through frontend/eslint.config.js; these packages have no config of their own.
 const packageSources = [
   'intake-server/src/**/*.ts',
   'media-decoder/src/**/*.ts',
   'contracts/src/**/*.ts',
+  'test-kit/src/**/*.ts',
 ]
 
+const intakeTests = ['intake-server/src/**/*.test.ts']
 export default [
   {
     ignores: [
@@ -38,16 +50,33 @@ export default [
   },
   {
     ...readability,
+    ignores: intakeTests,
     files: [...frontendSources, ...packageSources],
   },
   ...tseslint.configs.recommended.map((config) => ({
     ...config,
     files: [...frontendSources, ...packageSources],
     // Frontend lint applies these rules itself; here they would only repeat it.
-    ignores: config.rules ? frontendSources : [],
+    ignores: config.rules ? [...frontendSources, ...intakeTests] : intakeTests,
   })),
   {
+    files: ['intake-server/src/**/*.ts'],
+    ignores: [...intakeTests, 'intake-server/src/dev/fake-main.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ regex: '^#test/' }] }],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'ImportExpression[source.value=/^#test\\u002f/], ImportExpression[source.quasis.0.value.cooked=/^#test\\u002f/]',
+          message: 'The app image excludes test support and fixtures.',
+        },
+      ],
+    },
+  },
+  {
     files: packageSources,
+    ignores: intakeTests,
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
@@ -71,6 +100,18 @@ export default [
     files: toolingModules,
     languageOptions: { sourceType: 'module', globals: globals.nodeBuiltin },
     rules: { 'no-undef': 'error' },
+  },
+  {
+    files: ['intake-server/{src,tests}/**/*.test.ts'],
+    plugins: { intake: { rules: { suites } } },
+    rules: { 'intake/suites': 'error' },
+    languageOptions: { parser: tseslint.parser },
+  },
+  {
+    files: intakeUnitFiles,
+    languageOptions: { parser: tseslint.parser },
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    rules: intakeUnitRule,
   },
   {
     files: nodeUnitTestFiles,

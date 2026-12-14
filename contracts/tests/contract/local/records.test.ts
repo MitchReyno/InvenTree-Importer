@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   RecordEditError,
   applyRecordChange,
+  pkOf,
   recordScope,
   validate,
   type CaptureSnapshotDto,
@@ -183,7 +184,7 @@ test('mapping a company changes only that role on every Part using it', () => {
   assert.deepEqual([...result.specs.keys()], [partA, partB])
   assert.equal(result.specs.get(partA)!.supplier!.company.pk, '602')
   assert.equal(result.specs.get(partA)!.supplier!.sku, 'S-1')
-  assert.equal(result.specs.get(partA)!.manufacturer!.company.pk, '12')
+  assert.equal(pkOf(result.specs.get(partA)!.manufacturer!.company), '12')
   assert.equal(result.specs.get(partB)!.supplier!.company.pk, '602')
 })
 
@@ -238,11 +239,15 @@ test('a template maps batch-wide with a category mapping per affected category',
   )
   assert.deepEqual(result.partIds, [partA, partB])
   assert.deepEqual(
-    result.specs.get(partA)!.parameters.map((item) => [item.template.pk, item.category_mapping.pk]),
+    result.specs
+      .get(partA)!
+      .parameters.map((item) => [pkOf(item.template), pkOf(item.category_mapping)]),
     [['202', '311']],
   )
   assert.deepEqual(
-    result.specs.get(partB)!.parameters.map((item) => [item.template.pk, item.category_mapping.pk]),
+    result.specs
+      .get(partB)!
+      .parameters.map((item) => [pkOf(item.template), pkOf(item.category_mapping)]),
     [['202', '313']],
   )
   assert.equal(result.specs.get(partB)!.parameters[0].value, 'Ceramic')
@@ -292,8 +297,8 @@ test('changing a category needs every parameter mapped or dropped', () => {
       drop_parameters: [],
     }),
   )
-  assert.equal(mapped.specs.get(partA)!.category.pk, '82')
-  assert.equal(mapped.specs.get(partA)!.parameters[0].category_mapping.pk, '312')
+  assert.equal(pkOf(mapped.specs.get(partA)!.category), '82')
+  assert.equal(pkOf(mapped.specs.get(partA)!.parameters[0].category_mapping), '312')
   const dropped = applyRecordChange(
     batch,
     change(target, {
@@ -379,7 +384,7 @@ test('parameters are added, edited and removed on one Part', () => {
     ),
   )
   assert.deepEqual(
-    added.specs.get(partA)!.parameters.map((item) => item.template.pk),
+    added.specs.get(partA)!.parameters.map((item) => pkOf(item.template)),
     ['201', '202'],
   )
   const removed = applyRecordChange(

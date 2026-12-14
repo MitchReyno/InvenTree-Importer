@@ -61,17 +61,12 @@ export function expectedToolProfile(profileId: SessionProfileId, version: Sessio
     : sessionProfiles[profileId].toolProfileVersion
 }
 
-/**
- * The version a batch with no lead follows: `/7` only under the test-only switch, for
- * `synthetic-session/1` on its local route or the stage profile `shared-vm-agent/4`, which
- * configuration can't select yet. Every other configuration keeps `/6`.
- */
+/** A new batch uses the stage pipeline on the VM stage profile and on the local synthetic route. */
 export function configuredInputVersion(
-  config: Pick<ProcessingConfig, 'profileId' | 'stageInputs'>,
+  config: Pick<ProcessingConfig, 'profileId' | 'syntheticRoute'>,
 ): SessionInputVersion {
-  const stageProfile =
-    config.profileId === 'synthetic-session/1' || config.profileId === 'shared-vm-agent/4'
-  return stageProfile && config.stageInputs === 'local'
+  return config.profileId === 'shared-vm-agent/4' ||
+    (config.profileId === 'synthetic-session/1' && config.syntheticRoute !== 'bridge')
     ? 'bench-intake-input/7'
     : 'bench-intake-input/6'
 }
@@ -104,7 +99,7 @@ export async function leadInputVersion(
  */
 export async function batchInputVersion(
   client: PoolClient,
-  config: Pick<ProcessingConfig, 'profileId' | 'stageInputs'>,
+  config: Pick<ProcessingConfig, 'profileId' | 'syntheticRoute'>,
   batchId: string,
 ): Promise<SessionInputVersion> {
   return (await leadInputVersion(client, batchId)) ?? configuredInputVersion(config)

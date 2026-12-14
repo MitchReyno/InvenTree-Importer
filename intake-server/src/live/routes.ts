@@ -1,5 +1,5 @@
 import websocket from '@fastify/websocket'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import type { WebSocket } from 'ws'
 import {
@@ -12,6 +12,8 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { requestRecorder } from '#/events/request-recorder.ts'
 import { projectHeads } from './projection.ts'
 import { PROJECTION_DEADLINE_MS, ProjectionAborted, projectionGate } from './projection-gate.ts'
 import { sendLiveFrame } from './frames.ts'
@@ -30,12 +32,19 @@ export function registerLive(
   pool: Pool,
   config: DevConfig,
   historyId?: string,
+  log: EventLog = discardLog(),
 ) {
   const configured = bootstrap(config).status === 'configured'
   const gate = projectionGate(pool)
   const sockets = new Set<WebSocket>()
   app.register(async (scope) => {
     await scope.register(websocket, { options: { maxPayload: 16384, perMessageDeflate: false } })
+    // The plugin marks upgrades in its own `onRequest` hook, which runs before this one.
+    scope.addHook('onRequest', async (request) => {
+      if (isUpgrade(request)) {
+        requestRecorder(request)?.markUpgradeCandidate()
+      }
+    })
     scope.get(
       '/api/v1/live',
       {
@@ -54,8 +63,15 @@ export function registerLive(
             })
           }
         },
+        // The plugin's handler takes the socket next, so the response stops deciding the record.
+        preHandler: async (request) => {
+          if (isUpgrade(request)) {
+            requestRecorder(request)?.handedOff()
+          }
+        },
       },
-      (socket) => {
+      (socket, request) => {
+        requestRecorder(request)?.accepted()
         if (sockets.size >= MAX_CONNECTIONS) {
           socket.terminate()
           return
@@ -158,6 +174,10 @@ export function registerLive(
               error instanceof ProjectionAborted && error.reason === 'deadline'
                 ? 'projection_deadline'
                 : 'projection_unavailable'
+            // A pass the closing socket aborted is not a fault; anything else is absorbed here.
+            if (!(error instanceof ProjectionAborted && error.reason === 'closed')) {
+              log.write('live_socket_closed', { reason, error })
+            }
             socket.close(1012, reason)
           } finally {
             clearTimeout(deadline)
@@ -217,6 +237,8 @@ export function registerLive(
         }
 
         socket.on('close', cleanup)
+        // A socket error ends only this subscriber. The upgrade's record was already written, and
+        // @fastify/websocket logs the error itself as a framework_error.
         socket.on('error', () => {
           socket.terminate()
           cleanup()
@@ -229,4 +251,9 @@ export function registerLive(
       }
     })
   })
+}
+
+/** Only a GET is handed to the WebSocket handler; the plugin answers a HEAD as plain HTTP. */
+function isUpgrade(request: FastifyRequest) {
+  return request.ws && request.method === 'GET'
 }

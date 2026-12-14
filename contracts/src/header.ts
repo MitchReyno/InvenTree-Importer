@@ -6,6 +6,7 @@ import { AgentSelection } from './agent-selection.ts'
 import { SessionLatestStatus, SessionState } from './sessions.ts'
 import { label } from './capture-primitives.ts'
 import { MatchWork } from './match.ts'
+import { ApplyTarget } from './live.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))
@@ -73,6 +74,16 @@ export const ConnectionStatus = Type.Object(
         ),
         /** The owned test target or a configured InvenTree; absent means configured. */
         kind: Type.Optional(choice(['owned_test', 'configured'])),
+        /** Where approvals write; absent from a server that predates it. */
+        writes: Type.Optional(ApplyTarget),
+        /** The designated target's label; null unless approvals write to a designated one. */
+        write_label: Type.Optional(
+          Type.Union([Type.String({ minLength: 1, maxLength: 100 }), Type.Null()]),
+        ),
+        /** The InvenTree user approvals write as; never a token. */
+        writer_username: Type.Optional(
+          Type.Union([Type.String({ pattern: '^[A-Za-z0-9_.@+-]{1,150}$' }), Type.Null()]),
+        ),
         /** Which read token reads use; never the token itself. */
         credential_source: Type.Optional(InventoryCredentialSource),
         /** When the saved token was written; null while the environment token is in use. */

@@ -2,8 +2,10 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
   agentChildEnvironment,
+  apiChildEnvironment,
   developmentNeedsDocker,
   prepareDevelopment,
+  recoverOnlyEnv,
   supervisedEnv,
 } = require('../dev/stack.cjs')
 const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
@@ -127,6 +129,20 @@ test('children get the supervisor’s resolved state directory and never re-read
   assert.deepEqual(env, { PATH: '/bin', INTAKE_DEV_STATE: '/resolved/state', INTAKE_ENV_FILE: '' })
 })
 
+test("children get the services' log level from the resolved settings, and nothing else", () => {
+  const env = serviceEnvironment(
+    { PATH: '/bin' },
+    { INTAKE_LOG_LEVEL: 'debug', UNRELATED_SETTING: 'x' },
+    () => '/resolved/state',
+  )
+  assert.deepEqual(env, {
+    PATH: '/bin',
+    INTAKE_DEV_STATE: '/resolved/state',
+    INTAKE_ENV_FILE: '',
+    INTAKE_LOG_LEVEL: 'debug',
+  })
+})
+
 test('a local instance reset between up and the supervisor lock is refused', async () => {
   const target = {
     kind: 'local-inventree',
@@ -234,7 +250,7 @@ test('fake supervision starts the shared server with the shared child env before
   assert.equal(started.prepared.root, '/state/fake')
 })
 
-const { startsApplyRunner } = require('../dev/stack.cjs')
+const { applyRunnerConfigPath, startsApplyRunner } = require('../dev/stack.cjs')
 
 test('the API target environment needs an explicit read-only decision', () => {
   const fake = {
@@ -252,11 +268,53 @@ test('the API target environment needs an explicit read-only decision', () => {
   assert.throws(() => startsApplyRunner({ version: 1 }, undefined), /read_only_decision_required/)
 })
 
-test('only a writable mock starts the apply runner', () => {
+test('a writable mock or writable designated local stack starts the apply runner', () => {
+  const writer = { deploymentId: 'dep', runnerConfigPath: '/state/retained/runner.json' }
   assert.equal(startsApplyRunner({ version: 1 }, false), true)
   assert.equal(startsApplyRunner({ version: 1 }, true), false)
   assert.equal(startsApplyRunner({ version: 2 }, false), false)
   assert.equal(startsApplyRunner({ version: 3 }, true), false)
+  assert.equal(startsApplyRunner({ version: 3 }, false), false, 'not yet designated')
+  assert.equal(startsApplyRunner({ version: 3, writer }, false), true)
+  assert.equal(startsApplyRunner({ version: 3, writer }, true), false)
+  assert.equal(applyRunnerConfigPath({ version: 3, writer }), writer.runnerConfigPath)
+  assert.equal(applyRunnerConfigPath({ version: 1, runnerConfigPath: '/v1.json' }), '/v1.json')
+})
+
+test('a writable local stack gives the API its deployment and never the writer token', () => {
+  const target = {
+    kind: 'local-inventree',
+    origin: 'http://127.0.0.1:4320',
+    credentialRef: 'local_inventree_dev',
+  }
+  const WRITER = 'inv-planted0writer0token-20261211'
+  // A token wherever a careless reader might find one: beside the writer block and in a
+  // runner config shaped like the mock's.
+  const state = {
+    version: 3,
+    writer: {
+      runnerUrl: 'postgresql://intake_runner:x@127.0.0.1:55433/intake_dev_x',
+      applyUrl: 'postgresql://intake_apply:x@127.0.0.1:55433/intake_dev_x',
+      deploymentId: 'dep',
+      runnerConfigPath: '/state/retained/runner.json',
+      credential: WRITER,
+    },
+    runnerConfig: { profile: { credential: WRITER, origin: 'http://127.0.0.1:4320' } },
+  }
+  const env = apiTargetEnv(target, state, 'inv-read-20261106', { readOnly: false })
+  assert.deepEqual(env, {
+    INTAKE_CREDENTIAL_REF: 'local_inventree_dev',
+    INTAKE_DEV_API_KEY: 'inv-read-20261106',
+    INTAKE_READ_ORIGIN: 'http://127.0.0.1:4320',
+    INTAKE_DEPLOYMENT_ID: 'dep',
+  })
+  for (const secret of [WRITER, 'intake_runner', 'intake_apply', 'runner.json']) {
+    assert.equal(JSON.stringify(env).includes(secret), false, secret)
+  }
+  assert.equal(
+    apiTargetEnv(target, state, 'inv-read-20261106', { readOnly: true }).INTAKE_DEPLOYMENT_ID,
+    undefined,
+  )
 })
 
 test('only a child given the secrets directory in its own settings receives it', () => {
@@ -355,4 +413,89 @@ test('docker is skipped only for a reap check that uses an external database and
     }),
     true,
   )
+})
+
+test('a drain launch gives both children the drain setting, and no other launch does', () => {
+  const state = { version: 3, processingUrl: 'p', schedulerUrl: 's' }
+  const launch = (settings) => {
+    const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
+    const targetEnv = { INTAKE_READ_ORIGIN: 'https://inventory.example.com' }
+    return {
+      api: apiChildEnvironment({
+        resolved,
+        publicOrigin: 'http://127.0.0.1:4330',
+        apiPort: 4331,
+        state: { ...state, apiUrl: 'postgres://127.0.0.1/api' },
+        targetEnv,
+        targetKind: 'fake',
+        secretsDir: '/state/secrets',
+      }),
+      worker: agentChildEnvironment({
+        resolved,
+        settings,
+        profile: resolved.profile,
+        root: '/state/root',
+        state,
+        publicOrigin: 'http://127.0.0.1:4330',
+        targetEnv,
+      }),
+    }
+  }
+  const vm = { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' }
+  const drain = launch({ ...vm, INTAKE_VM_AGENT_DRAIN: 'true' })
+  assert.equal(drain.api.INTAKE_VM_AGENT_DRAIN, 'true')
+  assert.equal(drain.worker.INTAKE_VM_AGENT_DRAIN, 'true')
+  assert.equal(drain.api.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  assert.equal(drain.worker.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  for (const settings of [vm, { ...vm, INTAKE_VM_AGENT_DRAIN: 'false' }, {}]) {
+    const children = launch(settings)
+    const expectedProfile = settings.INTAKE_RUN_AGENTS_IN_VM
+      ? 'shared-vm-agent/4'
+      : 'synthetic-session/1'
+    const expectedRoute = settings.INTAKE_RUN_AGENTS_IN_VM ? 'bridge' : 'local'
+    assert.equal(children.api.INTAKE_PROCESSING_PROFILE, expectedProfile)
+    assert.equal(children.worker.INTAKE_PROCESSING_PROFILE, expectedProfile)
+    assert.equal(children.api.INTAKE_SYNTHETIC_ROUTE, expectedRoute)
+    assert.equal(children.worker.INTAKE_SYNTHETIC_ROUTE, expectedRoute)
+    assert.equal('INTAKE_VM_AGENT_DRAIN' in children.api, false)
+    assert.equal('INTAKE_VM_AGENT_DRAIN' in children.worker, false)
+  }
+  // The rest of the API child's settings, as dev.cjs started it before.
+  assert.deepEqual(drain.api, {
+    INTAKE_ORIGIN: 'http://127.0.0.1:4330',
+    INTAKE_DEV_LISTEN_PORT: '4331',
+    INTAKE_DATABASE_URL: 'postgres://127.0.0.1/api',
+    INTAKE_READ_ORIGIN: 'https://inventory.example.com',
+    INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
+    INTAKE_SYNTHETIC_ROUTE: 'bridge',
+    INTAKE_TARGET_PROFILE: 'fake',
+    INTAKE_SECRETS_DIR: '/state/secrets',
+    INTAKE_VM_AGENT_DRAIN: 'true',
+  })
+})
+
+test('the recover-only check never gets the drain setting, from the settings or the shared env', () => {
+  const settings = {
+    INTAKE_USE_MOCK_AI_AGENTS: 'false',
+    INTAKE_RUN_AGENTS_IN_VM: 'true',
+    INTAKE_VM_AGENT_DRAIN: 'true',
+  }
+  const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
+  const agentEnv = agentChildEnvironment({
+    resolved,
+    settings,
+    profile: resolved.profile,
+    root: '/state/root',
+    state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
+    publicOrigin: 'http://127.0.0.1:4330',
+    targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
+  })
+  assert.equal(agentEnv.INTAKE_VM_AGENT_DRAIN, 'true')
+  const shared = { PATH: '/bin', INTAKE_VM_AGENT_DRAIN: 'true' }
+  const env = recoverOnlyEnv(shared, { INTAKE_BLOB_ROOT: '/state/blobs' }, agentEnv)
+
+  assert.equal('INTAKE_VM_AGENT_DRAIN' in env, false)
+  assert.equal(env.INTAKE_AGENT_RECOVER_ONLY, '1')
+  assert.equal(env.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/3')
+  assert.equal(env.PATH, '/bin')
 })

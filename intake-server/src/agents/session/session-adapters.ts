@@ -24,6 +24,7 @@ import {
   requireClaudeSessionVersion,
   requireClaudeSessionConfig,
 } from './session-admission.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** The MCP server name both providers see; tool names are `mcp__intake__<tool>`. */
 export const SESSION_MCP_SERVER = 'intake'
@@ -59,7 +60,9 @@ export { cliEndedBeforeInit, SessionResumeUnavailable } from './turn-error.ts'
  * The turn found no free runner connection although its route has one: it sent nothing, so the
  * session goes back to the queue. Not a `NativeSessionError`, so it is never retained as a failure.
  */
-export class SessionCapacityUnavailable extends Error {
+export class SessionCapacityUnavailable extends IntakeError {
+  readonly code = 'session_capacity_unavailable'
+
   constructor() {
     super('session_capacity_unavailable')
   }

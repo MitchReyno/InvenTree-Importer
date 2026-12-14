@@ -760,21 +760,21 @@ test('values the executor cannot create are listed on the Part as not supported 
     {
       field: 'category',
       value: 'Thin-film resistors',
-      why: 'Creating a category is not supported yet; choose an existing category.',
+      why: 'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
       reason: 'The packet says thin film',
       nearest: 'Choose one of the existing categories.',
     },
     {
       field: 'parameter',
       value: 'Tolerance: 1%',
-      why: 'Creating a parameter template is not supported yet.',
+      why: 'This deployment can’t create parameter templates: that needs the fifth effects version, which isn’t provisioned yet.',
       reason: null,
       nearest: 'Use an existing parameter template, or leave the value out.',
     },
     {
       field: 'parameter',
       value: 'Resistance: 10 kΩ',
-      why: "Mapping this parameter template to the Part's category is not supported yet.",
+      why: 'This deployment can’t link a template to a category: that needs the fifth effects version, which isn’t provisioned yet.',
       reason: null,
       nearest: 'Map the template to the category in InvenTree, then read it again.',
     },
@@ -835,14 +835,14 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
       [
         'category',
         'Thin-film resistors',
-        'Creating a category is not supported yet; choose an existing category.',
+        'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
         'The packet says thin film',
       ],
       ['parameter', 'Resistance: 10 kΩ', 'This parameter waits for an existing category.', null],
       [
         'manufacturer',
         'GCT · R-10',
-        'Creating a manufacturer is not supported yet.',
+        'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet.',
         'The reel label reads GCT',
       ],
       ['supplier', 'Yageo', 'A supplier part needs a SKU.', null],
@@ -1359,6 +1359,200 @@ test('a category the Part has moved away from gives no reasoning for the one it 
   })
   assert.equal(
     result.records.find((record) => record.key === `part:${partA}`)?.category_reason,
+    undefined,
+  )
+})
+
+const tolerance = {
+  name: 'Tolerance',
+  value: '1%',
+  template: null,
+  category_mapping: null,
+  sources: [],
+}
+const unlinked = {
+  name: 'Resistance',
+  value: '10 kΩ',
+  template: ref(903, 'parameter_template'),
+  category_mapping: null,
+  sources: [],
+}
+
+test('with catalogue creation, a Part being created offers new records as drafts instead', () => {
+  const result = projectRecords({
+    capture,
+    processing: catalogueJob(partB, {
+      category: proposedNew('Thin-film resistors', 'The packet says thin film'),
+      parameters: [tolerance, unlinked],
+      manufacturer: {
+        company: proposedNew('GCT', 'The reel label reads GCT'),
+        mpn: 'R-10',
+        sources: [],
+      },
+    }),
+    lotGroups: null,
+    catalogueCreation: true,
+  })
+  validate('BatchRecords', result)
+  const part = of(result.records, 'part').find((record) => record.key === `part:${partB}`)
+  assert.deepEqual(part?.draft_offers, [
+    { field: 'category', name: 'Thin-film resistors', reason: 'The packet says thin film' },
+    { field: 'parameter', name: 'Tolerance', reason: null, value: '1%' },
+    {
+      field: 'parameter',
+      name: 'Resistance',
+      reason: null,
+      value: '10 kΩ',
+      template: ref(903, 'parameter_template'),
+    },
+  ])
+  assert.equal(part?.unsupported, undefined)
+  const gct = of(result.records, 'company').find((record) => record.proposed?.name === 'GCT')
+  assert.equal(gct?.proposed?.can_create, true)
+  assert.equal(
+    gct?.decision?.detail,
+    'Use an existing company, pick another, or create GCT as a new manufacturer.',
+  )
+})
+
+test('without catalogue creation, a new manufacturer decision says this deployment can’t create it', () => {
+  const result = projectRecords({
+    capture,
+    processing: catalogueJob(partB, {
+      manufacturer: {
+        company: proposedNew('GCT', 'The reel label reads GCT'),
+        mpn: 'R-10',
+        sources: [],
+      },
+    }),
+    lotGroups: null,
+  })
+  const gct = of(result.records, 'company').find((record) => record.proposed?.name === 'GCT')
+  assert.equal(gct?.proposed?.can_create, undefined)
+  assert.equal(
+    gct?.decision?.detail,
+    'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another.',
+  )
+})
+
+const draft = (n: number, kind: string, value: object) => ({
+  draft_id: id(n),
+  kind,
+  value,
+  version: '6',
+  actor_id: id(2),
+  created_at: '2026-12-11T00:00:00.000Z',
+})
+const drafted = {
+  ...capture,
+  catalogue_drafts: [
+    draft(950, 'category', { name: 'Thin film', parent: ref(901, 'category') }),
+    draft(951, 'parameter_template', {
+      name: 'Tolerance',
+      units: '%',
+      choices: [],
+      checkbox: false,
+    }),
+    draft(952, 'category_parameter', {
+      category: { draft_id: id(950), kind: 'category' },
+      template: { draft_id: id(951), kind: 'parameter_template' },
+    }),
+    draft(953, 'manufacturer', { name: 'GCT' }),
+    draft(954, 'manufacturer', { name: 'Unused Co' }),
+  ],
+  parts: capture.parts.map((part) =>
+    part.id === partB
+      ? {
+          ...part,
+          choice: {
+            mode: 'create',
+            spec: {
+              ...specB,
+              category: { draft_id: id(950), kind: 'category' },
+              parameters: [
+                {
+                  template: { draft_id: id(951), kind: 'parameter_template' },
+                  category_mapping: { draft_id: id(952), kind: 'category_parameter' },
+                  value: '1%',
+                },
+              ],
+              manufacturer: { company: { draft_id: id(953), kind: 'manufacturer' }, mpn: 'R-10' },
+            },
+          },
+        }
+      : part,
+  ),
+} as unknown as CaptureSnapshotDto
+
+test('every draft is a new record, named as new, and says this deployment doesn’t create it yet', () => {
+  const result = projectRecords({
+    capture: drafted,
+    processing: catalogueJob(partB, {
+      category: proposedNew('Thin film', 'The packet says thin film'),
+      parameters: [tolerance],
+    }),
+    lotGroups: null,
+  })
+  validate('BatchRecords', result)
+  const byKey = new Map(result.records.map((record) => [record.key, record]))
+  assert.deepEqual(
+    [...byKey.values()]
+      .filter((record) => record.catalogue_draft)
+      .map((record) => [record.key, record.type, record.label, record.state, record.part_ids])
+      .sort(([left], [right]) => (String(left) < String(right) ? -1 : 1)),
+    [
+      [`category:draft:${id(950)}`, 'category', 'Thin film (new)', 'new', [partB]],
+      [
+        `category_parameter:draft:${id(952)}`,
+        'parameter_template',
+        'Tolerance in Thin film (new link)',
+        'new',
+        [partB],
+      ],
+      [`company:manufacturer:draft:${id(953)}`, 'company', 'GCT (new)', 'new', [partB]],
+      [`company:manufacturer:draft:${id(954)}`, 'company', 'Unused Co (new)', 'new', []],
+      [
+        `parameter_template:draft:${id(951)}`,
+        'parameter_template',
+        'Tolerance (new)',
+        'new',
+        [partB],
+      ],
+    ],
+  )
+  assert.equal(byKey.get(`category:draft:${id(950)}`)?.catalogue_unapplied, true)
+  const part = byKey.get(`part:${partB}`)!
+  assert.equal(part.fields?.find((field) => field.name === 'category')?.value, 'Thin film (new)')
+  // Without catalogue creation the proposal's new category stays listed as unsupported.
+  assert.equal(
+    part.unsupported?.some((item) => item.field === 'category'),
+    true,
+  )
+  const parameter = byKey.get(`parameter:${partB}:draft:${id(951)}`)
+  assert.deepEqual(parameter?.target, {
+    kind: 'parameter',
+    part_subject_id: partB,
+    template_draft_id: id(951),
+  })
+  assert.equal(parameter?.label, 'Tolerance (new): 1%')
+})
+
+test('with catalogue creation, a value the Part already takes from a draft is not offered again', () => {
+  const result = projectRecords({
+    capture: drafted,
+    processing: catalogueJob(partB, {
+      category: proposedNew('Thin film', 'The packet says thin film'),
+      parameters: [tolerance],
+    }),
+    lotGroups: null,
+    catalogueCreation: true,
+  })
+  const part = of(result.records, 'part').find((record) => record.key === `part:${partB}`)
+  assert.equal(part?.draft_offers, undefined)
+  assert.equal(part?.unsupported, undefined)
+  assert.equal(
+    result.records.find((record) => record.key === `category:draft:${id(950)}`)
+      ?.catalogue_unapplied,
     undefined,
   )
 })

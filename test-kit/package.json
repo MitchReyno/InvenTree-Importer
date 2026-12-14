@@ -1,0 +1,27 @@
+{
+  "name": "@invimport/test-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./io": "./src/io.ts",
+    "./owned": "./src/owned.ts",
+    "./fake-pool": "./src/fake-pool.ts",
+    "./sequence": "./src/sequence.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --test-timeout=60000 --import ../tooling/test-placement/guard.mjs ${TEST_JUNIT:+--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=$TEST_JUNIT} 'tests/*/local/**/*.test.ts'",
+    "test:unit": "tsx --test --test-timeout=60000 --import ../tooling/test-placement/guard.mjs 'tests/unit/**/*.test.ts'"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/pg": "8.15.6",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "fast-check": "4.11.0"
+  }
+}

@@ -24,10 +24,11 @@ exit 1
   return { directory, log }
 }
 
-function launch(args, bin) {
+function launch(args, bin, settings = {}) {
   const child = spawn(process.execPath, args, {
     cwd: repository,
     env: {
+      ...settings,
       PATH: `${bin}${delimiter}${process.env.PATH}`,
       HOME: bin,
       USER: 'dev',
@@ -109,6 +110,23 @@ exit 1
   assert.match(args, /info --format \{\{\.ServerVersion\}\}/)
   assert.match(args, /^ps -a --format json$/m)
   assert.doesNotMatch(args, /compose/)
+})
+
+test('pnpm agents:reap ignores a drain setting the selected agents would refuse and goes on to setup', async () => {
+  const { directory } = await fakeDocker(STOPPED)
+  const vm1Drain = {
+    INTAKE_USE_MOCK_AI_AGENTS: 'false',
+    INTAKE_RUN_AGENTS_IN_VM: 'true',
+    INTAKE_VM_AGENT_TOOLS: 'false',
+    INTAKE_VM_AGENT_DRAIN: 'true',
+  }
+  const reap = await launch(['tooling/dev.cjs', '--reap-agents'], directory, vm1Drain)
+  assert.doesNotMatch(reap.stdout + reap.stderr, /vm_agent_drain_requires_vm_agents/)
+  assert.equal(reap.stderr.trim(), SENTENCE)
+  // Control: a normal launch with the same settings is refused before setup.
+  const normal = await launch(['tooling/dev.cjs'], directory, vm1Drain)
+  assert.equal(normal.code, 1)
+  assert.match(normal.stderr, /vm_agent_drain_requires_vm_agents/)
 })
 
 test('a docker permission failure is not reported as a stopped engine', async () => {

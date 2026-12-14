@@ -26,6 +26,7 @@ import { ChangesSkeleton } from '#/components/changes/ChangesSkeleton'
 import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
 import { Added } from '#/components/changes/Added'
 import { useTargetNavigation } from '#/header/useTargetNavigation'
+import { useApprovalTarget } from '#/header/approval-target'
 import {
   useApiClients,
   useConfirmation,
@@ -137,6 +138,7 @@ export function ManualWorkspace({
   const waitingForFirstRead = displayOnly || !workspaceFresh.verified
   const drafts = useDirtySources(onDirtyChange)
   const targetUrl = useTargetNavigation()
+  const writesTo = useApprovalTarget()
   const [selected, setSelected] = useState<string[]>([])
   const [lastPreview, setLastPreview] = useState<ManualPreviewDto | null>(null)
   const [busy, setBusy] = useState('')
@@ -422,6 +424,7 @@ export function ManualWorkspace({
         prepareLots={prepareLots}
         approve={approve}
         readTree={client.tree}
+        writesTo={writesTo}
       />
     )
   } else {
@@ -433,6 +436,7 @@ export function ManualWorkspace({
         busy={disabled}
         command={command}
         targetUrl={targetUrl}
+        writesTo={writesTo}
       />
     )
   }

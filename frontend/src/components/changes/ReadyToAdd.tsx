@@ -50,6 +50,7 @@ import { PreparationTreeView } from './PreparationTreeView'
 import { lotCrops } from '#/processing/proposed-lots'
 import { tileFit } from '#/media/photo-frame'
 import { useServerScope } from '#/context'
+import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
   batch: CaptureSnapshotDto
@@ -62,6 +63,8 @@ interface Props {
   prepareLots: (lotIds: string[]) => void
   approve: () => void
   readTree?: (preparationId: string) => Promise<PreparationTreeDto>
+  /** Where approvals write; undefined until the connection read has said. */
+  writesTo?: ApprovalTarget
 }
 
 /** Changes › Ready to add: reviewed lots, what will change, and one approval of exactly that. */
@@ -75,8 +78,10 @@ export function ReadyToAdd({
   prepareLots,
   approve,
   readTree,
+  writesTo,
 }: Props) {
   const scope = useServerScope()
+  const ownedTest = writesTo?.writes === 'owned_test'
   const [view, setView] = useState<'type' | 'tree'>('type')
   const [grouping, setGrouping] = useState<'category' | 'location'>('category')
   // The operator's ticks; null follows the shown preparation (or every ready lot before one).
@@ -358,11 +363,12 @@ export function ReadyToAdd({
       </Panel>
       <StickyFooter
         label="Approve"
-        leading={<TargetChip>Test InvenTree</TargetChip>}
+        leading={ownedTest ? <TargetChip>Test InvenTree</TargetChip> : undefined}
         summary={
           preview ? (
             <Small>
-              {counts.new} new · {counts.update} update · adds to the owned test target only
+              {counts.new} new · {counts.update} update
+              {ownedTest && ' · adds to the owned test target only'}
             </Small>
           ) : (
             <Small>Nothing prepared</Small>
@@ -370,7 +376,7 @@ export function ReadyToAdd({
         }
         primary={
           <Button variant="primary" size="lg" disabled={!approvable} onClick={approve}>
-            Approve {lots} {lots === 1 ? 'lot' : 'lots'} and add to InvenTree
+            Approve {lots} {lots === 1 ? 'lot' : 'lots'} and add to {approvalDestination(writesTo)}
           </Button>
         }
       />

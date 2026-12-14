@@ -1,4 +1,10 @@
-import { recordScope, type CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  isDraftReference,
+  parameterNamesDraft,
+  recordScope,
+  specReferenceLabel,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
 import {
   mappingsFor,
   observed,
@@ -30,6 +36,21 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   const target = { kind: 'parameter_template' as const, pk }
   const partIds = recordScope(batch, target).partIds
+  // A Part in a draft category has no existing mapping to take, and one whose parameter uses a
+  // draft link would leave the draft with no base, so both are always left out.
+  const inDraftCategory = partIds.filter((id) => {
+    const spec = specOf(batch, id)
+    return spec !== null && isDraftReference(spec.category)
+  })
+  const onDraftLink = partIds.filter((id) => {
+    const parameter = specOf(batch, id)?.parameters.find(
+      (item) => 'pk' in item.template && item.template.pk === pk,
+    )
+    return (
+      !inDraftCategory.includes(id) && parameter !== undefined && parameterNamesDraft(parameter)
+    )
+  })
+  const leftOut = [...inDraftCategory, ...onDraftLink]
   const categories = [
     ...new Map(
       partIds.flatMap((id) => {
@@ -37,9 +58,10 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         if (!spec) {
           return []
         }
-        const label =
-          batch.observations.find((item) => item.id === spec.category.observation_id)?.label ??
-          spec.category.pk
+        if (!('pk' in spec.category)) {
+          return []
+        }
+        const label = specReferenceLabel(batch, spec.category) ?? spec.category.pk
         return [[spec.category.pk, label] as const]
       }),
     ),
@@ -62,7 +84,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         op: 'map_template',
         template: referenceTo(template),
         category_mappings: chosen.map(referenceTo),
-        exclude_parts: draft.exclude,
+        exclude_parts: [...new Set([...draft.exclude, ...leftOut])],
       },
     })
   }
@@ -107,8 +129,8 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
             <input
               type="checkbox"
               aria-label={`Exclude ${partName(batch, id)}`}
-              checked={draft.exclude.includes(id)}
-              disabled={disabled || busy}
+              checked={draft.exclude.includes(id) || leftOut.includes(id)}
+              disabled={disabled || busy || leftOut.includes(id)}
               onChange={(event) =>
                 setDraft({
                   ...draft,
@@ -122,6 +144,18 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
           </CheckboxLabel>
         ))}
       </Fieldset>
+      {inDraftCategory.length > 0 && (
+        <Small>
+          Left out: {inDraftCategory.map((id) => partName(batch, id)).join(', ')}. A new category
+          has no existing mapping for another template, so its Parts keep this one.
+        </Small>
+      )}
+      {onDraftLink.length > 0 && (
+        <Small>
+          Left out: {onDraftLink.map((id) => partName(batch, id)).join(', ')}. Its parameter uses a
+          new link; change it on that Part’s parameter instead.
+        </Small>
+      )}
       <SaveRow
         disabled={disabled || !template}
         busy={busy}
@@ -131,7 +165,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
       />
       <Small>
         Each category needs a mapping for the new template; a category with none is refused unless
-        its Parts are left out. Creating a template is not supported yet.
+        its Parts are left out. Only an existing template can be chosen here.
       </Small>
     </>
   )

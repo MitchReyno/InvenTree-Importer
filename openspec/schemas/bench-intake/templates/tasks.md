@@ -10,7 +10,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 
 ## Task map and dependencies
 
-Break the change into multiple coherent tasks with meaningful verifiable outcomes. List each task's type, actual prerequisites and acceptance references, and choose reviewable PR boundaries. Independent tasks need no artificial predecessor. A genuinely trivial change may explain why one implementation task is enough. Include necessary technical, investigation, migration, configuration, documentation or test-only work explicitly.
+Break the change into multiple coherent tasks with meaningful verifiable outcomes. List each task's type, actual prerequisites and acceptance references, and choose reviewable PR boundaries. Independent tasks need no artificial predecessor. A genuinely trivial change may explain why one implementation task is enough. Include necessary technical, investigation, migration, configuration, documentation or test-only work explicitly. A schema migration for a new stored shape is included. A backfill of pre-change rows is not, until real batches exist; [AGENTS.md](../../../../AGENTS.md#database-contents) states that rule.
 
 ## PR delivery map
 

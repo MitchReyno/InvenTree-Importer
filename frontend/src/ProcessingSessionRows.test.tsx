@@ -13,7 +13,9 @@ import {
 } from '@invimport/contracts'
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
+import type { QueryClient } from '@tanstack/react-query'
 import { createServerQueryClient } from './queries/client'
+import { serverQueryKey } from './queries/scope'
 import type { ServerScope } from './queries/scope'
 import type { ProcessingClient, ProcessingView } from './processing/types'
 import { ApiClientsProvider, RetainedPollIntervalContext } from './context'
@@ -22,6 +24,7 @@ import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history } from '#/test/session-history'
 import { invalidateStartFreshReads } from './processing/start-fresh'
 import { deferred } from '#/test/deferred'
+import { nextProcessing } from '@invimport/contracts/testing'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',
@@ -54,21 +57,29 @@ const batch: CaptureSnapshotDto = {
       location: { mode: 'inherit' },
     },
   ],
-  cursor: { stream_id: 'ab000000-0000-4000-8000-000000000002', sequence: '8' },
+  // The batch's eight revisions and the job's nine (`failedJob`) each published an event on this
+  // stream (`processing_changed` shares it).
+  cursor: { stream_id: 'ab000000-0000-4000-8000-000000000002', sequence: '17' },
 }
 
-/** A Research session on its third attempt that failed. */
+/**
+ * A Research session on its third attempt that failed. The job was created at revision 1; each
+ * attempt's running and failed states (`processing/state.ts`) and each replacement
+ * (`session-replacement.ts`) raised it once.
+ */
 function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): ProcessingJobDto {
   return {
     id: H.job,
     subject_id: H.lot,
     stage: 'research',
-    revision: '4',
+    revision: '9',
     state: 'failed',
     attempt_id: H.attempt,
     input_sha256: 'a'.repeat(64),
     attempt_number: '3',
     qualification: 'native_unverified',
+    // A failed attempt cannot be cancelled (`canCancelProcessingAttempt`, `processing/state.ts`).
+    can_cancel: false,
     session_state: 'failed',
     earlier_sessions: 2,
     start_fresh,
@@ -98,26 +109,38 @@ const refused = {
   cause: { code: 'agent_admission_unavailable' as const, provider: 'claude' as const },
 }
 
-/** The job's history metadata: attempts 1 and 2 failed before the current one. */
+/**
+ * The job's history metadata: attempts 1 and 2 failed before the current one. Start fresh
+ * supersedes only live attempts (`processing/supersede.ts`), so failed ones stay failed. Each
+ * failed at admission, before the provider started, so none recorded a model or its event.
+ */
 function threeAttempts() {
   return history([], {
     attempts: [
-      attemptHeader({ id: H.attempt, number: 3, state: 'failed', session_state: 'failed' }),
+      attemptHeader({
+        id: H.attempt,
+        number: 3,
+        state: 'failed',
+        session_state: 'failed',
+        actual_model: null,
+      }),
       attemptHeader({
         id: H.attempt2,
         number: 2,
-        state: 'superseded',
+        state: 'failed',
         session_state: 'failed',
         ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
         failure: refused,
+        actual_model: null,
       }),
       attemptHeader({
         id: 'ac000000-0000-4000-8000-00000000000c',
         number: 1,
-        state: 'superseded',
+        state: 'failed',
         session_state: 'failed',
         ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
         failure: refused,
+        actual_model: null,
       }),
     ],
   })
@@ -185,7 +208,7 @@ test('the overview’s rows and start time come from the batch’s session list,
       job_id: H.job,
       occupies_slot: false,
       number,
-      state: 'superseded' as const,
+      state: 'failed' as const,
       session_state: 'failed' as const,
       queued_at: '2026-11-24T01:00:00.000Z',
       ended_at: `2026-11-24T0${number}:28:00.000Z`,
@@ -337,7 +360,7 @@ test('Start fresh from the Agents page runs only on the session page, under its 
     expect(api.processing.replaceSession).toHaveBeenCalledWith(
       H.batch,
       H.job,
-      { expected_capture_revision: '8', expected_revision: '4', attempt_id: H.attempt },
+      { expected_capture_revision: '8', expected_revision: '9', attempt_id: H.attempt },
       expect.any(String),
     ),
   )
@@ -651,51 +674,92 @@ test('a retired lot’s reason holds while the Processing read shows a running a
   )
 })
 
-test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {
-  vi.useFakeTimers()
-  try {
-    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
-    const replacementSnapshot = snapshotWith({
-      ...failedJob(),
-      attempt_id: attempt4Id,
+/**
+ * The Processing read after another tab's Start fresh and the worker's claim. Each commits one
+ * event and raises the job's revision: the replacement queues the new attempt
+ * (`processing/session-replacement.ts`), and the claim marks it running (`session-runner.ts`).
+ * A running session cannot be replaced (`start-fresh-eligibility.ts`).
+ */
+function startedFresh(attemptId: string): ProcessingSnapshotDto {
+  return nextProcessing(snapshotWith(failedJob()), { events: 2, jobs: { [H.job]: 2 } }, (read) => ({
+    ...read,
+    jobs: read.jobs.map((job) => ({
+      ...job,
+      attempt_id: attemptId,
       attempt_number: '4',
       earlier_sessions: 3,
-      state: 'running',
-      session_state: 'running',
-    })
+      state: 'running' as const,
+      session_state: 'running' as const,
+      can_cancel: true,
+      start_fresh: { allowed: false, reason: 'session_not_replaceable' as const },
+    })),
+  }))
+}
+
+/**
+ * The poll adopted the server's read after Start fresh: replacing the session raised the job's
+ * revision and committed an event, so the stream head moved too.
+ */
+function expectAdopted(cache: QueryClient, replaced: ProcessingSnapshotDto) {
+  const adopted = cache.getQueryData<ProcessingSnapshotDto>(
+    serverQueryKey(scope, 'processing', H.batch),
+  )
+  expect(adopted).toEqual(replaced)
+  expect(adopted!.jobs[0].revision).toBe('11')
+  expect(adopted!.cursor.sequence).toBe('19')
+}
+
+test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {
+  vi.useFakeTimers()
+  const cache = createServerQueryClient()
+  try {
+    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
+    const replacementSnapshot = startedFresh(attempt4Id)
     const fourAttempts = history([], {
       attempts: [
-        attemptHeader({ id: attempt4Id, number: 4, state: 'running', session_state: 'running' }),
+        // Claimed, before the provider reports a model (`onStarted` records it with an event).
+        attemptHeader({
+          id: attempt4Id,
+          number: 4,
+          state: 'running',
+          session_state: 'running',
+          actual_model: null,
+        }),
         attemptHeader({
           id: H.attempt,
           number: 3,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T03:30:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
         attemptHeader({
           id: H.attempt2,
           number: 2,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
         attemptHeader({
           id: 'ac000000-0000-4000-8000-00000000000c',
           number: 1,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
       ],
+      // The same eligibility Processing serves for the running attempt (`startedFresh`).
+      startFresh: { allowed: false, reason: 'session_not_replaceable' },
     })
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     render(
       <RetainedPollIntervalContext.Provider value={15_000}>
-        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+        <ServerStateProvider scope={scope} client={cache}>
           <ApiClientsProvider value={{ agents: api.agents }}>
             <ProcessingWorkspace
               batch={batch}
@@ -738,6 +802,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
 
     expect(api.processing.history).toHaveBeenCalledTimes(2)
     expect(within(details).getByText('3 earlier attempts')).toBeInTheDocument()
+    expectAdopted(cache, replacementSnapshot)
     expect(within(details).getByRole('status')).toHaveTextContent('Loading earlier attempts…')
     expect(within(details).queryAllByRole('listitem')).toHaveLength(0)
 
@@ -784,11 +849,12 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
 
 test('a closed earlier-attempts fold counts a new attempt from Processing, not cached history', async () => {
   vi.useFakeTimers()
+  const cache = createServerQueryClient()
   try {
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     render(
       <RetainedPollIntervalContext.Provider value={15_000}>
-        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+        <ServerStateProvider scope={scope} client={cache}>
           <ApiClientsProvider value={{ agents: api.agents }}>
             <ProcessingWorkspace
               batch={batch}
@@ -821,22 +887,15 @@ test('a closed earlier-attempts fold counts a new attempt from Processing, not c
     })
 
     // Another tab starts attempt 4; only the retained Processing poll sees it.
-    api.processing.read.mockResolvedValue(
-      snapshotWith({
-        ...failedJob(),
-        attempt_id: 'ac000000-0000-4000-8000-00000000000d',
-        attempt_number: '4',
-        earlier_sessions: 3,
-        state: 'running',
-        session_state: 'running',
-      }),
-    )
+    const attempt4 = startedFresh('ac000000-0000-4000-8000-00000000000d')
+    api.processing.read.mockResolvedValue(attempt4)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
 
     expect(api.processing.history).toHaveBeenCalledTimes(1)
     expect(within(outputs).getByText('3 earlier attempts')).toBeInTheDocument()
+    expectAdopted(cache, attempt4)
   } finally {
     vi.useRealTimers()
   }

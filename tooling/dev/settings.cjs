@@ -157,12 +157,20 @@ function resolveInventory(settings) {
   return { targetSettings: { INTAKE_TARGET_PROFILE: 'fake' }, ignored: [] }
 }
 
-/** Only the owned mock can be written to; real servers are always read-only. */
+/**
+ * The mock and the local stack may be writable; `pnpm dev` designates the local stack itself. An
+ * external server is written only by a runner set up after `pnpm apply:designate`.
+ */
 function resolveReadOnly(settings, targetKind) {
   const requested = switchValue(settings, 'INTAKE_INVENTREE_READ_ONLY')
   const mock = targetKind === 'fake'
-  if (!mock && requested === false) {
-    throw new DevelopmentSettingsError('inventree_writes_not_supported')
+  if (targetKind === 'read-only' && requested === false) {
+    throw new DevelopmentSettingsError('inventree_writes_need_designation', [
+      {
+        name: 'INTAKE_INVENTREE_READ_ONLY',
+        hint: 'pnpm dev only reads an external InvenTree; designate it for writes with `pnpm apply:designate` (tooling/deployment/README.md) and leave this unset',
+      },
+    ])
   }
   return requested ?? !mock
 }
@@ -186,7 +194,11 @@ function resolveProcessing(settings) {
   }
   if (agentsInVm) {
     return {
-      profile: vmTools ? 'shared-vm-agent/3' : 'shared-vm-agent/1',
+      profile: vmTools
+        ? switchValue(settings, 'INTAKE_VM_AGENT_DRAIN')
+          ? 'shared-vm-agent/3'
+          : 'shared-vm-agent/4'
+        : 'shared-vm-agent/1',
       mockAgents,
       agentsInVm,
       vmTools,
@@ -198,6 +210,23 @@ function resolveProcessing(settings) {
     agentsInVm,
     vmTools,
   }
+}
+
+/**
+ * The `shared-vm-agent/3` drain before the switch to `/4`: only the real VM agents with tools run
+ * `/3`, so the setting is refused for any other processing.
+ */
+function resolveDrain(settings, profile) {
+  const drain = switchValue(settings, 'INTAKE_VM_AGENT_DRAIN') ?? false
+  if (drain && profile !== 'shared-vm-agent/3') {
+    throw new DevelopmentSettingsError('vm_agent_drain_requires_vm_agents', [
+      { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'drains real VM agents with tools only' },
+      { name: 'INTAKE_RUN_AGENTS_IN_VM', hint: 'true' },
+      { name: 'INTAKE_USE_MOCK_AI_AGENTS', hint: 'false' },
+      { name: 'INTAKE_VM_AGENT_TOOLS', hint: 'true' },
+    ])
+  }
+  return drain
 }
 
 /** The forms `tooling/deployment/bridge/relay.mjs` accepts, so the launcher never starts a relay it refuses. */
@@ -322,6 +351,25 @@ function resolveSecretsDir(settings) {
   return settings.INTAKE_SECRETS_DIR
 }
 
+/**
+ * Whether the API admits catalogue creation for a local run: only with `owned_test`, and only
+ * against the mock inventory, which the server checks again at startup.
+ */
+function resolveCatalogueCreation(settings, targetSettings) {
+  if (!present(settings, 'INTAKE_TEST_CATALOGUE_CREATION')) {
+    return false
+  }
+  if (
+    settings.INTAKE_TEST_CATALOGUE_CREATION !== 'owned_test' ||
+    targetSettings.INTAKE_TARGET_PROFILE !== 'fake'
+  ) {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_TEST_CATALOGUE_CREATION', hint: 'use owned_test with the mock inventory' },
+    ])
+  }
+  return true
+}
+
 function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   refuseRetiredSettings(settings)
   const evidenceDelivery = resolveEvidenceDelivery(settings)
@@ -333,7 +381,15 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   }
   const { targetSettings, ignored } = resolveInventory(settings)
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
+  const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
+  const drain = resolveDrain(settings, profile)
+  const syntheticRoute = agentsInVm ? 'bridge' : 'local'
+  if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
+    throw new DevelopmentSettingsError('synthetic_route_mismatch', [
+      { name: 'INTAKE_SYNTHETIC_ROUTE', hint: `use ${syntheticRoute} with the selected agents` },
+    ])
+  }
   // Checked whether or not the VM is managed, like the other switches.
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const secretsDir = resolveSecretsDir(settings)
@@ -349,6 +405,8 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     targetSettings,
     readOnly,
     profile,
+    syntheticRoute,
+    drain,
     mockAgents,
     agentsInVm,
     ignored,
@@ -356,6 +414,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     vm,
     defaulted,
     secretsDir,
+    catalogueCreation,
   }
 }
 
@@ -454,12 +513,18 @@ function defaultedValues(resolved) {
 
 /** What the app runs, in the terms of the switches that chose it. */
 function startupSummary(targetKind, resolved) {
-  const access = resolved.readOnly ? 'read-only' : 'writable'
+  let access = resolved.readOnly ? 'read-only' : 'writable'
+  if (!resolved.readOnly && targetKind === 'local-inventree') {
+    access = 'writable: approvals add records to it'
+  }
   const where = resolved.agentsInVm ? ' in the VM' : ''
   const lines = [
     `Inventory: ${INVENTORY_NAMES[targetKind]} (${access}).`,
     `Processing: ${resolved.profile}${where}.`,
   ]
+  if (resolved.drain) {
+    lines.push(`Cutover: draining ${resolved.profile}; no new agent work starts until the switch.`)
+  }
   if (resolved.ignored.length > 0) {
     lines.push(`Ignored because the mock inventory is selected: ${resolved.ignored.join(', ')}.`)
   }

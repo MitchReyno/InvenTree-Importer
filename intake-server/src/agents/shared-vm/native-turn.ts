@@ -92,7 +92,8 @@ export async function nativeTurn(
     host.containerOomKills = guestTools ? containerOomKills : undefined
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
-    // The raw output recorder reads the mounted token again at the end, under its own deadline.
+    // The raw output recorder reads the mounted version's token again at the end, under its own
+    // deadline; a token saved during the turn is in a later version it does not see.
     host.claudeTokenDirectory = guestClaudeToken ? CLAUDE_TOKEN_MOUNT : undefined
     if (guestClaudeToken) {
       await keepClaudeTranscripts(host.stateRoot, homedir())

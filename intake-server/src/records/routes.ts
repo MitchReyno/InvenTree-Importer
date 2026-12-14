@@ -1,3 +1,4 @@
+import { IntakeError } from '#/errors/intake-error.ts'
 import type { FastifyInstance } from 'fastify'
 import {
   schemas,
@@ -10,6 +11,7 @@ import { readModelError } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
+import { routeIdContext } from '#/errors/foreign.ts'
 
 function resolveMappedRecords(
   projection: BatchRecordsDto,
@@ -26,6 +28,11 @@ function resolveMappedRecords(
   return selected
 }
 
+/** An unexpected failure reading a batch's records; the original error is its cause. */
+class RecordsReadFailed extends IntakeError {
+  readonly code = 'records_read_failed'
+}
+
 /** A read model only: edits go through the capture edit route. */
 export function registerRecords(
   app: FastifyInstance,
@@ -40,7 +47,13 @@ export function registerRecords(
 ) {
   const configured = bootstrap(config).status === 'configured'
   app.register(async (scope) => {
-    scope.setErrorHandler(readModelError('Batch records are unavailable.'))
+    scope.setErrorHandler(
+      readModelError(
+        'Batch records are unavailable.',
+        (cause, request) =>
+          new RecordsReadFailed('records_read_failed', { cause, context: routeIdContext(request) }),
+      ),
+    )
     scope.get(
       '/api/v1/batches/:id/records',
       { schema: { response: { 200: schemas.BatchRecords } } },

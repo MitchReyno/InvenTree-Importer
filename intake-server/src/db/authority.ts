@@ -5,11 +5,14 @@ import { executeDatabaseQuery, queryDatabase } from './database.ts'
 import { events, idempotencyRecords, streams } from './schema.ts'
 import type { EventKind } from '#/live/topics.ts'
 import { sha256, verifyBytes } from '#/digest.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export { sha256, verifyBytes } from '#/digest.ts'
 
 /** A reused command key cannot authorize a different semantic payload. */
-export class CommandPayloadConflict extends Error {
+export class CommandPayloadConflict extends IntakeError {
+  readonly code = 'payload_conflict'
+
   constructor() {
     super('payload_conflict')
     this.name = 'CommandPayloadConflict'

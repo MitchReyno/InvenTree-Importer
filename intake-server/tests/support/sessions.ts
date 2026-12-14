@@ -3,7 +3,11 @@ import type { processingFixture } from './processing.ts'
 import { processingSubjectScope, sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import { resolveMediaInputs } from '#/media/inputs.ts'
-import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
+import {
+  sessionInputV6,
+  sessionLotInputManifest,
+  type SessionLotStage,
+} from '#/processing/session-input.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 
 type ProcessingFixture = Awaited<ReturnType<typeof processingFixture>>
@@ -20,7 +24,7 @@ export async function lotSession(
   options: {
     state?: 'running' | 'queued'
     profile?: Parameters<typeof sessionLotInputManifest>[4]
-    stage?: 'research' | 'images'
+    stage?: SessionLotStage
   } = {},
 ) {
   const state = options.state ?? 'running'

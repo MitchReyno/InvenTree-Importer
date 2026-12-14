@@ -22,7 +22,7 @@ Changes › Added SHALL show:
 
 - an outcome strip;
 - each approval run's records, with links into InvenTree;
-- failures with their own fix: retry attachment; check by import reference for an uncertain result, never a plain retry that could duplicate stock; for a create with no retained record, which records to inspect in InvenTree; for a stock item left without its intake barcode, that it was not linked and that a lost link may still put the barcode on it, so its barcode should be checked in InvenTree; a value InvenTree rejected is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture for a new location or supplier (re-sending a corrected value waits until the executor can settle a refused create);
+- failures with their own fix: retry attachment; for an uncertain stock result, never a plain retry that could duplicate stock, and a check chosen by the run's own plan rather than the current connection: by import reference under a plan before `/4`, and under `/4`, which has no import reference, that the result is being checked when a record is matched, or which Part and location to inspect in InvenTree when none is; for a create with no retained record, which records to inspect in InvenTree; for a stock item left without its intake barcode, that it was not linked and that a lost link may still put the barcode on it, so its barcode should be checked in InvenTree; a value InvenTree rejected is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture for a new location or supplier (re-sending a corrected value waits until the executor can settle a refused create);
 - lots not included;
 - new pending changes;
 - an activity log.
@@ -31,12 +31,24 @@ The test-target note SHALL appear here and in the Ready to add footer only, and 
 
 #### Scenario: Uncertain stock result
 
-- **GIVEN** a stock item whose create result is unknown
+- **GIVEN** a stock item, under a plan before `/4`, whose create result is unknown
 - **WHEN** Added renders
 - **THEN** it shows the item as being checked by its import reference, offers no create-again action, and updates when the check resolves.
 
-#### Scenario: Lost create on a designated server
+#### Scenario: Lost create under the `/4` plan
 
-- **GIVEN** a stock create on a designated server whose response was lost before any primary key was retained
+- **GIVEN** a stock create under a `/4` plan, on the owned test inventory or a designated server, whose response was lost before any primary key was retained
+- **WHEN** Added renders, whatever the connection now says about where approvals write, including after a read-only restart or before the connection is read
+- **THEN** it says it isn't known whether the lot was added to where approvals write (a designated server by its label, otherwise InvenTree), names the Part and location to inspect there, never mentions an import reference, offers no create-again action, and keeps the lot's later rounds blocked.
+
+#### Scenario: Matched stock under the `/4` plan
+
+- **GIVEN** a stock create under a `/4` plan whose result is unknown but whose primary key was retained
 - **WHEN** Added renders
-- **THEN** it says the result is unknown, names the Part and location to inspect in InvenTree, offers no create-again action, and keeps the lot's later rounds blocked.
+- **THEN** it says the lot's result is being checked and names the matched stock item, never mentions an import reference, and offers no create-again action.
+
+#### Scenario: Run that names no plan
+
+- **GIVEN** a run read without its plan's capability and a stock create whose result is unknown
+- **WHEN** Added renders
+- **THEN** it makes no import-reference claim and uses the `/4` wording: the result is being checked when a record is matched, otherwise which Part and location to inspect.

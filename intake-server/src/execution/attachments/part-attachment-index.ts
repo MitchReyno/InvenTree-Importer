@@ -15,8 +15,9 @@ import { supportedStates } from '#/execution/effects/effects-state.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
-export class TransferRefusal extends Error {
+export class TransferRefusal extends IntakeError {
   constructor(
     readonly code: string,
     message: string,

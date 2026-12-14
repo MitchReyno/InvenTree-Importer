@@ -3,8 +3,10 @@ import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
-import { EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
+import { readRunnerConfig } from '#/review/runner-config.ts'
+import { effectsRunnerConfigNames } from '#/operations/effects-activation.ts'
 import { developmentRuntimeUrl } from './postgres-url.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 
@@ -19,6 +21,8 @@ export interface FakeDevState {
   fakeUrl: string
   runnerConfig: ManualRunnerConfig
   runnerConfigPath: string
+  /** The earlier deployment's verify-only runner, once the effects activation has moved to `/3`. */
+  verifyRunnerConfigPath?: string
   blobRoot: string
   channelSecret: string
 }
@@ -37,10 +41,48 @@ export interface ReadOnlyDevState {
   target: Extract<DevelopmentTarget, { kind: 'read-only' }>
 }
 
+/**
+ * A writable local stack's runner: its roles, its designated deployment and where its private
+ * configuration is. The writer token is never here; setup puts it in that configuration only.
+ */
+export interface LocalWriterState {
+  runnerUrl: string
+  applyUrl: string
+  deploymentId: string
+  runnerConfigPath: string
+}
+
 export interface LocalDevState extends Omit<ReadOnlyDevState, 'version' | 'target'> {
   version: 3
   instanceId: string
   target: Extract<DevelopmentTarget, { kind: 'local-inventree' }>
+  /** Present once the local stack has been designated and given a runner. */
+  writer?: LocalWriterState
+}
+
+/** The runner's private configuration, beside the gate in retained state. */
+export function localRunnerConfigPath(root: string) {
+  return join(root, 'retained/runner.json')
+}
+
+function localWriter(value: unknown, root: string, databaseName: string): LocalWriterState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('invalid_local_writer_state')
+  }
+  const fields = value as Record<string, unknown>
+  if (
+    Object.keys(fields).sort().join(',') !== 'applyUrl,deploymentId,runnerConfigPath,runnerUrl' ||
+    typeof fields.deploymentId !== 'string' ||
+    !new RegExp(Id.pattern!).test(fields.deploymentId) ||
+    fields.runnerConfigPath !== localRunnerConfigPath(root) ||
+    typeof fields.runnerUrl !== 'string' ||
+    typeof fields.applyUrl !== 'string'
+  ) {
+    throw new Error('invalid_local_writer_state')
+  }
+  developmentRuntimeUrl(fields.runnerUrl, databaseName)
+  developmentRuntimeUrl(fields.applyUrl, databaseName)
+  return fields as unknown as LocalWriterState
 }
 
 export type DevState = FakeDevState | ReadOnlyDevState | LocalDevState
@@ -102,6 +144,12 @@ function readonlyState(
   for (const url of [state.apiUrl, state.processingUrl, state.mediaUrl, state.schedulerUrl]) {
     developmentRuntimeUrl(url, state.databaseName)
   }
+  if (!local && value.writer !== undefined) {
+    throw new Error('invalid_local_writer_state')
+  }
+  if (local && value.writer !== undefined) {
+    localWriter(value.writer, root, state.databaseName)
+  }
   return state
 }
 
@@ -112,7 +160,7 @@ export async function readDevState(root: string): Promise<DevState> {
   const path = join(root, 'app.json')
   const stat = await lstat(path)
   if (
-    stat.size > 32768 ||
+    stat.size > DEV_STATE_MAX_BYTES ||
     !stat.isFile() ||
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
@@ -120,7 +168,17 @@ export async function readDevState(root: string): Promise<DevState> {
   ) {
     throw new Error('private_dev_state_required')
   }
-  const value: unknown = JSON.parse(await readFile(path, 'utf8'))
+  return parseDevState(root, await readFile(path, 'utf8'))
+}
+
+const DEV_STATE_MAX_BYTES = 32768
+
+/** A dev state from the text of `<root>/app.json`, with the reader's size limit and checks. */
+export async function parseDevState(root: string, text: string): Promise<DevState> {
+  if (Buffer.byteLength(text) > DEV_STATE_MAX_BYTES) {
+    throw new Error('private_dev_state_required')
+  }
+  const value: unknown = JSON.parse(text)
   if (
     !value ||
     typeof value !== 'object' ||
@@ -196,7 +254,8 @@ export async function readDevState(root: string): Promise<DevState> {
     fields.contextId !== identityFields.context ||
     fields.credential !== 'owned-fake-token' ||
     fields.attachmentCapability !== MEDIA_CAPABILITY ||
-    fields.effectsCapability !== EFFECTS_CAPABILITY
+    (fields.effectsCapability !== EFFECTS_CAPABILITY &&
+      fields.effectsCapability !== STAGE_EFFECTS_CAPABILITY)
   ) {
     throw new Error('invalid_dev_profile')
   }
@@ -207,8 +266,14 @@ export async function readDevState(root: string): Promise<DevState> {
   ) {
     throw new Error('invalid_dev_profile')
   }
+  // The effects activation moves the writer to its `/3` configuration and keeps the earlier one.
+  const migrated = fields.effectsCapability === STAGE_EFFECTS_CAPABILITY
+  const names = effectsRunnerConfigNames(String(config.deploymentId))
+  const runnerPath = migrated ? `retained/${names.stage}` : 'retained/runner.json'
+  const verifyPath = migrated ? join(root, 'retained', names.verify) : undefined
   if (
-    raw.runnerConfigPath !== join(root, 'retained/runner.json') ||
+    raw.runnerConfigPath !== join(root, runnerPath) ||
+    raw.verifyRunnerConfigPath !== verifyPath ||
     raw.blobRoot !== join(root, 'retained/blobs') ||
     config.mediaBlobRoot !== raw.blobRoot ||
     config.gateRoot !== join(root, 'retained/gate') ||
@@ -229,6 +294,9 @@ export async function readDevState(root: string): Promise<DevState> {
   const retainedRunner = JSON.parse(await readFile(raw.runnerConfigPath as string, 'utf8'))
   if (canonical(retainedRunner) !== canonical(config)) {
     throw new Error('dev_runner_binding_changed')
+  }
+  if (verifyPath) {
+    await requireVerifyRunner(verifyPath, config)
   }
   const state = value as FakeDevState
   for (const address of [
@@ -254,4 +322,28 @@ export async function readDevState(root: string): Promise<DevState> {
     throw new Error('owned_dev_fake_required')
   }
   return state
+}
+
+/**
+ * The earlier deployment's verify-only runner beside a migrated `/3` writer: its own deployment,
+ * on the same target, gate, roles and media, as the activation wrote it.
+ */
+async function requireVerifyRunner(path: string, writer: Record<string, unknown>) {
+  const verify = await readRunnerConfig(path)
+  const writerProfile = writer.profile as Record<string, unknown>
+  if (
+    verify.verifyOnly !== true ||
+    verify.deploymentId === writer.deploymentId ||
+    verify.gateRoot !== writer.gateRoot ||
+    verify.mediaBlobRoot !== writer.mediaBlobRoot ||
+    verify.runnerDatabaseUrl !== writer.runnerDatabaseUrl ||
+    verify.applyDatabaseUrl !== writer.applyDatabaseUrl ||
+    verify.schedulerDatabaseUrl !== writer.schedulerDatabaseUrl ||
+    verify.profile.kind !== 'owned-disposable' ||
+    verify.profile.targetId !== writerProfile.targetId ||
+    verify.profile.contextId !== writerProfile.contextId ||
+    verify.profile.effectsCapability !== EFFECTS_CAPABILITY
+  ) {
+    throw new Error('dev_verify_runner_binding_changed')
+  }
 }

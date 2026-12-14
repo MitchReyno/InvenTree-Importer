@@ -68,7 +68,7 @@ Four blocking findings and one Low; all held and were fixed.
 | 2 | A late inbox failure could take the latch after the body had already thrown `agent_result_missing` and flip a host `failed` to `interrupted` | Another case of rules 1 and 2. The body's own error is recorded as source `body` in the adapter's `catch`, before teardown awaits the delivery, which is when both adapters select it today (`session-adapters.ts:310–332, 611–623`); row 6 maps it. A held-read regression on both adapters, a characterization that passes today |
 | 3 | The stop-wins expectation flips once BI-031 PR-D makes Claude operator writes wait for the exit | Another case of rule 5. The stop-wins test stays on the default refusal path; task 3.5 switches the Claude deployed-route adapter and process assertions to success with the item pending, whichever merges second |
 | 4 | The trailer test passed even if a receiver waited for the trailer before classifying | Another case of rule 5. At both receiving hops the trailer is held behind a barrier and the terminal result must be observable before release; at the coordinator a shutdown in that gap loses only the capture |
-| Low | The real-VM lost-report entry (then #420) named `tests/support/fake-vm-guest.ts`, which answers probes with `worker_removed` | The entry and the plan now name the inline peer in `tests/system/process/agents/shared-vm-terminal.test.ts` |
+| Low | The real-VM lost-report entry (then #420) named `tests/support/fake-vm-guest.ts`, which answers probes with `worker_removed` | The entry and the plan now name the inline peer in `src/agents/shared-vm-terminal.functional.test.ts` |
 
 ### Pre-review impact check
 
@@ -341,7 +341,7 @@ On origin/main's adapters with only the observation calls added, all eight cases
   - `rg -n "deliveryFailureHandler\(" intake-server` matches the definition (`turn-error.ts`), the two adapter sites (`session-adapters.ts` Claude and Codex) and three uses in `turn-error.test.ts`.
   - Both adapter sites pass the live `child`, and each now has a test that a snapshot breaks.
 - **Fixture modes.**
-  - `rg -n "'(stop-wins|steer-refused-in-teardown|refused-write-then-results|output-after-refused-write|oversize-on-release)'" intake-server` matches the fixture, `session-effort.test.ts` and `tests/system/process/agents/sessions.test.ts` (stop-wins only).
+  - `rg -n "'(stop-wins|steer-refused-in-teardown|refused-write-then-results|output-after-refused-write|oversize-on-release)'" intake-server` matches the fixture, `session-effort.test.ts` and `tests/agents/sessions.functional.test.ts` (stop-wins only).
   - No other test uses the changed or renamed modes.
 - **What moved.**
   - `release-result` is now written when the held write starts, not when the poll hands the item out.
@@ -440,7 +440,7 @@ These are the calls each adapter makes in a turn, and what can land between them
   - `rg -n "killedForMemory" intake-server/src/agents/session` finds the two `turnError` call sites in `session-adapters.ts` and its reads in `turn-error.ts`.
   - The Claude site has the new test. The Codex site has no out-of-memory reader.
 - **Fixture modes.**
-  - `rg -n "'(stop-wins|output-after-refused-write|input-closed|success-then-crash|refused-write-then-oom|steer-refused)'" intake-server` matches only the fixture, `session-effort.test.ts` and `tests/system/process/agents/sessions.test.ts`.
+  - `rg -n "'(stop-wins|output-after-refused-write|input-closed|success-then-crash|refused-write-then-oom|steer-refused)'" intake-server` matches only the fixture, `session-effort.test.ts` and `tests/agents/sessions.functional.test.ts`.
   - `rg -n "release-(exit|results|crash)" intake-server` matches only those files. `release-exit` was already used by the `no-result` mode, which the new `stop-wins` trigger doesn't touch.
 - **What moved.** Neither fixture waits for SIGTERM alone any more:
   - `output-after-refused-write` writes on whichever of the confirmed-refusal release and SIGTERM comes first;
@@ -744,8 +744,8 @@ Every other match is about pausing batches, archived batches, uploads or executo
 
 ### Tests
 
-- `intake-server/tests/policy/local/agents/session-failures.test.ts`: `recoveryFor` for every state against hand-written advice; the settlement rows (host remaps and every VM-wrapped cause) checked at the state each settles in; and a rule that a message is offered exactly in `RESUMABLE`'s states and a fresh session in the stopped ones.
-- `intake-server/tests/functional/pg/agents/session-failures.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
+- `intake-server/src/agents/session-failures.policy.test.ts`: `recoveryFor` for every state against hand-written advice; the settlement rows (host remaps and every VM-wrapped cause) checked at the state each settles in; and a rule that a message is offered exactly in `RESUMABLE`'s states and a fresh session in the stopped ones.
+- `intake-server/tests/agents/session-failures.integration.test.ts`: a host and a VM CLI crash run through `runSessionTurn` and read through `/agent-sessions` and the session history; a stored failure with the old wording read in four states; the retained diagnostic unchanged.
 - `SessionChatPanel.test.tsx`, `ProcessingJobCard.test.tsx`: every session state's line against hand-written copy, and the same rule.
 
 The Processing fixture page (`frontend/tests/fixtures/processing.html`) takes `?images=interrupted` (a host CLI crash, settled `interrupted`) or `?images=vm-crash` (the same crash on a VM, settled `failed`), so both states can be shown without an agent; in both, the Images session has an answered question it hadn't read. The default page is unchanged.
@@ -758,7 +758,7 @@ The first pass left two more places that contradicted what a session state allow
 
 ### An unread answer's note
 
-`processing/answered-line.ts` said "‹step› will read it when it resumes" for every session that wasn't running, including ones that never run again. Start fresh keeps the job's lineage and its inbox cursor (`replaceSession`, `processing/session-replacement.ts`; `tests/integration/pg/agents/session-replacement.test.ts` checks the pending item survives), so the fresh session reads what the old one didn't.
+`processing/answered-line.ts` said "‹step› will read it when it resumes" for every session that wasn't running, including ones that never run again. Start fresh keeps the job's lineage and its inbox cursor (`replaceSession`, `processing/session-replacement.ts`; `src/processing/session-replacement.integration.test.ts` checks the pending item survives), so the fresh session reads what the old one didn't.
 
 | Session state | Before | After |
 | --- | --- | --- |
@@ -840,7 +840,7 @@ Missed pairs found by the pass and fixed: the page header for a replaced attempt
 
 ### Tests and RED
 
-New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/tests/policy/local/agents/session-failures.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/tests/functional/pg/agents/session-failures.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
+New and changed tests, all with hand-written expectations: `contracts/tests/session-continuation.test.ts`; `intake-server/src/agents/session-failures.policy.test.ts` (stored strings restored, paused, archived and replaced advice); `intake-server/tests/agents/session-failures.integration.test.ts` (crash then pause, wake and queue; archive; Start fresh; reap then recovery; cancel); `SessionChatPanel.test.tsx` (paused, archived, replaced per state); `SessionPage.test.tsx` (Start fresh, then reopening the old attempt); `InterruptedSessionSurfaces.test.tsx` (the exact pair on every surface); `ProcessingJobCard.test.tsx`, `answered-line.test.ts`, `SessionPageHeader.test.tsx` and `source.test.ts`.
 
 On origin/main fc48c0fa they fail: frontend 47 of 146, intake unit 4 advice tests (`recoveryFor` absent), PG 8 of 12, all on advice assertions, and the contracts test can't load the module. On 9d1eef32, the surfaces test fails the `resume_unavailable` pair in the lot table, counts and group pills.
 
@@ -868,7 +868,7 @@ Round 2 found five more cases of round 1's class: advice worked out from part of
 
 ### The generator's fact space
 
-`intake-server/tests/functional/pg/agents/session-continuation.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
+`intake-server/tests/agents/session-continuation.integration.test.ts` draws each case from a fixed seed (`CONTINUATION_SEED`, default 490) and prints the seed and case on failure.
 
 - **One-lot cases** (`CONTINUATION_CASES`, default 40): the session state (every `SessionState` except `waiting_for_capacity`, which no session path writes); the attempt's standing: current, replaced through the Start fresh route or a later attempt, back in the queue (hand-set as `queueLotWork` writes it, cited), or cancelled through the cancellation route before the sweep; the batch paused (`setBatchPause`) and archived (the batch edits route). After arranging, a case reads the Processing read, the Agents list row and its lots, and the history read's attempt and lots, and checks they agree; then it checks the gates: a `message` session wakes on a send once each step in `needs` is cleared in order, a `queued` one is enqueued by the wake sweep, a `fresh` one's Start fresh eligibility matches `fresh_refusal`, a `replaced` or `history` one refuses sends with `session_not_reading`, and any other wakes on no send.
 - **Group cases** (`CONTINUATION_GROUP_CASES`, default 16) on one formed batch of three research lots after its first turn: the session state (`waiting_input`, `finished`, `interrupted`, `failed`), Match holds on a random subset of lots through the `/match/checks` route, the viewing lot, pause and archive; halfway, a lot leaves through the cancellation route, and three quarters in, Match requeues one (hand-set as `lot-groups.test.ts` does). Read cursors are acknowledged directly before each case, as the session's `read_inbox` does, so each wake is decided by the case's own send.
@@ -886,7 +886,7 @@ Found by the generator while building it: `waiting_for_capacity` is never writte
 ### Findings 6 and 7
 
 - `InterruptedSessionSurfaces.test.tsx` gives each group lot its own job ID, carries the continuation in both reads, and checks a held lot reads Waiting on Match from the Processing read and the history alike.
-- The proof fixture's list row carries the host metadata (`runs_on`, `web`) the history read gives, every read carries the continuation, worked out with the fixture's pause, and `ProcessingProof.test.ts` validates the Processing, list and history reads against the contracts under each variant and checks that the three reads agree for the same attempt. The validation found and fixed four drifts: the list row's failure carried the full diagnostic instead of the summary, its earlier attempts lacked `job_id` and `occupies_slot`, the Research history lacked `start_fresh`, and the Examine history's session state was `running` where the other reads say `waiting_input`.
+- The proof fixture's list row carries the host metadata (`runs_on`, `web`) the history read gives, every read carries the continuation, worked out with the fixture's pause, and `ProcessingProof.dom.test.ts` validates the Processing, list and history reads against the contracts under each variant and checks that the three reads agree for the same attempt. The validation found and fixed four drifts: the list row's failure carried the full diagnostic instead of the summary, its earlier attempts lacked `job_id` and `occupies_slot`, the Research history lacked `start_fresh`, and the Examine history's session state was `running` where the other reads say `waiting_input`.
 - The delta spec separates the stored crash (the writer's recovery) from the advice a read projects.
 
 ### Frontend
@@ -912,7 +912,7 @@ Round 3 found six blockers. Two are more cases of the class the redesign meant t
 3. **The composer's reason is factual.** `sessionSendReason` says only "This session isn’t reading this lot’s messages.", and only when the shown attempt's continuation has `lot`; which lot to send from comes only from `continuation.lot.via`. Page and drawer regressions with every lot held.
 4. **The answer note keeps every gate.** `deliveryNote` composes the operator's steps, Match clearing the lot and `waits_for`, and a fresh session's refusal. The PG answer test pauses, answers, holds the lot on Match, clears Match, and checks the answer is still unread and the claim parks; Resume then delivers it.
 5. **The generator observes the gates itself.** See "The generator" below.
-6. **The proof serves the projected recovery.** `ProcessingProof.tsx` renders the interrupted recovery through `continuationAdvice`; `ProcessingProof.test.ts` asserts the exact recovery on the list, history and details reads for the host crash and the VM crash.
+6. **The proof serves the projected recovery.** `ProcessingProof.tsx` renders the interrupted recovery through `continuationAdvice`; `ProcessingProof.dom.test.ts` asserts the exact recovery on the list, history and details reads for the host crash and the VM crash.
 
 ### The gate predicates
 
@@ -930,7 +930,7 @@ Each extraction moved code without changing it; the runner calls the extracted f
 
 ### The generator
 
-`tests/functional/pg/agents/session-continuation.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
+`tests/agents/session-continuation.integration.test.ts` was rewritten. Each case settles its session through the runner (`runSessionTurn` with a scripted driver: a failure code, an open question, an inbox submission during the turn, or a clean end), then reaches the rest through routes: Start fresh, cancellation, pause, archive, Match checks, the Capture observation edit for a sealed pin. It reads every surface's continuation, then observes, independently of the returned action:
 
 - whether the inbox takes a send from each lot (`submitSessionInbox` through the route);
 - whether the wake sweep queues the session (`wakePendingSessions` with a recording scheduler);
@@ -988,7 +988,7 @@ The three pre-existing findings are filed as known issues [#542](https://github.
   - **`none`, `replaced` and `history`:** Start fresh is refused;
   - **`none`:** no lot's send starts a turn.
 
-  Only the lots the checks use are probed (the viewer and the lot it names, or every lot for `none`), and the group default drops to 4 cases. The group cases and tests move to `tests/functional/pg/agents/session-continuation-groups.test.ts`, sharing `tests/support/continuation.ts` with the one-lot file, so the PG shards can split them. New named tests:
+  Only the lots the checks use are probed (the viewer and the lot it names, or every lot for `none`), and the group default drops to 4 cases. The group cases and tests move to `src/agents/session-continuation-groups.integration.test.ts`, sharing `tests/support/continuation.ts` with the one-lot file, so the PG shards can split them. New named tests:
   - "a peer's turn after Resume leaves an answer unread on a lot a Capture edit took out of delivery", which records the runner behaviour behind known issue 1;
   - the details test above.
 
@@ -1010,7 +1010,7 @@ The details read now reads the failure, the group's lots and the gates in one sn
 
 ### Open items
 
-- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `tests/functional/pg/agents/session-continuation-groups.test.ts`.
+- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `src/agents/session-continuation-groups.integration.test.ts`.
 - [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (Medium): a retained `shared-vm-agent/2` session reads as continuing by message, but its claim fails it. `TODO(#543)` at `readGates` in `continuation.ts`.
 - [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. `TODO(#544)` at the card's fallback in `ProcessingJobCard.tsx`.
 
@@ -3060,3 +3060,58 @@ These ran on the working tree that became the round's fix commit:
 | `intake-server`'s `test:unit` | 622 of 622, also before that edit |
 | `pnpm typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `openspec validate --strict`, `pnpm test:known-issues` and `git diff --check` | all passing |
 | `pnpm test:intake` | left to CI |
+
+## 2026-12-14 — Merge of `main` (fc27585f) into PR-D
+
+The merge was needed because `main` moved the intake tests next to their code, named them by kind and grouped each file in one `describe` (#801, #802, #804). It also replaced several local helpers with `@invimport/test-kit`. Only the merge is in this commit. No behaviour changed.
+
+### Conflicts and how they were resolved
+
+- **Six test files changed here and moved on `main`.** Each was merged three ways against `main`'s file, with the `describe` wrapper taken off for the merge and put back after it. The import paths became `#test/support/` and `#test/fixtures/`.
+
+  | Old path | New path |
+  | --- | --- |
+  | `integration/local/agents/shared-vm-journal` | `src/agents/shared-vm/journal.functional.test.ts` (functional, because its kill cases start child processes) |
+  | `integration/local/agents/shared-vm-raw-output` | `src/agents/shared-vm-raw-output.functional.test.ts` |
+  | `integration/local/agents/shared-vm-turn-end` | `tests/agents/shared-vm-turn-end.functional.test.ts` |
+  | `integration/pg/agents/startup-timeouts` | `tests/agents/startup-timeouts.integration.test.ts` |
+  | `system/process/agents/shared-vm-terminal` | `src/agents/shared-vm-terminal.functional.test.ts` |
+  | `unit/local/agents/shared-vm-turn-end-codec` | `src/agents/shared-vm-turn-end-codec.test.ts` |
+
+  The only conflicts inside them were import lists, and the lost-ACK case in `shared-vm-terminal`. For that case I took `main`'s version, which owns the runner through `ownedTask`. #711's TODO is narrowed to the peers that are still unowned.
+- **Tests added by this PR moved to the same layout.** The placement check set each kind:
+
+  | Old path | New path |
+  | --- | --- |
+  | `shared-vm-detail-budget` | `src/agents/shared-vm-detail-budget.functional.test.ts`. Its support starts processes. Its one top-level `await` became a `before` hook. |
+  | `shared-vm-lost-report` | `tests/agents/shared-vm-lost-report.functional.test.ts`. It was in the PG tier, but `vm-hops` support reaches process helpers, so the check refuses it as integration. |
+  | `shared-vm-detail-deadline` | `src/agents/shared-vm/journal.detail-deadline.test.ts` |
+  | `test-scope` | `tests/support/test-scope.test.ts` |
+  | `scoped-fixtures` | `tests/support/scoped-fixtures.test.ts` |
+- **`tests/support/vm-hops.ts`.** I kept this PR's scoped `pairedGuestSocket` and took `main`'s removal of the local `deferred`. Callers now import `deferred` from `@invimport/test-kit`, and `freePort` comes from `@invimport/test-kit/io`.
+- **`src/agents/ARCHITECTURE.md`, `design.md` and `tasks.md`.** I kept this PR's text, then updated the current-state test paths and file names to `main`'s layout. Historical "ran on" records keep the names they ran under.
+- **Migrations.** This PR adds none.
+
+### Test kit overlap
+
+| Helper | Decision |
+| --- | --- |
+| `deferred` | Now taken from the kit. |
+| `testScope` and the kit's `ownedResources`, `ownedTask` and `settlesWithin` | They overlap only in part. The kit releases resources in reverse order and joins a task with a bounded wait. `testScope` also tracks pending work until it is joined, destroys sockets between two joins, holds gates and abort controllers, and fails a scope that never joined. Folding it in is not trivial, so it isn't done in the merge. Recommendation: build `testScope`'s disposal on `ownedResources` in a follow-up, and keep its join and socket rules as a layer on top. |
+| The turn-end test's `settledWithin` | Overlaps the kit's `settlesWithin`. The kit version returns a boolean, not the value, so the test's version stays for now. |
+
+### Checks on the merge
+
+| Check | Result |
+| --- | --- |
+| Three runs of `shared-vm-detail-budget`, `journal`, `journal.detail-deadline`, `shared-vm-raw-output` (src), `shared-vm-turn-end`, `shared-vm-guest-claim`, `shared-vm-turn-end-codec`, `scoped-fixtures` and `test-scope`, under the placement guard | 145 of 145 each time, every case inside a suite |
+| `shared-vm-lost-report` | 5 of 5 |
+| `shared-vm-terminal` | 3 of 3 |
+| `startup-timeouts` | 10 of 10 |
+| `shared-vm-policy` | 31 of 31 |
+| `stage-profile-vm` | 8 of 8 |
+| `tests/agents/shared-vm-raw-output` | 1 of 1 |
+| `test:unit` | 1199 of 1199 |
+| `typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `test:known-issues` and `openspec validate --strict` | all passing |
+
+Each of the six files in the middle rows ran under `timeout 900`. `git diff --check` flags only a blank line at the end of `openspec/changes/import-parity-with-cli/notes.md`, which came from `main` unchanged.

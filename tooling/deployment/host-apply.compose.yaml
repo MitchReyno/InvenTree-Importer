@@ -24,6 +24,56 @@ services:
           create_host_path: false
       - apply-gates:/var/lib/intake/apply
       - blobs:/var/lib/intake/blobs:ro
+  # Start alongside the stage writer after activation so prior external effects can be verified.
+  apply-verify:
+    image: ${INTAKE_APP_IMAGE:?select the verified app image}
+    platform: linux/arm64
+    pull_policy: never
+    profiles: [effects-verify]
+    command: [node, --import, tsx, src/review/runner-main.ts]
+    network_mode: service:database
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    environment:
+      INTAKE_RUNNER_CONFIG: /run/verify/config.json
+    volumes:
+      - type: bind
+        source: ${INTAKE_VERIFY_CONFIG:-./runner-verify.json}
+        target: /run/verify/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - apply-gates:/var/lib/intake/apply
+      - blobs:/var/lib/intake/blobs:ro
+
+  # One-shot command. Its earlier configuration and published configurations share this directory.
+  activate-effects:
+    image: ${INTAKE_APP_IMAGE:?select the verified app image}
+    platform: linux/arm64
+    pull_policy: never
+    profiles: [effects-activation]
+    network_mode: service:database
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    env_file: ["${INTAKE_EFFECTS_ENV:-./effects-activation.env}"]
+    environment:
+      INTAKE_VM_AGENT_DRAIN: ${INTAKE_VM_AGENT_DRAIN:-false}
+      INTAKE_PROCESSING_PROFILE: ${INTAKE_PROCESSING_PROFILE:-shared-vm-agent/4}
+    volumes:
+      - type: bind
+        source: ${INTAKE_EFFECTS_CONFIG_DIR:-./effects-config}
+        target: /run/effects
+        bind:
+          create_host_path: false
+      - apply-gates:/var/lib/intake/apply
+    entrypoint: [node, --import, tsx, src/operations/effects-activation-main.ts]
+
   # Trusted one-shot upgrade step after migration 0065; run only with Apply stopped (see README).
   apply-upgrade:
     image: ${INTAKE_APP_IMAGE:?select the verified app image}
