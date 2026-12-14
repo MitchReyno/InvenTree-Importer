@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { deferred } from '@invimport/test-kit'
 import { VersionStore } from './credential-versions.ts'
 import { credentialCommand, guestCommandAnswer } from './credential-command.ts'
-import { keyRunner, keyCatalogReader } from './api-key.ts'
+import { keyRunner, keyCatalogReader, sweepIncompleteKeys } from './api-key.ts'
 
 describe('shared-vm-api-key', () => {
   test('Claude checks count provider models independently of catalogue storage', async (t) => {
@@ -47,10 +47,12 @@ describe('shared-vm-api-key', () => {
       modelCount: 1,
     })
     const calls: string[] = []
+    let busy = false
     let fail = true
     const keeper = {
       async retire(id: string) {
         calls.push('retire ' + id)
+        if (busy) return 'in_use' as const
         return 'retired' as const
       },
       async release(id: string) {
@@ -74,14 +76,21 @@ describe('shared-vm-api-key', () => {
     fail = false
     assert.equal((await remove(id)).outcome, 'deleted')
     assert.equal((await remove(id)).outcome, 'deleted')
-    assert.deepEqual(calls, ['retire ' + id, 'release ' + id, 'release ' + id])
+    assert.deepEqual(calls, ['retire ' + id, 'release ' + id, 'retire ' + id, 'release ' + id])
 
     const partial = await runner()({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
     assert.equal(partial.outcome, 'held')
     // VersionStore.removeFiles stopped at its unrecord checkpoint.
     await rm(join(root, 'key', partial.version_id + '.json'))
-    assert.equal((await remove(partial.version_id)).outcome, 'deleted')
     const reopened = new VersionStore(join(root, 'key'))
+    busy = true
+    await sweepIncompleteKeys(reopened, keeper)
+    assert.ok(await reopened.readSecret(partial.version_id))
+    assert.equal((await remove(partial.version_id)).outcome, 'in_use')
+    assert.ok(await reopened.readSecret(partial.version_id))
+    assert.equal(calls.at(-1), 'retire ' + partial.version_id)
+    busy = false
+    assert.equal((await remove(partial.version_id)).outcome, 'deleted')
     assert.equal(await reopened.readSecret(partial.version_id), undefined)
   })
 

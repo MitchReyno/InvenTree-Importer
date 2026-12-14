@@ -493,11 +493,13 @@ export class VersionStore {
 
   /**
    * Removes what a crash left of a version: one not yet renamed into place, or one renamed whose
-   * record was never written. Neither was ever listed, so nothing can name it, apart from a
-   * recorded login's completion, whose version is spared for the start to place.
+   * record is absent. A placed key may have lost its record while mounted.
+   * Its owner must check with the keeper outside the store lock before removal.
+   * Spare a recorded login's completion for the start to place.
    */
-  async sweepIncomplete() {
-    return this.serially(async () => {
+  async sweepIncomplete(removePlaced?: (id: string) => Promise<void>) {
+    const placed: string[] = []
+    await this.serially(async () => {
       const { pending } = await this.readState()
       const completing = pending?.op === 'complete_login' ? pending.version_id : undefined
       const names = await readdir(this.directory)
@@ -506,11 +508,16 @@ export class VersionStore {
         const unplaced = name.startsWith(INCOMING_PREFIX)
         const unrecorded = VERSION_ID_PATTERN.test(name) && !present.has(`${name}.json`)
         const spared = name === completing || name === `${INCOMING_PREFIX}${completing}`
-        if ((unplaced || unrecorded) && !spared) {
+        if (unrecorded && !spared && removePlaced) {
+          placed.push(name)
+        } else if ((unplaced || unrecorded) && !spared) {
           await rm(join(this.directory, name), { recursive: true, force: true })
         }
       }
     })
+    for (const id of placed) {
+      await removePlaced?.(id)
+    }
   }
 
   /** Stores a token or key as a new version, whole or not at all, and answers its ID. */

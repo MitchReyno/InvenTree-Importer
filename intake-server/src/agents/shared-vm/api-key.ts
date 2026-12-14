@@ -177,13 +177,9 @@ async function deleteKey(
   inUseRowExists: boolean,
 ) {
   const directory = checks(store, id)
-  const { versions } = await store.list()
-  if (versions.some((version) => version.version_id === id)) {
-    const outcome = await deleteVersion({ store, keeper }, id, inUseRowExists)
-    if (outcome !== 'deleted') {
-      return outcome
-    }
-  } else {
+  await mkdir(store.directory, { recursive: true, mode: 0o700 })
+  const files = await readdir(store.directory)
+  if (!files.includes(id) && !files.includes(id + '.json')) {
     try {
       await readdir(directory)
     } catch (error) {
@@ -192,14 +188,20 @@ async function deleteKey(
       }
       throw error
     }
-    // Removal unlinks the record before the directory. Finish both before release.
-    if ((await store.remove(id, { inUseRowExists })) === 'is_default') {
-      return 'is_default'
-    }
-    await keeper.release(id)
+  }
+  // Ownership alone never proves a run has released the version.
+  const outcome = await deleteVersion({ store, keeper }, id, inUseRowExists)
+  if (outcome !== 'deleted') {
+    return outcome
   }
   await rm(directory, { recursive: true, force: true })
   return 'deleted'
+}
+
+export async function sweepIncompleteKeys(store: VersionStore, keeper: RetireClient) {
+  await store.sweepIncomplete(async (id) => {
+    await deleteKey(store, keeper, id, false)
+  })
 }
 
 export function keyRunner(

@@ -1,4 +1,4 @@
-import { keyRunner, keyCatalogReader, catalogByMethod } from './api-key.ts'
+import { keyRunner, keyCatalogReader, catalogByMethod, sweepIncompleteKeys } from './api-key.ts'
 import { isKeyCommand } from './credential-command.ts'
 import type { Server } from 'node:net'
 
@@ -102,7 +102,7 @@ export async function startCredentialProcess(
     keeper,
   })
   const keys = new VersionStore(join(account ? paths.codexVersions : paths.claudeVersions, 'key'))
-  await keys.sweepIncomplete()
+  await sweepIncompleteKeys(keys, keeper)
   const keyCommands = keyRunner(provider, keys, keeper)
   const subscription = account ? codexCommandRunner({ account, store: signins }) : claudeRunner
   const commands = await startCommandService(

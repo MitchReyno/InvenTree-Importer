@@ -1364,3 +1364,11 @@ All 247 selected intake and 108 deployment tests passed. After adding the interr
 Review of 109cfcd07 found that a paired disconnect replaced an accepted check with unavailable and that the negative tests covered only one direction of an authentication mismatch. No unrelated findings. Both providers reproduced the status and timestamp change. The guest now distinguishes closing the connection from reaching the provider deadline. Only the latter records a timeout. An HTTP refusal remains authoritative.
 
 Checked cancellation during fetch and body reads, reservation ordering and persisted status. Tested a subscription manifest on a key lane with the correct provider, version and run, and directly at the isolated worker with the matching key case as a control. Neither refusal may run the provider. Folded in main at 5904ce140. CI's closing-reference job found the logging archive repeated the old issue marker for #838. Kept its historical issue link and removed the marker.
+
+### PR-B review 12 and impact before review 13
+
+Review of f6e22d107 found that a checks directory did not prove an earlier retirement. A held key whose metadata disappeared could still be mounted. The new control reproduced deletion while the keeper reported a live run. No unrelated findings.
+
+A directory, record or surviving check identifies the key store that owns the ID. Every removal and retry still asks the keeper to retire it before touching a placed key. Checked the same rule at startup. The sweep collects placed IDs under the store lock and hands them to the guarded removal path after releasing the lock. Unplaced temporary files and subscription login completion keep their prior handling.
+
+Tried both startup and explicit deletion with missing metadata and a busy keeper. The secret survived until retirement was granted. Verified idempotent keeper retirement, replay after a failed release, refusal of an active default and no keeper call for an unknown ID.
