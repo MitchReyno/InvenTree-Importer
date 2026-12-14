@@ -19,6 +19,7 @@ import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import type { TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { describe } from 'node:test'
+import { recordingLog, type RecordingLog } from '#/events/log.ts'
 
 describe('shared-vm-turn-capacity', () => {
   /** A tool-capable Claude guest's greeting, as the paired supervisor sends it. */
@@ -50,16 +51,17 @@ describe('shared-vm-turn-capacity', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
+    const log = recordingLog()
     const bridge = await startSessionBridge(
       join(root, 'bench-coordinator'),
       port,
-      { protectedHosts: [] },
+      { protectedHosts: [], log },
       undefined,
       undefined,
       TIMING,
     )
     t.after(() => bridge.close())
-    return { root, port, bridge }
+    return { root, port, bridge, log }
   }
 
   /** The version the guests' keeper mounts for `go default`. */
@@ -497,26 +499,13 @@ describe('shared-vm-turn-capacity', () => {
     'vm_turn_admitted',
   ])
 
-  /** Collects the timing events the coordinator writes to standard error until the test ends. */
-  function timingEvents(t: TestContext) {
-    const events: TimingRecord[] = []
-    const write = process.stderr.write
-    const capture = (chunk: unknown, ...rest: unknown[]) => {
-      const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString()
-      const record = text.startsWith('{"event":"vm_')
-        ? (JSON.parse(text) as TimingRecord)
-        : undefined
-      if (record && TIMING_EVENTS.has(record.event)) {
-        events.push(record)
-        return true
-      }
-      return (write as (...args: unknown[]) => boolean).call(process.stderr, chunk, ...rest)
-    }
-    process.stderr.write = capture as typeof process.stderr.write
-    t.after(() => {
-      process.stderr.write = write
-    })
-    return (event: string) => events.filter((record) => record.event === event)
+  /** The timing records in the coordinator's log, by event. */
+  function timingEvents(log: RecordingLog) {
+    return (event: string) =>
+      log.records.filter(
+        (record): record is TimingRecord =>
+          TIMING_EVENTS.has(String(record.event)) && record.event === event,
+      )
   }
 
   async function until(condition: () => boolean, what: string) {
@@ -530,8 +519,8 @@ describe('shared-vm-turn-capacity', () => {
   const IDENTITY = { provider: { providerSessionId: 'p', actualModel: 'haiku' } }
 
   test('a failed acquisition logs its wait and no admission', async (t) => {
-    const events = timingEvents(t)
-    const { bridge } = await bridgeFixture(t)
+    const { bridge, log } = await bridgeFixture(t)
+    const events = timingEvents(log)
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
     await assert.rejects(bridge.driver(turn, turnContext.value), NativeSessionError)
     assert.equal(events('vm_turn_acquiring').length, 1)
@@ -539,8 +528,8 @@ describe('shared-vm-turn-capacity', () => {
   })
 
   test('a retried turn is admitted under its own sample, with a probe in between', async (t) => {
-    const events = timingEvents(t)
-    const { root, port, bridge } = await bridgeFixture(t)
+    const { root, port, bridge, log } = await bridgeFixture(t)
+    const events = timingEvents(log)
     const manifest = claudeManifest('shared-vm-agent/3')
     await assert.rejects(
       bridge.driver(turn, context(manifest, new AbortController().signal).value),
@@ -578,8 +567,8 @@ describe('shared-vm-turn-capacity', () => {
   })
 
   test('an effort frame before the session frame admits the turn once, at the effort frame', async (t) => {
-    const events = timingEvents(t)
-    const { root, port, bridge } = await bridgeFixture(t)
+    const { root, port, bridge, log } = await bridgeFixture(t)
+    const events = timingEvents(log)
     const offered = await guest(t, root, port)
     const manifest = claudeManifest('shared-vm-agent/3')
     ;(manifest.agent as Record<string, unknown>).effort = 'high'
@@ -600,8 +589,8 @@ describe('shared-vm-turn-capacity', () => {
   })
 
   test("a probe's guest is closed when the probe gives up, not handed to a waiting turn", async (t) => {
-    const events = timingEvents(t)
-    const { port, bridge } = await bridgeFixture(t)
+    const { port, bridge, log } = await bridgeFixture(t)
+    const events = timingEvents(log)
     const probeLane = await offer(t, port)
     const manifest = claudeManifest('shared-vm-agent/3')
     const probing = new AbortController()
@@ -630,8 +619,8 @@ describe('shared-vm-turn-capacity', () => {
   })
 
   test('a turn admitted on the guest it asked for names itself as the starter', async (t) => {
-    const events = timingEvents(t)
-    const { root, port, bridge } = await bridgeFixture(t)
+    const { root, port, bridge, log } = await bridgeFixture(t)
+    const events = timingEvents(log)
     const lane = await offer(t, port)
     const running = bridge.driver(
       turn,

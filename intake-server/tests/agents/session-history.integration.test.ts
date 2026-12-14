@@ -834,6 +834,7 @@ describe('session-history', () => {
           turn: '0',
           stage: 'turn',
         }),
+        discardLog(),
       ),
     )
   }

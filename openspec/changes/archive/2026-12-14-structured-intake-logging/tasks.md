@@ -4,9 +4,9 @@
 
 - Change: `structured-intake-logging`. Every branch and commit/PR subject includes it.
 - Plan: [proposal](proposal.md) (problem, evidence, reuse assessment recommending an in-house writer behind a typed facade), [design](design.md) (with its three plan-wide rules) and the [`server-logging` spec](specs/server-logging/spec.md).
-- BI item: [BI-056](../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
+- BI item: [BI-056](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
 - Known issues: planned fix for [#507](https://github.com/MitchReyno/InvenTree-Importer/issues/507). Related: [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441) and [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631).
-- Before any code change, read the [shared](../../../CODE_GUIDELINES.md) and [intake-server](../../../intake-server/CODE_GUIDELINES.md) code guidelines, `intake-server/ARCHITECTURE.md` and `intake-server/TESTING.md`.
+- Before any code change, read the [shared](../../../../CODE_GUIDELINES.md) and [intake-server](../../../../intake-server/CODE_GUIDELINES.md) code guidelines, `intake-server/ARCHITECTURE.md` and `intake-server/TESTING.md`.
 
 ## Completion and commit ordering
 
@@ -113,7 +113,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 - Risks and decisions: if `logController` doesn't behave as its source reads, use the `onResponse` fallback and record it.
 
-- [ ] 3.1 Baseline: run the web API's HTTP tests and `startup.functional.test.ts`.
+- [x] 3.1 Baseline: run the web API's HTTP tests and `tests/functional/local/app/startup.test.ts` (from `intake-server/`).
 - [x] 3.2 RED:
   - [x] 3.2.1 A route throwing a database error answers 500, and exactly one `request_failed` shares its `correlation_id`.
   - [x] 3.2.2 A 409 refusal writes only `request_completed`.
@@ -189,20 +189,20 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `node --test tooling/tests/relay-turns.test.cjs`.
 - Risks and decisions: conflicts with active agent-area changes. Rebase last and resolve by keeping their event names.
 
-- [ ] 5.1 Record the catch search over `agents/` and every match's class, and the credential-source search with each source's registration point, in `notes.md`, and check `name-agent-failure-causes`'s merge state.
-- [ ] 5.2 RED:
-  - [ ] 5.2.1 The coordinator logs a failed release write with its error record, and the view stays uncitable (#507).
-  - [ ] 5.2.2 The guest writes the error's record before `guest_turn_refused`, and stderr still carries the exact claimed line.
-  - [ ] 5.2.3 Session-worker retry lines carry causes and recover once.
-  - [ ] 5.2.4 Two MCP requests on one still-open keep-alive connection, one ending in a transport-generated 500, each get their own `tool_request_completed` with the right status before the connection closes.
-  - [ ] 5.2.5 The relay: a guest error record longer than 4,096 characters, split across chunks, arrives as one valid JSON line, in a two-lane test that also checks `bench-turn-claimed` is consumed exactly once.
-  - [ ] 5.2.6 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
-  - [ ] 5.2.7 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500. The test names the fault it injects, and the record carries the status the client observed, not one inferred from the fault.
-- [ ] 5.3 GREEN: register each session capability when it is minted and when the tool server parses its `Bearer` header, and provider keys when they are read. Make `requireTurnOwned` (`agents/session/slots.ts:274–287`) throw a typed `SlotLockBusy` with the `55P03` error as its cause, and have `session-runner.ts:1476–1486` check that type; a held slot must still take the existing capacity path. Migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) decision, whose tests must pass unchanged. Before wrapping in any function, search its callers for raw-code or foreign-type checks and record them in `notes.md`. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
-- [ ] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
-- [ ] 5.5 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
-- [ ] 5.6 Extend the relay's whole-line holding (`tooling/deployment/bridge/relay.mjs:314–350`) to every line starting with `{`, up to `MAX_RECORD_CHARS`, keeping the 4,096 rule for prose.
-- [ ] 5.7 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
+- [x] 5.1 Record the catch search over `agents/` and every match's class, and the credential-source search with each source's registration point, in `notes.md`, and check `name-agent-failure-causes`'s merge state.
+- [x] 5.2 RED:
+  - [x] 5.2.1 The coordinator logs a failed release write with its error record, and the view stays uncitable (#507).
+  - [x] 5.2.2 The guest writes the error's record before `guest_turn_refused`, and stderr still carries the exact claimed line.
+  - [x] 5.2.3 Session-worker retry lines carry causes and recover once.
+  - [x] 5.2.4 Two MCP requests on one still-open keep-alive connection, one ending in a transport-generated 500, each get their own `tool_request_completed` with the right status before the connection closes.
+  - [x] 5.2.5 The relay: a guest error record longer than 4,096 characters, split across chunks, arrives as one valid JSON line, in a two-lane test that also checks `bench-turn-claimed` is consumed exactly once.
+  - [x] 5.2.6 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
+  - [x] 5.2.7 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500. The test names the fault it injects, and the record carries the status the client observed, not one inferred from the fault.
+- [x] 5.3 GREEN: register each session capability when it is minted and when the tool server parses its `Bearer` header, and provider keys when they are read. Make `requireTurnOwned` (`agents/session/slots.ts:274–287`) throw a typed `SlotLockBusy` with the `55P03` error as its cause, and have `session-runner.ts:1476–1486` check that type; a held slot must still take the existing capacity path. Migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) decision, whose tests must pass unchanged. Before wrapping in any function, search its callers for raw-code or foreign-type checks and record them in `notes.md`. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
+- [x] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
+- [x] 5.5 Remove the TODO comment for #507 and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
+- [x] 5.6 Extend the relay's whole-line holding (`tooling/deployment/bridge/relay.mjs:314–350`) to every line starting with `{`, up to `MAX_RECORD_CHARS`, keeping the 4,096 rule for prose.
+- [x] 5.7 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
 
 ## 6. Saved dev logs
 
@@ -225,10 +225,10 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - Verification: `pnpm test:dev`, plus one manual `pnpm dev` start and stop, with the resulting directory listing on the PR.
 - Risks and decisions: setup and migration output (inherited stdio) is not saved. Record it as a limit in `notes.md`.
 
-- [ ] 6.1 Baseline: run the launcher's existing `tooling/tests`.
-- [ ] 6.2 RED: add the cases above.
-- [ ] 6.3 GREEN: implement the launcher's redaction of every child line, canonical root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
-- [ ] 6.4 Run a manual `pnpm dev` start and stop, and attach the directory listing to the PR.
+- [x] 6.1 Baseline: run the launcher's existing `tooling/tests`.
+- [x] 6.2 RED: add the cases above.
+- [x] 6.3 GREEN: implement the launcher's redaction of every child line, canonical root verification, the writer, the `owner` record (`ended_at` set on clean exit, kept), retention and truncation, with the cap and clock injectable for tests.
+- [x] 6.4 Run a manual `pnpm dev` start and stop, and attach the directory listing to the PR.
 
 ## 7. Sync specs and archive
 
@@ -237,9 +237,9 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
 - Prerequisites: tasks 1–6 complete, with PR-A–PR-D merged.
 - Verification: `pnpm openspec:overlap --change structured-intake-logging`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 7.2 Run `pnpm openspec:overlap --change structured-intake-logging`, then sync both deltas (`server-logging` and the `operations-backup-restore` web drain modification), and confirm neither is left pending. The `operations-backup-restore` delta was already synced by PR-A (task 3.7); confirm it is not applied twice.
-- [ ] 7.3 Record the final open items in `notes.md`, archive the change and update the index links to the archived path.
+- [x] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
+- [x] 7.2 Run `pnpm openspec:overlap --change structured-intake-logging`, then sync both deltas (`server-logging` and the `operations-backup-restore` web drain modification), and confirm neither is left pending. The `operations-backup-restore` delta was already synced by PR-A (task 3.7); confirm it is not applied twice.
+- [x] 7.3 Record the final open items in `notes.md`, archive the change and update the index links to the archived path.
 
 ## Delivery evidence and lifecycle follow-up
 

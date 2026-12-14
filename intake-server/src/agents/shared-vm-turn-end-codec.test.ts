@@ -9,6 +9,7 @@ import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   finalFrame,
   probeAnswer,
+  dropReporter,
   readFinalFrame,
   readProbeAnswer,
   readWorkerFrame,
@@ -20,6 +21,7 @@ import {
   type TurnEnd,
 } from '#/agents/shared-vm/turn-end.ts'
 import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
 
 describe('shared-vm-turn-end-codec', () => {
   // Claude's failed result (session-adapters.ts:289–296).
@@ -478,32 +480,24 @@ describe('shared-vm-turn-end-codec', () => {
     ])
   })
 
-  test('a dropped field is logged as a fixed event without its value', (t) => {
-    const written: string[] = []
-    const write = process.stderr.write
-    process.stderr.write = ((chunk: string) => {
-      written.push(String(chunk))
-      return true
-    }) as typeof process.stderr.write
-    t.after(() => {
-      process.stderr.write = write
-    })
+  test('a dropped field is logged as a fixed event without its value', () => {
+    const log = recordingLog()
     // injected: a forged peer's cause
     const end = readFinalFrame(
       { failure: 'agent_turn_failed', cause: 'API Error: secret-value' },
       'claude',
+      dropReporter(log),
     )
-    process.stderr.write = write
     assert.deepEqual(end, { outcome: 'agent_turn_failed' })
-    assert.equal(written.length, 1)
-    assert.ok(written[0].endsWith('\n'))
-    assert.deepEqual(JSON.parse(written[0]), {
+    assert.equal(log.lines.length, 1)
+    assert.partialDeepStrictEqual(JSON.parse(log.lines[0]), {
+      level: 'warn',
       event: 'turn_end_field_dropped',
       hop: 'final',
       field: 'cause',
       reason: 'unregistered',
     })
-    assert.equal(written[0].includes('secret-value'), false)
+    assert.equal(log.lines[0].includes('secret-value'), false)
   })
 
   // The refusal with both fields is injected; the others are what the readers return today.

@@ -4,13 +4,19 @@
 import { join } from 'node:path'
 import { VersionStore } from './credential-versions.ts'
 import { convertForRollback } from './credential-rollback.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 
-process.umask(0o077)
-await convertForRollback({
-  claudeStore: '/run/claude-store',
-  codexState: '/run/codex-state',
-  threads: '/run/codex-threads',
-  tokens: new VersionStore(join('/run/claude-versions', 'token')),
-  signins: new VersionStore(join('/run/codex-versions', 'signin')),
-})
-process.stdout.write('credential_rollback_converted\n')
+async function main() {
+  process.umask(0o077)
+  await convertForRollback({
+    claudeStore: '/run/claude-store',
+    codexState: '/run/codex-state',
+    threads: '/run/codex-threads',
+    tokens: new VersionStore(join('/run/claude-versions', 'token')),
+    signins: new VersionStore(join('/run/codex-versions', 'signin')),
+  })
+  writeMarker('stdout', 'credential_rollback_converted')
+}
+
+runEntrypoint('vm-rollback', main)

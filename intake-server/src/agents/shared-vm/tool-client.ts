@@ -1,6 +1,7 @@
 import { evidenceRequest } from './evidence-request.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { readWorkerFrame, turnEndError } from './turn-end.ts'
+import { dropReporter, readWorkerFrame, turnEndError } from './turn-end.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { guestEvidenceReplyLimit, Frames } from './frames.ts'
@@ -12,11 +13,19 @@ export function rawOutputHandshake(env: NodeJS.ProcessEnv = process.env) {
   return env.INTAKE_VM_RAW_OUTPUT_HANDSHAKE === '1'
 }
 
+/** Where the tool container's worker listens (`tool-worker.ts`). */
+export const TOOL_WORKER_SOCKET = '/run/turn/worker.sock'
+
 /**
  * The supervisor's side of a tool turn, relaying the worker at `socketPath`. The worker can use
- * only the coordinator operations of its assigned turn.
+ * only the coordinator operations of its assigned turn. A field the worker's end drops is logged
+ * to `log`.
  */
-export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
+export function isolatedToolTurnAt(
+  socketPath: string,
+  log: EventLog = discardLog(),
+): typeof nativeTurn {
+  const reportDrop = dropReporter(log)
   return async (context, opening, request) => {
     context.signal.throwIfAborted()
     const socket = connect({ path: socketPath, signal: context.signal })
@@ -64,7 +73,7 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
         const message = await frames.read().catch(() => {
           throw new ResearchReapPendingError()
         })
-        const end = readWorkerFrame(message, context.manifest.agent?.provider)
+        const end = readWorkerFrame(message, context.manifest.agent?.provider, reportDrop)
         if (end?.outcome === 'done') {
           handOff()
           return
@@ -106,5 +115,3 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
     }
   }
 }
-
-export const isolatedToolTurn = isolatedToolTurnAt('/run/turn/worker.sock')

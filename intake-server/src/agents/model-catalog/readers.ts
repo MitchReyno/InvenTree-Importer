@@ -69,9 +69,18 @@ const GUEST_LIST_MS = 4_000
 /** A guest kind's generation with no default, so a sign-out marks the earlier list stale. */
 const GUEST_SIGNED_OUT_GENERATION = 'signed-out'
 
-/** A guest failure; `not_listed` comes only from the worker's own reading of a reply. */
+/**
+ * A guest failure; `not_listed` comes only from the worker's own reading of a reply. A signed-out
+ * guest is the provider's answer; any other failure is kept, as the host's only sign of it.
+ */
+// TODO(#843): a busy guest's `unavailable` gains context here and opens the host's failure run.
 function guestFailure(failure: AgentCatalogFailure) {
-  return new CatalogReadError(failure === 'not_listed' ? 'malformed' : failure)
+  if (failure === 'signed_out') {
+    return new CatalogReadError(failure)
+  }
+  return new CatalogReadError(failure === 'not_listed' ? 'malformed' : failure, {
+    context: { guest_failure: failure },
+  })
 }
 
 /**
@@ -87,13 +96,18 @@ async function guestDefaultVersion(catalog: GuestCatalog, provider: CatalogProvi
   if (answer.outcome === 'versions') {
     return answer.default.version_id
   }
+  // A credential command already running defers the read: the guest's own answer.
+  if (answer.outcome === 'busy') {
+    throw new CatalogReadError('unavailable')
+  }
+  const context = { credential_list: answer.outcome }
   if (answer.outcome === 'timeout') {
-    throw new CatalogReadError('timeout')
+    throw new CatalogReadError('timeout', { context })
   }
   if (answer.outcome === 'vm_unreachable' || answer.outcome === 'guest_outdated') {
-    throw new CatalogReadError(answer.outcome)
+    throw new CatalogReadError(answer.outcome, { context })
   }
-  throw new CatalogReadError('unavailable')
+  throw new CatalogReadError('unavailable', { context })
 }
 
 /**
@@ -217,8 +231,8 @@ async function hostCodexPages(
   }
   try {
     await rejectHostCustomizations(env.CODEX_HOME!)
-  } catch {
-    throw new CatalogReadError('unavailable')
+  } catch (error) {
+    throw new CatalogReadError('unavailable', { cause: error })
   }
   const answer = await readCodexCliModels(
     () => new AgentChild(host.codexExecutable, codexArgs(authentication), cwd, env, signal),
@@ -264,8 +278,8 @@ async function fetchJson(
   let response: Response
   try {
     response = await fetcher(url, { headers, redirect: 'error', signal })
-  } catch {
-    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable')
+  } catch (error) {
+    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable', { cause: error })
   }
   if (response.status === 401 || response.status === 403) {
     await response.body?.cancel()
@@ -273,13 +287,13 @@ async function fetchJson(
   }
   if (response.status !== 200) {
     await response.body?.cancel()
-    throw new CatalogReadError('unavailable')
+    throw new CatalogReadError('unavailable', { context: { http_status: response.status } })
   }
   const text = await boundedText(response, signal)
   try {
     return JSON.parse(text) as unknown
-  } catch {
-    throw new CatalogReadError('malformed')
+  } catch (error) {
+    throw new CatalogReadError('malformed', { cause: error })
   }
 }
 
@@ -311,7 +325,7 @@ async function boundedText(response: Response, signal: AbortSignal) {
     if (error instanceof CatalogReadError) {
       throw error
     }
-    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable')
+    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable', { cause: error })
   }
   return Buffer.concat(chunks).toString('utf8')
 }

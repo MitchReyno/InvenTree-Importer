@@ -98,6 +98,7 @@ import {
   recordSlotTurn,
   recordTurnChild,
   requireTurnOwned,
+  SlotLockBusy,
   releaseSessionSlot,
   TurnAttemptNotRunning,
   type TurnChild,
@@ -109,6 +110,7 @@ import {
 } from './session-adapters.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { workerRuns } from './worker-profiles.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**
@@ -227,6 +229,8 @@ export interface SessionDriverContext {
 export type SessionDriver = (turn: SessionTurn, context: SessionDriverContext) => Promise<void>
 
 export interface SessionRunnerDeps {
+  /** Where the runner's records go; none are kept by default. */
+  log?: EventLog
   pool: Pool
   config: ProcessingConfig
   host: NativeAgentHost
@@ -285,6 +289,7 @@ async function retryFenceRefusal<T>(
   write: () => Promise<T>,
   attemptId: string,
   boundMs: number,
+  log: EventLog,
 ): Promise<T> {
   const until = performance.now() + boundMs
   let reported = false
@@ -296,12 +301,10 @@ async function retryFenceRefusal<T>(
       if (!retryable) {
         throw error
       }
-    }
-    if (!reported) {
-      reported = true
-      process.stderr.write(
-        `${JSON.stringify({ event: 'settlement_fence_refused', attempt_id: attemptId })}\n`,
-      )
+      if (!reported) {
+        reported = true
+        log.write('settlement_fence_refused', { attempt_id: attemptId, error })
+      }
     }
     const remaining = until - performance.now()
     await new Promise((resolve) =>
@@ -404,6 +407,7 @@ export async function interruptRunningSessions(
   pool: Pool,
   config: ProcessingConfig,
   fence?: SupervisorFence,
+  log: EventLog = discardLog(),
 ) {
   // Only this worker's account: another actor's worker may be running its own sessions.
   const running = await executeDatabaseQuery(
@@ -437,7 +441,7 @@ export async function interruptRunningSessions(
   // One transaction each, so a stream lock is only ever taken last.
   for (const session of running) {
     // The fence refused to start while any slot was held, so these slots are already clear.
-    if (await transaction(pool, (client) => interruptLeftRunning(client, session, fence))) {
+    if (await transaction(pool, (client) => interruptLeftRunning(client, session, fence, log))) {
       interrupted.push(session.attemptId)
     }
   }
@@ -453,6 +457,7 @@ async function interruptLeftRunning(
   client: PoolClient,
   session: InterruptedSession,
   fence: SupervisorFence | undefined,
+  log: EventLog,
 ) {
   await requireSupervisorFence(client, fence, 'ownership')
   await lockProcessingAttempt(client, session.jobId, session.attemptId)
@@ -473,7 +478,7 @@ async function interruptLeftRunning(
   if (!sameTurnWithoutSlot) {
     return false
   }
-  return interruptSession(client, session)
+  return interruptSession(client, session, log)
 }
 
 export interface InterruptedSession {
@@ -497,6 +502,7 @@ export type InterruptOutcome = SessionHint | 'unchanged'
 export async function interruptSessionState(
   client: PoolClient,
   session: InterruptedSession,
+  log: EventLog,
 ): Promise<InterruptOutcome> {
   const changed = await setSessionState(client, session.attemptId, session.jobId, 'interrupted', [
     'running',
@@ -520,14 +526,19 @@ export async function interruptSessionState(
       turn: session.turnCount.toString(),
       stage: 'turn',
     }),
+    log,
   )
   await revokeSessionCapability(client, session.attemptId)
   return transitionHint('interrupted', changed)
 }
 
 /** Interrupts one session as `interruptSessionState` does and publishes; false when unchanged. */
-export async function interruptSession(client: PoolClient, session: InterruptedSession) {
-  const outcome = await interruptSessionState(client, session)
+export async function interruptSession(
+  client: PoolClient,
+  session: InterruptedSession,
+  log: EventLog,
+) {
+  const outcome = await interruptSessionState(client, session, log)
   if (outcome === 'unchanged') {
     return false
   }
@@ -971,6 +982,7 @@ export async function runSessionTurn(
   signal: AbortSignal,
 ) {
   const { pool, config, host } = deps
+  const log = deps.log ?? discardLog()
 
   const claim = () =>
     transaction(pool, async (client) => {
@@ -1118,6 +1130,7 @@ export async function runSessionTurn(
               provider: manifest.agent?.provider ?? null,
               model: manifest.agent?.model ?? null,
             }),
+            log,
           )
         }
         await publish(client, row.batchId, transitionHint('failed', retired))
@@ -1576,7 +1589,7 @@ export async function runSessionTurn(
             turnControl.abort()
           }
           // A slot another change holds: put the turn back rather than wait on it.
-          if ((error as { code?: string }).code === '55P03') {
+          if (error instanceof SlotLockBusy) {
             throw new SessionCapacityUnavailable()
           }
           throw error
@@ -1610,19 +1623,22 @@ export async function runSessionTurn(
       turnControl.abort()
       await watching
       const pendingFailure = captureFailure(new NativeSessionError('agent_reap_pending'), 'reap')
+      log.write('session_reap_pending', {
+        attempt_id: attemptId,
+        correlation_id: pendingFailure.correlation_id,
+        error,
+      })
       try {
         await transaction(pool, async (client) => {
-          if (await retainSessionFailure(client, pendingFailure)) {
+          if (await retainSessionFailure(client, pendingFailure, log)) {
             await publish(client, current.batchId, 'session_changed')
           }
         })
-      } catch {
-        process.stderr.write(
-          JSON.stringify({
-            event: 'session_diagnostic_unavailable',
-            correlation_id: pendingFailure.correlation_id,
-          }) + '\n',
-        )
+      } catch (error) {
+        log.write('session_diagnostic_unavailable', {
+          correlation_id: pendingFailure.correlation_id,
+          error,
+        })
       }
       // The child was not confirmed gone, so the session keeps its slot and stays visible.
       throw error
@@ -1778,7 +1794,7 @@ export async function runSessionTurn(
       // Job and attempt first, then the session row, as the tool handlers lock them.
       const settled = (await setSessionState(client, attemptId, current.jobId, next)) || next
       if (retainedFailure) {
-        await retainSessionFailure(client, retainedFailure)
+        await retainSessionFailure(client, retainedFailure, log)
       }
       await revokeSessionCapability(client, attemptId)
       await releaseSessionSlot(client, attemptId)
@@ -1800,6 +1816,7 @@ export async function runSessionTurn(
       settle,
       attemptId,
       deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
+      log,
     )
   } catch (error) {
     signal.removeEventListener('abort', discardRawOutput)

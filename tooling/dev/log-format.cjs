@@ -439,37 +439,55 @@ function formatLogLine(line, { service, color = false, now = () => new Date() } 
   return [`${head} ${flattenMessage(record.message)}${fieldText}`, ...detail].join('\n')
 }
 
-/** The server's largest record, in bytes (`MAX_RECORD_BYTES` in intake-server/src/events/log.ts). */
-const MAX_RECORD_BYTES = 64 * 1024
+/** The longest child line the launcher holds, in UTF-8 bytes. Longer lines are discarded whole. */
+const MAX_CHILD_LINE_BYTES = 1024 * 1024
+const MIB = 1024 * 1024
+
+/** The fixed line that stands in for a discarded one. */
+function discardMarker(bytes, maxLineBytes = MAX_CHILD_LINE_BYTES) {
+  const limit = maxLineBytes % MIB === 0 ? `${maxLineBytes / MIB} MiB` : `${maxLineBytes} bytes`
+  return `[dev] line over ${limit} discarded (${bytes} bytes)`
+}
 
 /**
- * Holds a chunk that ends mid-line, so a record up to the server's cap renders whole however the
- * pipe splits it. A line with no newline is shown once the stream ends.
+ * Splits a stream into whole lines, however the pipe splits it. A line is held until its newline
+ * or the stream's end, up to `maxLineBytes`; a longer line is never cut, so a redactor always sees
+ * a credential whole. It is dropped and reported to `onDiscard` with its size.
  */
-function createLineWriter(onLine, { maxPending = MAX_RECORD_BYTES } = {}) {
+function createLineWriter(onLine, { maxLineBytes = MAX_CHILD_LINE_BYTES, onDiscard } = {}) {
   let pending = ''
-  function take(line) {
-    if (line.length > 0) {
+  // Bytes already dropped from the line in progress; zero while it is still held.
+  let dropped = 0
+  const discard = onDiscard ?? ((bytes) => onLine(discardMarker(bytes, maxLineBytes)))
+
+  function finish(line) {
+    const bytes = dropped + Buffer.byteLength(line)
+    dropped = 0
+    if (bytes > maxLineBytes) {
+      discard(bytes)
+    } else if (line.length > 0) {
       onLine(line)
     }
   }
+
   return {
     push(chunk) {
       pending += chunk
       let newline = pending.indexOf('\n')
       while (newline !== -1) {
-        take(pending.slice(0, newline))
+        finish(pending.slice(0, newline))
         pending = pending.slice(newline + 1)
         newline = pending.indexOf('\n')
       }
-      if (pending.length > maxPending) {
-        take(pending)
+      // A UTF-16 unit is at most three UTF-8 bytes, so short text skips the byte count.
+      if (pending.length * 3 > maxLineBytes && Buffer.byteLength(pending) > maxLineBytes) {
+        dropped += Buffer.byteLength(pending)
         pending = ''
       }
     },
     flush() {
-      if (pending.length > 0) {
-        take(pending)
+      if (pending.length > 0 || dropped > 0) {
+        finish(pending)
         pending = ''
       }
     },
@@ -477,6 +495,7 @@ function createLineWriter(onLine, { maxPending = MAX_RECORD_BYTES } = {}) {
 }
 
 /** A command's own lines, in the same shape as service logs. No writer means the caller discards them. */
+// TODO(#854): these lines skip the launcher's redaction and saved logs.
 function commandLogger(write, service) {
   if (!write) {
     return undefined
@@ -493,6 +512,7 @@ function commandLogger(write, service) {
 module.exports = {
   commandLogger,
   createLineWriter,
+  discardMarker,
   formatLogLine,
   useColor,
 }

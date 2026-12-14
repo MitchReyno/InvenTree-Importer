@@ -10,10 +10,20 @@ import {
 import { schemas } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import type { BlobStore } from '#/media/blob-store.ts'
-import { resolveSessionCapability, type SessionPrincipal } from './capability.ts'
+import {
+  isCapabilityShaped,
+  resolveSessionCapability,
+  type SessionPrincipal,
+} from './capability.ts'
 import { sessionTools, type SessionToolOutput } from './handlers.ts'
 import { ASK_GUIDANCE } from './ask-guidance.ts'
 import type { SessionImageOperations } from './image-tools.ts'
+import { randomUUID } from 'node:crypto'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { fastifyLogger } from '#/events/fastify-logger.ts'
+import { SilentLogController } from '#/events/log-controller.ts'
+import { installRequestRecorder } from '#/events/request-recorder.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 
 const DEFAULT_STATUS_INTERVAL_MS = 2000
 
@@ -216,6 +226,8 @@ function toolResult(output: SessionToolOutput) {
 }
 
 export interface SessionToolServerOptions {
+  /** Where the server's request and failure records go; none are kept by default. */
+  log?: EventLog
   pool: Pool
   writerPool?: Pool
   cropCacheDir?: string
@@ -245,22 +257,36 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     imageToolsRunning: { count: 0 },
   })
   const hostGuard = localhostHostValidation()
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 })
+  const log = options.log ?? discardLog()
+  const app = Fastify({
+    loggerInstance: fastifyLogger(log),
+    logController: new SilentLogController(),
+    genReqId: () => randomUUID(),
+    bodyLimit: 1024 * 1024,
+  })
+  // First, so a request the host guard refuses is still recorded.
+  installRequestRecorder(app, log, {
+    events: { completed: 'tool_request_completed', aborted: 'tool_request_aborted' },
+  })
 
-  const handle = async (request: FastifyRequest, reply: FastifyReply) => {
-    reply.hijack()
-    const req = request.raw
-    const res = reply.raw
-    if (!hostGuard(req, res)) {
-      return
-    }
-    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
+  /**
+   * The request's MCP transport, connected to a server offering the capability's tools; undefined
+   * once the request has been refused.
+   */
+  const connectRequest = async (req: FastifyRequest['raw'], res: FastifyReply['raw']) => {
+    const presented = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
+    // Only a value shaped like a minted capability is registered, so a client can't mask other
+    // text in the log; it is registered before the lookup, so a failure that quotes it is redacted.
+    const token =
+      presented && isCapabilityShaped(presented)
+        ? registerSecret(presented, 'session capability')
+        : undefined
     const principal = token ? await resolveSessionCapability(options.pool, token) : undefined
     if (!token || !principal) {
       res
         .writeHead(401, { 'content-type': 'application/json' })
         .end('{"error":"capability_refused"}')
-      return
+      return undefined
     }
     res.setHeader(evidenceFormatHeader, 'current')
     const server = new McpServer({ name: 'intake', version: '1' })
@@ -279,17 +305,8 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
             return toolResult(await tools[name as keyof typeof TOOLS](token, args))
           } catch (error) {
             // The call's transaction rolled back; answer instead of leaving the agent waiting.
-            // Only the tool name and a safe code are logged; arguments may hold evidence text.
-            process.stderr.write(
-              JSON.stringify({
-                event: 'session_tool_failed',
-                tool: name,
-                code:
-                  error instanceof Error && /^[a-z_]{1,64}$/.test(error.message)
-                    ? error.message
-                    : 'unexpected',
-              }) + '\n',
-            )
+            // TODO(#845): this record does not carry the request's ID.
+            log.write('session_tool_failed', { tool: name, error })
             return toolResult({
               result: {
                 ok: false,
@@ -311,7 +328,38 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
       void server.close()
     })
     await server.connect(transport)
-    await transport.handleRequest(req, res, request.body)
+    return transport
+  }
+
+  const handle = async (request: FastifyRequest, reply: FastifyReply) => {
+    reply.hijack()
+    const req = request.raw
+    const res = reply.raw
+    if (!hostGuard(req, res)) {
+      return
+    }
+    let transport: NodeStreamableHTTPServerTransport | undefined
+    try {
+      transport = await connectRequest(req, res)
+    } catch (error) {
+      log.write('tool_request_failed', {
+        request_id: request.id,
+        method: request.method,
+        route: request.routeOptions.url ?? null,
+        error,
+      })
+      if (res.headersSent) {
+        res.destroy()
+      } else {
+        res
+          .writeHead(500, { 'content-type': 'application/json' })
+          .end('{"error":"tool_request_failed"}')
+      }
+      return
+    }
+    if (transport) {
+      await transport.handleRequest(req, res, request.body)
+    }
   }
 
   app.post('/mcp', handle)
