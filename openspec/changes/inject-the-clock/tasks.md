@@ -31,7 +31,7 @@ Tasks 4 to 8 do not depend on each other's code, but a conversion reaches outsid
 
 Tasks 4 to 8 each convert a set of files. For each file:
 
-1. **Count first.** List the functions that will take a clock, and for each that has an injected time today the direct reads reachable from it (D1's separate inputs). Then trace each function's callers up to every entry point that reaches it, searching the whole repository and not only `intake-server/src`: scripts, `tooling/` and the inline Node programs in shell tests import intake source too. Then count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
+1. **Count first.** List the direct reads that sit inside a database write, with `node tooling/data-layer/ownership.cjs report <module>`; each moves with its statement to the owner's repository function and takes the timestamp as a value (D4). List the functions that will take a clock, and for each that has an injected time today the direct reads reachable from it (D1's separate inputs). Then trace each function's callers up to every entry point that reaches it, searching the whole repository and not only `intake-server/src`: scripts, `tooling/` and the inline Node programs in shell tests import intake source too. Then count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
 2. **Convert, one expression at a time.** `new Date()` becomes `clock.wallNow()`, `Date.now()` becomes `clock.epochMs()`, and `performance.now()` becomes `clock.now()` (D1). Change nothing else: no read changes clock or moves to a different point in the code, no deadline changes unit, no rounding is added or removed, and no timer is touched (D4, D5). A function with an injected time whose callees also read a global keeps the two as separate clocks (D1). Replace an existing `now` parameter with the clock as D1's second table says, and remove its default. Thread the clock from the entry point. Put the clock in the function's options or dependencies object, or last; never before an existing positional parameter, and never so that an argument a caller may omit becomes present (D2).
 3. **Tally.** Per file, count the reads of each kind removed and the clock reads of each kind added, and note any replaced by a value argument. The two must match (D4). Put the table in the PR body.
 4. **Tests.** Pass `systemClock` where a test calls a converted function, so its mocks and expectations are unchanged (D6). A test that passed a fake `now` passes a `Clock` with the same readings, or a `manualClock`. A test that replaces a global after building a subject that captured it by reference passes a `capturedClock()` made beforehand. Change no expectation; a test that needs one changed is a finding, not an edit.
@@ -40,6 +40,7 @@ Tasks 4 to 8 each convert a set of files. For each file:
 Each conversion PR runs, and records in its body with the commit they ran on:
 
 - `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm format:check`.
+- `node tooling/data-layer/ownership.cjs check` and `node tooling/data-layer/entries-shrink.cjs <base-sha>`, after regenerating the map if a statement moved.
 - `pnpm test:intake` (unit and policy) and `pnpm test:tooling`.
 - `pnpm db:intake test:files <file>...` for each integration and functional file that covers a converted file. The full PostgreSQL and process tiers run in CI only.
 - For a converted function that the deployment smoke tests call against a previous image, a check that the old signature still accepts the new call: `createServer` and `registerCapture` through `tests/support/processing.ts`, `startSessionBridge` and `runSessionTurn` through `shared-vm-cancellation.functional`, and `decodeIsolated` in `decoder-dispatch.sh`. Compare each call with the signature at `main` before the PR and list them in the PR body. No CI job runs those smoke tests; say whether they were run.
@@ -142,13 +143,13 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage.
 - Verification: the conversion checks; the integration files for capture, records, header, review and Match individually.
-- Risks and decisions: `connectionStatus` takes an epoch `now` and a monotonic `elapsed`; both come from one clock, and `completed.at` keeps stamping `observed_at` and marking a future-dated observation stale from the wall reading, so `connection-status.test.ts`'s backward-step case passes unchanged. `settle.ts` also runs in the session worker, so its clock is threaded from `session-worker-main.ts` in this PR. If BI-052 has moved a file, convert it at its new path. If it has split one so that git reports no rename, the new service takes the clock as any new file must, and the old legacy entry is removed in that split.
+- Risks and decisions: `connectionStatus` takes an epoch `now` and a monotonic `elapsed`; both come from one clock, and `completed.at` keeps stamping `observed_at` and marking a future-dated observation stale from the wall reading, so `connection-status.test.ts`'s backward-step case passes unchanged. `settle.ts` also runs in the session worker, so its clock is threaded from `session-worker-main.ts` in this PR. If BI-052 has moved a file, convert it at its new path. If it has split one so that git reports no rename, the new service takes the clock as any new file must, and the old file leaves the legacy list once it has no direct read left.
 
 - [ ] 5.1 Thread the clock through `createServer` and the route registrations, and update the test support that assembles the app.
 - [ ] 5.2 Convert the capture and records files.
 - [ ] 5.3 Convert the header files, replacing `connectionStatus`'s two time parameters with one clock.
 - [ ] 5.4 Convert `live/projection-gate.ts` and the three review files.
-- [ ] 5.5 Convert the three Match files. The sweep's clock and settlement's wall reading are separate inputs today (D1): `match.integration`'s lost-listener case drives the sweep with a `fastClock` while `settle.ts` stamps real time. Keep them separate, with production passing one clock for both.
+- [ ] 5.5 Convert the three Match files. `settle.ts` stamps time inside database writes, which move to the Match repository with the timestamp as a value (D4). The sweep's clock and settlement's wall reading are separate inputs today (D1): `match.integration`'s lost-listener case drives the sweep with a `fastClock` while `settle.ts` stamps real time. Keep them separate, with production passing one clock for both.
 - [ ] 5.6 Run the conversion checks and delist all fourteen files.
 
 ## 6. Media
@@ -164,7 +165,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - [ ] 6.1 Convert `backfill.ts` and `figure-renders.ts`, replacing their `() => Date` parameters.
 - [ ] 6.2 Convert `blob-store.ts` and `gc-main.ts`.
-- [ ] 6.3 Convert the admission, dispatcher, client and launcher files. `tooling/deployment/tests/decoder-dispatch.sh` calls `decodeIsolated` from an inline Node program that it runs in both the candidate image and the previous one for the rolling-upgrade check, and `withDecoderAdmission` in the candidate only. Import and pass `systemClock` only on the candidate branch, with a dynamic import as that branch already uses for `withDecoderAdmission`; a previous image may have no `src/time/clock.ts`, so its branch keeps today's imports and calls (D2).
+- [ ] 6.3 Convert the admission, dispatcher, client and launcher files. `tooling/deployment/tests/decoder-dispatch.sh` calls `decodeIsolated` from an inline Node program that it runs in both the candidate image and the previous one for the rolling-upgrade check, and `withDecoderAdmission` in the candidate only. The program chooses by what its image has, not by its mode (D2): it tries a dynamic import of `src/time/clock.ts`, and when that succeeds passes `systemClock` on every `decodeIsolated` call, the wrong-image refusal included, and to `withDecoderAdmission`; when the module is absent it calls as today. That covers a previous image from before the clock module, one from before this PR, and one that includes it.
 - [ ] 6.4 Convert `drain.ts` and `figure-render-consumer.ts`.
 - [ ] 6.5 Run the conversion checks and delist all ten files.
 
@@ -180,11 +181,11 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`. If task 8 has merged they already hold a clock and pass it; otherwise they are legacy files and pass `systemClock` until task 8 (D1). The slicer keeps its real-time reads and gains its disable comments and `realTime` entry here (7.5). `nondecreasingClock` wraps the clock's wall reading.
 
 - [ ] 7.1 Count callers of the widely used functions and decide, per function, between a clock and a value argument. Record the decisions in the PR body.
-- [ ] 7.2 Convert `failure-model.ts`, `sessions.ts`, `slots.ts`, `inbox.ts`, `outbox.ts` and `session-execution.ts`.
+- [ ] 7.2 Convert `failure-model.ts`, `sessions.ts`, `slots.ts`, `inbox.ts`, `outbox.ts` and `session-execution.ts`. The slot claim stamps time inside a database write, which moves to its owner's repository with the timestamp as a value (D4).
 - [ ] 7.3 Convert `model-catalog/worker.ts` and `provider-status.ts`, replacing their `() => Date` and monotonic parameters with one clock.
 - [ ] 7.4 Convert the two channels and `credential-commands.ts`.
 - [ ] 7.5 Convert `raw-output.ts` and `raw-output-storage.ts`. As `raw-output.ts` leaves `legacy`, put the slicer's two reads under their disable comments and add its `realTime` entry.
-- [ ] 7.6 Convert `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`.
+- [ ] 7.6 Convert `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`. Session completion stamps time inside a database write, which moves to its owner's repository with the timestamp as a value (D4).
 - [ ] 7.7 Run the conversion checks and delist all sixteen files.
 
 ## 8. Agent child and the VM guest
