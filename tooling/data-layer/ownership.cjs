@@ -1630,6 +1630,7 @@ function analyse({ files, migrations, map }) {
           }
         }
       } else if (isRepository(record.resolved)) {
+        // TODO(#826): an import through a plain file that re-exports a repository function passes.
         const target = tree.moduleOf(record.resolved)
         if (target === module || target === SHARED_MODULE) continue
         const producers = listedEdgeFiles.get(file)?.get(record.resolved)

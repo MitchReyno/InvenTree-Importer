@@ -55,7 +55,14 @@ PR-A, 2026-12-14:
 
 ## Open items
 
-- None.
+Known issues from PR-A's review, all Low, each with a TODO at its site:
+
+- #816: a bare import passes ESLint's fragment allowance.
+- #817: a whole-module import of a file that re-exports `transaction` is not resolved.
+- #818: DDL on a non-public schema is read as a table named for the schema.
+- #821: the fragment producer exception can cover an identical direct query.
+- #823: a same-module copy of a fragment producer passes as the original.
+- #826: an import through a file that re-exports a repository function passes.
 
 ## Review rounds
 
@@ -480,3 +487,9 @@ One blocking finding, fixed:
 
 - **Readers:** the fixture reads the shared fixture, `generateFragments`, `generateLegacy` and the replay helper. A first edit removed the helper by mistake; it was restored from HEAD unchanged, and the diff holds only the swapped test.
 - **Mutation:** removing the producer exception fails the fixture and the real-tree replay.
+
+### PR-A round 8 (GPT-6.2 Sol, 1d16551be)
+
+No blocking findings. One non-blocking finding: an import through a plain file that re-exports another module's repository function passes the foreign repository rule. Filed as #826 (Low), with a TODO. The commit after this round adds only that TODO comment and these notes.
+
+Known issues filed from PR-A's review: #816, #817, #818, #821, #823 and #826, all Low.
