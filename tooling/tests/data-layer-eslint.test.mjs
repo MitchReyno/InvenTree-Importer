@@ -81,6 +81,8 @@ const FILES = {
   'execution/runs.repository.ts': [
     "import { executorTransaction } from './transaction.ts'",
     "import { pool } from '#/execution/transaction.ts'",
+    "import type { executorTransaction as T } from './transaction.ts'",
+    "import { type transaction as U } from '#/db/database.ts'",
   ],
 }
 

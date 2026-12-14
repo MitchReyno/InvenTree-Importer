@@ -301,6 +301,17 @@ export type Lock = typeof lockBatch
       ),
       ['exempt-count'],
     )
+    const twice = [...exemptFor(1), ...exemptFor(1)]
+    assert.deepEqual(
+      kinds(
+        fixture({
+          files: { [file]: lock.replace('${name}', 'capture_batch') },
+          map: { exempt: twice },
+        }),
+      ),
+      ['exempt-count'],
+      'two entries cannot claim one statement',
+    )
   })
 
   test('a stored function call takes the reads and writes of its functions entry', () => {
@@ -668,6 +679,30 @@ export async function f(client: any) {
       kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy: negative } })).includes(
         'legacy-count',
       ),
+    )
+  })
+
+  test("a fragment producer's legacy entries wait for the producer's module", () => {
+    const root = fileURLToPath(new URL('../..', import.meta.url))
+    const tree = ownership.loadTree(root)
+    const legacyIn = (migratedModules: string[], file: string) =>
+      ownership
+        .analyse({ ...tree, map: { ...tree.map, migratedModules } })
+        .failures.filter(
+          (failure) => failure.kind.startsWith('legacy-migrated') && failure.file === file,
+        )
+        .map((failure) => failure.message)
+    // PR-F migrates processing before PR-G moves match's producers; PR-C/D migrates capture first.
+    assert.deepEqual(legacyIn(['processing'], 'src/processing/match/held.ts'), [])
+    assert.deepEqual(
+      legacyIn(['capture'], 'src/agents/pause.ts').filter((message) =>
+        message.includes('9d011f6dca9ab654'),
+      ),
+      [],
+    )
+    assert.ok(
+      legacyIn(['processing', 'processing/match'], 'src/processing/match/held.ts').length >= 3,
+      "the producers fail once their own module's PR has merged",
     )
   })
 

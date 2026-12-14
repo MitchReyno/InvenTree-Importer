@@ -386,3 +386,20 @@ Three blocking findings, all fixed, and one non-blocking finding:
 - **Siblings:** a search for `export {` with `from` naming `db/database.ts`, `db/authority.ts`, a service or `routes.ts` found only `execution/transaction.ts`. ESLint's alias scan matches only `db/database.ts` re-exports. A re-export of a service or `db/authority.ts` name is covered by the analyser, which is the CI gate.
 - **RED:** both new alias cases fail against the round-2 code.
 - **What was tried:** `export { transaction }` without a rename, a second name in the same re-export (`pool` stays allowed), a `#/` specifier and a relative one, and a type-only import of the alias, which passes.
+
+### PR-A round 3 (GPT-6.2 Sol, e1ab99b10)
+
+Two blocking findings, both fixed, and three non-blocking findings:
+
+1. Once a module migrated, the legacy check rejected the legacy entries of other modules' fragment producers that name its tables: match's `held.ts` producers when processing migrates in PR-F, and `agents/pause.ts`'s `inScope` when capture migrates. The statements of a listed producer now keep their legacy entries until the producer's own module migrates. A policy case runs the PR-F stage on the real tree.
+2. Two `exempt` entries could claim the same statement. Each statement is now claimed once, so a duplicate entry matches nothing and fails.
+3. (Non-blocking, fixed) ESLint refused type-only imports of `transaction` and its alias. Both patterns now allow type imports, with a case.
+4. (Non-blocking) A whole-module import of a file that re-exports `transaction` is not resolved. Filed as #817 (Low).
+5. (Non-blocking) DDL on a non-public schema is read as a table named for the schema. Filed as #818 (Low).
+
+### PR-A: impact check and adversarial pass before round 4
+
+- **Readers:** the producer set is built from `tree.units` and the map's `fragments`, read only by the legacy check. Exempt matching now claims statements from a copy of the groups, which only the exempt loop reads. `check` still gives 0 failures.
+- **Siblings:** the `legacy-migrated-file` rule keeps failing a producer's statements once its own module migrates, unless they sit in a repository with no legacy entry. The policy case checks this for match. `joined` and `legacy` entries already claim statements one by one through `consume()`.
+- **RED:** the exempt and producer cases fail against the round-3 analyser, and the type-only case fails without `allowTypeImports`.
+- **What was tried:** a producer statement whose function is `<module>` (no listed producer has one), a producer in a file whose module migrates first, a duplicate exempt entry with count 1 and one with count 2, and `import type` and inline `type` forms of both transaction names.

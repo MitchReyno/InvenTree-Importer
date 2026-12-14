@@ -31,6 +31,7 @@ const RUNNER_MODULE = 'operations'
 const ROOT_MODULE = '(root)'
 const PLACEHOLDER = '\u0000'
 const NAME = '[a-z_][a-z0-9_]*'
+// TODO(#818): a relation in a schema other than public is read as a table named for the schema.
 const RELATION = `(?:ONLY\\s+)?(?:public\\.)?"?(${NAME})"?`
 const WRITE_KEYWORDS = new Set([
   'DELETE FROM',
@@ -1337,16 +1338,26 @@ function analyse({ files, migrations, map }) {
     if (!groups.has(unitKey)) groups.set(unitKey, [])
     groups.get(unitKey).push(unit)
   }
+  // Each statement is claimed by one exempt entry, so a duplicate entry matches nothing.
   const exempted = new Set()
+  const unclaimed = new Map([...groups].map(([unitKey, group]) => [unitKey, [...group]]))
   for (const entry of map.exempt ?? []) {
-    const group = groups.get(key(entry.file, entry.fingerprint)) ?? []
-    if (group.length !== entry.count) {
+    const group = unclaimed.get(key(entry.file, entry.fingerprint)) ?? []
+    const taken = group.splice(0, Math.max(0, entry.count))
+    if (
+      !Number.isInteger(entry.count) ||
+      entry.count < 1 ||
+      taken.length !== entry.count ||
+      group.length > 0
+    ) {
       fail('exempt-count', {
         file: entry.file,
-        message: `exempt entry ${entry.fingerprint} expects ${entry.count} statement(s) and matches ${group.length}`,
+        message: `exempt entry ${entry.fingerprint} expects ${entry.count} statement(s) and matches ${taken.length + group.length}`,
       })
     }
+    taken.forEach((unit) => exempted.add(unit))
     group.forEach((unit) => exempted.add(unit))
+    group.length = 0
   }
 
   const listedProducers = new Map()
@@ -1539,6 +1550,7 @@ function analyse({ files, migrations, map }) {
       path.posix.basename(target) === 'routes.ts' ||
       target === AUTHORITY_FILE
     // A name re-exported from elsewhere, such as an alias of `transaction`, counts as its origin.
+    // TODO(#817): a whole-module import of such a re-exporting file is not resolved.
     const forbiddenName = (name) => {
       const origin = resolveExport(tree.parsed, record.resolved, name)
       if (!origin) return false
@@ -1640,6 +1652,16 @@ function analyse({ files, migrations, map }) {
     }
   }
 
+  // A listed fragment producer's own statements stay in its module until that module's PR.
+  const producerNames = new Set(
+    (map.fragments ?? []).map((entry) => `${entry.producer.file}\0${entry.producer.name}`),
+  )
+  const producerStatements = new Set(
+    tree.units
+      .filter((unit) => producerNames.has(`${unit.file}\0${unit.function}`))
+      .map((unit) => key(unit.file, unit.fingerprint)),
+  )
+
   // Legacy conditions for each module whose owner PR has merged.
   for (const module of migrated) {
     for (const entry of map.legacy ?? []) {
@@ -1652,7 +1674,9 @@ function analyse({ files, migrations, map }) {
       if (namesModule) {
         const laterRead = entry.joined && entry.access !== 'write' && !migrated.has(entryModule)
         const laterWrite = entry.joined && writesLater
-        if (!laterRead && !laterWrite) {
+        const laterProducer =
+          producerStatements.has(key(entry.file, entry.fingerprint)) && !migrated.has(entryModule)
+        if (!laterRead && !laterWrite && !laterProducer) {
           fail('legacy-migrated-table', {
             file: entry.file,
             message: `legacy entry ${entry.fingerprint} names ${module}'s tables after ${module}'s owner PR`,

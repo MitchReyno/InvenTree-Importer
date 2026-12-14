@@ -61,6 +61,7 @@ function layerPatterns({ dir, repository, module, migrated, subAreas, allowed, a
       patterns.push({
         regex: `^${specifiers(dir, alias.file)}$`,
         importNames: [alias.name],
+        allowTypeImports: true,
         message: `${alias.name} is db/database.ts's transaction; services own transactions.`,
       })
     }
@@ -68,6 +69,7 @@ function layerPatterns({ dir, repository, module, migrated, subAreas, allowed, a
       {
         regex: `^${specifiers(dir, DATABASE_FILE)}$`,
         importNames: ['transaction'],
+        allowTypeImports: true,
         message:
           'A repository runs on the connection its caller passes; services own transactions.',
       },
