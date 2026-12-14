@@ -22,6 +22,8 @@ const ts = require('typescript')
 const MAP_FILE = 'table-ownership.json'
 const MIGRATION_FILE = /^\d{4}_[a-z_]+\.sql$/
 const DATABASE_FILE = 'src/db/database.ts'
+const AUTHORITY_FILE = 'src/db/authority.ts'
+const DYNAMIC_IMPORT = 'import()'
 const DATABASE_SCHEMA = 'src/db/schema.ts'
 const SHARED_MODULE = 'db'
 // The migration runner creates its own ledger; SQLite stores elsewhere are out of scope.
@@ -609,6 +611,27 @@ function parseFile(file, text) {
       declarations.set(statement.name.text, statement)
     }
   }
+  // A literal `import()` loads the whole module, so it counts as a namespace value import.
+  const visitDynamic = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      const specifier = node.arguments[0].text
+      imports.push({
+        specifier,
+        resolved: resolveSpecifier(file, specifier),
+        line: lineOf(source, node.getStart()),
+        typeOnly: false,
+        named: [],
+        namespace: DYNAMIC_IMPORT,
+      })
+    }
+    ts.forEachChild(node, visitDynamic)
+  }
+  visitDynamic(source)
   return { file, text, source, imports, bindings, declarations, exports, reexports }
 }
 
@@ -1007,8 +1030,10 @@ class Tree {
       const constant = this.tableConstant(parsed, node)
       if (constant) return `T:${constant.name}`
       const resolution = resolveIdentifier(parsed, node)
-      if (resolution.kind === 'import') return `I:${resolution.binding.imported}`
-      if (resolution.kind === 'top') return `F:${node.text}`
+      // A helper is named the same whether it is declared here or imported, so moving it to a
+      // repository keeps its callers' fingerprints.
+      if (resolution.kind === 'import') return `R:${resolution.binding.imported}`
+      if (resolution.kind === 'top') return `R:${node.text}`
       if (resolution.kind === 'global') return `G:${node.text}`
       return '_'
     }
@@ -1359,6 +1384,13 @@ function analyse({ files, migrations, map }) {
     needGroups.get(unitKey).push(unit)
   }
   const consume = (entry, list) => {
+    if (!Number.isInteger(entry.count) || entry.count < 1) {
+      fail(`${list}-count`, {
+        file: entry.file,
+        message: `${list} entry ${entry.fingerprint} has count ${entry.count}; counts are positive integers`,
+      })
+      return []
+    }
     const group = needGroups.get(key(entry.file, entry.fingerprint)) ?? []
     const taken = group.splice(0, entry.count)
     if (taken.length < entry.count) {
@@ -1472,8 +1504,11 @@ function analyse({ files, migrations, map }) {
       }
       if (found) {
         remaining.delete(consumerKey)
-        if (!listedEdgeFiles.has(consumer.file)) listedEdgeFiles.set(consumer.file, new Set())
-        listedEdgeFiles.get(consumer.file).add(computed.producer.file)
+        if (!listedEdgeFiles.has(consumer.file)) listedEdgeFiles.set(consumer.file, new Map())
+        const byProducer = listedEdgeFiles.get(consumer.file)
+        if (!byProducer.has(computed.producer.file))
+          byProducer.set(computed.producer.file, new Set())
+        byProducer.get(computed.producer.file).add(computed.producer.name)
       }
     }
     for (const { unit } of remaining.values()) {
@@ -1495,6 +1530,28 @@ function analyse({ files, migrations, map }) {
       )
   }
 
+  // A repository runs on its caller's connection: no services, routes, transaction or authority.
+  const repositoryImport = (file, record) => {
+    const values = record.named.filter((named) => !named.typeOnly).map((named) => named.imported)
+    const whole = Boolean(record.namespace) || record.named.length === 0
+    const refused =
+      /\.service\.ts$/.test(record.resolved) || path.posix.basename(record.resolved) === 'routes.ts'
+        ? whole || values.length > 0
+        : record.resolved === AUTHORITY_FILE
+          ? whole || values.length > 0
+          : record.resolved === DATABASE_FILE
+            ? whole || values.includes('transaction')
+            : false
+    if (refused) {
+      fail('repository-import', {
+        file,
+        line: record.line,
+        access: 'import',
+        message: `imports ${record.specifier}; a repository runs on its caller's connection and calls no services, routes, transaction or db/authority.ts`,
+      })
+    }
+  }
+
   // Imports: another module's repositories and table constants only where an entry allows them.
   const allowedConstants = new Map()
   const allow = (file, names) => {
@@ -1508,6 +1565,7 @@ function analyse({ files, migrations, map }) {
     const module = tree.moduleOf(file)
     for (const record of parsed.imports) {
       if (!record.resolved || record.typeOnly) continue
+      if (isRepository(file) && !isRepository(record.resolved)) repositoryImport(file, record)
       if (isSchema(record.resolved) && tree.parsed.has(record.resolved)) {
         if (record.namespace) {
           if (!(
@@ -1551,13 +1609,21 @@ function analyse({ files, migrations, map }) {
       } else if (isRepository(record.resolved)) {
         const target = tree.moduleOf(record.resolved)
         if (target === module || target === SHARED_MODULE) continue
-        if (!listedEdgeFiles.get(file)?.has(record.resolved)) {
+        const producers = listedEdgeFiles.get(file)?.get(record.resolved)
+        const values = record.named.filter((named) => !named.typeOnly)
+        const typesOnly = !record.namespace && record.named.length > 0 && values.length === 0
+        if (typesOnly) continue
+        const unlisted = values.filter((named) => !producers?.has(named.imported))
+        if (!producers || record.namespace || unlisted.length > 0 || values.length === 0) {
+          const names = unlisted.map((named) => named.imported).join(', ')
           fail('foreign-repository', {
             file,
             line: record.line,
             owner: target,
             access: 'import',
-            message: `imports ${record.specifier}, another module's repository, with no fragments edge`,
+            message: producers
+              ? `imports ${names || 'the whole of'} ${record.specifier}, which no fragments edge of this file names`
+              : `imports ${record.specifier}, another module's repository, with no fragments edge`,
           })
         }
       }
@@ -1584,8 +1650,11 @@ function analyse({ files, migrations, map }) {
         }
       }
       if (entryModule === module) {
+        // A single-owner carry-over waits in one of this module's repositories.
         const carryOver =
-          !entry.joined && tables.every((relation) => !migrated.has(ownerOf(relation)))
+          !entry.joined &&
+          isRepository(entry.file) &&
+          tables.every((relation) => !migrated.has(ownerOf(relation)))
         const laterWrite = entry.joined && writesLater
         if (!carryOver && !laterWrite) {
           fail('legacy-migrated-file', {

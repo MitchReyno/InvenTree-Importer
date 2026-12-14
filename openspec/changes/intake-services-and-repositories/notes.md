@@ -11,7 +11,8 @@ PR-A, 2026-12-14:
 - **Map shape.** `owners` is grouped by module: `{ "<module>": { "tables": [...], "decisions": { "<table>": "<reason>" } } }`, which keeps each module's tables together for review.
 - **Runner tables.** Tables the runner creates are counted only from `operations` files, so the SQLite stores' `CREATE TABLE` statements create no mapped relations.
 - **Relation keywords.** `USING` names a relation, as in `DELETE … USING`, alongside `FROM`, `JOIN`, `INTO`, `UPDATE` and `TABLE`.
-- **Fragment edge identity.** An edge in the shrink check is the producer's owner and fingerprint plus the consumer's fingerprint. Files and function names are recorded but are not identity, so producers and consumers may move.
+- **Changed exceptions are replacements.** The shrink check accepts a changed joined statement in place of a removed legacy statement with the same access and tables, and compares each fragment producer's total consumer count instead of individual edges, so a changed consumer or producer is a replacement. A producer is keyed by its owner and fingerprint, and a changed one replaces a removed producer with the same owner and name. The design's shrink rules say so. Without this, an ordinary edit to a joined read or a fragment consumer could not land.
+- **Repository imports in the policy test.** The analyser also refuses a repository's value imports of services, routes, `transaction` and `db/authority.ts`, including literal `import()` calls, which ESLint's import rule cannot see. ESLint keeps the static cases as editor feedback.
 - **Shrink check on push.** `entries-shrink.cjs` also runs on pushes, comparing with `github.event.before`, so a direct push cannot grow the lists.
 - **ESLint blocks per directory.** Relative import specifiers differ per directory, so the config emits one block per directory and file kind, not per module. Type-only imports are allowed in every pattern.
 - **CI path selection.** `.github/scripts/ci_paths.py` selects the intake jobs for changes under `tooling/data-layer/`.
@@ -346,3 +347,26 @@ A tenth round on `207916b2` found no blocking issue.
   - Changed an existing legacy statement: it fails, as intended, but the guidelines did not say so. **Fixed:** they now say a changed legacy statement moves to the owner's repository.
 - **Not covered:** the analyser's documented gaps (tests and scripts, SQL built at run time, triggers, table-free effects).
 
+
+### PR-A round 1 (GPT-6.2 Sol, 152c88b0c)
+
+Five blocking findings and one non-blocking, all fixed:
+
+1. Moving a Drizzle helper into a repository changed its callers' fingerprints, because local and imported helpers were named differently in the shape. Both are now named the same.
+2. A fragment edge let its consumer import every export of the producer's repository. Both the analyser and ESLint (`allowImportNames`) now allow only the producers the file's edges name.
+3. Literal `import()` calls escaped the import rules. The analyser records them as whole-module imports, and now enforces the repository import rules itself (services, routes, `transaction`, `db/authority.ts` values).
+4. A migrated module could leave single-owner carry-overs outside its repositories. Carry-overs must now sit in a `*.repository.ts` file.
+5. The guidelines sent changed joined reads to the table owner, and the shrink check left no way to change a joined statement or a fragment consumer. The shrink check now treats a changed statement as a replacement (see "Changed exceptions are replacements"), and the guidelines give the placement for each kind.
+6. (Non-blocking) Negative counts could hide growth. Counts must now be positive integers, in both checks.
+
+### PR-A: impact check and adversarial pass before round 2
+
+- **Readers:** a search for the old shape tokens (`I:`, `F:`) and the allowance maps (`listedEdgeFiles`, `allowedByFile`, `allowed`) found only the updated sites. `generate` rebuilt the map, keeping 1070 legacy entries, 40 producers, 5 functions and 1 exempt entry, with 0 failures. The real tree has no dynamic import or repository import the new rules refuse.
+- **Sibling found and fixed:** an import of only inline types (`import { type Row }`) from another module's repository failed as a value import. Fixed, with a case.
+- **RED:** every new or changed case fails against the round-1 analyser.
+- **Mutation:** a widened `allowImportNames` was caught by the ESLint tooling test.
+- **What was tried:**
+  - Two helpers with the same name collide only in shape; each helper's own fingerprint still differs.
+  - Default, namespace and side-effect imports of a producer file all fail.
+  - Template-literal `import()` is covered; a non-literal one is a gap, like other SQL built at run time.
+  - Replacement by shape lets a joined statement be swapped for another on the same tables, and producer totals let one consumer be swapped for another. Neither grows the lists, which is the rule CI enforces. Accepted.

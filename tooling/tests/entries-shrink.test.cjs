@@ -16,11 +16,11 @@ const legacy = (file, fingerprint, count = 1) => ({
   reads: ['t'],
   writes: [],
 })
-const joined = (file, fingerprint, count = 1) => ({
+const joined = (file, fingerprint, count = 1, tables = { t: 'capture' }) => ({
   file,
   fingerprint,
   count,
-  tables: {},
+  tables,
   access: 'read',
 })
 const exempt = (file, fingerprint, count = 1) => ({ file, fingerprint, count, reason: 'r' })
@@ -96,12 +96,12 @@ test('the ownership exceptions may only shrink', async (t) => {
     [
       'a second occurrence under an existing joined fingerprint fails',
       map({ ...base, joined: [joined('src/review/x.repository.ts', 'j1', 2)] }),
-      ['joined j1: 1 added and 0 legacy removed'],
+      ['joined j1: 1 added and 0 legacy (read t) removed'],
     ],
     [
       'a joined move that keeps its legacy entry fails',
       map({ ...base, joined: [...base.joined, joined('src/capture/y.repository.ts', 'l1')] }),
-      ['joined l1: 1 added and 0 legacy removed'],
+      ['joined l1: 1 added and 0 legacy (read t) removed'],
     ],
     [
       'a new consumer of an existing producer fails',
@@ -114,7 +114,7 @@ test('the ownership exceptions may only shrink', async (t) => {
           ]),
         ],
       }),
-      ['fragment edge media:p1 -> c2: 0 -> 1'],
+      ['fragment producer media:p1 (media:removed): 1 -> 2 consumer(s)'],
     ],
     [
       'a relocated fragment consumer passes',
@@ -140,13 +140,49 @@ test('the ownership exceptions may only shrink', async (t) => {
           ]),
         ],
       }),
-      ['fragment edge media:p1 -> c1: 1 -> 2'],
+      ['fragment producer media:p1 (media:removed): 1 -> 2 consumer(s)'],
     ],
     ['a removed fragment edge passes', map({ ...base, fragments: [] }), []],
     [
+      'a joined statement changed as it moves replaces the legacy statement it was',
+      map({
+        ...base,
+        legacy: [legacy('src/b.ts', 'l2', 2)],
+        joined: [...base.joined, joined('src/review/y.repository.ts', 'j9')],
+      }),
+      [],
+    ],
+    [
+      'a joined statement on other tables than the removed one fails',
+      map({
+        ...base,
+        legacy: [legacy('src/b.ts', 'l2', 2)],
+        joined: [...base.joined, joined('src/review/y.repository.ts', 'j9', 1, { u: 'capture' })],
+      }),
+      ['joined j9: 1 added and 0 legacy (read u) removed'],
+    ],
+    [
+      'a changed fragment consumer passes',
+      map({ ...base, fragments: [fragment('p1', [['src/review/x.ts', 'f', 'c9']])] }),
+      [],
+    ],
+    [
+      'a changed fragment producer replaces the one it was',
+      map({ ...base, fragments: [fragment('p9', [['src/review/x.ts', 'f', 'c1']])] }),
+      [],
+    ],
+    [
+      'a negative count fails rather than hiding growth',
+      map({
+        ...base,
+        legacy: [...base.legacy, legacy('src/a.ts', 'l1'), legacy('src/z.ts', 'l1', -1)],
+      }),
+      ['legacy l1: count -1 is not a positive integer'],
+    ],
+    [
       'a producer copied into another module fails as a new producer',
       map({ ...base, fragments: [fragment('p1', [['src/review/x.ts', 'f', 'c1']], 'processing')] }),
-      ['fragment edge processing:p1 -> c1: 0 -> 1'],
+      ['fragment producer processing:p1 (processing:removed): 0 -> 1 consumer(s)'],
     ],
   ]
   for (const [name, head, expected] of cases) {

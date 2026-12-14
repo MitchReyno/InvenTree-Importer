@@ -67,7 +67,7 @@ function layerPatterns({ dir, repository, module, migrated, subAreas, allowed })
     const nested = [...subAreas].filter((area) => area.startsWith(`${owner}/`))
     const skip = [
       ...nested.map((area) => `${escape(area.slice(owner.length + 1))}/`),
-      ...[...allowed]
+      ...[...allowed.keys()]
         .filter((file) => file.startsWith(`${owner}/`))
         .map((file) => `${escape(file.slice(owner.length + 1))}$`),
     ]
@@ -77,6 +77,17 @@ function layerPatterns({ dir, repository, module, migrated, subAreas, allowed })
       allowTypeImports: true,
       message: `Call ${owner}'s services; its repositories are its own.`,
     })
+    // A listed fragment consumer imports only the producers its edges name.
+    for (const [file, names] of allowed) {
+      const inSubArea = nested.some((area) => file.startsWith(`${area}/`))
+      if (!file.startsWith(`${owner}/`) || inSubArea) continue
+      patterns.push({
+        regex: `^${specifiers(dir, file)}$`,
+        allowImportNames: [...names].sort(),
+        allowTypeImports: true,
+        message: `Only the fragments its fragments edges name come from ${file}.`,
+      })
+    }
   }
   if (migrated.has(module) && !repository) {
     patterns.push({
@@ -129,7 +140,7 @@ export default function dataLayerConfig(root) {
         module,
         migrated,
         subAreas,
-        allowed: new Set(),
+        allowed: new Map(),
       })
       if (patterns.length === 0) continue
       const ignores = repository
@@ -150,8 +161,10 @@ export default function dataLayerConfig(root) {
     const producerDir = posix.dirname(producer) === '.' ? '' : posix.dirname(producer)
     if (!/[^/]\.repository\.ts$/.test(producer) || !migrated.has(moduleOf(producerDir))) continue
     for (const consumer of entry.consumers ?? []) {
-      if (!allowedByFile.has(consumer.file)) allowedByFile.set(consumer.file, new Set())
-      allowedByFile.get(consumer.file).add(producer)
+      if (!allowedByFile.has(consumer.file)) allowedByFile.set(consumer.file, new Map())
+      const byProducer = allowedByFile.get(consumer.file)
+      if (!byProducer.has(producer)) byProducer.set(producer, new Set())
+      byProducer.get(producer).add(entry.producer.name)
     }
   }
   for (const [file, allowed] of allowedByFile) {

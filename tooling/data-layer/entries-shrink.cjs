@@ -18,21 +18,48 @@ function counts(entries, keyOf) {
 
 const byFingerprint = (entry) => entry.fingerprint
 
-/** Fragment edges by producer owner and fingerprint and consumer fingerprint; files may change. */
-function edges(fragments) {
+/** What a statement touches, so a changed statement can replace the one it was. */
+const legacyShape = (entry) =>
+  `${entry.access} ${[...new Set([...(entry.reads ?? []), ...(entry.writes ?? [])])].sort().join(',')}`
+const joinedShape = (entry) =>
+  `${entry.access} ${Object.keys(entry.tables ?? {})
+    .sort()
+    .join(',')}`
+
+/** Every count that is not a positive integer, since a negative one would hide growth. */
+function badCounts(map) {
+  const failures = []
+  const check = (list, fingerprint, count) => {
+    if (!Number.isInteger(count) || count < 1)
+      failures.push(`${list} ${fingerprint}: count ${count} is not a positive integer`)
+  }
+  for (const list of ['legacy', 'exempt', 'joined'])
+    for (const entry of map[list] ?? []) check(list, entry.fingerprint, entry.count)
+  for (const entry of map.fragments ?? [])
+    for (const consumer of entry.consumers ?? [])
+      check('fragment consumer', consumer.fingerprint, consumer.count)
+  return failures
+}
+
+/** Consumer counts by producer owner and fingerprint, with the producer's name. */
+function producers(fragments) {
   const total = new Map()
   for (const entry of fragments ?? []) {
-    for (const consumer of entry.consumers ?? []) {
-      const key = `${entry.producer.owner}:${entry.producer.fingerprint} -> ${consumer.fingerprint}`
-      total.set(key, (total.get(key) ?? 0) + consumer.count)
+    const key = `${entry.producer.owner}:${entry.producer.fingerprint}`
+    const found = total.get(key) ?? {
+      name: `${entry.producer.owner}:${entry.producer.name}`,
+      count: 0,
     }
+    for (const consumer of entry.consumers ?? []) found.count += consumer.count
+    total.set(key, found)
   }
   return total
 }
 
 /** Every way `head` adds an exception that `base` lacks. */
 function compare(base, head) {
-  const failures = []
+  const failures = badCounts(head)
+  if (failures.length > 0) return failures
   const legacyBase = counts(base.legacy, byFingerprint)
   const legacyHead = counts(head.legacy, byFingerprint)
   for (const [list, before, after] of [
@@ -44,21 +71,60 @@ function compare(base, head) {
       if (count > was) failures.push(`${list} ${fingerprint}: ${was} -> ${count} statement(s)`)
     }
   }
-  // A joined entry is a legacy statement that moved; each added occurrence needs one removed.
-  const joinedBase = counts(base.joined, byFingerprint)
-  for (const [fingerprint, count] of counts(head.joined, byFingerprint)) {
-    const added = count - (joinedBase.get(fingerprint) ?? 0)
-    const removed = (legacyBase.get(fingerprint) ?? 0) - (legacyHead.get(fingerprint) ?? 0)
-    if (added > Math.max(removed, 0)) {
-      failures.push(
-        `joined ${fingerprint}: ${added} added and ${Math.max(removed, 0)} legacy removed`,
-      )
-    }
+
+  // A joined entry is a legacy statement that moved, or one changed as it moved: each added
+  // occurrence needs one removed legacy occurrence, of the same fingerprint or else the same shape.
+  const removedByShape = new Map()
+  const removed = new Map()
+  for (const [fingerprint, count] of legacyBase) {
+    const gone = count - (legacyHead.get(fingerprint) ?? 0)
+    if (gone > 0) removed.set(fingerprint, gone)
   }
-  const edgesBase = edges(base.fragments)
-  for (const [edge, count] of edges(head.fragments)) {
-    const was = edgesBase.get(edge) ?? 0
-    if (count > was) failures.push(`fragment edge ${edge}: ${was} -> ${count}`)
+  const joinedBase = counts(base.joined, byFingerprint)
+  const unmatched = []
+  for (const entry of head.joined ?? []) {
+    const fingerprint = entry.fingerprint
+    let added = entry.count
+    const earlier = Math.min(joinedBase.get(fingerprint) ?? 0, added)
+    joinedBase.set(fingerprint, (joinedBase.get(fingerprint) ?? 0) - earlier)
+    added -= earlier
+    const same = Math.min(removed.get(fingerprint) ?? 0, added)
+    removed.set(fingerprint, (removed.get(fingerprint) ?? 0) - same)
+    added -= same
+    if (added > 0) unmatched.push({ entry, added })
+  }
+  for (const entry of base.legacy ?? []) {
+    const left = Math.min(removed.get(entry.fingerprint) ?? 0, entry.count)
+    if (left <= 0) continue
+    removed.set(entry.fingerprint, removed.get(entry.fingerprint) - left)
+    const shape = legacyShape(entry)
+    removedByShape.set(shape, (removedByShape.get(shape) ?? 0) + left)
+  }
+  for (const { entry, added } of unmatched) {
+    const shape = joinedShape(entry)
+    const replaced = Math.min(removedByShape.get(shape) ?? 0, added)
+    removedByShape.set(shape, (removedByShape.get(shape) ?? 0) - replaced)
+    if (added > replaced)
+      failures.push(
+        `joined ${entry.fingerprint}: ${added} added and ${replaced} legacy (${shape}) removed`,
+      )
+  }
+
+  // A producer's consumers may change or move, but their total may not rise. A changed producer
+  // replaces a removed one with the same owner and name.
+  const producersBase = producers(base.fragments)
+  const producersHead = producers(head.fragments)
+  const replaceable = new Map()
+  for (const [key, { name, count }] of producersBase)
+    if (!producersHead.has(key)) replaceable.set(name, (replaceable.get(name) ?? 0) + count)
+  for (const [key, { name, count }] of producersHead) {
+    let was = producersBase.get(key)?.count
+    if (was === undefined) {
+      was = replaceable.get(name) ?? 0
+      replaceable.set(name, 0)
+    }
+    if (count > was)
+      failures.push(`fragment producer ${key} (${name}): ${was} -> ${count} consumer(s)`)
   }
   return failures
 }

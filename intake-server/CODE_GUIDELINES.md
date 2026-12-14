@@ -27,7 +27,11 @@ Reach another module's tables through its services, never its repositories or ta
 
 Name a repository after the aggregate whose tables it holds, and keep tables that change together in one file of about 5–15 functions. Merge two statements into one function only when their text and parameters are identical.
 
-Modules move to this layout one owner at a time. Until a module is in the map's `migratedModules`, its existing SQL is listed under `legacy`. New SQL for a table goes in a `*.repository.ts` file of the table's owner, created if needed, even before that owner has moved. Changing a legacy statement counts as new SQL, because its entry no longer matches: move it to the owner's repository as you change it. Never add a `legacy` or `exempt` entry: CI refuses any growth in them.
+Modules move to this layout one owner at a time. Until a module is in the map's `migratedModules`, its existing SQL is listed under `legacy`. Never add a `legacy` or `exempt` entry: CI refuses any growth in them, and in the `joined` and `fragments` lists. Changing a legacy statement changes its fingerprint, so it counts as new SQL. Put new or changed SQL where the rules above place it, even before its module has moved:
+
+- A statement on one owner's tables goes in a `*.repository.ts` file of that owner, created if needed. It needs no entry.
+- A joined read goes in a repository of the module that runs it. A joined write goes in a repository of the written table's owner. List it under `joined`. CI accepts the entry only as a replacement for a removed legacy statement with the same access and tables, so a changed joined statement moves as you change it, and a new one is a design change.
+- A statement that splices a fragment keeps its `fragments` edge. A changed consumer or producer replaces the old edge. A new consumer fails CI.
 
 `tests/db/table-ownership.policy.test.ts` enforces the ownership rules, and `pnpm lint:readability` reports the layer import rules in the editor. `node tooling/data-layer/ownership.cjs check` lists the ownership failures, `report <module>` lists the legacy entries a module's move must clear, and `generate` rewrites the map's generated lists after a move.
 

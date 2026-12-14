@@ -398,9 +398,20 @@ export const tables = capture
       kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy, migratedModules: ['capture'] } })),
       ['legacy-migrated-table'],
     )
-    // A single-owner carry-over in a migrated module waits for its owner's PR.
+    // A single-owner carry-over in a migrated module waits for its owner's PR in a repository.
     assert.deepEqual(
       kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy, migratedModules: ['review'] } })),
+      ['legacy-migrated-file'],
+    )
+    const carry = 'src/review/carry.repository.ts'
+    const carried = ownership.generateLegacy(fixture({ files: { [carry]: file } }))
+    assert.deepEqual(
+      kinds(
+        fixture({
+          files: { [carry]: file },
+          map: { legacy: carried, migratedModules: ['review'] },
+        }),
+      ),
       [],
     )
     assert.deepEqual(kinds(fixture({ map: { migratedModules: ['nowhere'] } })), ['migrated-module'])
@@ -536,6 +547,123 @@ export const tables = { operators }
     assert.ok(
       kinds(fixture({ migration, files: files(named), map: { owners } })).includes(
         'database-schema-import',
+      ),
+    )
+  })
+
+  test("a Drizzle helper keeps its callers' fingerprints when it moves to a repository", () => {
+    const helper = `export const inScope = (id: string) => eq(captureBatches.id, id)\n`
+    const query = `export async function readOne(db: any, id: string) {
+  return db.select().from(captureBatches).where(inScope(id))
+}
+`
+    const header = `import { eq } from 'drizzle-orm'\nimport { captureBatches } from '../capture/schema.ts'\n`
+    const before = fixture({ files: { [SUMMARY]: header + helper + query } })
+    const after = fixture({
+      files: {
+        [SUMMARY]: `import { captureBatches } from '../capture/schema.ts'\nimport { inScope } from './scope.repository.ts'\n${query}`,
+        'src/review/scope.repository.ts': header + helper,
+      },
+    })
+    const fingerprint = (input: Input) =>
+      ownership.generateLegacy(input).find((entry) => entry.file === SUMMARY)!.fingerprint
+    assert.equal(fingerprint(after), fingerprint(before))
+  })
+
+  test('a fragment consumer imports only the producers its edges name', () => {
+    const producer = `export function liveBatch(alias: string) {
+  return \`EXISTS (SELECT 1 FROM capture_batch b WHERE b.id=\${alias}.batch_id)\`
+}
+export async function readOther(client: any) {
+  return client.query('SELECT id FROM capture_batch')
+}
+`
+    const consumer = (imports: string) => `${imports}
+export async function f(client: any) {
+  await client.query(\`SELECT n.id FROM review_note n WHERE \${live('n')}\`)
+}
+`
+    const files = (imports: string) => ({
+      'src/capture/live.repository.ts': producer,
+      'src/review/live.repository.ts': consumer(imports),
+    })
+    const listed = files(`import { liveBatch as live } from '../capture/live.repository.ts'`)
+    const fragments = ownership.generateFragments(fixture({ files: listed }))
+    assert.deepEqual(kinds(fixture({ files: listed, map: { fragments } })), [])
+    const extra = files(
+      `import { liveBatch as live, readOther } from '../capture/live.repository.ts'\nexport const other = readOther`,
+    )
+    assert.deepEqual(kinds(fixture({ files: extra, map: { fragments } })), ['foreign-repository'])
+  })
+
+  test("an import of only inline types from another module's repository passes", () => {
+    const types = `import { type Batch, lockBatch as _ } from '../capture/batches.repository.ts'\n`
+    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: types } })), ['foreign-repository'])
+    const inline = `import { type Batch } from '../capture/batches.repository.ts'\nexport type B = Batch\n`
+    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: inline } })), [])
+  })
+
+  test('a literal dynamic import is held to the same import rules', () => {
+    const lazy = `export async function f() {
+  const { lockBatch } = await import('../capture/batches.repository.ts')
+  return lockBatch
+}
+`
+    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: lazy } })), ['foreign-repository'])
+    const service = `export async function g() {
+  const { addNotes } = await import('./notes.service.ts')
+  return addNotes
+}
+`
+    assert.deepEqual(
+      kinds(
+        fixture({
+          files: { 'src/review/notes.service.ts': '', 'src/review/lazy.repository.ts': service },
+        }),
+      ),
+      ['repository-import'],
+    )
+  })
+
+  test('a repository imports no service, route, transaction or db/authority.ts value', () => {
+    const files = {
+      'src/db/database.ts': 'export const transaction = 1\nexport type Queryable = unknown\n',
+      'src/db/authority.ts': 'export const appendEvent = 1\nexport type Authority = unknown\n',
+      'src/review/notes.service.ts': 'export const addNotes = 1\nexport type Note = unknown\n',
+      'src/review/routes.ts': 'export const routes = 1\n',
+    }
+    const repository = (imports: string) => ({
+      ...files,
+      'src/review/tags.repository.ts': `${imports}\nexport const x = 1\n`,
+    })
+    for (const allowed of [
+      `import type { Queryable } from '../db/database.ts'`,
+      `import { type Authority } from '#/db/authority.ts'`,
+      `import type { Note } from './notes.service.ts'`,
+    ]) {
+      assert.deepEqual(kinds(fixture({ files: repository(allowed) })), [], allowed)
+    }
+    for (const refused of [
+      `import { transaction } from '../db/database.ts'`,
+      `import { appendEvent } from '#/db/authority.ts'`,
+      `import { addNotes } from './notes.service.ts'`,
+      `import { routes } from './routes.ts'`,
+    ]) {
+      assert.deepEqual(
+        kinds(fixture({ files: repository(refused) })),
+        ['repository-import'],
+        refused,
+      )
+    }
+  })
+
+  test('a count that is not a positive integer fails', () => {
+    const file = `export async function f(client: any) { await client.query('SELECT id FROM capture_batch') }\n`
+    const legacy = ownership.generateLegacy(fixture({ files: { [SUMMARY]: file } }))
+    const negative = [...legacy, { ...legacy[0]!, file: 'src/review/other.ts', count: -1 }]
+    assert.ok(
+      kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy: negative } })).includes(
+        'legacy-count',
       ),
     )
   })

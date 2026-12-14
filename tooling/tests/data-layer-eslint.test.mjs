@@ -32,7 +32,7 @@ const MAP = {
 // File: its imports, and the line numbers ESLint must refuse.
 const FILES = {
   'capture/schema.ts': ['export const captureBatches = {}'],
-  'capture/live.repository.ts': ['export const liveBatch = 1'],
+  'capture/live.repository.ts': ['export const liveBatch = 1', 'export const otherBatch = 2'],
   'capture/batches.repository.ts': [
     "import { transaction } from '#/db/database.ts'",
     "import { pool } from '../db/database.ts'",
@@ -61,6 +61,9 @@ const FILES = {
   'review/live.repository.ts': [
     "import { liveBatch } from '../capture/live.repository.ts'",
     "import { lockBatch } from '../capture/batches.repository.ts'",
+    "import { otherBatch } from '../capture/live.repository.ts'",
+    "import { liveBatch as renamed } from '#/capture/live.repository.ts'",
+    "import * as live from '../capture/live.repository.ts'",
   ],
   'review/notes.repository.ts': ["import { notes } from './schema.ts'"],
   'processing/schema.ts': ['export const processingJobs = {}'],
@@ -78,7 +81,7 @@ const REFUSED = {
   'capture/batches.repository.ts': [1, 4, 5, 7],
   'capture/batches.service.ts': [1],
   'review/summary.ts': [1, 2, 8],
-  'review/live.repository.ts': [2],
+  'review/live.repository.ts': [2, 3, 5],
   'processing/match/held.ts': [1, 2],
 }
 
