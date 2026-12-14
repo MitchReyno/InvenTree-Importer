@@ -32,8 +32,8 @@ Tasks 4 to 8 do not depend on each other's code, but a conversion reaches outsid
 Tasks 4 to 8 each convert a set of files. For each file:
 
 1. **Count first.** List the functions that will take a clock, trace each one's callers up to every entry point that reaches it, and count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
-2. **List readers.** For each deadline that changes from wall to monotonic time, list every reader of that value, in this file, other files and other processes, and convert them together. A deadline that leaves its function becomes a `Deadline` (D4). Put the list in the PR body.
-3. **Convert.** Replace each direct read with the clock's reading for its purpose, using the proposal's purpose table: `now()` for deadlines, budgets and durations; `wallNow()` for values stored, shown, sent, or compared with one that was. Carry every constant and wait length over unchanged. Move timers set from a converted deadline to `clock.after` or `wait` (D5). Thread the clock from the entry point, with no default.
+2. **List readers.** For each deadline that changes from wall to monotonic time, list every reader of that value and every timer set for the same budget, in this file, other files and other processes, and convert them together. Such a deadline that leaves its function becomes a `Deadline` (D4). Put the list in the PR body, with each timer's reference behaviour.
+3. **Convert.** Replace each direct read with the clock's reading for its purpose, using the proposal's purpose table: `now()` for deadlines, budgets and durations; `wallNow()` for values stored, shown, sent, or compared with one that was. First check each value for D4's wall-time class: anything written to a file, row, message or identifier, or read after a restart, stays on wall time whatever it is used for. Carry every constant and wait length over unchanged. Round a duration that reaches an integer-only interface as D4 rule 3 says. Move every timer that enforces a converted budget to `clock.after` or `wait`, keeping its `unref()` as `background` (D1, D5). Thread the clock from the entry point, with no default.
 4. **Tests.** Pass `manualClock().clock` where a test calls a converted function. Rewrite a test that patched `Date`, `performance` or timers for this code onto the manual clock, after checking what else the patch covered. Where converted deadline logic had no unit test, add one for expiry and one for the in-time path.
 5. **Delist.** Remove the file from `legacy` in `intake-server/clock-rule.json`, and its `systemClock` import if it had a bridging one.
 
@@ -63,15 +63,15 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - PR delivery: PR-A.
 - Outcome: one `Clock` with a wall reading, a `Deadline` type and a cancellable wait, with test doubles that control all three.
-- Scope and approach: `intake-server/src/time/clock.ts`, new `time/deadline.ts` and `time/wait.ts`, `intake-server/tests/support/clocks.ts`. D1, D4, D5 and D6.
+- Scope and approach: `intake-server/src/time/clock.ts` (the wall reading and the `background` timer option), new `time/deadline.ts` and `time/wait.ts`, `intake-server/tests/support/clocks.ts`. D1, D4, D5 and D6.
 - Prerequisites: None.
 - Acceptance: design D1, D4 to D6; the first verification row that needs them.
 - TDD approach: new behaviour, so test first.
 - Verification: `pnpm test:intake:unit`, `pnpm typecheck:intake`.
 - Risks and decisions: None.
 
-- [ ] 1.1 RED: unit tests for `deadlineAfter` (remaining time falls with the clock, never negative, `expired` at and after the instant) and `wait` (resolves when the clock reaches the time, rejects on abort with an `AbortError` whose cause is the signal's reason, cancels its timer on abort, rejects at once for an already aborted signal). They fail for lack of the modules.
-- [ ] 1.2 GREEN: add `wallNow()` to `Clock` and `systemClock`, and add `time/deadline.ts` and `time/wait.ts`.
+- [ ] 1.1 RED: unit tests for `deadlineAfter` (remaining time falls with the clock, is a whole number at fractional readings, never negative, `expired` at and after the instant) and `wait` (resolves when the clock reaches the time, rejects on abort with an `AbortError` whose cause is the signal's reason, cancels its timer on abort, rejects at once for an already aborted signal). They fail for lack of the modules.
+- [ ] 1.2 GREEN: add `wallNow()` and the `background` option to `Clock` and `systemClock`, and add `time/deadline.ts` and `time/wait.ts`. Test with `hasRef()` that a `background` timer is unreferenced and a default one is not.
 - [ ] 1.3 Extend `manualClock` with `wallNow()` and `stepWall(ms)`, and `fastClock` with `wallNow()`. Test that `stepWall` moves the wall reading and leaves `now()` and pending timers alone, and that advancing moves both.
 - [ ] 1.4 Run the five Match test files that use these doubles and confirm they pass unchanged.
 
@@ -86,14 +86,16 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Verification: `pnpm test:tooling`, `pnpm lint:readability`, `pnpm lint:tooling`.
 - Risks and decisions: the existing `no-restricted-syntax` and `no-restricted-imports` entries for `intake-server/src` must keep working after the merge into one entry per rule; 2.3 checks it.
 
-- [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, and a `systemClock` import in a library file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a test file, and a `realTime` file's disable comment with a reason.
-- [ ] 2.2 GREEN: write `clock.mjs` and `clock-rule.json`, with `legacy` generated from the tree by search and reviewed against the proposal's 53 files plus the two by-reference sites. Record the search and its count in `notes.md`.
-- [ ] 2.3 Compose the selectors and patterns into `eslint.config.mjs`. Confirm the existing `#test/` import and dynamic-import refusals still fire, by their own tests or a fixture.
+- [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, and a static and a dynamic `systemClock` import in a library file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a test file, and a `realTime` file's disable comment with a reason.
+- [ ] 2.2 GREEN: write `clock.mjs` and `clock-rule.json`.
+  - [ ] 2.2.1 Generate `legacy` with per-file counts by running the rule on the tree, and review it against the proposal's 53 files, the two by-reference sites and `shared-vm/credential-process.ts`. Record the command and its totals in `notes.md`.
+  - [ ] 2.2.2 Build `entryPoints` as exact paths from what launches a process: `package.json` scripts, the Compose files and Dockerfiles under `tooling/deployment`, `tooling/dev.cjs` and its profile, `scripts/build-guest.cjs`, and every `fork`, `spawn` and `Worker` of an intake source file. Expect the 25 files the design names; record any difference in `notes.md`.
+- [ ] 2.3 Compose the selectors and patterns into `eslint.config.mjs`. Confirm the existing `#test/` import and dynamic-import refusals still fire, and that `dev/fake-main.ts` keeps its exemption from them, by their own tests or a fixture.
 - [ ] 2.4 RED then GREEN: `tooling/tests/clock-legacy.test.cjs` and `legacy-shrinks.cjs`.
-  - [ ] 2.4.1 A new `legacy` or `realTime` entry against the base fails.
-  - [ ] 2.4.2 A new entry replacing a removed one whose file no longer exists passes (a moved file).
-  - [ ] 2.4.3 A listed file that does not exist, or has no direct read left, fails.
-  - [ ] 2.4.4 A disable comment for these rules in a file `realTime` does not list fails.
+  - [ ] 2.4.1 A new `legacy` or `realTime` file against the base fails, and so does a higher count for a listed file.
+  - [ ] 2.4.2 A new entry passes only when git reports its file as a rename of a listed file, its count is no higher, and that old entry has not been used by another new entry. An unrelated new file beside a deleted listed file fails.
+  - [ ] 2.4.3 A listed file that does not exist, or whose actual count differs from its entry, fails.
+  - [ ] 2.4.4 A disable comment for these rules that is not one of the reads a `realTime` entry counts fails.
 - [ ] 2.5 Run `legacy-shrinks.cjs` in the lint job beside `entries-shrink.cjs`, and add the tests to `pnpm test:tooling`.
 - [ ] 2.6 Run `pnpm lint:readability` over the whole tree and confirm no report: every direct read is in a listed file, in `time/`, or in the slicer under its disable.
 
@@ -144,7 +146,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - [ ] 5.2 Convert the capture and records files.
 - [ ] 5.3 Convert the header files, replacing the epoch `now` and monotonic `elapsed` parameters of `connectionStatus` with one clock.
 - [ ] 5.4 Convert `live/projection-gate.ts` and the three review files, with the shared review deadline as a `Deadline`.
-- [ ] 5.5 Convert the three Match files, with the search budget as a `Deadline`.
+- [ ] 5.5 Convert the three Match files, with the search budget as a `Deadline`. Test that the transport receives a whole-millisecond timeout when the clock's readings are fractional.
 - [ ] 5.6 Run the conversion checks and delist all fourteen files.
 
 ## 6. Media
@@ -171,25 +173,27 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Scope and approach: `agents/credential-commands.ts`, `agents/credential-command-channel.ts`, `agents/provider-status.ts`, `agents/provider-status-channel.ts`, `agents/failure-model.ts`, `agents/model-catalog/worker.ts`, `agents/raw-output.ts`, `agents/raw-output-storage.ts`, `agents/session/session-execution.ts`, `session-runner.ts`, `session-worker-main.ts`, `sessions.ts`, `slots.ts`, `agents/tools/handlers.ts`, `inbox.ts`, `outbox.ts`.
 - Prerequisites: Task 3.
 - Acceptance: the conversion steps for each file; D4's cross-process rule for the two channels.
-- TDD approach: a refactor under existing coverage, plus a RED `stepWall` regression for one receiver of a cross-process expiry: after the request is received, a wall step does not change how long the receiver waits. Expected failure before conversion: the wait moves with the step.
+- TDD approach: a refactor under existing coverage, plus RED `stepWall` regressions for both channels: a wall step while a reply is pending does not change how long the client or the server waits. Expected failure before conversion: the wait moves with the step.
 - Verification: the conversion checks; the seeded harnesses that cover these files (turn errors, raw-output redaction and storage, continuation) at the quick profile locally and the CI profile in CI; the session and channel integration and functional files individually.
-- Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`, both on the legacy list, which pass `systemClock` until task 8. The slicer keeps its real-time read and its `realTime` entry. The status rate limit in `handlers.ts` keeps comparing wall time with a database timestamp.
+- Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. The raw-output cutoff is also read in PR-E's files; it stays a monotonic number, so neither PR waits for the other. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`, both on the legacy list, which pass `systemClock` until task 8. The slicer keeps its real-time read and its `realTime` entry. The status rate limit in `handlers.ts` keeps comparing wall time with a database timestamp.
 
 - [ ] 7.1 Count callers of the widely used functions and decide, per function, between a clock and a value argument. Record the decisions in the PR body.
-- [ ] 7.2 Convert the wall stamps: `failure-model.ts`, `sessions.ts`, `slots.ts`, `inbox.ts`, `outbox.ts`, `session-execution.ts` and `session-runner.ts`'s `finishedAt`.
+- [ ] 7.2 Convert the wall stamps: `failure-model.ts`, `sessions.ts`, `slots.ts`, `inbox.ts`, `outbox.ts` and `session-runner.ts`'s `finishedAt`.
+- [ ] 7.2a Convert `session-execution.ts`'s wake bucket to `wallNow()`, keeping the current and previous bucket lookups. Test that a sweep under a clock with a different monotonic origin finds the workflow an earlier sweep enqueued and does not enqueue a second.
 - [ ] 7.3 Convert `model-catalog/worker.ts` and `provider-status.ts`, replacing their `() => Date` and monotonic parameters with one clock.
 - [ ] 7.4 Convert the two channels and `credential-commands.ts`.
-  - [ ] 7.4.1 RED: the `stepWall` regression above.
-  - [ ] 7.4.2 GREEN: the sender stamps expiry from `wallNow()`; the receiver turns it into a local `Deadline` once at receipt. `nondecreasingClock` wraps the clock's wall reading.
-- [ ] 7.5 Convert `raw-output.ts` and `raw-output-storage.ts`, with `until` as a `Deadline` and tied timers on the clock.
-- [ ] 7.6 Convert the deadlines in `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`.
+  - [ ] 7.4.1 RED: the `stepWall` regressions above, for the credential command channel and the provider-status channel, on the client and the server side.
+  - [ ] 7.4.2 GREEN: the sender stamps `expires_at` from `wallNow()` and takes its own `Deadline` from its budget. The receiver takes a local `Deadline` from `expires_at - wallNow()` once at receipt. Listener setup, the cleanup budget, both `notifyBefore` calls and the server's reply after its work all use the local `Deadline`. Admission and replay bookkeeping keep comparing `expires_at` with `wallNow()`; `nondecreasingClock` wraps the clock's wall reading.
+  - [ ] 7.4.3 Confirm the credential replay fence still refuses a replayed command after a wall step, and that the provider-status client's timer stays referenced.
+- [ ] 7.5 Convert `raw-output.ts` and `raw-output-storage.ts`. `until` and the capture cutoff stay monotonic numbers (D4), with tied timers on the clock. Leave `session-adapters.ts` and the shared-VM readers of the cutoff reading the same number.
+- [ ] 7.6 Convert the deadlines in `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`. The turn-abort timer and the raw-output cutoff in `session-runner.ts` serve one turn budget and convert together. Turn deadlines stay inside their `DBOS.runStep` callbacks.
 - [ ] 7.7 Run the conversion checks and delist all sixteen files.
 
 ## 8. Agent child and the VM guest
 
 - PR delivery: PR-E.
 - Outcome: `AgentChild` and the shared-VM files read time only through the clock, and the reap deadline is monotonic.
-- Scope and approach: `agents/child.ts` and `agents/shared-vm/` `claude-credential.ts`, `codex-login.ts`, `coordinator.ts`, `credential-command.ts`, `credential-versions.ts`, `guest-turn.ts`, `lane-offers.ts`, `raw-output-trailer.ts`, `turn-timing.ts`, `worker-turn.ts`, with the five guest entry points passing `systemClock`.
+- Scope and approach: `agents/child.ts` and `agents/shared-vm/` `claude-credential.ts`, `codex-login.ts`, `coordinator.ts`, `credential-command.ts`, `credential-process.ts`, `credential-versions.ts`, `guest-turn.ts`, `lane-offers.ts`, `raw-output-trailer.ts`, `turn-timing.ts`, `worker-turn.ts`, with the five guest entry points passing `systemClock`. `child-lifecycle.ts` and `tool-client.ts` read no time but carry the child's drain wake and the cutoff, so they are on the path.
 - Prerequisites: Task 3. Set #481's status to In progress when this task starts.
 - Acceptance: the conversion steps for each file; #481's behaviour.
 - TDD approach: RED for #481: with a manual clock, `stepWall` during `close()` does not move the reap deadline or the force point. Expected failure before conversion: both move. The rest is a refactor under the child lifecycle and differential harnesses.
@@ -197,13 +201,15 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Risks and decisions: `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; check what each mock covers before removing it. The two frozen readings in `guest-turn.ts` and `worker-turn.ts` become value arguments. `coordinator.ts` pairs `AbortSignal.timeout` with `Date.now` end times in five places; each pair converts together.
 
 - [ ] 8.1 RED: the #481 regression.
-- [ ] 8.2 GREEN: convert `child.ts`, with its lifecycle timeouts and reap loop on the clock. Remove `TODO(#481)`.
-- [ ] 8.3 Convert `lane-offers.ts` and `coordinator.ts` together, since the coordinator owns the lanes' time.
-- [ ] 8.4 Convert the raw-output trailer and the two turn files, keeping the cutoff a remaining duration on the wire.
+- [ ] 8.2 GREEN: convert `child.ts`, with its lifecycle timeouts, drain wake and reap loop on the clock, the drain wake staying unreferenced. Remove `TODO(#481)`.
+- [ ] 8.3 Convert `lane-offers.ts` and `coordinator.ts` together, since the coordinator owns the lanes' time. `within_ms` sent to the guest stays a whole number; test the guest's status and catalogue parsers with deadlines taken at fractional readings.
+- [ ] 8.4 Convert the raw-output trailer and the two turn files, keeping the cutoff a monotonic number in process and a remaining duration on the wire, the frozen greeting and acceptance readings as value arguments, and the trailer expiry timer unreferenced.
 - [ ] 8.5 Convert the credential files and `codex-login.ts`, replacing their `() => Date` and monotonic options with one clock.
+  - [ ] 8.5.1 The Codex login's `expires` stays on `wallNow()` as an integer, because it is kept in the completion record. Test a completed sign-in polled through a fresh store under a clock with a different monotonic origin.
+  - [ ] 8.5.2 `credential-process.ts` takes the process start time as a value from its entry point, which reads `performance.timeOrigin`. The marker's content is unchanged.
 - [ ] 8.6 Convert `turn-timing.ts`.
 - [ ] 8.7 Build the guest bundle and run the guest unit and functional files.
-- [ ] 8.8 Run the conversion checks and delist all eleven files.
+- [ ] 8.8 Run the conversion checks and delist all twelve files.
 - [ ] 8.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
 
 ## 9. Close the legacy list
