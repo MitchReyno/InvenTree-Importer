@@ -41,26 +41,28 @@ Outcome: each committed transaction that appends `ui_event` rows sends one `benc
 Outcome: the drift scan locks a lot it cannot search once per binding pair and expiry, with no `updated_at` write. Type: behaviour. Acceptance: design, "Skipping lots already found unsearchable".
 
 - [ ] 2.1 RED: in `match.integration.test.ts`, with a drifted lot that has no identity, two calls with one skip map lock the batch once (counted through the pool) and leave `updated_at` unchanged. Expected failure: a lock and a write on every call.
-- [ ] 2.2 GREEN: `requestDriftedSearches(pool, config, limit, skip?)`. It returns the lots left unsearched with both bindings seen under the lock, filters on unexpired entries in SQL, and drops the `updated_at` bump.
+- [ ] 2.2 GREEN: `requestDriftedSearches(pool, config, limit, skip?)`. It reads the batch's stream head as the transaction's first statement, returns the lots left unsearched with that head, filters on unexpired entries in SQL against the current head, and drops the `updated_at` bump.
 - [ ] 2.3 Cover these cases:
   - [ ] 2.3.1 A binding change re-qualifies the lot in the same call.
+  - [ ] 2.3.1a The round 2 sequence: a lot whose correction settled is moved to a draft with no confirmed identifiers and skipped. Then the same identifiers Match searched are added to the new draft. The next call searches it, though neither binding changed. With no further edits, the skip still holds.
+  - [ ] 2.3.1b A commit to the batch landing between the head read and the snapshot read (injected by holding the lock order in the test) re-qualifies the lot on the next call.
   - [ ] 2.3.2 Expiry rechecks it.
   - [ ] 2.3.3 Fifty-one skipped lots don't starve a searchable one.
   - [ ] 2.3.4 A `sameBinding`-equal lot is skipped.
   - [ ] 2.3.5 A search request from another path clears the drift.
   - [ ] 2.3.6 Callers without a skip map behave as before, apart from the removed write.
-  - [ ] 2.3.7 A live lot with no linked Part (the `operator`-false, all-null binding) is skipped and re-qualified by the same raw-jsonb comparison.
-- [ ] 2.5 Report whether the drift scan filled its page, for the scheduler.
-- [ ] 2.4 Audit every `requestSearch` caller and every writer of a `processing_match_binding` input for an event appended in the same transaction, and record the result in `notes.md`.
+  - [ ] 2.3.7 An event on another batch leaves the skip in place.
+- [ ] 2.4 Report whether the drift scan filled its page, for the scheduler.
+- [ ] 2.5 Audit every `requestSearch` caller and every writer of an input `identityNow` or `processing_match_binding` reads, for an event appended to the batch's stream in the same transaction, and record the result in `notes.md`.
 
 ## 3. Wake-driven scheduler on the sweep's own pool
 
 Outcome: the sweep listens, runs passes by the design's rules and uses only its own pool. Type: behaviour. Prerequisites: 1, 2. Acceptance: design, "The sweep's own pool of two", "Scheduling", and the state table.
 
 - [ ] 3.1 RED: add `sweep.test.ts` scheduler tests, including a full drift page and a failed pass each leading to a pass 1 s later, with injected timers and fake pass and listener adapters, covering each case in the verification strategy. Add a seeded random sequence test of the events notify, pass end, retry due, listener lost, re-LISTEN and stop, checking the state-table invariants after each step and printing the seed and sequence on failure.
-- [ ] 3.2 GREEN: separate the scheduler from the pass. It uses the listener with a persistent notification handler, the `dirty` flag, the 1 s gap, and a fallback at the sooner of 15 s and the next `retry_after`. A client-level `error` handler goes on before `LISTEN`, with one release-once path for loss and stop. Losing the listener means 1 s polling, the `match_listen_failed` and `match_listen_recovered` runs, and re-LISTEN on the fallback. `stop()` aborts the wait and awaits the pass.
+- [ ] 3.2 GREEN: separate the scheduler from the pass. It uses the listener with a persistent notification handler, the `dirty` flag, the 1 s gap, and a fallback at the sooner of 15 s and the next `retry_after`. A client-level `error` handler goes on before `LISTEN`, with one release-once path for loss and stop. Reconnecting is one tracked background attempt that `stop()` owns, tested with a deferred reconnect and a stop before it resolves. Losing the listener means 1 s polling, the `match_listen_failed` and `match_listen_recovered` runs, and re-LISTEN on the fallback. `stop()` aborts the wait and awaits the pass.
 - [ ] 3.3 Add the earliest-`retry_after` read (none or past counts as now), run after each pass, and pass the skip map from `matchSweepRuns`.
-- [ ] 3.4 `registerMatchSweep` takes the sweep's pool. `main.ts` opens `database(url, 2, MATCH_SWEEP_APPLICATION)` and closes it after `preClose`. `tests/support/processing.ts` gives the sweep its own two-connection pool.
+- [ ] 3.4 `registerMatchSweep` takes the connection string and opens `database(url, 2, MATCH_SWEEP_APPLICATION)` itself on `onReady`, closing it after `preClose`. `main.ts` and `tests/support/processing.ts` both call it.
 - [ ] 3.5 PostgreSQL:
   - [ ] 3.5.1 A commit from another connection wakes a running sweep without waiting for the fallback.
   - [ ] 3.5.2 A sweep on a two-connection pool settles requests.

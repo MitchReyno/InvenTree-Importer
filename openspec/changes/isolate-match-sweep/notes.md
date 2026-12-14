@@ -53,6 +53,19 @@ Pre-review impact check for round 2:
 - Ordering: the full-page rule runs after the pass, alongside `nextRetry`.
 - State: the skip map now holds raw jsonb text, set and read only by the sweep.
 
+### Plan round 2 (GPT-6.2 Sol, 0fd317e6e)
+
+1. Blocking: keying the skip on the two bindings missed other inputs to `identityNow`. A Review move to a bare draft, followed by adding the identifiers Match had searched, made a lot searchable with both bindings unchanged. This is a new class: a cached decision must be invalidated by every input it read. Rather than adding inputs case by case, the skip is now keyed on the batch's event stream head. The head is read first in the locked transaction, and every committed change to a batch advances it. The trade-off is that a busy batch's unsearchable lots are rechecked at most once a second. Fixed in the design and tasks (2.2, 2.3.1a, 2.3.1b, 2.3.7, 2.5).
+2. Non-blocking: reconnecting is now a tracked background attempt owned by `stop()`. Fixed in the design and task 3.2.
+3. Non-blocking: the isolation test could miss `main.ts` wiring. `registerMatchSweep` now takes the connection string and opens its own pool, shared by `main.ts` and the fixture. Fixed in the design and task 3.4.
+
+Pre-review impact check for round 3:
+
+- Readers of the skip: the drift query only.
+- Writers that advance a batch's head: every `appendEvent` on its stream. Checked handlers.ts (3314, 3454), the capture repository, and Match's `commands.ts` and `settle.ts`.
+- Ordering: the head is read before `lockCaptureForInputs`. A change committed after the read, or waiting on the lock, leaves a later head, so the lot is re-qualified.
+- Sibling: the expiry backstop is kept.
+
 ## Open items
 
 None yet.
