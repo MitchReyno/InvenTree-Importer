@@ -57,6 +57,26 @@ describe('test clocks', () => {
     assert.equal(time.clock.wallNow().getTime(), 5_001)
   })
 
+  it('rounds wall readings down just under a millisecond at a present-day epoch', (t) => {
+    const time = manualClock()
+    time.advance(0.9999)
+
+    assert.equal(time.clock.epochMs(), MANUAL_WALL_START)
+
+    time.stepWall(0.00005)
+
+    assert.equal(time.clock.epochMs(), MANUAL_WALL_START)
+
+    let real = 1_000
+    t.mock.method(performance, 'now', () => real)
+    t.mock.method(Date, 'now', () => MANUAL_WALL_START)
+    const fast = fastClock(1)
+    real += 0.9999
+
+    assert.equal(fast.epochMs(), MANUAL_WALL_START)
+    assert.equal(fast.wallNow().getTime(), MANUAL_WALL_START)
+  })
+
   it('runs the fast clock wall readings at its speed, in whole milliseconds', (t) => {
     let real = 1_000
     t.mock.method(performance, 'now', () => real)
@@ -68,6 +88,15 @@ describe('test clocks', () => {
     assert.equal(clock.now(), 123.75)
     assert.equal(clock.epochMs(), 50_123)
     assert.equal(clock.wallNow().getTime(), 50_123)
+  })
+
+  it('captures the date and the epoch reading separately, as the real clock reads them', (t) => {
+    const before = Date.now()
+    t.mock.method(Date, 'now', () => 1_000)
+    const clock = capturedClock()
+
+    assert.equal(clock.epochMs(), 1_000)
+    assert.ok(clock.wallNow().getTime() >= before)
   })
 
   it('keeps a captured clock on the readings that were current when it was made', (t) => {

@@ -187,6 +187,16 @@ test('a disable comment for the clock rules needs a realTime entry that counts i
     ['intake-server/src/none.ts: realTime says 1, found none'],
   )
 
+  // The rule that refuses the real clock's import is counted as the read rules are.
+  write(
+    'intake-server/src/imports.ts',
+    "// eslint-disable-next-line no-restricted-imports\nimport { systemClock } from './time/clock.ts'\n",
+  )
+  assert.deepEqual(disableFailures(cwd, [entry(1)]), [
+    'intake-server/src/imports.ts: a disable comment for the clock rules needs "-- real time: <reason>"',
+    'intake-server/src/imports.ts: 1 disable comment(s) with no realTime entry',
+  ])
+  rmSync(join(cwd, 'intake-server/src/imports.ts'))
   // A comment that names no rule disables the clock's rules too, and needs the same reason.
   write('intake-server/src/blanket.ts', '/* eslint-disable */\nexport const now = Date.now()\n')
   assert.deepEqual(disableFailures(cwd, [entry(1)]), [

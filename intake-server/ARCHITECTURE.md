@@ -80,7 +80,7 @@ Statements on a table live in its owner's `*.repository.ts` files, and other mod
 
 ## Time
 
-`src/time/clock.ts` defines `Clock`: monotonic milliseconds (`now`), the wall time as a date (`wallNow`) and as epoch milliseconds (`epochMs`), and a one-shot timer (`after`). `systemClock` implements each with the platform call. An entry point passes it to what it starts, and each process has its own; nothing sends a clock across a process boundary. The Match sweep takes its clock this way. Most other modules still read time directly and are listed in `clock-rule.json` until they are converted; the [code guidelines](CODE_GUIDELINES.md#time) state the rule.
+`src/time/clock.ts` defines `Clock`: monotonic milliseconds (`now`), the wall time as a date (`wallNow`) and as epoch milliseconds (`epochMs`), and a one-shot timer (`after`). `systemClock` implements each with the platform call. An entry point passes it to what it starts, and each process has its own; nothing sends a clock across a process boundary. The Match sweep takes its clock this way. The files that still read time directly are listed in `clock-rule.json` until they are converted; the [code guidelines](CODE_GUIDELINES.md#time) state the rule.
 
 ## Durable-runtime qualification boundary
 

@@ -11,7 +11,9 @@ const path = require('node:path')
 const RULE_FILE = 'intake-server/clock-rule.json'
 const PACKAGE = 'intake-server'
 const SOURCE = 'intake-server/src'
-const CLOCK_RULES = ['no-restricted-properties', 'no-restricted-syntax']
+// The rules the clock's reads and imports are refused by. Matched as part of a name, so a plugin's
+// rule of the same name counts too.
+const CLOCK_RULES = ['no-restricted-properties', 'no-restricted-syntax', 'no-restricted-imports']
 
 /**
  * Every listed path the base does not allow. `baseLegacy` is null when the base has no list; then

@@ -10,7 +10,7 @@ export const MANUAL_WALL_START = 1_767_225_600_000
  */
 export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
   let now = start
-  let wallOffset = wallStart - start
+  let wallStep = 0
   let sequence = 0
   const timers = new Map<number, { at: number; fire: () => void }>()
 
@@ -24,7 +24,8 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
     return found
   }
 
-  const epochMs = () => Math.floor(now + wallOffset)
+  // Floored before the epoch is added: a sum that large rounds a fraction just under 1 ms up.
+  const epochMs = () => wallStart + Math.floor(now - start + wallStep)
 
   const clock: Clock = {
     now: () => now,
@@ -54,7 +55,7 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
     },
     /** Moves the wall readings by `ms`, as a clock change does; monotonic time and timers stay. */
     stepWall(ms: number) {
-      wallOffset += ms
+      wallStep += ms
     },
     /** When the earliest pending timer fires, if any. */
     nextAt() {
@@ -72,7 +73,7 @@ export function fastClock(speed: number, dropAfterMs = Number.POSITIVE_INFINITY)
   const origin = performance.now()
   const wallOrigin = Date.now()
   const now = () => (performance.now() - origin) * speed
-  const epochMs = () => Math.floor(wallOrigin + now())
+  const epochMs = () => wallOrigin + Math.floor(now())
   return {
     now,
     wallNow: () => new Date(epochMs()),
@@ -99,7 +100,7 @@ export function capturedClock(): Clock {
   const realClearTimeout = clearTimeout
   return {
     now: () => performanceNow(),
-    wallNow: () => new RealDate(dateNow()),
+    wallNow: () => new RealDate(),
     epochMs: () => dateNow(),
     after(ms, fire) {
       const timer = realSetTimeout(fire, ms)
