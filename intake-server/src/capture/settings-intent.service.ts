@@ -13,7 +13,7 @@ import {
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { retainedImageVersion } from '#/media/context.ts'
+import { retainedImageVersion } from '#/media/context.service.ts'
 import { selectOwnedLocationObservation } from './observations.repository.ts'
 import {
   insertReferenceDraft,

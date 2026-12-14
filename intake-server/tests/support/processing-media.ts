@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { validate, type MediaEditDto, type MediaReceiptDto } from '@invimport/contracts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import type { processingFixture } from './processing.ts'
 import { decodeQueuedMedia } from './media-decode.ts'
 
@@ -17,7 +17,7 @@ type Fixture = Awaited<ReturnType<typeof processingFixture>>
 export async function processingMediaFixture(fixture: Fixture, batchId: string) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-processing-media-')))
   const store = await BlobStore.initialize(root, await readMediaStoreIdentity(fixture.db.pool))
-  const repository = mediaRepository(fixture.db.pool, fixture.config, store)
+  const repository = mediaService(fixture.db.pool, fixture.config, store)
   const bytes = await sharp(Buffer.from([12, 34, 56]), {
     raw: { width: 1, height: 1, channels: 3 },
   })

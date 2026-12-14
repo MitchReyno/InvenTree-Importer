@@ -7,7 +7,7 @@ import {
   selectPrepareCommand,
 } from './preparations.repository.ts'
 import { selectPreparationReads } from './target-reads.repository.ts'
-import { selectRetainedAttachmentLabels } from './foreign-reads.repository.ts'
+import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectRunIdentity, selectStreamHead } from './runs.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
@@ -118,7 +118,11 @@ export async function retainedPreparation(
     ) {
       fail('retained_preparation_corrupt', 409)
     }
-    const labels = await selectRetainedAttachmentLabels(client, row, plan)
+    const labels = await labelBatchEvidence(
+      client,
+      row.batch_id,
+      plan.attachments.map((attachment) => attachment.evidenceId),
+    )
     const evidenceLabels = new Map(labels.map((evidence) => [evidence.id, evidence.label]))
     for (const attachment of plan.attachments) {
       const shown = checked.attachments.find(

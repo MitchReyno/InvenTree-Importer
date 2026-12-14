@@ -7,10 +7,10 @@ import { Id, Revision, schemas, validInt64, type MediaEditDto } from '@invimport
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
-import { BlobStore, MAX_UPLOAD_BYTES } from './blob-store.ts'
-import { mediaRepository } from './repository.ts'
-import { mediaContent } from './content.ts'
-import { editMedia } from './edit.ts'
+import { BlobStore, MAX_UPLOAD_BYTES } from './blob-store.service.ts'
+import { mediaService } from './media.service.ts'
+import { mediaContent } from './content.service.ts'
+import { editMedia } from './edit.service.ts'
 import { MEDIA_RENDITION_SIZE_NAMES, type MediaRenditionSize } from '@invimport/contracts/media'
 
 function identifier(value: unknown) {
@@ -70,7 +70,7 @@ export function registerMediaRoutes(
   /** Private region-crop cache, outside the blob store; tests use a per-process temp one. */
   cropCacheDir = join(tmpdir(), `intake-region-crops-${process.pid}`),
 ) {
-  const repository = mediaRepository(pool, config, store)
+  const repository = mediaService(pool, config, store)
   const content = mediaContent(pool, config, store)
   const configured = bootstrap(config).status === 'configured'
   app.register(async (scope) => {

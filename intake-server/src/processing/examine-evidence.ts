@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 
 /** Ready originals Examine has not observed. Callers constrain the batch and lead delivery. */
 export const readyUnobservedOriginals = `FROM public.media_version v

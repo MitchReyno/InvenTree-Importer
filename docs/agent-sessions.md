@@ -52,7 +52,7 @@ flowchart TD
 
 The rules behind the diagram:
 
-- **Examine starts from evidence.** The Examine trigger sends each new ready original, after a 20 s quiet period, to the lead session as an `evidence` item, or creates the lead job (`intake-server/src/processing/examine-trigger.ts:25,40-110,155-207`). Media for Examine is originals only (`intake-server/src/media/inputs.ts:199-215`).
+- **Examine starts from evidence.** The Examine trigger sends each new ready original, after a 20 s quiet period, to the lead session as an `evidence` item, or creates the lead job (`intake-server/src/processing/examine-trigger.ts:25,40-110,155-207`). Media for Examine is originals only (`intake-server/src/media/inputs.service.ts:199-215`).
 - **A stable identity starts Research and Images.** A lead proposal that names `identity` in `relies_on.fields` and cites `{kind: 'observation_set', lot_id, version}` at the lot's current version is stable. `onLeadIdentity` queues Research and Images pinned to it (`intake-server/src/processing/stable-identity.ts:28-38,65-161`).
   - A successor that is queued but has never run, or that is `superseded`, `cancelled` or `failed`, gets a new attempt, subject to provider availability.
   - Any other successor gets a `revision` inbox item instead (`stable-identity.ts:25,115-138`).

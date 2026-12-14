@@ -192,7 +192,7 @@ describe('synthetic-lead.sequence', () => {
       revision += 1
     }
     // Under `/7` an edit makes what relies on the note or reading stale; `/6` is not told why.
-    // A note edit stales nothing and sends no notice (media/edit.ts, evidence_note); a `/7`
+    // A note edit stales nothing and sends no notice (media/edit.service.ts, evidence_note); a `/7`
     // proposal citing the replaced note is refused instead (agents/tools/handlers.ts).
     const editNote = (versionId: string, text: string) => {
       markQuiet()

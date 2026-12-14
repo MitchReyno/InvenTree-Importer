@@ -8,7 +8,7 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { notifyRevision } from '#/processing/currentness.ts'
 import { reserveProcessingMedia } from '#/processing/media.ts'

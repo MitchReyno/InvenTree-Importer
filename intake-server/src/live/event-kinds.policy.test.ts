@@ -104,7 +104,7 @@ describe('event-kinds', () => {
    * Reads allowed to name a session table: a session history's photo-view image, served by its
    * immutable outbox sequence; no reconciled read caches it.
    */
-  const ALLOWED = new Set([join('media', 'content.ts')])
+  const ALLOWED = new Set([join('media', 'previews.repository.ts')])
 
   test('no read a `sessions` hint skips depends on a table that a `sessions` writer changes', async () => {
     const tablePattern = new RegExp(`\\b(${SESSIONS_WRITER_TABLES.join('|')})\\b(?!_id)`)

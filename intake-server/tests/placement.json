@@ -360,7 +360,7 @@
     "file": "tests/media/host-decoder.functional.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/host-decoder.ts",
-    "why": "both cases install the test host decoder (installHostDecoder, hostLauncher) and assert a decode through it is stored ready under HOST_TEST_DECODER_IMAGE, or interrupted when its program fails; mediaRepository only uploads and reads back"
+    "why": "both cases install the test host decoder (installHostDecoder, hostLauncher) and assert a decode through it is stored ready under HOST_TEST_DECODER_IMAGE, or interrupted when its program fails; mediaService only uploads and reads back"
   },
   {
     "file": "tests/media/media-executor.functional.test.ts",

@@ -18,7 +18,7 @@ import {
 } from './model.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { processingProfiles } from './policy.ts'
-import type { MediaInputs } from '#/media/inputs.ts'
+import type { MediaInputs } from '#/media/inputs.service.ts'
 import { verifyRetainedProcessingMedia } from './media.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import {

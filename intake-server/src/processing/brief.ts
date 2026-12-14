@@ -1,3 +1,4 @@
+import { evidenceLabelRows } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MatchLotDto } from '@invimport/contracts'
 import { readMatchLots } from './match/read.ts'
@@ -27,7 +28,7 @@ import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
 import { captureContextNotes } from '#/capture/context-input.ts'
 import { currentInstructions } from '#/agents/instructions.ts'
-import { activeMediaGroups } from '#/media/context.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
 import { answerValueText, answeredValues, decodeStoredAnswer } from './answer-summary.ts'
 import { isSessionMessage, retainedQuestionSpec, retainedSessionQuestion } from './retained.ts'
 import { fail, sealed, unseal } from './model.ts'
@@ -319,10 +320,7 @@ async function readLabels(client: PoolClient, batchId: string, evidenceIds: read
   if (!evidenceIds.length) {
     return new Map<string, string>()
   }
-  const rows = await client.query<{ id: string; label: string }>(
-    'SELECT id,label FROM public.media_evidence WHERE batch_id=$1 AND id=ANY($2::uuid[])',
-    [batchId, [...new Set(evidenceIds)]],
-  )
+  const rows = await evidenceLabelRows(client, batchId, [...new Set(evidenceIds)])
   return new Map(rows.rows.map((row) => [row.id, row.label]))
 }
 

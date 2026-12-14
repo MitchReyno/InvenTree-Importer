@@ -12,7 +12,7 @@ import { operatorReview } from '#/operator-review/projection.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { inboxProcessing } from '#/processing/read.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.ts'
+import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
 import { latestInboxRound } from '#/review/manual.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 

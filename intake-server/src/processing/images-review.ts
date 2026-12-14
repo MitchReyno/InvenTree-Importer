@@ -1,3 +1,4 @@
+import { mediaRevisionText } from '#/media/reads.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   validate,
@@ -7,8 +8,8 @@ import {
   type RetainedSessionProposalDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { versionRemovedSql } from '#/media/removal.ts'
-import { imageSelections } from '#/media/image-selections.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
+import { imageSelections } from '#/media/image-selections.service.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { fail, unseal } from './model.ts'
 import { proposalCurrentnessFacts } from './read.ts'
@@ -44,10 +45,7 @@ async function requireScopedBatch(client: PoolClient, config: ProcessingConfig, 
 
 /** The batch's media revision; a batch with no media yet is at its first. */
 async function mediaRevision(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ revision: string }>(
-    'SELECT revision::text FROM public.media_batch WHERE batch_id=$1',
-    [batchId],
-  )
+  const rows = await mediaRevisionText(client, batchId)
   return rows.rows[0]?.revision ?? '1'
 }
 

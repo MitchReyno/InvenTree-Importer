@@ -11,7 +11,7 @@ import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
-import { renderFigureStep, sweepFigureRenders } from '#/media/figure-renders.ts'
+import { renderFigureStep, sweepFigureRenders } from '#/media/figure-renders.service.ts'
 import { readImagesReview } from '#/processing/images-review.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'

@@ -2,18 +2,19 @@ import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { validate, type MediaReceiptDto } from '@invimport/contracts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import { executeDatabaseQuery, transaction, queryDatabase } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
-import { idempotentMedia } from './encoding.ts'
-import { mediaEvidence, mediaVersions, mediaDecodeCommands } from './schema.ts'
-import { BlobStore } from './blob-store.ts'
-import { mediaRemovalImpact, operatorMediaSnapshot } from './read.ts'
-import { inspectMediaType, retainBlob } from './blob-reference.ts'
-import { advanceMediaRevision, lockMediaBatch, requireUploadCapacity } from './commands.ts'
+import { idempotentMedia } from './encoding.service.ts'
+import { insertEvidence, insertVersion } from './evidence.repository.ts'
+import { insertDecodeCommand } from './decode.repository.ts'
+import { BlobStore } from './blob-store.service.ts'
+import { mediaRemovalImpact, operatorMediaSnapshot } from './read.service.ts'
+import { inspectMediaType, retainBlob } from './blob-reference.service.ts'
+import { advanceMediaRevision, lockMediaBatch, requireUploadCapacity } from './batches.service.ts'
 
 export const DECODER_BUILD = 'bench-media-decoder/1'
 
-export function mediaRepository(pool: Pool, binding: CaptureBinding, store: BlobStore) {
+export function mediaService(pool: Pool, binding: CaptureBinding, store: BlobStore) {
   return {
     snapshot(batchId: string) {
       return transaction(pool, async (client) => {
@@ -56,34 +57,27 @@ export function mediaRepository(pool: Pool, binding: CaptureBinding, store: Blob
             const evidenceId = randomUUID()
             const versionId = randomUUID()
             const mediaType = inspectMediaType(bytes)
-            const db = queryDatabase(client)
-            await executeDatabaseQuery(
-              db.insert(mediaEvidence).values({
-                id: evidenceId,
-                batchId,
-                label,
-                actorId: binding.actorId,
-              }),
-            )
-            await executeDatabaseQuery(
-              db.insert(mediaVersions).values({
-                id: versionId,
-                batchId,
-                evidenceId,
-                kind: 'original',
-                blobDigest: Buffer.from(blob.digest, 'hex'),
-                mediaType,
-                actorId: binding.actorId,
-              }),
-            )
-            await executeDatabaseQuery(
-              db.insert(mediaDecodeCommands).values({
-                id: randomUUID(),
-                batchId,
-                versionId,
-                build: DECODER_BUILD,
-              }),
-            )
+            await insertEvidence(client, {
+              id: evidenceId,
+              batchId,
+              label,
+              actorId: binding.actorId,
+            })
+            await insertVersion(client, {
+              id: versionId,
+              batchId,
+              evidenceId,
+              kind: 'original',
+              blobDigest: Buffer.from(blob.digest, 'hex'),
+              mediaType,
+              actorId: binding.actorId,
+            })
+            await insertDecodeCommand(client, {
+              id: randomUUID(),
+              batchId,
+              versionId,
+              build: DECODER_BUILD,
+            })
             await advanceMediaRevision(client, batchId)
             const receipt: MediaReceiptDto = {
               status: 'retained',

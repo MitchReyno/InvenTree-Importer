@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 
 /**
  * The lot's members as Capture shows them now, in the shape a basis keeps: each active one not

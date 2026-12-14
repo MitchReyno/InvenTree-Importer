@@ -5,7 +5,7 @@ import { appendEvent, inStreamOrder } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { appendSessionInbox } from './tools/inbox.ts'
-import { activeMediaGroups } from '#/media/context.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
 import {
   currentInstructions as latestInstructions,
   instructedBatchIds,

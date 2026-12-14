@@ -17,9 +17,9 @@ import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { database, transaction } from '#/db/database.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { processMediaCommand } from '#/media/worker.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { processMediaCommand } from '#/media/worker.service.ts'
 import { scopedConnectionStatus } from '#/header/binding.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
@@ -29,7 +29,7 @@ import {
   enqueueFigureRenders,
   renderFigureStep,
   sweepFigureRenders,
-} from '#/media/figure-renders.ts'
+} from '#/media/figure-renders.service.ts'
 import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
@@ -310,7 +310,7 @@ async function run() {
       const module = pathToFileURL(
         join(process.env.INTAKE_BENCH_BASELINE_ROOT, 'intake-server/src/media/backfill.ts'),
       ).href
-      const previous: typeof import('#/media/backfill.ts') = await import(module)
+      const previous: typeof import('#/media/backfill.service.ts') = await import(module)
       return previous
     }
     const previous = profile === 'original' ? await loadLegacy() : undefined

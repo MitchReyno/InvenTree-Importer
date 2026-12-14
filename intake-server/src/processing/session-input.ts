@@ -11,7 +11,7 @@ import {
 } from '@invimport/contracts'
 import type { BriefScope } from './brief.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import {
   decodeProcessingInput,
   fail,

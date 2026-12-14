@@ -7,7 +7,7 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { dispatchProcessingCommands, executeProcessingCommand } from '#/processing/delivery.ts'
 import type { RestrictedResearchRunner } from '#/processing/runner.ts'
 import { sha256 } from '#/db/authority.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import type { ProcessingEnvelopeDto } from '@invimport/contracts'
 

@@ -13,17 +13,18 @@ import {
 } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
-import { blobLockCoordinates, lockBlob } from '#/media/blob-store.ts'
-import { readCommandMediaInputs } from '#/media/command-inputs.ts'
-import { editMedia } from '#/media/edit.ts'
-import { canonicalMedia } from '#/media/encoding.ts'
+import { blobLockCoordinates } from '#/media/blob-digest.ts'
+import { lockBlob } from '#/media/blob-locks.service.ts'
+import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
 import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import {
   readMediaInputScopeResults,
   readMediaInputs,
   readMediaInputScopes,
-} from '#/media/inputs.ts'
-import { lockMediaInputScopes } from '#/media/locked-inputs.ts'
+} from '#/media/inputs.service.ts'
+import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
 import {
   insertScopeCommand,
   mediaScopeFixture,

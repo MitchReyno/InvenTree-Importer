@@ -11,7 +11,7 @@ import {
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'

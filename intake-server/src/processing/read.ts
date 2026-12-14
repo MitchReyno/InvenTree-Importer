@@ -39,7 +39,7 @@ import {
 } from './retained.ts'
 import { decodeJobInput, isSessionInput } from './session-input.ts'
 import { agentSessions } from '#/agents/schema.ts'
-import { mediaVersions } from '#/media/schema.ts'
+import { batchVersionBlobs } from '#/media/reads.service.ts'
 import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
@@ -436,16 +436,7 @@ export async function processingSnapshot(
   const loadBatchVersions = (batchId: string): Promise<readonly BatchMediaVersion[]> => {
     let existing = versionsByBatch.get(batchId)
     if (!existing) {
-      existing = executeDatabaseQuery(
-        queryDatabase(client)
-          .select({
-            versionId: mediaVersions.id,
-            evidenceId: mediaVersions.evidenceId,
-            blobDigest: mediaVersions.blobDigest,
-          })
-          .from(mediaVersions)
-          .where(eq(mediaVersions.batchId, batchId)),
-      ).then((rows) =>
+      existing = batchVersionBlobs(client, batchId).then((rows) =>
         rows.map(({ blobDigest, ...version }) => ({
           ...version,
           digest: blobDigest.toString('hex'),

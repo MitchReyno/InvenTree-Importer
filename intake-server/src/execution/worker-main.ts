@@ -1,5 +1,5 @@
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { database } from '#/db/database.ts'
 import { loadRun } from './authority.service.ts'
 import { executeRun } from './apply.service.ts'

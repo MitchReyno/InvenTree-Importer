@@ -1,41 +1,36 @@
 import { withdrawGroupInstructions } from '#/agents/instructions.ts'
-import { activeMediaGroups, retainGroupHistory, retainEvidenceNote } from './context.ts'
+import { activeMediaGroups, retainGroupHistory, retainEvidenceNote } from './context.service.ts'
 import { requireMediaRecipeBounds, MediaEvidence, MediaSnapshot } from '@invimport/contracts/media'
-import { and, asc, count, desc, eq } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type CaptureSnapshotDto, type MediaEditDto } from '@invimport/contracts'
-import { canonicalMedia, idempotentMedia } from './encoding.ts'
+import { canonicalMedia, idempotentMedia } from './encoding.service.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
+import { selectEvidenceId } from './evidence.repository.ts'
+import { insertDecodeCommand, insertDerivationIfAbsent } from './decode.repository.ts'
 import {
-  mediaAttachmentSelections,
-  mediaDecodeCommands,
-  mediaDerivations,
-  mediaEvidence,
-  mediaGroups,
-  mediaLinks,
-  mediaMemberships,
-} from './schema.ts'
+  countGroups,
+  insertAttachmentSelection,
+  insertGroup,
+  insertLink,
+  insertMembership,
+  selectBatchLatestMemberships,
+} from './groups.repository.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { advanceMediaRevision, lockMediaBatch } from './commands.ts'
-import { mediaSnapshot, operatorMediaSnapshot } from './read.ts'
-import { requirePresentEvidence, requirePresentVersion } from './removal.ts'
-import { removeEvidence, restoreEvidence } from './removal-edit.ts'
-import { DECODER_BUILD } from './repository.ts'
+import { advanceMediaRevision, lockMediaBatch } from './batches.service.ts'
+import { mediaSnapshot, operatorMediaSnapshot } from './read.service.ts'
+import { requirePresentEvidence, requirePresentVersion } from './removal.service.ts'
+import { removeEvidence, restoreEvidence } from './removal-edit.service.ts'
+import { DECODER_BUILD } from './media.service.ts'
 import { reservedVersionCount, requireActiveLot } from './edit-checks.ts'
-import { selectImages } from './image-selection-edit.ts'
+import { selectImages } from './image-selection-edit.service.ts'
 import type { EventKind } from '#/live/topics.ts'
 
 type Change = MediaEditDto['change']
 
 async function requireEvidence(client: PoolClient, batchId: string, evidenceId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: mediaEvidence.id })
-      .from(mediaEvidence)
-      .where(and(eq(mediaEvidence.batchId, batchId), eq(mediaEvidence.id, evidenceId))),
-  )
+  const rows = await selectEvidenceId(client, batchId, evidenceId)
   if (!rows.length) {
     fail('not_found', 404)
   }
@@ -47,16 +42,11 @@ async function createGroup(
   batchId: string,
   label: string,
 ) {
-  const db = queryDatabase(client)
-  const groups = await executeDatabaseQuery(
-    db.select({ count: count() }).from(mediaGroups).where(eq(mediaGroups.batchId, batchId)),
-  )
+  const groups = await countGroups(client, batchId)
   if (groups[0].count >= 100) {
     fail('media_capacity', 409)
   }
-  await executeDatabaseQuery(
-    db.insert(mediaGroups).values({ id: randomUUID(), batchId, label, actorId: binding.actorId }),
-  )
+  await insertGroup(client, { id: randomUUID(), batchId, label, actorId: binding.actorId })
 }
 
 async function moveEvidence(
@@ -73,16 +63,14 @@ async function moveEvidence(
       fail('not_found', 404)
     }
   }
-  await executeDatabaseQuery(
-    queryDatabase(client).insert(mediaMemberships).values({
-      id: randomUUID(),
-      batchId,
-      evidenceId: change.evidence_id,
-      groupId: change.group_id,
-      revision,
-      actorId: binding.actorId,
-    }),
-  )
+  await insertMembership(client, {
+    id: randomUUID(),
+    batchId,
+    evidenceId: change.evidence_id,
+    groupId: change.group_id,
+    revision,
+    actorId: binding.actorId,
+  })
 }
 
 async function linkEvidence(
@@ -100,17 +88,15 @@ async function linkEvidence(
     fail('not_found', 404)
   }
   requireActiveLot(capture, change.subject_id)
-  await executeDatabaseQuery(
-    queryDatabase(client).insert(mediaLinks).values({
-      id: randomUUID(),
-      batchId,
-      evidenceId: change.evidence_id,
-      subjectId: change.subject_id,
-      linked: change.linked,
-      revision,
-      actorId: binding.actorId,
-    }),
-  )
+  await insertLink(client, {
+    id: randomUUID(),
+    batchId,
+    evidenceId: change.evidence_id,
+    subjectId: change.subject_id,
+    linked: change.linked,
+    revision,
+    actorId: binding.actorId,
+  })
 }
 
 async function requestDerivation(
@@ -151,34 +137,25 @@ async function requestDerivation(
   }
   const derivationId = change.derivation_id ?? randomUUID()
   const bytes = Buffer.from(canonicalMedia(recipe))
-  const db = queryDatabase(client)
-  const inserted = await executeDatabaseQuery(
-    db
-      .insert(mediaDerivations)
-      .values({
-        id: derivationId,
-        batchId,
-        evidenceId: change.evidence_id,
-        sourceVersionId: source.id,
-        recipeBytes: bytes,
-        recipeDigest: sha256(bytes),
-        actorId: binding.actorId,
-      })
-      .onConflictDoNothing({ target: mediaDerivations.id })
-      .returning({ id: mediaDerivations.id }),
-  )
+  const inserted = await insertDerivationIfAbsent(client, {
+    id: derivationId,
+    batchId,
+    evidenceId: change.evidence_id,
+    sourceVersionId: source.id,
+    recipeBytes: bytes,
+    recipeDigest: sha256(bytes),
+    actorId: binding.actorId,
+  })
   if (!inserted.length) {
     fail('media_resource_conflict', 409)
   }
-  await executeDatabaseQuery(
-    db.insert(mediaDecodeCommands).values({
-      id: randomUUID(),
-      batchId,
-      versionId: source.id,
-      derivationId,
-      build: DECODER_BUILD,
-    }),
-  )
+  await insertDecodeCommand(client, {
+    id: randomUUID(),
+    batchId,
+    versionId: source.id,
+    derivationId,
+    build: DECODER_BUILD,
+  })
 }
 
 async function selectAttachment(
@@ -209,21 +186,17 @@ async function selectAttachment(
       fail('media_not_ready', 409)
     }
   }
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(mediaAttachmentSelections)
-      .values({
-        id: randomUUID(),
-        batchId,
-        subjectId: change.subject_id,
-        subjectKind: change.destination === 'part_attachment' ? 'part' : 'lot',
-        mode: change.mode,
-        versionId: change.version_id,
-        destination: change.destination,
-        revision,
-        actorId: binding.actorId,
-      }),
-  )
+  await insertAttachmentSelection(client, {
+    id: randomUUID(),
+    batchId,
+    subjectId: change.subject_id,
+    subjectKind: change.destination === 'part_attachment' ? 'part' : 'lot',
+    mode: change.mode,
+    versionId: change.version_id,
+    destination: change.destination,
+    revision,
+    actorId: binding.actorId,
+  })
 }
 
 function mediaEventKind(change: Change): EventKind {
@@ -242,16 +215,7 @@ function activeLotIds(capture: CaptureSnapshotDto) {
 
 /** Every item whose current group is this one, removed items included. */
 async function groupMembers(client: PoolClient, batchId: string, groupId: string) {
-  const memberships = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([mediaMemberships.evidenceId], {
-        evidenceId: mediaMemberships.evidenceId,
-        groupId: mediaMemberships.groupId,
-      })
-      .from(mediaMemberships)
-      .where(eq(mediaMemberships.batchId, batchId))
-      .orderBy(asc(mediaMemberships.evidenceId), desc(mediaMemberships.revision)),
-  )
+  const memberships = await selectBatchLatestMemberships(client, batchId)
   return memberships.filter((row) => row.groupId === groupId).map((row) => row.evidenceId)
 }
 

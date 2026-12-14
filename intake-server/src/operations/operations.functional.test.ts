@@ -7,11 +7,11 @@ import { tmpdir } from 'node:os'
 import { manualFixture } from '#test/support/manual.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { ownedPgTools } from '#test/support/pg-tools.ts'
-import { mediaRepository } from '#/media/repository.ts'
+import { mediaService } from '#/media/media.service.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { backupArchive, restoreArchive } from '#/operations/archive.service.ts'
 import { MAX_ARCHIVE_BLOBS } from '#/operations/archive-model.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { requireDisabledGate } from '#/operations/quiescence.ts'
 import { registerReadiness } from '#/operations/readiness.ts'
@@ -37,7 +37,7 @@ describe('operations', () => {
       const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-archive-')))
       try {
         const capture = await fixture.seedCapture()
-        const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store!)
+        const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
         const media = await repository.snapshot(capture.batch.id)
         await repository.upload(
           capture.batch.id,
@@ -248,7 +248,7 @@ describe('operations', () => {
       const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-archive-')))
       try {
         const capture = await fixture.seedCapture()
-        const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store!)
+        const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
         const media = await repository.snapshot(capture.batch.id)
         await repository.upload(
           capture.batch.id,

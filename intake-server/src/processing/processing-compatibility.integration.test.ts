@@ -7,7 +7,7 @@ import { inputManifest, sealed } from '#/processing/model.ts'
 import { claimProcessingCommand } from '#/processing/runner.ts'
 import { channelToken } from '#/processing/attempts.ts'
 import { transaction } from '#/db/database.ts'
-import { readCommandMediaInputs } from '#/media/command-inputs.ts'
+import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { describe } from 'node:test'
 

@@ -904,3 +904,70 @@ Tier baseline for `848004492` against `13a432bac` (runs 49324840393 and 49324849
 The commits after it change SQL string whitespace, the stream insert and docs, so the comparison is dispatched again for the final head.
 
 Tier baseline on the final head, `1ea89b2ed` against `13a432bac` (runs 49324840393 and 49335319162): every shard manifest names its SHA. Each side ran 7 shards and 2251 cases, and the per-tier names and outcomes match. `test:pg` ran 1011 cases, `test:process:parallel` 1231 (19 skipped) and `test:process:serial` 9, with no failures. PR CI on `1ea89b2ed` passed, intake database jobs included. Task 4.6 is ticked on this evidence.
+
+### PR-E: placement decisions (2026-12-15)
+
+- **Aggregates.** Media's repositories: `batches` (media batch rows and revisions), `blobs` (blobs and the store identity), `evidence` (evidence items, versions and notes), `decode` (decode commands, claims, deferrals, derivations and results), `previews` (previews and renditions), `rendition-backfill`, `figure-renders` (the render queue and blob releases, now media's), `groups` (groups, memberships, links and attachment selections), `image-selections`, `pins` (command bindings, command pins and approval pins), `removals` (removal rows and the `versionRemovedSql` fragment) and `locks` (advisory lock handles and the checks that inspect held locks). `src/db/command.repository.ts` holds the one `command` read media used, because `db` owns that table.
+- **Services.** `media/repository.ts` became `media.service.ts`, and its factory `mediaRepository` became `mediaService`. `media/commands.ts` became `batches.service.ts`. Every other media file that ran SQL or passed a client to a service became a service under its own name, among them `worker`, `backfill`, `figure-renders`, `inputs`, `encoding`, `read`, `content`, `edit` and `removal`. `drain.ts` stays a worker loop that passes a pool, `transaction.ts` a transaction helper and `figure-render-consumer.ts` a channel adapter.
+- **Constants and types.** The backfill's claim expiry, backoff and attempt limit moved to `rendition-backfill-policy.ts`, which both the service and the repository's eligibility fragment read. `ImageRole` and `DecodeState` moved to `image-selection-model.ts`, so the image-selections repository imports no service.
+- **Other modules.** `media/reads.service.ts` has pass-through functions, each running on the caller's client, for the single-owner media statements in `agents`, `capture`, `operations`, `processing` and `review`. `operations/archived-blobs.repository.ts` is deleted, its blob page read now `selectBlobPage` in media's blobs repository, and Review's media label reads left `review/foreign-reads.repository.ts`. Joined reads of media tables in modules not yet migrated stay as legacy entries for their consumers' PRs.
+- **Joined statements.** Ten legacy entries in media's files became joined entries: the decode claim lock (`8891c90a4a004ed4`), the version observation read (`a444b9395dab1cc1`), the render sweep's joined delete (`adde575cc66c3cdb`), the two served-render reads (`e9286192581ef696`, `fe920fced15ffe09`), the two pin reads (`0444014d16121af6`, `f2c72704c7659022`), the region crop and photo-view reads (`7b0ead366789b19b`, `a890392de5cc39ec`) and the backfill recovery (`53e317d247b5cc23`).
+- **Declared text changes.** Eight raw statements wrote a literal or SQL-computed value, or limited a read by a literal, which the written-values rule does not allow in a repository. Each value is now a bound parameter the service passes, equal to the old value:
+  1. backfill recovery: `SET outcome = 'interrupted'` became `$5`; `retry_after = $5::timestamptz + make_interval(secs => $6)` and `… $7)` became `$6::timestamptz` and `$7::timestamptz`, which the service computes as `now + BACKOFF_MS[0]` and `now + BACKOFF_MS[1]`. Both are whole milliseconds added to the same `now`, so the stored time is the same. The `CASE a.attempt` choosing between them stays in SQL.
+  2. backfill claim insert: `'claimed'` became `$5` (`VALUES($1, …, $7)`), passed as `'claimed'`.
+  3. backfill candidates: `LIMIT 10` became `LIMIT $5`, passed as `CANDIDATES_PER_PASS = 10`.
+  4. render failure: `SET state='failed'` became `state=$2`, passed as `'failed'`.
+  5. rendered view: `SET state='ready'` became `state=$7`, passed as `'ready'`.
+  6. rendered preview: `SET state='ready'` became `state=$6`, passed as `'ready'`.
+  7. requeue: `SET state='queued', attempts=0` became `state=$2, attempts=$3`, passed as `'queued'` and `0`.
+  8. due blob releases: `LIMIT 100` became `LIMIT $2`, passed as `RELEASES_PER_SWEEP = 100`.
+
+  The design's behaviour-neutrality section now names this exception. The render lease's `attempts=attempts+1` and the deferral's `attempts=attempts-1` stay in SQL: the guideline's storage-shape list now allows an atomic `+ 1` or `- 1` on the row's own attempt counter, and a `CASE` on the row's own column that picks between parameters.
+- **Tests and docs.** The `sessions` hint policy test allowed the photo-view read in `media/content.ts`; that read is now in `media/previews.repository.ts`, and the allow-list names it. Live docs and test comments name the renamed files. `tests/qualification/media-load.ts` still loads `media/backfill.ts` from the baseline checkout, which is the old tree. Other changes' plans are left as written.
+
+### PR-E: adversarial pass before round 1 (2026-12-15)
+
+What the change does: moves every statement on media's tables into media's repositories, renames media's SQL-running files to services, switches the other modules' single-owner media statements to `media/reads.service.ts`, lists ten joined statements, marks `media` migrated and turns eight literals into parameters.
+
+What I tried, and what I found:
+
+- **Raw SQL text.** The base has 832 distinct raw texts and the head 830. The only texts that differ are the eight declared above. The two fewer texts are pairs that now live in one function each. The 13 consumer reads moved into media repositories were copied programmatically from the literal, so their text is byte-identical.
+- **Drizzle shapes.** 45 base shapes and 34 head shapes have no strict twin. Every pair differs in one of these ways: the insert's values object is now built at the call site (`values(_)`), an `inArray` list is built at the call site, the decoder build is passed in instead of read in the repository, or it is a declared text change. For the inserts, I compared each call site's object with the old one: the same keys and expressions, `randomUUID()` and `DECODER_BUILD` included.
+- **Statement order.** For each base function that touches media tables, I compared the sequence of tables, writes and locks with the same-named head function, expanding repository calls and pass-throughs. 89 match and 19 differ. The differences are: the script counting the `versionRemovedSql` fragment call as a statement (six consumers); functions that moved into a repository (`ownedClaim`, `readBlobPage`, the review label reads, the two capture reads); top-level code; and a `run` name clash with `dev/synthetic-runner.ts`. I read backfill's `run` by hand: the same preview lock, owned-claim lock, blob locks, publish, retain, insert and settle, in the same order.
+- **Connections and bindings.** Each moved consumer read passes the same client and the same argument expressions (`version!.version_id`, `[...new Set(evidenceIds)]` and the others) and keeps its row type. The pass-throughs run on the caller's client, so the agent tool reads still run under the session's role.
+- **Transactions.** `SAVEPOINT render_candidate` and its rollback stay in the figure-render service. The `pg_notify` is `notifyFigureRender`, called from the service at the point it was sent before, on the same client. `figure-render-consumer.ts` changed only its imports; `local-dispatcher-main.ts` is unchanged.
+- **Written values.** A sweep of the media repositories for literals in SET, VALUES and LIMIT finds only the shapes the guideline allows.
+- **Paths and cites.** A search for every renamed media path found the live docs, two test comments, the map's ownership reason and the policy test's allow-list. They now name the new files.
+- Fixes: the allow-list, the cites and the guideline's storage-shape list.
+
+### PR-E: review round 1 (2026-12-15, GPT-6.2 Sol, `8430d39d0`)
+
+Two blocking findings, one Low and one out of scope. All four are fixed:
+
+- **The render insert chose its conflict clause.** `insertFigureRender` picked between renewing a preview and doing nothing on conflict, from the row's purpose. It is now `insertViewRender` and `insertPreviewRender`, both calling one private insert with the clause, and the service picks one. The assembled SQL is the same.
+- **The blob locks validated the digest.** `lockBlob` and `tryLockBlob` computed the lock key through `checkedDigest`, which throws on a bad digest. They are now in `blob-locks.service.ts`, which computes the key and calls `lockBlobKey` and `tryLockBlobKey` in the blobs repository. The error, key and acquisition point are the same.
+- (Low) The decode claim took a row lock under a `select` name. It is now `lockNextClaimableDecodeCommand`.
+- (Out of scope, but fixed) `tooling/tests/test-placement.test.mjs` still imported `media/blob-store.ts`, so `pnpm test:tooling` would have failed. It imports `blob-store.service.ts`. My path search had looked for quoted `media/<name>.ts` strings and missed `intakeSource('media/…')`. `test:tooling` was not in my gate list; it is now.
+
+Impact check before round 2:
+
+- Readers: every importer of `lockBlob`/`tryLockBlob` (six services, three tests) now imports `blob-locks.service.ts`; the only caller of the render insert is `enqueueFigureRender`; the only caller of the decode claim is the worker.
+- Siblings: a search of the media repositories for `throw`, `if (` and ternaries finds none now. Their non-type imports are schema, `#/db` helpers and `MAX_ATTEMPTS`, which the eligibility fragment splices into its predicate text, unchanged from the base.
+- Order: the digest key is computed before the lock statement, as before; the render insert runs at the same point with the same values.
+- Checks: tsc, eslint, ownership check (0), the raw SQL comparison (still only the eight declared texts), `test:tooling` (807 passed), `lint:unused`, and 7 PG/process files covering the renders, locks, backfill and media paths (81 passed).
+
+### PR-E: review round 2 (2026-12-15, GPT-6.2 Sol, `4d60f3620`)
+
+No blocking findings. Two Low findings and one out-of-scope finding, all fixed:
+
+- (Low) `intake-server/ARCHITECTURE.md` said other modules read media's tables through `media/reads.service.ts`. It now says single-owner reads do, and that joined statements in modules not yet moved, such as Processing's question-figure states, stay there until their owner change.
+- (Low) The channel comment stayed in the figure-render service when `FIGURE_RENDER_CHANNEL` moved. It is now on the constant in the repository.
+- (Out of scope) Running Prettier over `src` and `tests` had reformatted 23 recorded InvenTree JSON fixtures and three fixture scripts, which the repository leaves unformatted. They are restored from the base. The three fixture scripts that import renamed media files keep only their import changes. No other changed file differs from the base in whitespace alone.
+
+The fixes change a comment, a doc paragraph and formatting-only fixture files, so the round counts as clean and the loop stops here.
+
+### PR-E: tier baseline and task 5.6
+
+The tier-baseline run on `9e63626bb` (run 49385484257) matches the base run on `338f4dbae` (run 49373355800): 2251 cases in 7 shards on both sides. `test:pg` 1011 passed; `test:process:parallel` 1231 with 19 skipped; `test:process:serial` 9. No case changed outcome.
+
+`media/local-dispatcher-main.ts` is unchanged. `media/figure-render-consumer.ts` changed only its imports: `FIGURE_RENDER_CHANNEL` now comes from the figure-renders repository and the rest from the service. Its listen, unsubscribe-and-release and discard paths are untouched. The `pg_notify` statement is byte-identical and runs on the caller's client at the same point in the enqueue transaction.

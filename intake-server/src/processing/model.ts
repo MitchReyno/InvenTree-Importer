@@ -29,7 +29,7 @@ import {
   researchInstructionDigest,
   researchToolProfileVersion,
 } from './policy.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { canonicalSourceUrl } from '#/research/source-policy.ts'
 import { MAX_RESEARCH_SOURCE_URLS } from '#/research/limits.ts'

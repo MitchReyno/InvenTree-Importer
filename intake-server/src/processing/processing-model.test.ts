@@ -12,8 +12,8 @@ import {
   unseal,
 } from '#/processing/model.ts'
 import { processingInputIsCurrent } from '#/processing/authority.ts'
-import { canonicalMedia } from '#/media/encoding.ts'
-import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
+import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { manualInputFixture, emptyProcessingMedia } from '#test/support/processing-input.ts'
 import { describe } from 'node:test'

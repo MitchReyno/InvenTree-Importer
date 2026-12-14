@@ -1,7 +1,7 @@
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { readFile } from 'node:fs/promises'
 import { database } from '#/db/database.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { dispatchProcessingCommands, executeProcessingCommand } from '#/processing/delivery.ts'
 import { createResearchBrokerFactory } from '#/research/factory.ts'

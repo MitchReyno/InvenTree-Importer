@@ -4,11 +4,11 @@ import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
-import { BlobStore } from '#/media/blob-store.ts'
-import { blobReferenced } from '#/media/blob-reference.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { blobReferenced } from '#/media/blob-reference.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { compatibleSchema, expectedMigrations } from './compatibility.service.ts'
-import { readBlobPage } from './archived-blobs.repository.ts'
+import { blobPage } from '#/media/reads.service.ts'
 import { replaceHistoryIdentity } from './history-identity.repository.ts'
 import { privateDirectory, privateFile, newDirectory, writeExclusive } from './files.ts'
 import { requireDisabledGate } from './quiescence.ts'
@@ -102,7 +102,7 @@ async function copyArchivedBlobs(
   let total = 0n
   let after: Buffer = Buffer.alloc(0)
   for (;;) {
-    const page = await readBlobPage(client, after, ARCHIVE_BLOB_PAGE)
+    const page = await blobPage(client, after, ARCHIVE_BLOB_PAGE)
     for (const row of page.rows) {
       if (!store) {
         throw new Error('archive_blob_root_required')

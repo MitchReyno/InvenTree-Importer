@@ -1,3 +1,4 @@
+import { evidencePreviews, evidenceVersion } from '#/media/reads.service.ts'
 import { lotRegrouped } from '#/processing/regroup.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -15,8 +16,8 @@ import type {
 } from '@invimport/contracts'
 import { lotItemCount, validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { lockMediaRevision } from '#/media/commands.ts'
-import { requirePresentVersion } from '#/media/removal.ts'
+import { lockMediaRevision } from '#/media/batches.service.ts'
+import { requirePresentVersion } from '#/media/removal.service.ts'
 import { selectBatchRevision } from './batch.repository.ts'
 import {
   clearBrokenSameItems,
@@ -26,8 +27,6 @@ import {
   insertEvidenceObservation,
   lockEvidenceObservations,
   lockSuggestedObservation,
-  selectEvidencePreviews,
-  selectEvidenceVersion,
   selectLeadObservations,
   selectLotCountFacts,
   selectSameItemFollowers,
@@ -115,14 +114,14 @@ export async function requireEvidenceRegion(
   page: number,
   region: EvidenceRegionDto,
 ) {
-  const versions = await selectEvidenceVersion(client, batchId, versionId)
+  const versions = await evidenceVersion(client, batchId, versionId)
   if (!versions[0]) {
     fail('evidence_version_not_found', 404)
   }
   // Media's own order: the caller holds the capture batch lock, then the media revision.
   await lockMediaRevision(client, batchId)
   await requirePresentVersion(client, batchId, versionId)
-  const previews = await selectEvidencePreviews(client, batchId, versionId)
+  const previews = await evidencePreviews(client, batchId, versionId)
   const preview = previews.find((row) => row.page === page)
   if (!preview) {
     fail('evidence_page_not_ready', 409)

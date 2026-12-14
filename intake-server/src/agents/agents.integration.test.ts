@@ -13,7 +13,7 @@ import { startProcessing } from '#/processing/commands.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { stageNativePrompt } from '#/agents/prompt.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
 import { describe } from 'node:test'
 
 describe('agents', () => {
