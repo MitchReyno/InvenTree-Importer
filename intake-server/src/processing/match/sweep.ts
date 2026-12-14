@@ -15,6 +15,9 @@ import { failureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
 import { requestDriftedSearches } from './commands.ts'
 
+/** Notified once by each committed transaction that appends events (migration 0076). */
+export const UI_EVENT_CHANNEL = 'bench_ui_event'
+
 /** How often the API looks for committed search requests to run. */
 export const MATCH_SWEEP_INTERVAL_MS = 1000
 
