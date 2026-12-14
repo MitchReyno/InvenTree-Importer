@@ -12,6 +12,7 @@ const ts = require('typescript')
 
 const { headerAllowances } = require('./allow.cjs')
 const { COVERAGE } = require('./coverage.cjs')
+const { subjectPlacement } = require('./intake-rules.cjs')
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -41,6 +42,16 @@ const FS_WRITE_NAMES = new Set(
   }),
 )
 
+// Where the intake server's HTTP app is assembled: the server, and a route module's `register`
+// functions. A route module's other exports are pure helpers.
+const APP_SERVER = 'src/api/server.ts'
+const ROUTE_MODULE = /^src\/(?:.+\/)?(?:[a-z-]+-)?routes\.ts$/
+const REGISTER_NAME = /^register/
+
+// Why a test may sit under the intake server's `tests/`, as `tests/placement.json` records it.
+const PLACEMENT_REGISTER = 'tests/placement.json'
+const SMOKE_SCRIPTS = 'tooling/deployment/tests/dispatch'
+
 // Capabilities a unit or policy file must not reach through support code.
 const UNIT_FORBIDDEN = ['db', 'process', 'network', 'fs-write']
 
@@ -58,6 +69,7 @@ const PACKAGES = [
     kinds: ['unit', 'integration', 'functional', 'system', 'policy'],
     tiers: ['local', 'pg', 'process', 'serial'],
     legacyLayout: false,
+    subjectPlacement,
   },
   {
     name: 'contracts',
@@ -145,6 +157,30 @@ function bindingNames(pattern) {
   })
 }
 
+/** The names `const { a } = await import('x')` reads, or null when the import is used another way. */
+function dynamicImportNames(call) {
+  const awaited = ts.isAwaitExpression(call.parent) ? call.parent : call
+  const declaration = awaited.parent
+  if (ts.isVariableDeclaration(declaration) && ts.isObjectBindingPattern(declaration.name)) {
+    return bindingNames(declaration.name)
+  }
+  return null
+}
+
+/** Whether a runtime import of `target` assembles the HTTP app. `names` is null when unread. */
+function assemblesApp(target, names) {
+  const root = target ? packageRoot(target) : null
+  if (!root) {
+    return false
+  }
+  const path = relative(root, target).split(sep).join('/')
+  if (path === APP_SERVER) {
+    return true
+  }
+  const registers = names === null || names.some((name) => REGISTER_NAME.test(name))
+  return ROUTE_MODULE.test(path) && registers
+}
+
 /** The local names bound to a whole module: `import fs, * as files from 'node:fs'` gives both. */
 function namespaceNames(clause) {
   if (!clause) {
@@ -165,8 +201,12 @@ function scanModule(file) {
   const fsNamespaces = new Set()
   let hasJsx = false
 
-  function addRuntimeImport(specifier, names, namespaces = []) {
+  // `appNames` is the names read from the module, or null when the import form hides them.
+  function addRuntimeImport(specifier, names, namespaces = [], appNames = names) {
     imports.push(specifier)
+    if (assemblesApp(resolveImport(file, specifier), appNames)) {
+      capabilities.add('app')
+    }
     const builtin = builtinName(specifier)
     const capability = CAPABILITY_MODULES.get(builtin)
     if (capability) {
@@ -206,7 +246,8 @@ function scanModule(file) {
           ? clause.namedBindings.elements.length > 0 && names.length === 0
           : false
       if (!typeOnly && !onlyTypeSpecifiers) {
-        addRuntimeImport(node.moduleSpecifier.text, names, namespaces)
+        const appNames = namespaces.length > 0 ? null : names
+        addRuntimeImport(node.moduleSpecifier.text, names, namespaces, appNames)
         const bindings = clause?.namedBindings
         if (
           FS_MODULES.has(builtinName(node.moduleSpecifier.text)) &&
@@ -242,7 +283,8 @@ function scanModule(file) {
         // Re-exporting `fs`'s `promises` namespace, or a module's default, passes every write on.
         const whole = exported.includes('promises') || exported.includes('default')
         const names = whole ? [...FS_WRITE_NAMES] : exported
-        addRuntimeImport(node.moduleSpecifier.text, names)
+        const named = clause && ts.isNamedExports(clause) && !exported.includes('default')
+        addRuntimeImport(node.moduleSpecifier.text, names, [], named ? exported : null)
       }
     } else if (
       ts.isCallExpression(node) &&
@@ -250,7 +292,7 @@ function scanModule(file) {
       node.arguments[0] &&
       ts.isStringLiteral(node.arguments[0])
     ) {
-      addRuntimeImport(node.arguments[0].text, [])
+      addRuntimeImport(node.arguments[0].text, [], [], dynamicImportNames(node))
     } else if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -276,7 +318,8 @@ function scanModule(file) {
           }
         }
       }
-      addRuntimeImport(node.arguments[0].text, names, namespaces)
+      const appNames = declaration && ts.isObjectBindingPattern(declaration) ? names : null
+      addRuntimeImport(node.arguments[0].text, names, namespaces, appNames)
     } else if (
       ts.isVariableDeclaration(node) &&
       ts.isObjectBindingPattern(node.name) &&
@@ -654,7 +697,9 @@ function checkPackage(pkg, capabilitiesOf, report) {
     if (tier === 'local' && reachesDatabaseSupport) {
       report.add('local-reaches-db', relativeFile)
     }
-    if (tier === 'pg' && !capabilities.has('db')) {
+    // An intake integration test needs a real database or the assembled HTTP app.
+    const assembled = pkg.subjectPlacement && capabilities.has('app')
+    if (tier === 'pg' && !capabilities.has('db') && !assembled) {
       report.add('pg-without-db', relativeFile)
     }
     if (named && tier === 'pg' && capabilities.has('process')) {
@@ -668,6 +713,97 @@ function checkPackage(pkg, capabilitiesOf, report) {
       if (effectful) {
         report.add('unit-imports-effectful-support', relativeFile)
       }
+      if (pkg.subjectPlacement && capabilities.has('app')) {
+        report.add('unit-assembles-app', relativeFile)
+      }
+    }
+  }
+  if (pkg.subjectPlacement) {
+    const underTests = files
+      .map((file) => relative(pkg.directory, file).split(sep).join('/'))
+      .filter((file) => file.startsWith('tests/'))
+    checkPlacementRegister(pkg.directory, underTests, report)
+  }
+}
+
+/** Whether a register entry gives a valid reason for its file to sit under `tests/`. */
+function validPlacementEntry(entry, packageDirectory) {
+  if (typeof entry.why !== 'string' || entry.why.trim() === '') {
+    return false
+  }
+  if (entry.reason === 'vm-mounted') {
+    return true
+  }
+  if (entry.reason === 'cross-area') {
+    const areas = Array.isArray(entry.areas) ? entry.areas : []
+    const source = join(packageDirectory, 'src')
+    const real = areas.every(
+      (area) =>
+        area === '.' ||
+        (typeof area === 'string' &&
+          /^[a-z-]+$/.test(area) &&
+          existsSync(join(source, area)) &&
+          statSync(join(source, area)).isDirectory()),
+    )
+    return real && new Set(areas).size === areas.length && areas.length >= 2
+  }
+  if (entry.reason === 'outside-src' && typeof entry.subject === 'string') {
+    const repository = dirname(packageDirectory)
+    const subject = resolve(repository, entry.subject)
+    const inside = subject.startsWith(repository + sep)
+    const underSource = subject.startsWith(join(packageDirectory, 'src') + sep)
+    return inside && !underSource && existsSync(subject)
+  }
+  return false
+}
+
+/** The register's entries, or null when the file is not a JSON list of objects. */
+function readPlacementRegister(registerFile) {
+  if (!existsSync(registerFile)) {
+    return []
+  }
+  try {
+    const entries = JSON.parse(readFileSync(registerFile, 'utf8'))
+    const objects =
+      Array.isArray(entries) && entries.every((entry) => entry && typeof entry === 'object')
+    return objects ? entries : null
+  } catch {
+    return null
+  }
+}
+
+/** The intake server's register: every test under `tests/` is listed once, with a valid reason. */
+function checkPlacementRegister(packageDirectory, testFiles, report) {
+  const registerFile = join(packageDirectory, PLACEMENT_REGISTER)
+  const entries = readPlacementRegister(registerFile)
+  if (!entries) {
+    report.add('invalid-placement-entry', PLACEMENT_REGISTER)
+    return
+  }
+  const smokeDirectory = join(dirname(packageDirectory), SMOKE_SCRIPTS)
+  const smokeFiles = existsSync(smokeDirectory)
+    ? walk(smokeDirectory, (file) => file.endsWith('.sh'))
+    : []
+  const smokeScripts = smokeFiles.map((file) => readFileSync(file, 'utf8')).join('\n')
+  const listed = new Map()
+  for (const entry of entries) {
+    listed.set(entry.file, [...(listed.get(entry.file) ?? []), entry])
+  }
+  for (const file of testFiles) {
+    if (!listed.has(file)) {
+      report.add('unlisted-tests-file', file)
+    }
+  }
+  for (const [file, fileEntries] of listed) {
+    if (!testFiles.includes(file)) {
+      report.add('stale-placement-entry', String(file))
+      continue
+    }
+    const [entry] = fileEntries
+    if (fileEntries.length > 1 || !validPlacementEntry(entry, packageDirectory)) {
+      report.add('invalid-placement-entry', file)
+    } else if (entry.reason === 'vm-mounted' && !smokeScripts.includes(file)) {
+      report.add('unmounted-vm-entry', file)
     }
   }
 }
@@ -787,6 +923,7 @@ module.exports = {
   PACKAGES,
   capabilityMap,
   checkPackages,
+  validPlacementEntry,
   scriptRunnerArguments,
   scanModule,
 }
