@@ -6,12 +6,8 @@ import { insertSourceGuard, lockSourceGuard, selectSourceGuard } from './guards.
 import { selectSourceContributions } from './operations.repository.ts'
 import { selectSourceRunHistory } from './runs.repository.ts'
 import { lockSourceTarget, selectSourceOriginalKey } from './sources.repository.ts'
-
-export interface OriginalSource {
-  targetId: string
-  sourceId: string
-  originalSourceKey: string
-}
+import type { OriginalSource } from './model.ts'
+export type { OriginalSource } from './model.ts'
 
 /** Target/source locks precede capture locks. Enrollment is deliberately not performed here. */
 export async function lockStockSource(client: PoolClient, source: OriginalSource) {

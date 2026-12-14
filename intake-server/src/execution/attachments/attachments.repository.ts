@@ -12,11 +12,7 @@ import {
 } from '#/execution/schema.ts'
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
 import type { JournalResponse } from '#/execution/journal-response.ts'
-import type {
-  AttachmentJournalContext,
-  AttachmentRequestKind,
-  AttachmentResult,
-} from './attachment-journal.service.ts'
+import type { AttachmentJournalContext, AttachmentRequestKind, AttachmentResult } from './model.ts'
 
 type JournalScope = Pick<AttachmentJournalContext, 'runId' | 'operation'>
 

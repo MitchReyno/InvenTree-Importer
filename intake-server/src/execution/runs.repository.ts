@@ -6,8 +6,7 @@ import { commands, outbox } from '#/db/schema.ts'
 import { executorApprovals, executorDeployments, executorRuns, runRetirements } from './schema.ts'
 import { approvalColumns } from './approvals.repository.ts'
 import type { ExecutablePlan } from './media-plan.ts'
-import type { Reservation } from './authority.service.ts'
-import type { OriginalSource } from './source.service.ts'
+import type { OriginalSource, Reservation } from './model.ts'
 
 type SourceKey = Pick<ExecutablePlan, 'targetId' | 'originalSourceKey'>
 

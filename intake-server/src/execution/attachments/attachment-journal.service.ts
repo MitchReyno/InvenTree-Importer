@@ -1,12 +1,11 @@
 import { cancellationVersion } from '#/execution/cancellation.service.ts'
 import { randomUUID } from 'node:crypto'
-import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import type { AttachmentWire } from '#/inventory/transport.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
-import { attachmentOperations, type AttachmentOperation } from '#/execution/media-plan.ts'
+import { attachmentOperations } from '#/execution/media-plan.ts'
 import { selectRunGuardOwner } from '#/execution/guards.repository.ts'
 import { selectAttachmentRecoveryVersion } from './attachment-recoveries.repository.ts'
 import {
@@ -16,17 +15,8 @@ import {
   insertAttachmentVerification,
   selectAttachmentAttempts,
 } from './attachments.repository.ts'
-
-export type AttachmentRequestKind =
-  'create_attachment' | 'get_attachment' | 'download_attachment' | 'lookup_attachment' | 'get_stock'
-
-export interface AttachmentJournalContext {
-  pool: Pool
-  runId: string
-  operation: AttachmentOperation
-  recoveryId: string | null
-  health: () => Promise<void>
-}
+import type { AttachmentRequestKind, AttachmentJournalContext, AttachmentResult } from './model.ts'
+export type { AttachmentRequestKind, AttachmentJournalContext, AttachmentResult } from './model.ts'
 
 export async function authorizeAttachmentRequest(
   context: AttachmentJournalContext,
@@ -97,14 +87,6 @@ export async function authorizeAttachmentRequest(
     await insertAttachmentIntent(client, id, context, prior.length + 1, kind, bytes)
     return { id, bytes }
   })
-}
-
-export interface AttachmentResult {
-  outcome: 'response' | 'transport_loss' | 'proven_not_sent'
-  status: number | null
-  bytes: Buffer | null
-  certainty: 'unknown' | 'none'
-  remotePk: string | null
 }
 
 /** Results remain recordable after cancellation; an already accepted effect is never erased. */

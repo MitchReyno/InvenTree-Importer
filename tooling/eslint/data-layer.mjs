@@ -80,12 +80,13 @@ function layerPatterns({ dir, repository, module, migrated, subAreas, allowed, a
       },
       {
         regex: '\\.service\\.ts$',
-        allowTypeImports: true,
-        message: 'A repository does not call services.',
+        allowTypeImports: false,
+        message:
+          'A repository does not import services, even for types; share them from a plain module.',
       },
       {
         regex: '(?:^|/)routes\\.ts$',
-        allowTypeImports: true,
+        allowTypeImports: false,
         message: 'A repository does not import routes.',
       },
     )

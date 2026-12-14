@@ -14,7 +14,7 @@ PR-A, 2026-12-14:
 - **Changed exceptions are replacements.** The shrink check accepts a changed joined statement in place of a removed legacy statement with the same access and tables, and compares each fragment producer's total consumer count instead of individual edges, so a changed consumer or producer is a replacement. A producer is keyed by its owner and fingerprint, and a changed one replaces a removed producer with the same owner and name. The design's shrink rules say so. Without this, an ordinary edit to a joined read or a fragment consumer could not land.
 - **Repository imports in the policy test.** The analyser also refuses a repository's value imports of services, routes, `transaction` and `db/authority.ts`, including literal `import()` calls, which ESLint's import rule cannot see. ESLint keeps the static cases as editor feedback.
 - **Shrink check on push.** `entries-shrink.cjs` also runs on pushes, comparing with `github.event.before`, so a direct push cannot grow the lists.
-- **ESLint blocks per directory.** Relative import specifiers differ per directory, so the config emits one block per directory and file kind, not per module. Type-only imports are allowed in every pattern.
+- **ESLint blocks per directory.** Relative import specifiers differ per directory, so the config emits one block per directory and file kind, not per module. Type-only imports are allowed in every pattern except a repository's import of a service or `routes.ts`, which PR-B's round 4 closed.
 - **CI path selection.** `.github/scripts/ci_paths.py` selects the intake jobs for changes under `tooling/data-layer/`.
 - **Counts.** On 2026-12-14 the migrations create 175 tables and one view; 186 of 505 source files touch one. The proposal and design counts are updated.
 
@@ -609,3 +609,33 @@ Impact check of the round-3 fixes:
   - typecheck passes.
 - Order: every moved value is pure or a fresh UUID, evaluated as an argument of the same call, so nothing moves across a statement. The epoch is still generated after the target update and before the deployment insert.
 - State: stored values are unchanged, and the constants are the same imports. Raw SQL texts are unchanged, so no fingerprint moved. `ownership.cjs check` reports 0 failures and `entries-shrink.cjs` passes.
+
+### PR-B: review round 4 (2026-12-14, GPT-6.2 Sol, `168fe2a63`)
+
+Bar as round 1. No runtime, placement-rule or test-discovery regression was found.
+
+1. **Blocking: repositories imported service types.** `effects/supported-assessments.repository.ts` typed its input from `verifyPartAttachment`'s return in `part-attachment-apply.service.ts`, and nine sibling repositories imported records from services. The guideline says a repository never imports a service; ESLint allowed type-only imports, so nothing caught it.
+2. **Low: `structured-intake-logging/notes.md` cited lines that moved.** `effects-index.service.ts:193` and `apply.service.ts:173`, `:255` pointed away from the `catch` blocks they name.
+3. **Low: the PR body's moved-lines section was stale.** It placed witness selection in the runs repository and the designation epoch in the repository.
+
+Fixes:
+
+- The records both layers use now live in each area's `model.ts`, the name capture, processing and review use for their shared types: `execution/model.ts` (`Reservation`, `RunAuthority`, `OriginalSource`, `Designation`), `execution/attachments/model.ts` (the attachment journal's context, request kind and result) and `execution/effects/model.ts` (the supported journal's context, recovery row and request kind). The services re-export them, so their other importers are unchanged. `supported-assessments.repository.ts` and `supported-journal.repository.ts` declare the fields they bind instead of deriving them from a service.
+- ESLint now refuses a repository's type-only import of a `*.service.ts` or `routes.ts` file too, so the rule is checked rather than reviewed. `tooling/tests/data-layer-eslint.test.mjs` failed on the existing type-only fixture before the change and passes after it. The design's ESLint section says so.
+- Every remapped citation in the branch's Markdown was compared with the code it cited on `main`, following bare `:N` continuations as well. Besides the two the review named, it found `cutover-policy.service.ts`'s `:187` continuation (now `:150`), three `effects-activation.service.ts` anchors two lines off, and the `provision-grants-once` and `agent-sessions` ranges into `retained-apply.service.ts`, `compatibility.service.ts` and `operations.repository.ts`, all corrected. The remaining differences cite the same statement at its new first line.
+- The PR body's moved-lines section is rewritten from the code.
+
+Adversarial pass on the fix:
+
+- Tried a runtime cycle through the new modules: each `model.ts` holds only types and type-only imports, so it is erased at run time and cannot reorder module loading.
+- Tried a structural mismatch: the declared `verification` and `current` inputs are checked against the caller's values by the compiler, so a new outcome or a field type change in `verifyPartAttachment` fails typecheck at the call site rather than drifting.
+- Tried the ESLint change against the rest of `src`: `pnpm lint:readability` reports nothing, so no other repository imported a service or route for types.
+- Tried the type modules against the layer rules: none runs a statement or imports a table value (`effects/model.ts` takes `supportedRecoveries` as a type only), and the ownership analyser reports no change.
+
+Impact check of the round-4 fixes:
+
+- Readers: the moved types' importers were found by `git grep` of each name; repositories now import from `model.ts`, services keep their exports. Typecheck passes.
+- Siblings: a search for any import from a `*.service.ts` or `routes.ts` file in every `*.repository.ts` under `src` returns nothing, and ESLint now enforces it.
+- Order and state: type-only changes; no statement, binding or fingerprint moved. `ownership.cjs check` and `entries-shrink.cjs` against `901435c2d` pass.
+
+The fast tier on the round-4 fix failed one test, `shared-vm-codex-login`'s expiry test, which this PR does not change: its fixed 500 ms wait for a background cancel ran out under load. It passed 3 of 3 runs on its own. Filed as #861 (Testing, Medium).

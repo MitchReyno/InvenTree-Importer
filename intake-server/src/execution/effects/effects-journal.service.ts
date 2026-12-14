@@ -6,7 +6,7 @@ import { executorTransaction } from '#/execution/transaction.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { selectContextGuardOwner } from '#/execution/guards.repository.ts'
-import type { supportedRecoveries, SupportedConflictReason } from '#/execution/schema.ts'
+import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
   insertSupportedAssessment,
   insertSupportedConflict,
@@ -18,21 +18,11 @@ import {
   selectPreviousSupportedIntents,
   selectSupportedCreates,
 } from './supported-journal.repository.ts'
-import type { EffectsPlan } from './effects-plan.ts'
 import { supportedStates } from './effects-state.service.ts'
 import { linkRecovery } from './link-recovery.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
-
-export type SupportedRecovery = typeof supportedRecoveries.$inferSelect
-
-export type SupportedRequestKind = 'read' | 'create' | 'verify'
-
-export interface SupportedJournalContext {
-  pool: Pool
-  runId: string
-  plan: EffectsPlan
-  health: () => Promise<void>
-}
+import type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
+export type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
 
 export async function authorizeSupportedRequest(
   context: SupportedJournalContext,

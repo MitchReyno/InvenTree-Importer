@@ -34,8 +34,8 @@ This is today's role-to-privilege matrix, written as the grant sets the code alr
 | `agent-writer` | Examine writer (`INTAKE_AGENT_WRITER_DATABASE_URL`) | `agent-writer` | `dev/agent-writer.ts:124`; hand-provisioned in deployment | 202 / 104 |
 | `media-worker` | media worker and `figure-render` | `media-decoder`, `projection`, `capture-read`, `media-worker` | `dev/setup.ts:73-76,182-185`, `dev/readonly-setup.ts:51-54`; hand-provisioned | 93 / 59 |
 | `media-gc` | optional separate `media:gc` login | `media-gc` | hand-provisioned only (README line 262) | 8 / 7 |
-| `manual-runner` | Apply runner (`runnerDatabaseUrl`) | `manual-runner` | `operations/retained-apply.service.ts:15`, `tests/support/manual.ts:203` | 71 / 63 |
-| `apply` | Apply writer child (`applyDatabaseUrl`) | `manual-apply` | `operations/retained-apply.service.ts:16`, `tests/support/manual.ts:203` | 79 / 61 |
+| `manual-runner` | Apply runner (`runnerDatabaseUrl`) | `manual-runner` | `operations/retained-apply.service.ts:16`, `tests/support/manual.ts:203` | 71 / 63 |
+| `apply` | Apply writer child (`applyDatabaseUrl`) | `manual-apply` | `operations/retained-apply.service.ts:17`, `tests/support/manual.ts:203` | 79 / 61 |
 | `scheduler` | DBOS system database user | `scheduler` | `dev/readonly-setup.ts:41`, `tests/support/manual.ts:201`, `tests/support/processing.ts:130` | 1 / database |
 
 Entry counts are distinct privileges on distinct objects or columns, from the characterization run. Development's fake target also has a `fake` login over `fake_*` tables (`dev/setup.ts:78-100`); those tables come from test fixtures, not migrations, so they stay outside the matrix.
@@ -388,7 +388,7 @@ Both places already exist, so no migration is needed. The database comment is th
 
 ### The Apply upgrade keeps its gate
 
-`upgradeRetainedApply` (`operations/retained-apply.service.ts:25-43`) changes only its first step: `refreshApplyGrants`, two `grantManual` calls that commit separately and check nothing (`retained-apply.service.ts:11-17`, `review/grants.ts:6-12`), becomes one `provisionAccess` call in `grant` mode for both logins by kind, so a refusal of either leaves both unchanged.
+`upgradeRetainedApply` (`operations/retained-apply.service.ts:26-41`) changes only its first step: `refreshApplyGrants`, two `grantManual` calls that commit separately and check nothing (`retained-apply.service.ts:12-18`, `review/grants.ts:6-12`), becomes one `provisionAccess` call in `grant` mode for both logins by kind, so a refusal of either leaves both unchanged.
 
 - PR-3's task 4 marks both entries hand-managed, which keeps today's behaviour with the writer-identity checks added.
 - Task 5 then resolves them through the shared declaration reader, after checking the configuration's URLs against the declared Apply logins (`database_connection_undeclared`). A manifest login is managed and gets every login check, so a manifest runner login that inherits a group refuses `access_login_membership_unsupported`. A hand-managed one keeps today's refresh of its kind's sets with only the writer-identity checks, matching `provision`, so the same grouped login named as hand-managed is refreshed and bound. A login in neither refuses `access_service_login_unprovisioned`. The runner configuration reader checks no membership (`review/runner-config.ts:46-58`), so nothing else refuses it.

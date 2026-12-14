@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorApprovals, executorRuns } from './schema.ts'
 import type { ExecutablePlan } from './media-plan.ts'
-import type { Reservation, RunAuthority } from './authority.service.ts'
+import type { Reservation, RunAuthority } from './model.ts'
 
 export const approvalColumns = {
   id: executorApprovals.id,

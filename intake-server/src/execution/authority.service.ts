@@ -58,24 +58,8 @@ import {
   selectStockCreates,
 } from './stock-journal.repository.ts'
 import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
-
-export interface Reservation {
-  approvalId: string
-  preparationId: string
-  runId: string
-  commandId: string
-  actorId: string
-  bytes: Buffer
-  digest: Buffer
-}
-export interface RunAuthority {
-  runId: string
-  approvalId: string
-  commandId: string
-  actorId: string
-  plan: ExecutablePlan
-  planDigest: string
-}
+import type { Reservation, RunAuthority } from './model.ts'
+export type { Reservation, RunAuthority } from './model.ts'
 
 /** Source owner invokes this ONLY with retained original capture/lineage authority.
  * No browser-supplied alias/new namespace is accepted as evidence of a fresh source.

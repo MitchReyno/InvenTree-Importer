@@ -4,7 +4,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
 import { deploymentDesignations, executorDeployments } from './schema.ts'
 import type { ExecutablePlan } from './media-plan.ts'
-import type { Designation } from './designation.service.ts'
+import type { Designation } from './model.ts'
 
 export interface DeploymentRow {
   id: string

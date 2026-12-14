@@ -3,10 +3,9 @@ import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorGuards } from './schema.ts'
 import type { ExecutablePlan } from './media-plan.ts'
-import type { Reservation, RunAuthority } from './authority.service.ts'
-import type { OriginalSource } from './source.service.ts'
+import type { OriginalSource, Reservation, RunAuthority } from './model.ts'
 import type { EffectsPlan } from './effects/effects-plan.ts'
-import type { SupportedJournalContext } from './effects/effects-journal.service.ts'
+import type { SupportedJournalContext } from './effects/model.ts'
 
 type GuardKey = Pick<ExecutablePlan, 'targetId' | 'originalSourceKey'>
 

@@ -4,8 +4,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
 import { executorSources } from './schema.ts'
 import type { ExecutablePlan } from './media-plan.ts'
-import type { RunAuthority } from './authority.service.ts'
-import type { OriginalSource } from './source.service.ts'
+import type { OriginalSource, RunAuthority } from './model.ts'
 
 export function insertOriginalSource(
   client: PoolClient,

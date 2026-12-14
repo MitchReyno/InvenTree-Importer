@@ -8,7 +8,6 @@ import {
   supportedResults,
   type SupportedConflictReason,
 } from '#/execution/schema.ts'
-import type { verifyPartAttachment } from '#/execution/attachments/part-attachment-apply.service.ts'
 
 export function insertSupportedAssessment(
   client: PoolClient,
@@ -36,7 +35,12 @@ export function insertSupportedAssessment(
 export function insertPartAttachmentAssessment(
   client: PoolClient,
   id: string,
-  verification: NonNullable<Awaited<ReturnType<typeof verifyPartAttachment>>>,
+  verification: {
+    outcome: 'matches' | 'missing_or_changed' | 'unavailable'
+    resultIntentId: string
+    metadataIntentId: string
+    verifiedDigest: Buffer | null
+  },
   createIntentId: string,
   runId: string,
   operationKey: string,

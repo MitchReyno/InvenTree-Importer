@@ -1404,7 +1404,7 @@ Conventions used:
 | converted to public refusal | 12 |
 | deliberate refusal | 11 |
 | absorbed work | 8 |
-| unsure | 3 (`db/database.ts:45`, `execution/effects/effects-index.service.ts:193`, `processing/lot-claim.ts:329`; each likely absorbed work) |
+| unsure | 3 (`db/database.ts:45`, `execution/effects/effects-index.service.ts:199`, `processing/lot-claim.ts:329`; each likely absorbed work) |
 | not a catch | 0 |
 | **total** | **227** (matches `b-catches.txt` line for line) |
 
@@ -1418,8 +1418,8 @@ Raw-code decisions flagged: 32 rows.
 - `media/backfill.ts:219`, `:234`, `:294` — backfill read/render failures become `interrupted`/`skipped_mismatch`.
 - `media/worker.ts:300` — non-busy decode failure published as `interrupted`.
 - `media/figure-renders.ts:518` — non-busy render failure → `settleAttemptFailed`.
-- Unsure, likely absorbed: `db/database.ts:45` (pool idle-client errors), `execution/effects/effects-index.service.ts:193` (DB failure read as "reuse unusable"), `processing/lot-claim.ts:329` (any `ProcessingError` → skip).
-- Not strictly absorbed but lose the error while recording an outcome (warn candidates): `execution/apply.service.ts:173`, `:255`; `execution/attachments/attachment-apply.service.ts:48`, `:79`; `execution/effects/effects-request.service.ts:72`, `:89`; `execution/verification.service.ts:92`; `execution/worker-main.ts:62` (child error never written — the supervisor only sees exit code 1).
+- Unsure, likely absorbed: `db/database.ts:45` (pool idle-client errors), `execution/effects/effects-index.service.ts:199` (DB failure read as "reuse unusable"), `processing/lot-claim.ts:329` (any `ProcessingError` → skip).
+- Not strictly absorbed but lose the error while recording an outcome (warn candidates): `execution/apply.service.ts:182`, `:195`; `execution/attachments/attachment-apply.service.ts:48`, `:79`; `execution/effects/effects-request.service.ts:72`, `:89`; `execution/verification.service.ts:92`; `execution/worker-main.ts:62` (child error never written — the supervisor only sees exit code 1).
 
 ##### Converted to public refusal (needs a `warn` naming the refusal code with the original)
 `dev/retained-grants.ts:41`, `media/decoder-dispatcher.ts:165`, `operations/readiness.ts:35`, `operations/designate.service.ts:200, 248, 278, 315, 422, 449, 482`, `processing/delivery.ts:114`, `processing/model.ts:332`.
@@ -1450,9 +1450,9 @@ Raw-code decisions flagged: 32 rows.
 Also: `media/dispatcher-main.ts:39` (drain failure at shutdown sets exitCode only) is classed cleanup but drops the error; consider a stop record.
 
 ##### Raw-code decisions
-- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.service.ts:133`, `:187`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.service.ts:745`, `operations/quiescence.ts:34`, `operations/archive.service.ts:77`, `operations/designate.service.ts:200`, `:433`.
-- EEXIST: `media/blob-store.ts:80`, `:162`, `media/store-binding.ts:52`, `operations/effects-activation.service.ts:807`, `operations/designate.service.ts:431`.
-- EROFS/EACCES/EPERM: `operations/effects-activation.service.ts:661`.
+- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.service.ts:138`, `:150`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.service.ts:743`, `operations/quiescence.ts:34`, `operations/archive.service.ts:77`, `operations/designate.service.ts:200`, `:433`.
+- EEXIST: `media/blob-store.ts:80`, `:162`, `media/store-binding.ts:52`, `operations/effects-activation.service.ts:805`, `operations/designate.service.ts:431`.
+- EROFS/EACCES/EPERM: `operations/effects-activation.service.ts:659`.
 - EAGAIN: `events/log.ts:338`.
 - PostgreSQL SQLSTATE: `55P03` `dev/local-writer.ts:205`; `23505` `processing/examine-trigger.ts:220`; `42501` `processing/grants.ts:135`.
 - PostgreSQL trigger message text: `operations/designate.service.ts:315`.

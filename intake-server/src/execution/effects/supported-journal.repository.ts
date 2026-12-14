@@ -8,14 +8,9 @@ import {
   supportedRecoveries,
   supportedResults,
 } from '#/execution/schema.ts'
-import type {
-  SupportedJournalContext,
-  SupportedRecovery,
-  SupportedRequestKind,
-} from './effects-journal.service.ts'
+import type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
 import type { JournalResponse } from '#/execution/journal-response.ts'
 import type { EffectOperation } from './effects-plan.ts'
-import type { SupportedState } from './effects-state.service.ts'
 
 type JournalScope = Pick<SupportedJournalContext, 'runId'>
 
@@ -230,7 +225,7 @@ export function selectOpenLinkSends(
 
 export function selectSentCreateIntent(
   pool: Pool,
-  current: Pick<SupportedState, 'createIntentId'>,
+  current: { createIntentId: string | null },
   runId: string,
 ) {
   return pool.query<{ request_bytes: Buffer; request_digest: Buffer }>(

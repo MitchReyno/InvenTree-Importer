@@ -4,8 +4,7 @@ import { sha256 } from '#/digest.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorOperations } from './schema.ts'
 import type { ExecutablePlan } from './media-plan.ts'
-import type { Reservation } from './authority.service.ts'
-import type { OriginalSource } from './source.service.ts'
+import type { OriginalSource, Reservation } from './model.ts'
 import type { StockOperation } from './plan.ts'
 
 export const operationColumns = {
