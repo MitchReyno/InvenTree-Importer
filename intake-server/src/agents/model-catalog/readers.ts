@@ -366,7 +366,11 @@ async function boundedText(response: Response, signal: AbortSignal) {
     }
     throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable', { cause: error })
   }
-  return Buffer.concat(chunks).toString('utf8')
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks))
+  } catch (error) {
+    throw new CatalogReadError('malformed', { cause: error })
+  }
 }
 
 /** A models API page is a few hundred bytes per model; anything this large is refused. */

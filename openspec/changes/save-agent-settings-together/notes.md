@@ -1496,3 +1496,11 @@ Review of 1c25acb13 found two Codex catalogue boundary defects. RPC error diagno
 API-key CLI failures now retain a fixed code and operation marker without arbitrary CLI text, causes or context; unconfirmed reap remains an unconfirmed reap with no borrowed diagnostic content. Successful Codex lists are normalized and projected to the fields the receiver consumes before the output guard and paired-frame check. The regression compares model/effort/default/availability data with the ordinary control after adding a 70 KB unused description, and checks the emitted guest log after a fragmented-key RPC error.
 
 The impact pass checks the shared CLI reader's host/subscription callers, key-only error sanitization, cleanup and reap semantics, catalogue normalization and availability marks, and unchanged fixture defaults. No key reaches a host environment and no diagnostic text is retained to explain a key-based CLI failure.
+
+### PR-B review 31 and impact before review 32
+
+Review of 95eb86bf9 found that replacement decoding let malformed UTF-8 count as a successful provider check, and Claude effort-level descriptions survived projection into the paired frame. Both key providers reproduced the invalid-byte acceptance through the actual HTTP reader. The paired Claude read reproduced the oversized unused effort description failure.
+
+The bounded HTTP reader now uses fatal UTF-8 decoding before strict JSON parsing, preserving BOM handling. The HTTP regressions cover invalid lead bytes, truncated sequences, overlong encoding and surrogate encoding, with the ordinary successful check afterwards. Claude effort projection keeps supported level names and flags, drops unused level metadata and unsupported levels, and preserves malformed level shapes for the normalizer to reject. The large-description reply must produce the same catalogue as the ordinary control.
+
+The impact pass checks both models endpoints and host/guest callers of the shared body reader, byte limits and cancellation, Claude subscription and key projection callers, and normalizer semantics. No migration or new stored state is involved.

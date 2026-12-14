@@ -391,11 +391,13 @@ describe('shared-vm-api-key', () => {
       const store = new VersionStore(join(root, 'key'))
       const keys: string[] = []
       let status = 401
+      let body: Buffer | undefined
       const server = createServer((request, response) => {
         keys.push(String(request.headers['x-api-key'] ?? request.headers.authorization))
         response.writeHead(status, { 'content-type': 'application/json' })
         response.end(
-          JSON.stringify({ data: [{ id: 'model-one', display_name: 'One' }], has_more: false }),
+          body ??
+            JSON.stringify({ data: [{ id: 'model-one', display_name: 'One' }], has_more: false }),
         )
       })
       server.listen(0, '127.0.0.1')
@@ -440,6 +442,20 @@ describe('shared-vm-api-key', () => {
         assert.equal((await store.list()).versions.length, 0)
       }
       status = 200
+      for (const bytes of [[0xff], [0xc3], [0xc0, 0xaf], [0xed, 0xa0, 0x80]]) {
+        body = Buffer.concat([
+          Buffer.from('{"data":[{"id":"model-'),
+          Buffer.from(bytes),
+          Buffer.from('","display_name":"One"}],"has_more":false}'),
+        ])
+        assert.equal(
+          (await command(check)).outcome,
+          'unavailable',
+          'malformed UTF-8 must not publish a key',
+        )
+        assert.equal((await store.list()).versions.length, 0)
+      }
+      body = undefined
       const old = await command(check)
       assert.ok(old.outcome === 'held')
       assert.equal((await store.list()).default, null)

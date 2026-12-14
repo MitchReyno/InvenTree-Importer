@@ -177,6 +177,12 @@ exec sleep 600
       Response.json({
         ...modelsPage(MODEL_IDS),
         last_id: 'x'.repeat(70000),
+        data: modelsPage(MODEL_IDS).data.map((entry) => ({
+          ...entry,
+          capabilities: {
+            effort: { supported: true, low: { supported: true, description: 'x'.repeat(70000) } },
+          },
+        })),
       })
     const withoutCursor = await world.bridge.modelCatalog(
       'claude',
@@ -184,7 +190,8 @@ exec sleep 600
       undefined,
       'api_key',
     )
-    assert.equal(withoutCursor.kind, 'read')
+    assert.ok(withoutCursor.kind === 'read')
+    assert.deepEqual(withoutCursor.read, read.read)
     world.endpoint.answer = async () =>
       Response.json({
         data: [{ id: key.slice(0, 16), display_name: key.slice(16) }],

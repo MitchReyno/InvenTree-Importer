@@ -57,9 +57,27 @@ function trimModel(entry: unknown): unknown {
   }
   const trimmed: Record<string, unknown> = { id: entry.id, display_name: entry.display_name }
   if (isRecord(entry.capabilities)) {
-    trimmed.capabilities = { effort: entry.capabilities.effort }
+    trimmed.capabilities = { effort: trimEffort(entry.capabilities.effort) }
   }
   return trimmed
+}
+
+/** Match claudeApiEfforts: only supported level names survive; malformed levels still fail. */
+function trimEffort(value: unknown): unknown {
+  if (!isRecord(value)) {
+    return value
+  }
+  if (value.supported !== true) {
+    return { supported: false }
+  }
+  return Object.fromEntries([
+    ['supported', true],
+    ...Object.entries(value)
+      .filter(
+        ([name, level]) => name !== 'supported' && (!isRecord(level) || level.supported === true),
+      )
+      .map(([name, level]) => [name, isRecord(level) ? { supported: true } : level]),
+  ])
 }
 
 /** Codex's list from app-server `model/list`, read with the named sign-in version. */
