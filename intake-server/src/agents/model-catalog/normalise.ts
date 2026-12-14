@@ -7,12 +7,24 @@ import {
   type AgentCatalogFailure,
   type AgentCatalogModelDto,
 } from '@invimport/contracts'
-import { IntakeError } from '#/errors/intake-error.ts'
+import { IntakeError, type IntakeErrorOptions } from '#/errors/intake-error.ts'
 
 /** A read that failed, with the fixed code the table keeps; never the provider's text. */
+/**
+ * A catalogue read's failure code. One made from a caught error or an unexpected answer carries it
+ * as its cause or context, which marks it unexpected; a provider's own answer carries neither.
+ */
 export class CatalogReadError extends IntakeError {
-  constructor(readonly code: AgentCatalogFailure) {
-    super(code)
+  constructor(
+    readonly code: AgentCatalogFailure,
+    options?: IntakeErrorOptions,
+  ) {
+    super(code, options)
+  }
+
+  /** Whether the code stands for a failure the caller should keep a record of. */
+  get unexpected() {
+    return this.cause !== undefined || this.context !== undefined
   }
 }
 

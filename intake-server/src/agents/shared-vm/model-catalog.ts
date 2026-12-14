@@ -247,10 +247,10 @@ async function readWithin(
     if (deadline.aborted) {
       return { failure: 'timeout' }
     }
-    if (error instanceof CatalogReadError) {
-      return { failure: error.code }
+    // A provider's own answer is its code; anything unexpected is kept before it becomes one.
+    if (!(error instanceof CatalogReadError) || error.unexpected) {
+      reads.failed({ error })
     }
-    reads.failed({ error })
-    return { failure: 'unavailable' }
+    return { failure: error instanceof CatalogReadError ? error.code : 'unavailable' }
   }
 }

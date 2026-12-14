@@ -57,6 +57,7 @@ export class RawOutputEvents {
     if (this.closed) {
       return
     }
+    // TODO(#839): an event below the minimum level is counted as dropped when the queue is full.
     // The write in flight counts toward the capacity, so at most this many are ever held.
     const held = this.queue.length + (this.writing ? 1 : 0)
     if (held >= RAW_OUTPUT_EVENT_CAPACITY) {

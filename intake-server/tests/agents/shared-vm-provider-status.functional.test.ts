@@ -454,6 +454,7 @@ describe('shared-vm-provider-status', () => {
     let starts = 0
     let failing = false
     let clock = 0
+    const log = recordingLog()
     const account = new CodexAccount(
       store,
       () => {
@@ -470,7 +471,7 @@ describe('shared-vm-provider-status', () => {
           request: async () => device,
         }
       },
-      { status: { freshMs: 0, minRefreshIntervalMs: 300, now: () => clock } },
+      { status: { freshMs: 0, minRefreshIntervalMs: 300, now: () => clock }, log },
     )
     assert.equal((await checked(account)).state, 'signed_in')
     failing = true
@@ -488,6 +489,17 @@ describe('shared-vm-provider-status', () => {
     clock = 600
     await account.readStatus()
     assert.equal(starts, 3)
+    // Failing checks are kept once, with the account's error, and a good check ends the run.
+    failing = false
+    clock = 900
+    assert.equal((await checked(account)).state, 'signed_in')
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['codex_account_check_retrying', 'codex_account_check_recovered'],
+    )
+    assert.partialDeepStrictEqual(log.records[0], {
+      error: { cause: { message: 'codex_account_unavailable' } },
+    })
   })
 
   test('Check again starts a fresh Codex check, at most once per interval, and answers at once', async (t) => {

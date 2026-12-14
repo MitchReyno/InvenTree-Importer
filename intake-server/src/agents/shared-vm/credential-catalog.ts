@@ -23,8 +23,8 @@ export function claudeCatalogReader(
       let token: string | undefined
       try {
         token = await tokens.readSecret(versionId)
-      } catch {
-        throw new CatalogReadError('unavailable')
+      } catch (error) {
+        throw new CatalogReadError('unavailable', { cause: error })
       }
       if (!token) {
         throw new CatalogReadError('signed_out')

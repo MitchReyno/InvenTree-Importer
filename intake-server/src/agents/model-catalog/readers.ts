@@ -217,8 +217,8 @@ async function hostCodexPages(
   }
   try {
     await rejectHostCustomizations(env.CODEX_HOME!)
-  } catch {
-    throw new CatalogReadError('unavailable')
+  } catch (error) {
+    throw new CatalogReadError('unavailable', { cause: error })
   }
   const answer = await readCodexCliModels(
     () => new AgentChild(host.codexExecutable, codexArgs(authentication), cwd, env, signal),
@@ -264,8 +264,8 @@ async function fetchJson(
   let response: Response
   try {
     response = await fetcher(url, { headers, redirect: 'error', signal })
-  } catch {
-    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable')
+  } catch (error) {
+    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable', { cause: error })
   }
   if (response.status === 401 || response.status === 403) {
     await response.body?.cancel()
@@ -273,7 +273,7 @@ async function fetchJson(
   }
   if (response.status !== 200) {
     await response.body?.cancel()
-    throw new CatalogReadError('unavailable')
+    throw new CatalogReadError('unavailable', { context: { http_status: response.status } })
   }
   const text = await boundedText(response, signal)
   try {
@@ -311,7 +311,7 @@ async function boundedText(response: Response, signal: AbortSignal) {
     if (error instanceof CatalogReadError) {
       throw error
     }
-    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable')
+    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable', { cause: error })
   }
   return Buffer.concat(chunks).toString('utf8')
 }

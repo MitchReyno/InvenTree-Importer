@@ -1704,7 +1704,7 @@ The follow-up commit changes only a TODO comment, the design wording and these n
 - Credential sources and where each is registered:
   - The session capability: when `issueSessionCapability` mints it, and when the tool server parses a `Bearer` header shaped like one, before its lookup; any other value is refused unregistered.
   - The guest MCP proxy's per-turn capability: when `startMcpProxy` makes it.
-  - Provider keys, tokens and sign-ins: already registered where they are read (PR-A, `redaction/credential-sources`); the VM credential services read them through the same stores.
+  - Provider keys, tokens and sign-ins: registered where the host reads them (PR-A, `redaction/credential-sources`). The VM's `VersionStore.readSecret` is not: the Claude catalogue reader sends a mounted token unregistered, left to the context matcher (#838, Low, found in round 3).
   - Registration keeps every capability for the process's life (`LogRedactor` has no removal), so a long-running worker's list grows by one per turn. Context redaction already catches a `Bearer` value, so this only widens coverage; the growth is #830 (Low).
 - `name-agent-failure-causes` has not merged, so it adopts the layer; nothing of its is declared here.
 
@@ -1795,3 +1795,33 @@ What was tried, and what was found:
 - A Codex status read abandoned at its deadline: the reader rejects with the abort, `signal.aborted` is set, nothing is written.
 - An unconfirmed reap (`ResearchReapPendingError`) on the status endpoint: recorded once as an unexpected failure, then the connection closes as before; on the catalogue endpoint it is rethrown before the record, as before.
 - A signed-out catalogue answer between two failures: not recorded and does not end the run.
+
+### PR-C review round 3 (GPT-6.2 Sol, on `06ca6d6e2`): the reader class was not converging
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `vm_agent_drain_waiting` and `vm_agent_drain_complete` were `info` records that a `warn` or `error` minimum dropped, though the cutover waits on `vm_agent_drain_complete` and the spec keeps drain records at any minimum. | Blocking, fixed: both are `always`. Unit test at `error`. |
+| 2 | The Codex account's background check turned an app-server failure into a cached or `unavailable` status, with no record. | Blocking; fixed under the rule below. |
+| 3 | The Claude catalogue reader turned a body-read failure into `CatalogReadError('unavailable')` without its cause, which the guest endpoint then treated as a provider's answer. | Blocking; fixed under the rule below. |
+| 4 | The VM Claude catalogue sends a mounted token without registering it; the notes said VM stores were registered. | Redaction edge case (the context matcher covers the token's shape): #838 (Low), `TODO(#838)`; the notes' claim is corrected. |
+| 5 | A full raw-output queue counts below-minimum events as dropped. | #839 (Low), `TODO(#839)`. |
+
+Rounds 2 and 3 found the same class twice: a reader turns an unexpected failure into a code or status and keeps no record. Patching one site per round was not converging, so this round applies one rule to every reader on the VM credential, status and catalogue paths, and tests it at each boundary:
+
+- **The rule.** A reader that turns a caught error or an unexpected answer into a code keeps it: `CatalogReadError` takes the error as its `cause`, or an unexpected HTTP status or CLI refusal as `context`, and `unexpected` is true when either is set. A provider's own answer (`signed_out`, `not_listed`, a shape refusal, a busy account) carries neither. The boundary that answers the code logs every unexpected failure with its error, once per run where the work repeats, and recovers on the next success of the same work.
+- **Search.** `rg -n "catch \((\w+)\)|\(\s*(error|e|err|reason)(: unknown)?\s*\) =>" src/agents/shared-vm src/agents/model-catalog` (47 sites), plus `rg -n "new CatalogReadError\(" src` (49) for unbound conversions. Converting sites now keep the cause: `readers.ts` (fetch, body, non-200, Codex customisation check), `cli-readers.ts` (`unavailableCli`, both CLIs' own error replies), `codex-login.ts` (`initialize` and `model/list`), `credential-catalog.ts` (the token read). Not changed, as a provider's own answer or a deliberate refusal: the `signed_out`, `not_listed`, `malformed`-from-shape and busy codes, and `readers.ts`'s guest relay mapping (the coordinator's codes, which the host worker logs). The other bound sites propagate, clean up or already log.
+- **Boundaries.** The guest catalogue endpoint logs `guest_catalog_read_retrying` for an unexpected `CatalogReadError` as for any other error; the host worker already logs every failed read (round 1). `checkClaudeToken` logs `claude_token_check_unavailable` with the error for an unexpected failure; refusals stay silent. The Codex account's background check keeps its own run (`codex_account_check_retrying`/`_recovered`); a check stopped by a sign-in change is not a failure, and a timed-out or unreaped one is.
+- **Tests.** The token check (four failures kept with cause or HTTP status, refusals silent), the paired catalogue endpoint with the real Claude reader (a body reset kept with `ECONNRESET`, a 401 silent), and the Codex status check through `codexStatusReader`'s account (one record while failing, a recovery after a good check).
+
+### Pre-review impact check of the round 3 fixes
+
+- Readers of `CatalogReadError`: `failureCode` and every `instanceof` branch read `code` only; the error's message is unchanged, so existing `assert.rejects` checks hold. The host worker's record now carries the cause.
+- Order: the account check's run is written from its settle handlers; `lastFailure` and the cached result are unchanged.
+- Run on the fix commit's tree: 13 reader test files, 290 tests, 0 failures.
+
+### Adversarial pass before review round 4 (by hand, on the round 3 fixes)
+
+- A sign-in change stopping a running check: `stop.abort()` with no reason, so no record; the next check starts a fresh run state only if it fails.
+- A token check past its deadline: the abort becomes `CatalogReadError('timeout', { cause })` and is kept, which is the intended record of a check with no answer.
+- A Codex catalogue read refused while the account is busy: `unavailable` without a cause, so not logged, as a deliberate refusal.
+- A Claude CLI refusal reply of any size: kept in context, cut to 2,000 characters.

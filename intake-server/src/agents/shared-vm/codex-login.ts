@@ -24,6 +24,7 @@ import {
 } from './credential-intent.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
 /**
@@ -261,6 +262,10 @@ export class CodexAccount {
   private generation = 0
 
   private readonly log: EventLog
+  private readonly checkRuns: FailureRun<
+    'codex_account_check_retrying',
+    'codex_account_check_recovered'
+  >
 
   constructor(
     private readonly store: VersionStore,
@@ -270,6 +275,10 @@ export class CodexAccount {
     this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
     this.keeper = options.keeper ?? NO_KEEPER
     this.log = options.log ?? discardLog()
+    this.checkRuns = failureRun(this.log, {
+      failed: 'codex_account_check_retrying',
+      recovered: 'codex_account_check_recovered',
+    })
   }
 
   /** The default sign-in's version, or undefined for none. */
@@ -528,6 +537,7 @@ export class CodexAccount {
     this.lastCheckStartedAt = this.status.now()
     const done = this.readAccount(this.store.path(versionId), stop.signal).then(
       (state) => {
+        this.checkRuns.succeeded()
         if (generation === this.generation) {
           this.lastCheck = { state, at: this.status.now() }
           this.lastFailure = undefined
@@ -537,6 +547,14 @@ export class CodexAccount {
         const reapUnconfirmed = error instanceof ResearchReapPendingError
         if (reapUnconfirmed) {
           this.reapUnconfirmed = true
+        }
+        // A check stopped by a sign-in change is no failure; a timed-out or failed one is kept.
+        if (
+          !stop.signal.aborted ||
+          stop.signal.reason instanceof CheckTimedOut ||
+          reapUnconfirmed
+        ) {
+          this.checkRuns.failed({ error })
         }
         // A failed check keeps an earlier result, which still says how old it is. `timeout`
         // promises the process is gone, so a check whose reap isn't confirmed is unavailable.
@@ -664,9 +682,13 @@ export class CodexAccount {
     abandoned.catch(() => {})
     const rpc = this.rpc(this.store.path(versionId))
     try {
-      const userAgent = await Promise.race([rpc.initialize(), abandoned]).catch(() => {
-        throw signal.aborted ? new CatalogReadError('timeout') : new CatalogReadError('unavailable')
-      })
+      const userAgent = await Promise.race([rpc.initialize(), abandoned]).catch(
+        (error: unknown) => {
+          throw signal.aborted
+            ? new CatalogReadError('timeout')
+            : new CatalogReadError('unavailable', { cause: error })
+        },
+      )
       const pages = await Promise.race([listCodexModels(rpc), abandoned]).catch(
         (error: unknown) => {
           if (error instanceof CatalogReadError) {
@@ -674,7 +696,7 @@ export class CodexAccount {
           }
           throw signal.aborted
             ? new CatalogReadError('timeout')
-            : new CatalogReadError('unavailable')
+            : new CatalogReadError('unavailable', { cause: error })
         },
       )
       // A version never changes identity, so it is the list's own fence.

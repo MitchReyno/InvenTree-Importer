@@ -60,9 +60,9 @@ function unavailableCli(error: unknown): never {
       error.message,
     )
   ) {
-    throw new CatalogReadError('malformed')
+    throw new CatalogReadError('malformed', { cause: error })
   }
-  throw new CatalogReadError('unavailable')
+  throw new CatalogReadError('unavailable', { cause: error })
 }
 
 /**
@@ -94,7 +94,10 @@ export async function readClaudeCliModels(
       }
       const reply = record(response.response)
       if (response.subtype !== 'success' || !reply) {
-        throw new CatalogReadError('unavailable')
+        // The CLI's own refusal, kept so the log says what it answered.
+        throw new CatalogReadError('unavailable', {
+          context: { cli_reply: JSON.stringify(response).slice(0, 2000) },
+        })
       }
       child.endInput()
       return { cliVersion: version(reply.claude_code_version), raw: reply.models }
@@ -157,7 +160,9 @@ export function childRpc(child: AgentChild): CodexRpc {
           continue
         }
         if ('error' in message) {
-          throw new CatalogReadError('unavailable')
+          throw new CatalogReadError('unavailable', {
+            context: { cli_error: JSON.stringify(message.error).slice(0, 2000) },
+          })
         }
         return record(message.result) ?? {}
       }

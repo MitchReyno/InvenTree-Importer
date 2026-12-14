@@ -96,7 +96,7 @@ export async function startCredentialProcess(
   const claudeRunner = claudeVersionRunner({
     log,
     store: tokens,
-    check: (token) => checkClaudeToken(token, { signal: AbortSignal.timeout(TOKEN_CHECK_MS) }),
+    check: (token) => checkClaudeToken(token, { signal: AbortSignal.timeout(TOKEN_CHECK_MS), log }),
     keeper,
   })
   const commands = await startCommandService(

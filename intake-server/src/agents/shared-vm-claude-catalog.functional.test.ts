@@ -354,6 +354,47 @@ describe('shared-vm-claude-catalog', () => {
     })
   })
 
+  test("a Claude read whose body fails keeps the stream's error; a refusal is only its code", async (t) => {
+    const store = await tokens(t)
+    const versionId = await store.createSecret({
+      secret: token,
+      checked: 'provider',
+      modelCount: 3,
+    })
+    // Headers arrive, then the connection resets while the body is read.
+    const reset = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error('ECONNRESET'))
+          },
+        }),
+        { status: 200 },
+      )
+    const { fetcher } = scriptedFetch([reset, json(401, refusal('Invalid bearer token'))])
+    const log = recordingLog()
+    const request = {
+      catalog: 'read',
+      within_ms: 5000,
+      method: 'subscription',
+      version_id: versionId,
+    }
+    const client = await pairedCatalog(t, claudeCatalogReader(store, fetcher), log)
+    try {
+      assert.deepEqual(await client.ask(request), { model_catalog_failure: 'unavailable' })
+      assert.deepEqual(await client.ask(request), { model_catalog_failure: 'signed_out' })
+    } finally {
+      client.close()
+    }
+    assert.partialDeepStrictEqual(log.records, [
+      {
+        event: 'guest_catalog_read_retrying',
+        error: { code: 'unavailable', cause: { message: 'ECONNRESET' } },
+      },
+    ])
+    assert.equal(log.records.length, 1)
+  })
+
   test('a version 2 catalogue request names the method and the version, and the answer names it too', async (t) => {
     const versionId = 'e7'.repeat(16)
     const asked: string[] = []
