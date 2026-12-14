@@ -287,6 +287,14 @@ export function shareBatch(client: PoolClient, batchId: string) {
   return client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [batchId])
 }
 
+/** Takes the batch row's share lock and returns whether it is archived, as the send gate does. */
+export function shareBatchArchivedForSend(client: PoolClient, batchId: string) {
+  return client.query<{ archived: boolean }>(
+    'SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE',
+    [batchId],
+  )
+}
+
 /** Takes the batch row's share lock and returns whether it is archived. */
 export function shareBatchArchived(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
@@ -335,12 +343,15 @@ export function lockScopedBatch(client: PoolClient, scope: BatchScope, batchId: 
     queryDatabase(client)
       .select({ id: captureBatches.id, streamId: captureBatches.streamId })
       .from(captureBatches)
+      // Pause and Resume group the scope's predicates in their own `and`.
       .where(
         and(
           eq(captureBatches.id, batchId),
-          eq(captureBatches.actorId, scope.actorId),
-          eq(captureBatches.targetId, scope.targetId),
-          eq(captureBatches.targetContextId, scope.targetContextId),
+          and(
+            eq(captureBatches.actorId, scope.actorId),
+            eq(captureBatches.targetId, scope.targetId),
+            eq(captureBatches.targetContextId, scope.targetContextId),
+          ),
         ),
       )
       .for('update'),
@@ -355,9 +366,11 @@ export function lockLiveScopedBatches(client: PoolClient, scope: BatchScope, lim
       .from(captureBatches)
       .where(
         and(
-          eq(captureBatches.actorId, scope.actorId),
-          eq(captureBatches.targetId, scope.targetId),
-          eq(captureBatches.targetContextId, scope.targetContextId),
+          and(
+            eq(captureBatches.actorId, scope.actorId),
+            eq(captureBatches.targetId, scope.targetId),
+            eq(captureBatches.targetContextId, scope.targetContextId),
+          ),
           eq(captureBatches.archived, false),
         ),
       )

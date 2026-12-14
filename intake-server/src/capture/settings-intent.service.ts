@@ -14,7 +14,7 @@ import {
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { retainedImageVersion } from '#/media/context.ts'
-import { selectReferencedObservation } from './observations.repository.ts'
+import { selectOwnedLocationObservation } from './observations.repository.ts'
 import {
   insertReferenceDraft,
   insertReferenceDraftIdentity,
@@ -123,12 +123,11 @@ async function requireLocationObservation(
   if (reference.target_context_id !== owner.targetContextId) {
     fail('invalid_reference')
   }
-  const rows = await selectReferencedObservation(client, {
-    batchId: owner.batchId,
+  const rows = await selectOwnedLocationObservation(client, {
     observationId: reference.observation_id,
+    batchId: owner.batchId,
     targetId: owner.targetId,
     targetContextId: owner.targetContextId,
-    model: 'location',
     pk: reference.pk,
   })
   if (!rows.length) {

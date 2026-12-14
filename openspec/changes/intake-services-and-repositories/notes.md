@@ -837,3 +837,33 @@ What I tried, and what I found:
 - **Paths and cites.** A search for every renamed capture path found the live docs, test comments and two active plans. They now name the new files. Line-number cites into the old files were replaced with function names, since most had already drifted. Archived plans and notes of past rounds are left as written. The rename also rewrote the frontend's own `capture/context.ts` entry in the unused-code baseline; that entry is restored.
 - **Unused exports.** `lint:unused` passes with the baseline's renamed entry, so every new repository export has a caller.
 - Fixes: the baseline entry, the cites, the recursive boundary scan and the guideline's storage-shape list.
+
+### PR-D: review round 1 (2026-12-15)
+
+GPT-6.2 Sol on `848004492`. Three blocking findings, one Low:
+
+1. **The send gate's statement text changed.** `session-runner.ts`'s send gate ran a raw `SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE`. I had pointed it at the Drizzle read the claim uses, which takes the same lock with different text. Fixed: `shareBatchArchivedForSend` in `batch.repository.ts` keeps the raw statement, through `lockBatchArchivedSharedForSend` in `reads.service.ts`. The claim keeps the Drizzle read.
+2. **Pause and Resume lost their nested scope `and`.** `pause.ts`'s `inScope` grouped the actor, target and context predicates in their own `and`, which shows in the SQL's parentheses. Fixed: `lockScopedBatch` and `lockLiveScopedBatches` nest them again, written inline. A shared helper would be a new fragment, which `entries-shrink` counts as an exception. A fake-client trace of `setBatchPause` and `setAllPause` gives the base's SQL exactly.
+3. **Atomic `+ 1` on revision and version columns.** `subjects.repository.ts` (four functions) and `lots.repository.ts` (`observation_set_version`) increment in place. Moving the increment to a service would need a read first and change both the statement and its concurrency. The service decides when to call them. The guideline's storage-shape list and the PR-I policy task now allow an atomic `+ 1` on the row's own version or revision column, and nothing else. PR-C's approval round, a `count(*) + 1`, still fails.
+4. (Low) `frontend/src/test/capture-history.ts` cited `touchBatchSubject` for lot and part edits. It now cites `reviseSubject` in `applyLockedCaptureEdit`'s `lot` and `part` cases.
+
+Findings 1 and 2 were in the 14 differences my adversarial pass checked by hand and judged equivalent. Equivalent SQL is not enough: the rule is the same text. So the class is a statement whose text changes while its meaning does not. Two mechanical checks now cover it:
+
+- **Runtime trace.** A `pg` hook logs every statement text during the 18 PostgreSQL files listed in the PR body, on the base and on the head. After normalising IDs, strings and numbers, the sets differ by one more case and two test-only statements. The extra case is `settings-intent.service.ts`'s location check, which I had merged into `selectReferencedObservation`. That function orders its predicates `batch_id, id, …` where the base had `id, batch_id, …`. Fixed: `selectOwnedLocationObservation` keeps the base's order. The two test-only statements are an unordered catalogue `LOCK TABLE` in `agent-hints.integration.test.ts`, and that file's retry on random IDs. On the fixed head, only those two remain.
+- **Static strict shape.** Every statement's analyser shape is compared with order and nesting kept. Literals, field accesses and `values()`/`set()` arguments are blanked: Drizzle builds `INSERT` and `UPDATE SET` columns in table order, as `buildUpdateSet` and `buildInsertQuery` show. Every head statement matches a base statement except seven pairs:
+  - five differ only by a value the service passes in (`limit + 1`, `Number(offset)`, `String(quantity)`, `!reexamine`, `BigInt(revision)`), or by the inbox lock's `rows[0].batch_id`, or by the batch list's archived ternary, whose condition is now a boolean;
+  - the two Pause locks spell the nested `and` inline instead of `inScope(…)`, with the same SQL.
+
+  `sql` template texts were compared too. They are the same, apart from `native_batch:${…}`, a JS value the service now builds.
+
+Impact check of the fixes:
+
+- **Readers.**
+  - `lockBatchArchivedShared` is still called by the claim (`session-runner.ts`); the send gate calls the new `...ForSend` and reads `.rows[0]`.
+  - `lockScopedBatch`'s callers are `pause.ts` `setBatchPause`. `lockLiveScopedBatches`' caller is `setAllPause`. `instructions.ts` uses `shareScopedBatch`, which was flat in the base and stays flat.
+  - `selectReferencedObservation` keeps its two callers, `capture.service.ts` and `locations.service.ts`, both batch-first in the base.
+- **Siblings.** The searches were the two traces above, over every statement. Each match is listed there.
+- **Order.** No statement moved: the fixes change text only.
+- **State.** None.
+
+Checks on the fixes: typecheck (intake-server, frontend), eslint, prettier, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, and the 18 PostgreSQL files (121 passed).

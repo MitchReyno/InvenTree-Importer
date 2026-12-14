@@ -114,6 +114,7 @@ import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   batchStream,
   lockBatchArchivedShared,
+  lockBatchArchivedSharedForSend,
   lockBatchRowShared,
 } from '#/capture/reads.service.ts'
 
@@ -1569,8 +1570,8 @@ export async function runSessionTurn(
       transaction(pool, async (client) => {
         // Capture first, as its edits lock it: a note edit or an archive either commits before
         // this check sees it, or waits until the frame has gone. An archived batch starts nothing.
-        const batch = await lockBatchArchivedShared(client, current.manifest.batch_id)
-        if (batch[0]?.archived !== false) {
+        const batch = await lockBatchArchivedSharedForSend(client, current.manifest.batch_id)
+        if (batch.rows[0]?.archived !== false) {
           throw new SessionCapacityUnavailable()
         }
         try {

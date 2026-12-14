@@ -10,6 +10,7 @@ import {
   selectSourceBatch,
   shareBatch,
   shareBatchArchived,
+  shareBatchArchivedForSend,
   shareBatchRow,
   shareBatchStream,
   shareLiveBatches,
@@ -76,6 +77,11 @@ export function lockBatchRowShared(client: PoolClient, batchId: string) {
 /** Takes the batch row's share lock and returns whether it is archived. */
 export function lockBatchArchivedShared(client: PoolClient, batchId: string) {
   return shareBatchArchived(client, batchId)
+}
+
+/** The send gate's share lock on the batch row, returning whether it is archived. */
+export function lockBatchArchivedSharedForSend(client: PoolClient, batchId: string) {
+  return shareBatchArchivedForSend(client, batchId)
 }
 
 /** Takes the batch row's no-key-update lock. */

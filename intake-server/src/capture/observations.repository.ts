@@ -51,6 +51,34 @@ export function selectReferencedObservation(
   )
 }
 
+/** The retained location observation a settings reference names, for its owner. */
+export function selectOwnedLocationObservation(
+  client: PoolClient,
+  reference: {
+    observationId: string
+    batchId: string
+    targetId: string
+    targetContextId: string
+    pk: string
+  },
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ id: captureObservations.id })
+      .from(captureObservations)
+      .where(
+        and(
+          eq(captureObservations.id, reference.observationId),
+          eq(captureObservations.batchId, reference.batchId),
+          eq(captureObservations.targetId, reference.targetId),
+          eq(captureObservations.targetContextId, reference.targetContextId),
+          eq(captureObservations.model, 'location'),
+          eq(captureObservations.pk, reference.pk),
+        ),
+      ),
+  )
+}
+
 /** The mapping of the company observation a supplier reference names. */
 export function selectCompanyMapping(
   client: PoolClient,
