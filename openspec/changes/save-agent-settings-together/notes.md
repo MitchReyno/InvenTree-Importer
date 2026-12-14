@@ -1203,3 +1203,9 @@ Pre-review impact checked relay parsing, the fixture's callers, the TLS handoff 
 No blocker. The reviewer suggested asserting the guest bytes at the production relay boundary too. The split-line test now uses an echo guest and checks its binary reply as well as the single launch and version.
 
 Pre-review impact checked the isolated fake guest override, the coordinator's offer reader and the production relay's pause and handoff. The echo listener starts after the offer and accumulates chunks without decoding. Omitting the relay's return of the remaining bytes in memory failed the echo check. The normal relay returned the exact suffix. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 14 (GPT-6.2 Sol, 7fd449974)
+
+No blocker. The reviewer found that the relay instructions did not say when the unclaimed guest timer starts. The guide now separates the turn's wait for a peer, idle time after greeting and cleanup after a disconnect before greeting.
+
+Pre-review impact checked the start of the peer deadline in the turn driver, greeting admission, the idle timer, the cleanup hold and the separate journal budget. A tool guest greeting 35 seconds into acquisition can still be claimed. Its idle timer cannot expire before it greets. The same delay exceeds a plain turn's wait. Guide references and code are unchanged.
