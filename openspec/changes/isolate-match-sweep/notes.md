@@ -167,6 +167,24 @@ Impact check of the fixes:
 - Order: in `answeredWithin` the query's handlers are now attached first, so a reply that arrives before refusal still resolves, and a refused promise ignores a later outcome.
 - Set and clear: a memory entry is set on record and cleared only at `DRIFT_ORDER_MS`, read on each scan. The bound is the lots looked at in 10 minutes, fine for an in-process map.
 
+### Code round 3 (GPT-6.2 Sol, 26c5fdc21): 2 blocking, 2 non-blocking, all fixed
+
+The loop is not converging on one class. Rounds 1, 2 and 3 each found a phase that holds the listener's connection with no bound: a stalled LISTEN, a checkout that resolves after stop, and now a close the peer never acknowledges. The shared rule: every way the listener's connection ends finishes in bounded time without the server's help. Fixed by design rather than case by case. Every listener discard now goes through `discardClient` (`database.ts`), which releases the client and destroys its socket at once. A listener session has nothing to finish, so no path waits on the peer. The subscription unit tests check that each of its four ends (deadline, abort while pending, abort during checkout, close) destroys the socket.
+
+1. Blocking: an idle listener whose peer stalled could keep the API alive after stop, because `release(true)` only half-closes. Fixed as above. The same gap in the other pools' `pool.end()` is merged code: filed as #847 (Medium) with `TODO(#847)` on `database().close`.
+2. Blocking: the retry test accepted any retry after 1.5 s, so a 5 s delay passed. Fixed: the failed lot's next search must come 1.5 to 3.5 s after its failure. The fixture has two lots, so the test matches by lot.
+3. A failed checkout in the HTTP-exhausted test stranded the held clients and the gate, which is why round 2's wiring mutation hung in teardown. Fixed: the gate's release is owned before the restart, and each client is owned as its checkout succeeds.
+4. The page-order guarantee outlived the 10-minute ordering memory. The design now qualifies it: it holds while scans come less than 10 minutes apart, which a running sweep always meets.
+
+Mutations: a retry armed 3 s late (the retry test fails at 5.0 s), and a discard that does not destroy the socket (all four subscription discard tests fail).
+
+Impact check of the fixes:
+- Readers of `closeClient`/`closeConnection` (`raw-output-storage.ts`): behaviour unchanged, since the socket destroy only moved into `destroySocket`. Searched `release(true)` in `src/processing/match`: only the listener, now through `discardClient`.
+- Siblings: the #840 listeners and every `database()` pool follow the same rule and are merged code (#840, #847). The work connection closes after 5 s idle.
+- Order: `discardClient` releases first, so pg-pool forgets the client before its socket goes, and the client's own `error` handler stays attached for a late error.
+- Set and clear: the checkout-abort path now discards rather than returning the client, so the stopping pool keeps no idle listener candidate.
+
 ## Open items
 
 - #840: three other listeners send LISTEN with no client-side deadline (Medium).
+- #847: `pool.end()` can leave an idle socket whose peer stalls holding the API's shutdown (Medium).

@@ -42,7 +42,7 @@ import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import { fastClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
 import { recordingLog, type RecordingLog, discardLog, type EventLog } from '#/events/log.ts'
-import type { Pool, QueryResult } from 'pg'
+import type { Pool, PoolClient, QueryResult } from 'pg'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
 import { database, transaction } from '#/db/database.ts'
@@ -587,11 +587,11 @@ describe('match', () => {
   test('a failed search is retried at its backoff by the quiet sweep, without its fallback', async (t) => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
-    const calls: number[] = []
+    const calls: { at: number; lot: string }[] = []
     const failOnce =
       (search: MatchSearch): MatchSearch =>
       async (request) => {
-        calls.push(performance.now())
+        calls.push({ at: performance.now(), lot: request.lot_id })
         if (calls.length === 1) {
           throw new Error('search_failed')
         }
@@ -612,10 +612,13 @@ describe('match', () => {
       (count) => count === 0,
       { timeoutMs: 10_000, intervalMs: 100 },
     )
-    const retried = calls.slice(1).find((at) => at - calls[0]! >= 1_500)
+    // The failed lot's next search is its retry: due 2 s after the failure, plus scheduling.
+    const [failed] = calls
+    const retry = calls.slice(1).find((call) => call.lot === failed!.lot)
+    const shown = calls.map((call) => `${call.lot.slice(-4)}@${Math.round(call.at - failed!.at)}`)
     assert.ok(
-      retried !== undefined,
-      `searches at ${calls.map((at) => at - calls[0]!).join(', ')} ms`,
+      retry !== undefined && retry.at - failed!.at >= 1_500 && retry.at - failed!.at <= 3_500,
+      `searches (lot@ms): ${shown.join(', ')}`,
     )
   })
 
@@ -636,11 +639,16 @@ describe('match', () => {
       stock: (pk) => reader.stock(pk),
     }
     await fixture.stop()
+    own(async () => gate.resolve())
     await fixture.start({ matchSweep: { reader: gated, log: failOnWarnings() } })
-    const held = await Promise.all(
-      Array.from({ length: fixture.api.pool.options.max }, () => fixture.api.pool.connect()),
-    )
+    // Each client is owned as its checkout succeeds, so a failed checkout still releases the rest.
+    const held: PoolClient[] = []
     own(async () => held.forEach((client) => client.release()))
+    await Promise.all(
+      Array.from({ length: fixture.api.pool.options.max }, async () => {
+        held.push(await fixture.api.pool.connect())
+      }),
+    )
     gate.resolve()
     await until(
       'the sweep settles while the HTTP pool is exhausted',

@@ -10,15 +10,20 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 /**
  * The shared fake pool, answering LISTEN only when the test says. pg-pool discards a client
- * released with `true` rather than returning it (`_release`); the fake records which.
+ * released with `true` rather than returning it (`_release`); the fake records which. Its
+ * clients carry a socket at `connection.stream`, where pg's `Client` keeps it, to count destroys.
  */
 function stalledPool(checkout = Promise.resolve()) {
   const answer = deferred<readonly unknown[]>()
   const fake = fakePool([{ match: `LISTEN ${UI_EVENT_CHANNEL}`, reply: () => answer.promise }])
+  let destroyed = 0
   const pool = {
     connect: async () => {
       await checkout
-      return fake.pool.connect()
+      const client = await fake.pool.connect()
+      return Object.assign(client, {
+        connection: { stream: { destroy: () => (destroyed += 1) } },
+      })
     },
   } as unknown as Pool
   return {
@@ -26,6 +31,7 @@ function stalledPool(checkout = Promise.resolve()) {
     answer,
     queries: () => fake.queries.map((query) => query.text),
     releases: () => fake.releases.map((release) => release.discarded),
+    destroyed: () => destroyed,
   }
 }
 
@@ -39,7 +45,7 @@ const handlers = (signal = new AbortController().signal) => ({
 describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
   test('a LISTEN with no answer by its deadline is refused and its connection discarded', async () => {
     const time = manualClock()
-    const { pool, queries, releases } = stalledPool()
+    const { pool, queries, releases, destroyed } = stalledPool()
     const outcome = subscribeToCommits(
       pool,
       time.clock,
@@ -54,12 +60,12 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     assert.deepEqual(releases(), [])
     time.advance(1)
     assert.equal(await outcome, 'match_listen_timeout')
-    assert.deepEqual(releases(), [true])
+    assert.deepEqual([releases(), destroyed()], [[true], 1])
   })
 
   test('stopping refuses a pending LISTEN at once and discards its connection', async () => {
     const time = manualClock()
-    const { pool, releases } = stalledPool()
+    const { pool, releases, destroyed } = stalledPool()
     const stopping = new AbortController()
     const outcome = subscribeToCommits(
       pool,
@@ -71,14 +77,14 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     await flush()
     stopping.abort()
     assert.equal(await outcome, 'refused')
-    assert.deepEqual(releases(), [true])
+    assert.deepEqual([releases(), destroyed()], [[true], 1])
     assert.equal(time.nextAt(), undefined, 'no deadline timer is left')
   })
 
-  test('stopping during checkout sends no LISTEN and returns the unused connection', async () => {
+  test('stopping during checkout sends no LISTEN and discards the unused connection', async () => {
     const time = manualClock()
     const checkout = deferred<void>()
-    const { pool, queries, releases } = stalledPool(checkout.promise)
+    const { pool, queries, releases, destroyed } = stalledPool(checkout.promise)
     const stopping = new AbortController()
     const outcome = subscribeToCommits(
       pool,
@@ -91,7 +97,7 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     checkout.resolve()
     assert.equal(await outcome, 'refused')
     assert.deepEqual(queries(), [])
-    assert.deepEqual(releases(), [undefined])
+    assert.deepEqual([releases(), destroyed()], [[true], 1])
   })
 
   test('a LISTEN that fails after it was refused is handled', async () => {
@@ -113,9 +119,9 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     await flush()
   })
 
-  test('an answered LISTEN cancels its deadline, and closing discards the connection', async () => {
+  test('an answered LISTEN cancels its deadline, and closing destroys its socket at once', async () => {
     const time = manualClock()
-    const { pool, answer, releases } = stalledPool()
+    const { pool, answer, releases, destroyed } = stalledPool()
     const subscribing = subscribeToCommits(pool, time.clock)(handlers())
     await flush()
     answer.resolve([])
@@ -123,6 +129,7 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     assert.equal(time.nextAt(), undefined)
     assert.deepEqual(releases(), [])
     await subscription.close()
-    assert.deepEqual(releases(), [true])
+    // Without waiting for the server, so a stalled peer cannot keep the process alive.
+    assert.deepEqual([releases(), destroyed()], [[true], 1])
   })
 })

@@ -17,7 +17,7 @@ import type { EventLog } from '#/events/log.ts'
 import { requestDriftedSearches } from './commands.ts'
 import { driftMemory } from './drift-memory.ts'
 import { systemClock, type Clock } from '#/time/clock.ts'
-import { database } from '#/db/database.ts'
+import { database, discardClient } from '#/db/database.ts'
 import { scheduleSweep, type SubscribeToCommits, type SweepPassResult } from './sweep-schedule.ts'
 
 /** Notified once by each committed transaction that appends events (migration 0076). */
@@ -73,8 +73,8 @@ export function subscribeToCommits(pool: Pool, clock: Clock): SubscribeToCommits
   return async ({ notified, lost, signal }) => {
     const client = await pool.connect()
     if (signal.aborted) {
-      // Stopped during checkout: the client never listened, so it goes back unused.
-      client.release()
+      // Stopped during checkout: the client never listened, and the sweep is closing.
+      discardClient(client)
       throw signal.reason
     }
     let listening = false
@@ -84,7 +84,7 @@ export function subscribeToCommits(pool: Pool, clock: Clock): SubscribeToCommits
     const release = () => {
       if (!released) {
         released = true
-        client.release(true)
+        discardClient(client)
       }
     }
 

@@ -45,6 +45,7 @@ export function database(
   pool.on('error', () => {
     /* No reconnect confers writer authority. Apply owns fatal lock loss. */
   })
+  // TODO(#847): `pool.end()` never destroys an idle socket whose peer stalls, so it can hold shutdown.
   return { pool, orm: queryDatabase(pool), close: () => pool.end() }
 }
 
@@ -151,6 +152,21 @@ export function closeClient(client: PoolClient) {
 }
 
 /**
+ * Discards a connection whose session has nothing to finish, such as a listener's, without
+ * waiting for the server: its socket is destroyed at once, so a stalled peer cannot hold it open.
+ */
+export function discardClient(client: PoolClient) {
+  client.release(true)
+  destroySocket(client)
+}
+
+/** pg's `Client` keeps its socket as `connection.stream`, which its types leave out. */
+function destroySocket(client: PoolClient) {
+  const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
+  socket.connection?.stream?.destroy()
+}
+
+/**
  * Closes a connection with `close` and waits until it has ended, so the server has the slot
  * back before the caller opens another. An error on the way is ignored: only `end`, or the
  * deadline, ends the wait. Past the deadline the socket is destroyed, which ends the server's
@@ -170,8 +186,7 @@ async function closeConnection(client: PoolClient, close: () => void) {
   })
   clearTimeout(timer)
   if (!confirmed) {
-    const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
-    socket.connection?.stream?.destroy()
+    destroySocket(client)
   }
   emitter.removeListener('error', ignore)
   return confirmed
