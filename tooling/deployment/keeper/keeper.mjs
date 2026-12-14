@@ -395,7 +395,7 @@ export class TurnKeeper {
       image,
       ...this.laneOf(entry),
     })
-    if (spec.egress) {
+    if (spec.egress && entry.version_id) {
       // Plain guests run the provider themselves. Keep the policy outside that container
       // so the provider cannot enable public pages by editing it.
       const policy = { version: 2, route: entry.route, public_pages: false, protected_hosts: [] }
@@ -437,13 +437,18 @@ export class TurnKeeper {
       seccomp: (await exists(seccompPath)) ? seccompPath : undefined,
       ...this.laneOf(entry),
     })
-    await this.launch(run, { ...spec.egress, image: id })
+    // A key probe or missing-key greeting only reads local state. It must
+    // still be able to settle a run when the provider sidecar is unavailable.
+    const keyTurn = entry.route.endsWith('-key')
+    if (!keyTurn || entry.version_id) {
+      await this.launch(run, { ...spec.egress, image: id })
+    }
     await this.launch(run, { ...spec.worker, image: id })
     // The worker binds its local proxy without connecting to the upstream sidecar.
     // Do not admit a provider request through the peer until both sockets exist.
     await Promise.all([
       this.waitForSocket(spec.workerSocket),
-      entry.route.endsWith('-key') ? this.waitForKeyEgress(entry) : undefined,
+      keyTurn && entry.version_id ? this.waitForKeyEgress(entry) : undefined,
     ])
     await this.launch(run, { ...spec.peer, image: id })
     return spec.attach

@@ -96,6 +96,9 @@ describe('shared-vm-api-key', () => {
     const parent = await stat(checks)
     const sync = prototype.sync
     let fail = true
+    const renamed = deferred<void>()
+    const resume = deferred<void>()
+    let pause = false
     t.mock.method(prototype, 'sync', async function (this: FileHandle) {
       if (
         fail &&
@@ -103,6 +106,10 @@ describe('shared-vm-api-key', () => {
         (await readdir(checks)).some((name) => name.includes('.accepted.'))
       ) {
         fail = false
+        if (pause) {
+          renamed.resolve()
+          await resume.promise
+        }
         throw new Error('result sync failed')
       }
       await sync.call(this)
@@ -110,14 +117,21 @@ describe('shared-vm-api-key', () => {
     await assert.rejects(recheck(), /result sync failed/)
     assert.deepEqual(await run({ ...base, action: 'status', version_id }), refused)
     fail = true
-    await assert.rejects(
-      keyCatalogReader('claude', store, fetcher).read(
+    pause = true
+    const publication = assert.rejects(
+      keyCatalogReader('claude', new VersionStore(directory), fetcher).read(
         AbortSignal.timeout(3000),
         version_id,
         'api_key',
       ),
       /result sync failed/,
     )
+    await Promise.race([renamed.promise, publication.then(() => assert.fail('missed rename'))])
+    const concurrent = run({ ...base, action: 'status', version_id })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    resume.resolve()
+    await publication
+    assert.deepEqual(await concurrent, refused)
     assert.deepEqual(await run({ ...base, action: 'status', version_id }), refused)
     const retry = await recheck()
     assert.ok(retry.outcome === 'checked' && retry.result === 'accepted')

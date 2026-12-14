@@ -1,5 +1,7 @@
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
@@ -99,6 +101,31 @@ async function results(directory: string) {
   return (await readdir(directory)).filter((name) => marker.test(name)).sort()
 }
 
+// Catalogue and management run in separate processes. As in the keeper's
+// admission lock, the child locks the shared open file description and the
+// parent keeps it until close. The guest already ships Python for egress.
+async function withResultLock<T>(directory: string, action: () => Promise<T>): Promise<T> {
+  const lock = await open(directory, 'r')
+  try {
+    const child = spawn(
+      '/usr/bin/python3',
+      ['-I', '-S', '-c', 'import fcntl; fcntl.flock(3, fcntl.LOCK_EX)'],
+      {
+        stdio: ['ignore', 'ignore', 'ignore', lock.fd],
+        env: {},
+        timeout: 3000,
+      },
+    )
+    const [code] = await once(child, 'close')
+    if (code !== 0) {
+      throw new Error('key_result_lock_failed')
+    }
+    return await action()
+  } finally {
+    await lock.close()
+  }
+}
+
 /** Publish a complete result by rename. The name contains all status fields so
  * pruning cannot break a concurrent status read after its directory listing. */
 async function record(
@@ -108,6 +135,14 @@ async function record(
   order: string,
 ) {
   const directory = checks(store, id)
+  return withResultLock(directory, async () => publishResult(directory, order, result))
+}
+
+async function publishResult(
+  directory: string,
+  order: string,
+  result: Exclude<KeyResult, 'missing'>,
+) {
   const now = Date.now()
   const name = order + '.' + result + '.' + now
   const path = join(directory, name)
@@ -120,12 +155,9 @@ async function record(
     await syncDirectory(directory)
     throw error
   }
-  // A higher marker could still be awaiting its sync. Only prune what this
-  // successful request supersedes, even when requests finish out of order.
-  for (const older of await results(directory)) {
-    if (older < name) {
-      await rm(join(directory, older), { force: true })
-    }
+  const published = await results(directory)
+  for (const older of published.slice(0, -1)) {
+    await rm(join(directory, older), { force: true })
   }
   return new Date(now).toISOString()
 }
@@ -174,7 +206,9 @@ async function status(
   if (!version) {
     return { ...base, result: 'missing', checked_at: null, saved_at: null }
   }
-  const last = (await results(checks(store, version_id))).at(-1)
+  const directory = checks(store, version_id)
+  const published = await withResultLock(directory, () => results(directory))
+  const last = published.at(-1)
   const [, result, time] = marker.exec(last ?? '') ?? []
   if (result !== 'accepted' && result !== 'refused' && result !== 'unavailable') {
     throw new Error('invalid_key_check')

@@ -842,8 +842,19 @@ const mountOf = (args, destination) =>
   args.find((arg) => arg.startsWith('type=bind,') && arg.includes(`,dst=${destination}`))
 
 for (const kind of ['plain', 'tools']) {
+  test('a key probe reads local proof without an egress socket on ' + kind, async (t) => {
+    const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
+    const id = runId(85)
+    const launch = w.launch(id, { kind, route: 'codex-key', selector: 'probe' })
+    const guest = await guestCreate(w, id)
+    assert.equal(environmentOf(guest).INTAKE_VM_LANE_SELECTOR, 'probe')
+    assert.ok(mountOf(guest, '/run/keeper-runs'))
+    assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
+    launch.kill('SIGKILL')
+    await w.until(() => w.removed(id), 'removal')
+  })
   test('a lost key file is missing before launch on ' + kind, async (t) => {
-    const w = await openWorld(t)
+    const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
     await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
     await unlink(join(w.guestDir, 'codex-versions/key', VERSION_B, 'secret'))
     const id = runId(81)
@@ -853,6 +864,7 @@ for (const kind of ['plain', 'tools']) {
     assert.equal(entry.version_id, null)
     const guest = await guestCreate(w, id)
     assert.equal(environmentOf(guest).INTAKE_VM_CREDENTIAL_MISSING, '1')
+    assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
     assert.ok(!(await w.calls()).flat().some((arg) => arg.includes('/run/api-key')))
     launch.kill('SIGKILL')
     await w.until(() => w.removed(id), 'removal')

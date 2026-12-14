@@ -1402,3 +1402,13 @@ Review of 4dd0ad630 found two blockers. The worker socket appeared before the eg
 Plain and tool key turns now use the same bounded provider socket check. Tool turns wait for both sockets concurrently. Checked both provider names against the sidecar, which binds before reading the policy on a request. Delaying the bind after worker readiness withheld the peer, and publishing the socket let it start. Subscription and synthetic launch requirements stay unchanged.
 
 A failed result write withdraws its own marker and temporary file and syncs the directory. Each successful writer prunes only results it supersedes so a slower writer cannot discard its own result on the strength of an unconfirmed newer rename. Checked both recheck and catalogue publication against an earlier refusal, then retried successfully.
+
+### PR-B review 17 and impact before review 18
+
+Review of 091273034 found two blockers and no unrelated findings. With no egress socket, plain and tool probes and missing-key greetings all timed out before guest creation. A status read during a catalogue marker sync saw acceptance that the failed publication then withdrew.
+
+The keeper now skips the key sidecar entirely without a selected version. Checked both local paths through guest creation, including the probe removal mount, and retained the delayed-bind test with an actual selected version. Checked journal cleanup and the subscription and synthetic paths.
+
+Management and catalogue take an exclusive filesystem lock on the same checks directory for publication and status. The guest image already provides Python. Its isolated lock helper receives an open descriptor and an empty environment. The parent keeps the lock through sync, withdrawal or pruning, and closing its descriptor releases it. HTTP and sequence reservation remain outside. Paused publication after rename, started a concurrent read through another store instance, then failed the sync. Both that read and the next returned the prior refusal. A retry succeeded.
+
+The unit guard correctly refused the lock helper. Moved the key tests to the functional tier where the real child runs under the placement guard. The keeper fixtures use a fake engine and need no VM.
