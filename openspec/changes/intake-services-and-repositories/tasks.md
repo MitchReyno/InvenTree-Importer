@@ -300,7 +300,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - no unchecked box left in `tasks.md`.
 
 - [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. Run `pnpm test:tooling` and the lint workflow's checks.
+- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. Run `pnpm test:tooling` and the lint workflow's checks. Removing it fixes the extraction-allowance known issues #874, #875 and #876, so PR-Z's body closes them and removes their TODOs with the file.
 - [ ] 10.3 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
 - [ ] 10.4 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
 
