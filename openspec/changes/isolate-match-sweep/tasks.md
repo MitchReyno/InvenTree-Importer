@@ -47,11 +47,13 @@ Outcome: the drift scan locks a lot it cannot search once per binding pair and e
   - [ ] 2.3.1a The round 2 sequence: a lot whose correction settled is moved to a draft with no confirmed identifiers and skipped. Then the same identifiers Match searched are added to the new draft. The next call searches it, though neither binding changed. With no further edits, the skip still holds.
   - [ ] 2.3.1b A commit to the batch landing between the head read and the snapshot read (injected by holding the lock order in the test) re-qualifies the lot on the next call.
   - [ ] 2.3.2 Expiry rechecks it.
-  - [ ] 2.3.3 Fifty-one skipped lots don't starve a searchable one.
+  - [ ] 2.3.3 Fifty unsearchable lots ahead of one searchable lot, with a same-batch event committed between every pass: the searchable lot is requested on the second pass, and unchanged lots are not locked again once the events stop.
   - [ ] 2.3.4 A `sameBinding`-equal lot is skipped.
   - [ ] 2.3.5 A search request from another path clears the drift.
   - [ ] 2.3.6 Callers without a skip map behave as before, apart from the removed write.
   - [ ] 2.3.7 An event on another batch leaves the skip in place.
+- [ ] 2.3a Order the page by last-looked-at (never first), then `updated_at, lot_id`, from the memory passed to the query.
+- [ ] 2.3b Add the seeded drift sequence test from the design's verification strategy, printing the seed and steps on failure.
 - [ ] 2.4 Report whether the drift scan filled its page, for the scheduler.
 - [ ] 2.5 Audit every `requestSearch` caller and every writer of an input `identityNow` or `processing_match_binding` reads, for an event appended to the batch's stream in the same transaction, and record the result in `notes.md`.
 

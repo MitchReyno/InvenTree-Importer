@@ -66,6 +66,18 @@ Pre-review impact check for round 3:
 - Ordering: the head is read before `lockCaptureForInputs`. A change committed after the read, or waiting on the lock, leaves a later head, so the lot is re-qualified.
 - Sibling: the expiry backstop is kept.
 
+### Plan round 3 (GPT-6.2 Sol, eb587fbf4)
+
+1. Blocking: same-batch events re-qualified every skipped lot. With the `updated_at` rotation removed, the same 50 unsearchable lots then filled each page, and a searchable 51st lot waited as long as the batch stayed active.
+
+Not converging: rounds 2 and 3 both found problems in the skip memory, one in invalidation and one in starvation. The rule they share: the skip decided both whether to look at a lot again and, through exclusion, which lots fill the page. Instead of another patch, the design now splits the two jobs. Exclusion stays keyed on the stream head and decides only whether to look again. Page order is last-looked-at, never-looked first, which restores today's rotation in memory with no write. A seeded drift sequence test (tasks 2.3a, 2.3b) checks both invariants directly. Mitch was told.
+
+Pre-review impact check for round 4:
+
+- Readers of the memory: the drift query only, for exclusion and order.
+- Set and clear: set for every lot looked at, cleared when the lot leaves the drifted set or after 60 s unseen.
+- Ordering: lots looked at and searched leave the drifted set, because `requestSearch` sets the binding and the generation goes pending. So the memory mainly holds unsearchable lots.
+
 ## Open items
 
 None yet.
