@@ -147,6 +147,29 @@ exec sleep 600
     return { root, port, bridge, tokens, versionId, endpoint }
   }
 
+  test('malformed subscription capabilities are refused before the paired reply', async (t) => {
+    const world = await topology(t)
+    for (const capabilities of [
+      token,
+      { effort: token },
+      { effort: { supported: true, high: token } },
+    ]) {
+      world.endpoint.answer = async () =>
+        Response.json({
+          data: [{ id: MODEL_IDS[0], display_name: 'Claude Opus', capabilities }],
+          has_more: false,
+        })
+      const answer = await world.bridge.modelCatalog(
+        'claude',
+        world.versionId,
+        undefined,
+        'subscription',
+      )
+      assert.deepEqual(answer, { kind: 'failure', failure: 'malformed' })
+      assert.ok(!JSON.stringify(answer).includes(token))
+    }
+  })
+
   test('a paired catalogue read carries the key method and cannot use a token version', async (t) => {
     const world = await topology(t)
     const keys = new VersionStore(join(world.root, 'claude-versions', 'key'))

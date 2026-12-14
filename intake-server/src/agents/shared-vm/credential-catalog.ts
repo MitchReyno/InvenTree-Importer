@@ -1,6 +1,6 @@
 // Wires a credential process's versions into its model catalogue endpoint (`model-catalog.ts`).
 import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
-import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
+import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import type { CodexAccount } from './codex-login.ts'
 import type { VersionStore } from './credential-versions.ts'
 import { pairing } from './pair.ts'
@@ -31,7 +31,10 @@ export function claudeCatalogReader(
       }
       // TODO(#869): subscription catalogue metadata can reflect the request token to the coordinator.
       const pages = await anthropicModelPages({ oauthToken: token }, fetcher, signal)
-      return { versionId, source: 'api', cliVersion: null, raw: pages.map(trimModelsPage) }
+      const raw = pages.map(trimModelsPage)
+      // Validate in the guest: a malformed field must not cross the paired boundary.
+      claudeApiModels(raw)
+      return { versionId, source: 'api', cliVersion: null, raw }
     },
   }
 }
