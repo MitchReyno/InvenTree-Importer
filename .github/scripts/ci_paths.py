@@ -188,6 +188,8 @@ def path_checks(path: str) -> set[str]:
                 "tooling/tests/inventree-dev",
             )
         )
+        # The intake policy test imports the table-ownership analyser and its types.
+        or (not markdown and path.startswith("tooling/data-layer/"))
         # The OpenSpec sync overlap check runs with the other Node tooling tests.
         or path.startswith(("tooling/openspec/", "tooling/tests/openspec-"))
         # Any file under tooling/tests, whatever its name, meets the suite's inventory test.

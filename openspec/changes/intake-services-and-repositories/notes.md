@@ -1,14 +1,27 @@
 # Implementation notes
 
-Not started: the plan is under review.
+In progress: PR-A (task 1) started on 2026-12-14.
 
 ## Changes to the plan
 
-None yet.
+PR-A, 2026-12-14:
+
+- **Test layout.** BI-060 (`intake-tests-by-name`) merged after the plan and moved every intake test next to its code. The policy test is `intake-server/tests/db/table-ownership.policy.test.ts`, a cross-area test, not `tests/policy/local/db/table-ownership.test.ts`. Its fixtures are in-memory trees built in the test, not fixture directories. The design's example path and the BI-041 prerequisites now say so.
+- **Analyser location.** The check is `tooling/data-layer/ownership.cjs` with types in `ownership.d.cts`, shared by the policy test and a CLI (`check`, `generate`, `report <module>`). The ESLint config is `tooling/eslint/data-layer.mjs`.
+- **Map shape.** `owners` is grouped by module: `{ "<module>": { "tables": [...], "decisions": { "<table>": "<reason>" } } }`, which keeps each module's tables together for review.
+- **Runner tables.** Tables the runner creates are counted only from `operations` files, so the SQLite stores' `CREATE TABLE` statements create no mapped relations.
+- **Relation keywords.** `USING` names a relation, as in `DELETE … USING`, alongside `FROM`, `JOIN`, `INTO`, `UPDATE` and `TABLE`.
+- **Changed exceptions are replacements.** The shrink check accepts a changed joined statement in place of a removed legacy statement with the same access and tables, and compares each fragment producer's total consumer count instead of individual edges, so a changed consumer or producer is a replacement. A producer is keyed by its owner and fingerprint, and a changed one replaces a removed producer with the same owner and name. The design's shrink rules say so. Without this, an ordinary edit to a joined read or a fragment consumer could not land.
+- **Repository imports in the policy test.** The analyser also refuses a repository's value imports of services, routes, `transaction` and `db/authority.ts`, including literal `import()` calls, which ESLint's import rule cannot see. ESLint keeps the static cases as editor feedback.
+- **Shrink check on push.** `entries-shrink.cjs` also runs on pushes, comparing with `github.event.before`, so a direct push cannot grow the lists.
+- **ESLint blocks per directory.** Relative import specifiers differ per directory, so the config emits one block per directory and file kind, not per module. Type-only imports are allowed in every pattern.
+- **CI path selection.** `.github/scripts/ci_paths.py` selects the intake jobs for changes under `tooling/data-layer/`.
+- **Counts.** On 2026-12-14 the migrations create 175 tables and one view; 186 of 505 source files touch one. The proposal and design counts are updated.
 
 ## Unexpected challenges
 
-None yet.
+- **Executors that looked like fragments.** Functions that return the result of an awaited query (`matchValidationDigest`, `ackedSeq`) were first counted as fragment producers. The analyser now ignores awaited calls when following splices, which took the producer list from 96 to 40; each remaining one was checked by hand.
+- **Formatting check in a fresh worktree.** `pnpm test:formatting` needs the backend's pre-commit, so a fresh worktree needs `uv sync --project backend` first.
 
 ## Decisions made during implementation
 
@@ -34,9 +47,22 @@ None yet.
 
 - **2026-12-11, strict services rule (Mitch delegated the decision):** kept. Other modules call only the owner's services, with the design's listed exceptions. It is enforceable by import path, which the read-only-repository alternative is not, and the design and tasks were already written for it. The cost is some thin pass-through service functions.
 
+- **2026-12-14, ownership decisions (task 1.2.1):** recorded with reasons in the map. `manual_transfer_read_intent` and `manual_transfer_read_result` move to `review`; `processing_group_control_cursor` moves to `agents`, which alone writes and reads it as session bookkeeping; `agent_session_lineage` moves to `processing`, whose lot-group claim creates every group lineage; `processing_match_own_part` goes to `processing/match`. In review round 4, `processing_figure_render` and `processing_figure_blob_release` moved to `media`, whose `figure-renders.ts` owns the render queue and alone writes both. `processing_question_basis` and the remaining `processing_*` candidates stay with `processing`, and the deployment tables stay with `execution`. `history_identity` and `schema_migration` belong to `operations`.
+- **2026-12-14, PR-A review scope and bar.** Recorded before the first round.
+  - **Scope:** the ownership map is complete and its decisions follow the design's rule; the analyser finds each failure the design lists, and passes the real tree; the ESLint rules refuse the design's imports and allow the listed exceptions; `entries-shrink.cjs` refuses growth and allows moves; the docs state the rules and where new SQL goes.
+  - **Non-goals:** moving any SQL; the analyser's documented gaps (tests and scripts, dynamic SQL, triggers, table-free effects); performance of the check.
+  - **Blocking bar:** tooling bar. A finding blocks if a later owner PR (B to I) or ordinary new work on `main` would hit it: a false failure on code the plan allows, a missed failure the plan relies on the check to catch, a shrink check that lets the lists grow, or a doc that tells authors the wrong place for SQL. Edge cases outside that become Low known issues.
+
 ## Open items
 
-- None.
+Known issues from PR-A's review, all Low, each with a TODO at its site:
+
+- #816: a bare import passes ESLint's fragment allowance.
+- #817: a whole-module import of a file that re-exports `transaction` is not resolved.
+- #818: DDL on a non-public schema is read as a table named for the schema.
+- #821: the fragment producer exception can cover an identical direct query.
+- #823: a same-module copy of a fragment producer passes as the original.
+- #826: an import through a file that re-exports a repository function passes.
 
 ## Review rounds
 
@@ -315,3 +341,159 @@ An eighth round on `98a1326b` found two blockers: the verification table's faili
 A ninth round on `aa67a720` found one blocker: the ownership recommendation for `processing_*` tables did not say how the joined `processing_proposal_match` insert moves. It now does. A search for `through … services` claims found one more unqualified one, the PR-B map row, now limited to single-owner writes.
 
 A tenth round on `207916b2` found no blocking issue.
+
+### PR-A: adversarial pass before round 1 (2026-12-14)
+
+- **What the change does:** adds the ownership map, the analyser and its policy test, the ESLint layer rules, the shrink check in the lint workflow, CI path selection and the guideline and architecture sections.
+- **What was tried:**
+  - Mutated the analyser four ways (type-only imports ignored, owner repositories refused, function writes not merged, joined-file rule removed); each mutation failed its cases. A stub analyser failed 21 cases, with the 4 pass-only cases passing.
+  - Added a raw `capture_batch` read to `review/cutover.ts` on the real tree: refused as `unlisted-statement`. Restored from a backup.
+  - Loosened the ESLint descent pattern and dropped the fragment allowance: the tooling test caught both.
+  - Copied a fragment producer into another module at the same fingerprint: the shrink check passed it, because edges were keyed only by fingerprints. **Fixed:** an edge now includes the producer's owner, with a case for it.
+  - Checked the shrink step's base on every trigger: pull requests use the base SHA; pushes run only on `main`, where `github.event.before` is the previous tip; a missing commit fails closed.
+  - Changed an existing legacy statement: it fails, as intended, but the guidelines did not say so. **Fixed:** they now say a changed legacy statement moves to the owner's repository.
+- **Not covered:** the analyser's documented gaps (tests and scripts, SQL built at run time, triggers, table-free effects).
+
+
+### PR-A round 1 (GPT-6.2 Sol, 152c88b0c)
+
+Five blocking findings and one non-blocking, all fixed:
+
+1. Moving a Drizzle helper into a repository changed its callers' fingerprints, because local and imported helpers were named differently in the shape. Both are now named the same.
+2. A fragment edge let its consumer import every export of the producer's repository. Both the analyser and ESLint (`allowImportNames`) now allow only the producers the file's edges name.
+3. Literal `import()` calls escaped the import rules. The analyser records them as whole-module imports, and now enforces the repository import rules itself (services, routes, `transaction`, `db/authority.ts` values).
+4. A migrated module could leave single-owner carry-overs outside its repositories. Carry-overs must now sit in a `*.repository.ts` file.
+5. The guidelines sent changed joined reads to the table owner, and the shrink check left no way to change a joined statement or a fragment consumer. The shrink check now treats a changed statement as a replacement (see "Changed exceptions are replacements"), and the guidelines give the placement for each kind.
+6. (Non-blocking) Negative counts could hide growth. Counts must now be positive integers, in both checks.
+
+### PR-A: impact check and adversarial pass before round 2
+
+- **Readers:** a search for the old shape tokens (`I:`, `F:`) and the allowance maps (`listedEdgeFiles`, `allowedByFile`, `allowed`) found only the updated sites. `generate` rebuilt the map, keeping 1070 legacy entries, 40 producers, 5 functions and 1 exempt entry, with 0 failures. The real tree has no dynamic import or repository import the new rules refuse.
+- **Sibling found and fixed:** an import of only inline types (`import { type Row }`) from another module's repository failed as a value import. Fixed, with a case.
+- **RED:** every new or changed case fails against the round-1 analyser.
+- **Mutation:** a widened `allowImportNames` was caught by the ESLint tooling test.
+- **What was tried:**
+  - Two helpers with the same name collide only in shape; each helper's own fingerprint still differs.
+  - Default, namespace and side-effect imports of a producer file all fail.
+  - Template-literal `import()` is covered; a non-literal one is a gap, like other SQL built at run time.
+  - Replacement by shape lets a joined statement be swapped for another on the same tables, and producer totals let one consumer be swapped for another. Neither grows the lists, which is the rule CI enforces. Accepted.
+
+### PR-A round 2 (GPT-6.2 Sol, 488c794a5)
+
+Three blocking findings, all fixed, and one non-blocking finding:
+
+1. A repository could import `transaction` through `execution/transaction.ts`'s `executorTransaction` re-export. The analyser now resolves re-exported names to their origin, and ESLint restricts every file that re-exports `transaction` under the name it gives it, with a case in each test.
+2. The standard move told authors to give fragment producers `joined` entries, which the check refuses. The guidelines, task step 5 and PR-G now say that a producer keeps its `fragments` entry and loses its legacy one.
+3. The guidelines did not place advisory locks or a `pg_notify` tied to a use case's commit. Both are repository functions called on the service's client; a channel adapter keeps its connection's order.
+4. (Non-blocking) ESLint lets a bare import through a fragment allowance; the policy test refuses it. Filed as #816 (Low), with a TODO at the site.
+
+### PR-A: impact check and adversarial pass before round 3
+
+- **Readers:** `resolveExport` was already used for fragment and constant imports; the repository-import rule now calls it for every named value import of a repository file, so a re-export chain of any length resolves. The real tree's only re-export of `transaction` is `execution/transaction.ts`, and no repository imports it today. `generate` and `check` still give 0 failures.
+- **Siblings:** a search for `export {` with `from` naming `db/database.ts`, `db/authority.ts`, a service or `routes.ts` found only `execution/transaction.ts`. ESLint's alias scan matches only `db/database.ts` re-exports. A re-export of a service or `db/authority.ts` name is covered by the analyser, which is the CI gate.
+- **RED:** both new alias cases fail against the round-2 code.
+- **What was tried:** `export { transaction }` without a rename, a second name in the same re-export (`pool` stays allowed), a `#/` specifier and a relative one, and a type-only import of the alias, which passes.
+
+### PR-A round 3 (GPT-6.2 Sol, e1ab99b10)
+
+Two blocking findings, both fixed, and three non-blocking findings:
+
+1. Once a module migrated, the legacy check rejected the legacy entries of other modules' fragment producers that name its tables: match's `held.ts` producers when processing migrates in PR-F, and `agents/pause.ts`'s `inScope` when capture migrates. The statements of a listed producer now keep their legacy entries until the producer's own module migrates. A policy case runs the PR-F stage on the real tree.
+2. Two `exempt` entries could claim the same statement. Each statement is now claimed once, so a duplicate entry matches nothing and fails.
+3. (Non-blocking, fixed) ESLint refused type-only imports of `transaction` and its alias. Both patterns now allow type imports, with a case.
+4. (Non-blocking) A whole-module import of a file that re-exports `transaction` is not resolved. Filed as #817 (Low).
+5. (Non-blocking) DDL on a non-public schema is read as a table named for the schema. Filed as #818 (Low).
+
+### PR-A: impact check and adversarial pass before round 4
+
+- **Readers:** the producer set is built from `tree.units` and the map's `fragments`, read only by the legacy check. Exempt matching now claims statements from a copy of the groups, which only the exempt loop reads. `check` still gives 0 failures.
+- **Siblings:** the `legacy-migrated-file` rule keeps failing a producer's statements once its own module migrates, unless they sit in a repository with no legacy entry. The policy case checks this for match. `joined` and `legacy` entries already claim statements one by one through `consume()`.
+- **RED:** the exempt and producer cases fail against the round-3 analyser, and the type-only case fails without `allowTypeImports`.
+- **What was tried:** a producer statement whose function is `<module>` (no listed producer has one), a producer in a file whose module migrates first, a duplicate exempt entry with count 1 and one with count 2, and `import type` and inline `type` forms of both transaction names.
+
+### PR-A: the planned-stage rule, tested directly
+
+Rounds 2 and 3 both found a planned stage that the check would refuse, both about fragment producers. Rather than patch one case at a time, a policy test now checks the shared rule. For each owner PR in the planned merge order, it marks the merged modules migrated on the real tree. It then requires every `legacy-migrated-*` failure to belong to an entry assigned to a merged PR. An entry is assigned to its own module, and to:
+
+- a write's written tables' owners;
+- a joined read's consumer;
+- a fragment producer statement's own module;
+- otherwise, its tables' owners.
+
+The stages judge between 326 and 2219 expected failures each, and find none early. Against the round-3 analyser the test fails, with more cases than round 3 named, such as `agents/instructions.ts`'s producers. Round 4 tightened it to an exact due stage per entry (below).
+
+### PR-A round 4 (GPT-6.2 Sol, c51c5cb46)
+
+Three blocking findings, all fixed, and one non-blocking finding:
+
+1. The stage test counted a joined write as due once its own file's module migrated, so it missed a joined write failing one PR early. Each legacy entry now gets one due stage:
+   - a joined write: its written tables' earliest owner PR;
+   - a joined read, or a fragment producer's statement: its own module's PR;
+   - otherwise: the earlier of its module's and its tables' owners' PRs.
+
+   The test asserts that every entry first fails exactly there, both early and late. Removing the analyser's later-write allowance now fails it.
+2. `processing_figure_render` and `processing_figure_blob_release` were given to processing, though `media/figure-renders.ts` owns the render queue and alone writes both. They moved to `media`, and the map was regenerated. Task 5 now counts 27 media tables.
+3. The design's legacy conditions and the task gate did not state the fragment producer exception. Both do now, and the design names the stage test.
+4. (Non-blocking) The producer exception is granted by file and fingerprint, so it can cover an identical direct query. Filed as #821 (Low), with a TODO.
+
+### PR-A: impact check and adversarial pass before round 5
+
+- **Readers of the ownership move:**
+  - The map's `owners` are read by the analyser, ESLint (migrated modules only; none yet) and the stage test.
+  - `generate` rewrote the legacy entries for the two tables. `check` gives 0 failures, and the stage test passes for all 1070 entries.
+  - A search for `processing_figure` in the change's docs found the design table (now with a recommendation), the proposal's historical list and task 5, all consistent. `intake-server/ARCHITECTURE.md` already says media owns the queue.
+- **Mutation:** removing the later-write allowance fails the stage test, at `agents/instructions.ts` and `agents/tools/handlers.ts`.
+- **What was tried:**
+  - a module with no planned stage (PR-I's), which is due at the final stage, where nothing fails;
+  - a joined write with several write owners, due at the earliest, matching the analyser.
+
+### PR-A round 5 (GPT-6.2 Sol, 15d6aa55d)
+
+One blocking finding, fixed, and two non-blocking findings:
+
+1. The stage replay expected a single-owner carry-over to fail at the earlier of its module's PR and its owner's PR. Once PR-B moves a carry-over into a repository, as the standard move requires, it waits for its owner's PR. The replay now expects that for an entry in a repository, and replays PR-I's modules as an explicit last stage, so an entry that never fails is reported too. A regression moves `operations/designate.ts` into a repository on the real tree and checks that its `target` write waits for PR-I.
+2. (Non-blocking, fixed) The guidelines described `report <module>` as the entries a module's move must clear. They now say which of them wait for later PRs.
+3. (Non-blocking) A same-module copy of a fragment producer passes as the original. Filed as #823 (Low), with a TODO.
+
+### PR-A: impact check and adversarial pass before round 6
+
+- **Readers:** the replay helper is read by two tests, and the analyser is unchanged apart from a TODO. The guideline sentence's rule matches the design's legacy conditions.
+- **RED:** with the old due rule, the regression fails at `48e393c6de69ae14` (due at stage 0, first fails at 7).
+- **What was tried:**
+  - a joined entry in a repository, which keeps its consumer's or write owner's stage, as the analyser does;
+  - a module with no files but an owner entry (`research`, `db`), which falls in the last stage;
+  - every real entry, which fails by the last stage.
+
+### PR-A round 6 (GPT-6.2 Sol, 243191738)
+
+One blocking finding, fixed, and one non-blocking finding, fixed:
+
+1. The carry-over regression copied the whole of `operations/designate.ts`, a file PR-B may delete or turn into a wrapper, and covered no lock. It is now a fixture for a read, a write and a lock. Each fails in a plain file at its module's PR, passes in a repository there, and fails at its table owner's PR. The stage replay expects the same. A mutation refusing lock carry-overs in repositories is now caught, as is the replay's old due rule.
+2. (Non-blocking, fixed) Task 2 gave `execution` 37 tables and task 8 gave `agents` 17. The map has 35 and 20 after task 1's ownership moves. Both now give the map's counts.
+
+### PR-A: impact check and adversarial pass before round 7
+
+- **Readers:** the fixture test reads only the shared fixture and the replay helper, and the real-tree replay is unchanged. A search of the tasks for table counts found three: media's 27 already matched, and the other two are fixed.
+- **Mutations:** refusing lock carry-overs in the analyser, and the replay's old due rule, each fail the new test.
+- **What was tried:** a carry-over still listed after its owner's PR, which fails both legacy rules as it should.
+
+### PR-A round 7 (GPT-6.2 Sol, 276d9a06a)
+
+One blocking finding, fixed:
+
+1. The producer test read `processing/match/held.ts` and `agents/pause.ts` from the real tree, so PR-G's correct move of match's producers would have failed it. The test is now a fixture: a review producer on capture's table keeps its legacy entry through capture's PR and fails at review's. This is the same class as round 6's finding, a test tied to source that a later PR moves. A search of the policy test for `loadTree` and real source paths found only the generic real-tree checks (the stage replay and the map match), which read whatever the tree holds.
+
+### PR-A: impact check and adversarial pass before round 8
+
+- **Readers:** the fixture reads the shared fixture, `generateFragments`, `generateLegacy` and the replay helper. A first edit removed the helper by mistake; it was restored from HEAD unchanged, and the diff holds only the swapped test.
+- **Mutation:** removing the producer exception fails the fixture and the real-tree replay.
+
+### PR-A round 8 (GPT-6.2 Sol, 1d16551be)
+
+No blocking findings. One non-blocking finding: an import through a plain file that re-exports another module's repository function passes the foreign repository rule. Filed as #826 (Low), with a TODO. The commit after this round adds only that TODO comment and these notes.
+
+Known issues filed from PR-A's review: #816, #817, #818, #821, #823 and #826, all Low.
+
+### PR-A: merge of `main` after CI
+
+CI tests the merge with `main`. `main` had gained #811, which adds a read of `processing_job` in `src/processing/lot-claim.ts`, so the real-tree map check failed there. After merging `origin/main`, `generate` added that one legacy entry (1071 in all) and changed nothing else; `check` gives 0 failures. Until PR-A merges, any SQL merged to `main` needs the same regeneration here.

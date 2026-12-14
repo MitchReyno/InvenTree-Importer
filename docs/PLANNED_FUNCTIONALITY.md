@@ -623,8 +623,8 @@ Intake server tests use filename suffixes to select unit, policy, integration an
 The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged; each PR shows every test still runs with the same outcome, and review reads the diff as a move.
 
 - Change: `intake-services-and-repositories`
-- Status: Planned
-- Size: L — about 180 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
+- Status: In progress
+- Size: L — about 186 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
 - Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout (satisfied: BI-041 is Done). Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command. BI-060 (`intake-tests-by-name`) is Done. Its move PR updated this plan’s test paths, so each owner move carries its colocated tests.
 - OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
 

@@ -33,6 +33,9 @@ function fixture(t, { impactGate = false } = {}) {
     'eslint.config.mjs',
     'tooling/eslint/readability.mjs',
     'tooling/eslint/typed-rules.mjs',
+    // The data-layer rules read the ownership map when ESLint loads.
+    'tooling/eslint/data-layer.mjs',
+    'intake-server/table-ownership.json',
     'tooling/test-placement/eslint.mjs',
     'tooling/test-placement/suites.mjs',
     ...impactAnalysisFiles,
