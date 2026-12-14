@@ -31,14 +31,15 @@ Measured on `main` at `7472713c8` (2026-12-14).
 - **The rule.** The [intake testing guide](../../../intake-server/TESTING.md#layout-and-scripts) says: "Put tests of several modules together in their closest common area under `src/`. Cross-area tests go directly in `tests/<area>/`." BI-060's table took "modules" to be the modules a file imports.
 - **What the 202 files use.** A count of how often each file's cases use the names it imports at run time from `src`, leaving out `config.ts`, the model files and `errors`, and counting each area-specific support helper as its area:
 
-  | Group | Files |
-  | --- | --- |
-  | At least 80% of use is in one area | 53 |
-  | 60–80% of use is in one area | 42 |
-  | Use is spread over areas | 76 |
-  | Nothing imported from `src` | 31 |
+  | Group                              | Files |
+  | ---------------------------------- | ----- |
+  | At least 80% of use is in one area | 53    |
+  | 60–80% of use is in one area       | 42    |
+  | Use is spread over areas           | 76    |
+  | Nothing imported from `src`        | 31    |
 
   This is an estimate from text, not a placement. The reviewed table in task 2 decides each file.
+
 - **The check accepts any file under `tests/<area>/`.** `tooling/test-placement/check.cjs` reports `legacy-location` for a `tests/` file that is nested or sits in a reserved directory, and `missing-source` for a `src/` test in a directory with no source. Nothing asks why a file is in `tests/`.
 - **Unit tests that assemble the app.** Eight plain `.test.ts` files import `createServer` from `src/api/server.ts` or a route module at run time: `agents/credential-routes`, `api/api`, `api/web-logging`, `attention/attention-routes`, `capture/capture-static`, `events/request-recorder-sequence`, `header/header-routes` and `records/records-existing`, all under `tests/`. Others may reach the server through a support helper; task 2 finds them. Thirteen route modules exist under `src` (`routes.ts`, `credential-routes.ts`).
 - **Files that cannot move.** The deployment smoke scripts (`smoke.sh`, `live-tools.sh`) name nine files under `tests/agents/`, and the VM image mounts that directory tree.
@@ -77,11 +78,11 @@ Compatibility: none of this reaches runtime, stored data or the API. An open bra
 
 The runner, the selection by name, the guard and the case inventory all exist. The question is how to make "placed by subject" hold after the move, because no tool can read a test's subject from its text reliably.
 
-| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
-| --- | --- | --- | --- | --- |
-| A register of every file under `tests/`, checked against the tree by the existing static check | Placing a test outside `src` becomes a visible, reviewed line with a reason; the check is exact and cheap; no new dependency | The reason is a person's judgement; the check cannot tell a wrong reason from a right one | `tooling/test-placement/check.cjs` on `7472713c8`, 2026-12-14 | None |
-| A rule computed from imports (a `tests/` file must import at run time from two areas) | Fully mechanical | This is the rule that misplaced 100 files: imports do not show the subject. A functional test that drives the app through HTTP imports nothing from `src` | The four-group count above | Not pursued |
-| A subject annotation in each test file, read by the check | The subject is stated where the test is | 363 files to annotate, and the annotation can drift from the cases just as a register can | None | Not pursued |
+| Option and relevant version                                                                    | Goal fit and strengths                                                                                                       | Limitations, risks and total adoption cost                                                                                                                | Primary evidence and date checked                             | Unknowns / proof of fit |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------- |
+| A register of every file under `tests/`, checked against the tree by the existing static check | Placing a test outside `src` becomes a visible, reviewed line with a reason; the check is exact and cheap; no new dependency | The reason is a person's judgement; the check cannot tell a wrong reason from a right one                                                                 | `tooling/test-placement/check.cjs` on `7472713c8`, 2026-12-14 | None                    |
+| A rule computed from imports (a `tests/` file must import at run time from two areas)          | Fully mechanical                                                                                                             | This is the rule that misplaced 100 files: imports do not show the subject. A functional test that drives the app through HTTP imports nothing from `src` | The four-group count above                                    | Not pursued             |
+| A subject annotation in each test file, read by the check                                      | The subject is stated where the test is                                                                                      | 363 files to annotate, and the annotation can drift from the cases just as a register can                                                                 | None                                                          | Not pursued             |
 
 Recommendation: the register, with the reviewed one-off table deciding each current file. No dependency is added.
 

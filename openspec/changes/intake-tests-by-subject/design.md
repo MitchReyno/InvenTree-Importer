@@ -42,14 +42,14 @@ Rules, applied in order:
 
 How the subject is read for the common shapes:
 
-| Shape | Subject | Place |
-| --- | --- | --- |
-| Calls one module's functions with built inputs | That module | Beside it |
-| Calls one area's route handlers through the HTTP server | That area's route module | Beside `routes.ts`, as an integration test |
-| Starts the app or a worker and asserts one area's behaviour | That area | The area's `src` directory |
-| Starts the app and asserts a journey across areas, or startup itself | Several areas | `tests/<area>/`, listed |
-| Tests a script, a fixture, a support module, a recording or a built artefact | Outside `src` | `tests/<area>/`, listed |
-| Named by a deployment smoke script | Any | `tests/agents/`, listed as mounted |
+| Shape                                                                        | Subject                  | Place                                      |
+| ---------------------------------------------------------------------------- | ------------------------ | ------------------------------------------ |
+| Calls one module's functions with built inputs                               | That module              | Beside it                                  |
+| Calls one area's route handlers through the HTTP server                      | That area's route module | Beside `routes.ts`, as an integration test |
+| Starts the app or a worker and asserts one area's behaviour                  | That area                | The area's `src` directory                 |
+| Starts the app and asserts a journey across areas, or startup itself         | Several areas            | `tests/<area>/`, listed                    |
+| Tests a script, a fixture, a support module, a recording or a built artefact | Outside `src`            | `tests/<area>/`, listed                    |
+| Named by a deployment smoke script                                           | Any                      | `tests/agents/`, listed as mounted         |
 
 Alternative considered: keep the closest-common-import rule and add a list of imports to ignore. Rejected, because the list would grow with every model or config file and a test that drives the app through HTTP imports nothing from `src`.
 
@@ -57,13 +57,13 @@ Alternative considered: keep the closest-common-import rule and add a list of im
 
 `intake-server/tests/placement.json` is an array with one entry per test file under `tests/`:
 
-| Field | Meaning |
-| --- | --- |
-| `file` | The path, relative to `intake-server` |
-| `reason` | `cross-area`, `outside-src` or `vm-mounted` |
-| `areas` | For `cross-area`: at least two top-level directories of `src` |
+| Field     | Meaning                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`    | The path, relative to `intake-server`                                                                                                  |
+| `reason`  | `cross-area`, `outside-src` or `vm-mounted`                                                                                            |
+| `areas`   | For `cross-area`: at least two top-level directories of `src`                                                                          |
 | `subject` | For `outside-src`: the path of what is tested, relative to the repository, which must exist and must not be under `intake-server/src/` |
-| `why` | One line a reviewer can check against the file |
+| `why`     | One line a reviewer can check against the file                                                                                         |
 
 The static check gains four findings for the intake server:
 
@@ -78,16 +78,17 @@ The check cannot judge whether a reason is true. That stays with review, as the 
 
 ### Integration includes the assembled app
 
-| Kind | Needs | Change |
-| --- | --- | --- |
-| Unit | Only the test process, with one module or a small group and everything else faked | May no longer assemble the app |
-| Policy | Source or configuration read as data | None |
-| Integration | A real isolated PostgreSQL, or the assembled HTTP app | Gains the app-assembling tests |
-| Functional, serial | Real child processes or workers | None |
+| Kind               | Needs                                                                             | Change                         |
+| ------------------ | --------------------------------------------------------------------------------- | ------------------------------ |
+| Unit               | Only the test process, with one module or a small group and everything else faked | May no longer assemble the app |
+| Policy             | Source or configuration read as data                                              | None                           |
+| Integration        | A real isolated PostgreSQL, or the assembled HTTP app                             | Gains the app-assembling tests |
+| Functional, serial | Real child processes or workers                                                   | None                           |
 
-"Assembles the app" is defined by imports so that it can be checked: a run-time import of `src/api/server.ts`, or of a route module (`src/**/routes.ts` or `src/**/*-routes.ts`).
+"Assembles the app" is defined by imports so that it can be checked: a run-time import of `src/api/server.ts`, or of a registration function (a name starting `register`) from a route module (`src/**/routes.ts` or `src/**/*-routes.ts`). A route module also exports pure helpers, and importing only those does not assemble the app: `src/media/media-renditions.test.ts` loads `matchesEntityTag` from `media/routes.ts` and stays a unit test.
 
-- **The check** reports `unit-assembles-app` for a unit or policy file with such an import, either directly or through a support module on a named list. The list is how the check already treats database and process support. Task 2 fills the list from the support modules that import the server or a route module.
+- **The check** reads the names of a static named import and of a destructured literal `import()`. An import of a route module whose names it cannot read, such as a namespace import, counts as assembling. It reports `unit-assembles-app` for a unit or policy file with such an import, either directly or through a support module on a named list.
+- **`pg-without-db`** today fails an integration file that reaches no database support. It now passes a file that either reaches database support or assembles the app by the same test, and still fails one that does neither. The list is how the check already treats database and process support. Task 2 fills the list from the support modules that import the server or a route module.
 - **ESLint** adds the same specifiers to the intake unit ban, for feedback in the editor. Type-only imports stay allowed.
 - **The guard** needs no change, because integration already allows what unit allows.
 - A test that uses Fastify alone, without the server or a route module, stays a unit test. `tests/events/event-log.test.ts` is the one such file.
@@ -100,15 +101,15 @@ Alternative considered: a separate script for integration tests without a databa
 
 `tooling/test-placement/intake-subjects.json` is a one-off, deleted in the last delivery PR. It has one row per test file under `tests/`, and one for any `src/` test whose kind changes:
 
-| Field | Meaning |
-| --- | --- |
-| `from`, `to` | Old and new path. Equal when the file stays |
-| `subjects` | The subject modules, or the outside-`src` path |
-| `rule` | 1, 2 or 3 |
-| `drives` | How the test reaches a subject it does not import: a support helper, a worker program or a script |
-| `kind` | The new kind when it changes |
-| `register` | The register entry, for rule 3 |
-| `split` | For a file to split: each part's cases, subject and destination |
+| Field        | Meaning                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------- |
+| `from`, `to` | Old and new path. Equal when the file stays                                                       |
+| `subjects`   | The subject modules, or the outside-`src` path                                                    |
+| `rule`       | 1, 2 or 3                                                                                         |
+| `drives`     | How the test reaches a subject it does not import: a support helper, a worker program or a script |
+| `kind`       | The new kind when it changes                                                                      |
+| `register`   | The register entry, for rule 3                                                                    |
+| `split`      | For a file to split: each part's cases, subject and destination                                   |
 
 It is made in two steps:
 
@@ -133,7 +134,7 @@ A tooling test checks the table for consistency, which catches slips but not jud
 - recomputes literal relative imports and literal paths built from `import.meta.dirname` or `import.meta.url`, and lists every non-literal one for a hand fix;
 - rewrites each reader in the [table below](#every-reader-of-test-paths);
 - writes `tests/placement.json` from the rule 3 rows;
-- refuses to run when two rows share a source or a destination, when a destination exists, or when a `vm-mounted` file would move.
+- refuses to run when two rows share a source or a destination, or when a `vm-mounted` file would move. For a row whose path changes, it also refuses when the destination exists. A row with `from` equal to `to` is checked and listed in the register, and nothing else is done to it.
 
 Files marked `split` do not move in the move PR. They stay where they are with a register entry whose `why` says they await the split, and the split PR places each part.
 
@@ -149,24 +150,30 @@ A file is split only when all of these hold:
 
 A file that fails any of them stays whole and is placed by rules 2 or 3. Splitting is done by hand. Each part gets its own outer `describe()` named for its subject, and helpers that two parts need move to `tests/support/`.
 
+A file that a reader names by path is **pinned**: the lists in `run-media-pg.cjs` and their copy in `test-scripts.test.mjs`, `deep.yml`, `test_ci_paths.py`, the smoke scripts, and the two stems `host-decoder-contention` searches for. The consistency test finds the pinned paths by the same search as the reader table.
+
+- A pinned file that moves keeps its base name, or its row names the reader edit.
+- A pinned file that is split gives, for each reader, the part that takes its place. The split PR rewrites those readers and repeats the old-path search.
+
 The split PR also deletes the table and the two one-off scripts.
 
 ### Every reader of test paths
 
 Found by searching every file outside archives for an intake test path (`tests/<area>/<name>.test.ts`), and for code that enumerates test files.
 
-| Reader | What it reads | Update | Task |
-| --- | --- | --- | --- |
-| `intake-server/scripts/run-media-pg.cjs` | About 35 listed paths and nine named suites | Rewritten by the move script. `all-pg` and `all-process` are found by suffix in both roots, so they follow the kind changes | 3 |
-| `tooling/tests/test-scripts.test.mjs` | The real tree for `all-pg` and `all-process`, by suffix | No change expected; the rehearsal confirms | 2 |
-| `.github/workflows/deep.yml` | Two named files; the named matrix | Paths rewritten; a seeded harness that leaves the fast suite is added with the 60 s deadline | 3 |
-| `.github/scripts/test_ci_paths.py` | `REQUIRED_AUDITS` by path | Rewritten by the move script; the negative case is kept | 3 |
-| `tooling/test-budgets/allow.json` | Entries keyed by path | Keys rewritten by the move script | 3 |
-| `tooling/deployment/tests/dispatch/smoke.sh`, `live-tools.sh` | Nine paths under `tests/agents/` | None: those files do not move, and the register and the table both enforce it | none |
-| `intake-server/tests/qualification/host-decoder-contention.ts` | Finds two files by stem in each checkout | None: it searches by stem | none |
-| `tooling/tests/intake-placement.test.mjs`, `test-placement.test.mjs`, `test-budgets.test.mjs`, `impact-analysis.test.cjs` | Fixture paths, not real files | New cases for the register and the app-assembly rule | 1 |
-| Tests that read `src` by position (`session-failures`, `event-kinds`, `event-log`) | Paths relative to themselves | Recomputed by the move script if they move | 3 |
-| Active OpenSpec changes, the testing guides, the native-session qualification README | Paths in prose | Rewritten by the move script | 3 |
+| Reader                                                                                                                    | What it reads                                           | Update                                                                                                                      | Task |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `intake-server/scripts/run-media-pg.cjs` | About 35 listed paths, including the `formerPg` set that keeps some functional files in `all-pg`, and nine named suites | Rewritten by the move script, and again by the split PR for a split file. `all-pg` and `all-process` are otherwise found by suffix in both roots, so they follow the kind changes | 3, 4 |
+| `tooling/tests/test-scripts.test.mjs` | The real tree for `all-pg` and `all-process`, by suffix, with its own copy of the `formerPg` set | The copy is rewritten with the runner's, by the move script and by the split PR | 3, 4 |
+| `tooling/tests/intake-runners.test.mjs` | Deep's named entries: exactly five, with the 60 s deadline only on `child-differential` | Expects each named harness and its deadline choice, with the new entry | 3 |
+| `.github/workflows/deep.yml`                                                                                              | Two named files; the named matrix                       | Paths rewritten; a seeded harness that leaves the fast suite is added with the 60 s deadline                                | 3    |
+| `.github/scripts/test_ci_paths.py`                                                                                        | `REQUIRED_AUDITS` by path                               | Rewritten by the move script; the negative case is kept                                                                     | 3    |
+| `tooling/test-budgets/allow.json`                                                                                         | Entries keyed by path                                   | Keys rewritten by the move script                                                                                           | 3    |
+| `tooling/deployment/tests/dispatch/smoke.sh`, `live-tools.sh`                                                             | Nine paths under `tests/agents/`                        | None: those files do not move, and the register and the table both enforce it                                               | none |
+| `intake-server/tests/qualification/host-decoder-contention.ts`, `decoder-selector.ts` | Finds two files by the stems `inbox` and `media-executor` in each checkout | None while those base names stay, which pinning enforces | none |
+| `tooling/tests/intake-placement.test.mjs`, `test-placement.test.mjs`, `test-budgets.test.mjs`, `impact-analysis.test.cjs` | Fixture paths, not real files                           | New cases for the register and the app-assembly rule                                                                        | 1    |
+| Tests that read `src` by position (`session-failures`, `event-kinds`, `event-log`)                                        | Paths relative to themselves                            | Recomputed by the move script if they move                                                                                  | 3    |
+| Active OpenSpec changes, the testing guides, the native-session qualification README                                      | Paths in prose                                          | Rewritten by the move script                                                                                                | 3    |
 
 A search can miss a reader. The gate behind the table is the rehearsal in task 2: the move runs on a scratch copy of the tree and the selected checks run on the result.
 
@@ -181,18 +188,18 @@ No runtime state, stored data, authority or external effect changes. Failure beh
 
 ## Verification strategy
 
-| Claim | Check | Boundary it establishes |
-| --- | --- | --- |
-| Every case still runs once, with the same outcome | `tier-baseline.yml` runs the fast suite and both tiers at the move PR's exact base and head with the inventory reporter. The rows, with each file mapped through the table, are equal as a multiset over all scripts together, so a file that changes script is still matched. The same comparison runs for the split PR, keyed without the file and the outer `describe()` | Node's test events on Ubuntu at two exact SHAs |
-| The comparison is stable | Two runs at the base are compared first. A name that differs between them is listed and left out by exact name | The named exclusions |
-| Each file runs in the script its name selects | The existing `uncollected-test` and `wrong-tier-script` findings on the moved tree | Static rules on the real tree |
-| Each moved file passes under its kind | The guard runs in every script; CI's unit, policy, integration and functional jobs pass on the head | The guard's limits |
-| Seeded harnesses run the same cases | Executed tuples under `TEST_PROFILE=ci` equal the base; a harness that leaves the fast suite appears in a dispatched Deep run | Harness logs; `deep.yml` |
-| The register is enforced | Fixture cases, each seen failing first, with a valid control: an unlisted file, a stale entry, one area, a subject under `src`, a missing subject, an unmounted `vm-mounted` entry | The four findings |
-| App assembly is refused in unit files | Fixture cases for the check and ESLint: a direct import of the server, a route module, an import through listed support, a type-only import that passes, and Fastify alone that passes | The import forms listed; #634 and #635 cover the rest |
-| The table is consistent | The tooling test in [the subject table](#the-subject-table) | Slips, not judgement |
-| Every reader accepts the new layout | The rehearsal in task 2 runs `pnpm test`, `pnpm test:tooling`, `pnpm test:deployment`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and the Python unit tests on the moved scratch tree. The move PR's CI runs the remaining checks and every tier | Every reader those checks exercise |
-| References resolve | A search for every `from` path in non-archived files finds none outside the table; Markdown link checks pass | Docs and scripts |
+| Claim                                             | Check                                                                                                                                                                                                                                                                                                                                                                       | Boundary it establishes                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Every case still runs once, with the same outcome | `tier-baseline.yml` is dispatched with `fast` set, at the move PR's exact base and head, with the inventory reporter. All eight report manifests must name the expected SHA. The rows of type `case` from the four owning scripts, with each file mapped through the table, are equal as a multiset over all scripts together, so a file that changes script is still matched. For the split PR the split map gives each part's original file, and only the outer suite name is left out of the key | Node's test events on Ubuntu at two exact SHAs |
+| The comparison is stable                          | Two runs at the base are compared first. A name that differs between them is listed and left out by exact name                                                                                                                                                                                                                                                              | The named exclusions                                  |
+| Each file runs in the script its name selects     | The existing `uncollected-test` and `wrong-tier-script` findings on the moved tree                                                                                                                                                                                                                                                                                          | Static rules on the real tree                         |
+| Each moved file passes under its kind             | The guard runs in every script; CI's unit, policy, integration and functional jobs pass on the head                                                                                                                                                                                                                                                                         | The guard's limits                                    |
+| Seeded harnesses run the same cases               | Executed tuples under `TEST_PROFILE=ci` equal the base; a harness that leaves the fast suite appears in a dispatched Deep run                                                                                                                                                                                                                                               | Harness logs; `deep.yml`                              |
+| The register is enforced                          | Fixture cases, each seen failing first, with a valid control: an unlisted file, a stale entry, one area, a subject under `src`, a missing subject, an unmounted `vm-mounted` entry                                                                                                                                                                                          | The four findings                                     |
+| App assembly is refused in unit files             | Fixture cases for the check and ESLint: a direct import of the server, a route module, an import through listed support, a type-only import that passes, and Fastify alone that passes                                                                                                                                                                                      | The import forms listed; #634 and #635 cover the rest |
+| The table is consistent                           | The tooling test in [the subject table](#the-subject-table)                                                                                                                                                                                                                                                                                                                 | Slips, not judgement                                  |
+| Every reader accepts the new layout               | The rehearsal in task 2 runs `pnpm test`, `pnpm test:tooling`, `pnpm test:deployment`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and the Python unit tests on the moved scratch tree. The move PR's CI runs the remaining checks and every tier                                                                                                                   | Every reader those checks exercise                    |
+| References resolve                                | A search for every `from` path in non-archived files finds none outside the table; Markdown link checks pass                                                                                                                                                                                                                                                                | Docs and scripts                                      |
 
 Commands per PR: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm test:tooling` and `pnpm test:policy`. Locally, only the PostgreSQL and process files a PR changes beyond renames; the full tiers run in CI.
 

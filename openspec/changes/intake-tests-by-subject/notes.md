@@ -24,3 +24,24 @@ What the plan does, and what I tried against each part:
 - **Integration without a database.** Checked that `test:pg`'s global setup needs the admin URL, so these files cannot run without the test server. Recorded as a cost, not hidden.
 - **Readers.** Searched non-archived files for `tests/<area>/<name>.test.ts`. Matches: `run-media-pg.cjs`, `deep.yml`, `test_ci_paths.py`, `allow.json`, `smoke.sh`, `live-tools.sh`, five tooling tests (fixture paths only), the intake testing guide, the native-session qualification README and fourteen active changes. `host-decoder-contention.ts` finds files by stem. Each is in the design's reader table.
 - **Open work.** #813 is BI-052's first PR and moves no code. #576, #822 and #828 touch files under `tests/`.
+
+### Round 1 (2026-12-14, GPT-6.2 Sol, reviewed `8b076df9`)
+
+Five blocking findings and two minor, all accepted. Round 1 confirmed the file counts, the eight app-assembling files, the readers and the global setup.
+
+1. **`pg-without-db` would fail an integration file with no database.** Fixed: the finding passes a file that reaches database support or assembles the app, and still fails one that does neither (task 1.6).
+2. **A ninth file imports a route module**, `src/media/media-renditions.test.ts`, for a pure helper. Fixed: assembling the app means importing the server or a `register` function from a route module. The helper import stays unit and is a control case.
+3. **The move script refused rows that stay put.** Fixed: the destination and old-path checks apply only to rows whose path changes.
+4. **A sixth Deep entry fails `intake-runners.test.mjs`.** Fixed: task 3.5 updates that test.
+5. **A split could leave `run-media-pg.cjs` and its test copy on a retired path.** Fixed: files a reader names are pinned, a split row names the part each reader takes, and the split PR rewrites the readers and repeats the old-path search.
+6. **Minor:** the comparison dispatches with `fast` set, checks eight manifests and compares `case` rows.
+7. **Minor:** the two contention stems are pinned.
+
+Findings 4, 5 and 7 are one class: a reader of test paths that the first reader search missed or described too thinly. Pinning is the rule that covers it. The consistency test finds the named paths itself, so a reader edit cannot be forgotten for a file the table moves or splits.
+
+### Impact check before round 2 (on the round 1 fixes)
+
+- **Readers of the app test:** the check's `unit-assembles-app`, the check's `pg-without-db`, ESLint and the table's kind column. All four use the server import or a `register` name. ESLint cannot follow support modules. The check does, and the design calls ESLint editor feedback.
+- **Search for other tooling tests with fixed lists:** searched `tooling/tests` for `deepEqual` over workflow entries and file lists. `intake-runners.test.mjs` (Deep entries, the runner list) and `test-scripts.test.mjs` (`formerPg`) are the two. Both are now in the reader table.
+- **Search for dynamic route-module imports in tests:** `src/media/media-renditions.test.ts` imports a pure helper. `tests/media/media-renditions.functional.test.ts` imports `register` names, and is functional already.
+- **Rows that stay put and the register:** a kept row still gets its register entry, so `unlisted-tests-file` holds for files that never move.
