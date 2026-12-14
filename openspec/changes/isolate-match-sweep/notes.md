@@ -184,6 +184,16 @@ Impact check of the fixes:
 - Order: `discardClient` releases first, so pg-pool forgets the client before its socket goes, and the client's own `error` handler stays attached for a late error.
 - Set and clear: the checkout-abort path now discards rather than returning the client, so the stopping pool keeps no idle listener candidate.
 
+### Code round 4 (GPT-6.2 Sol, 3a82380a2): 2 blocking, 3 non-blocking; three fixed, two waiting on Mitch
+
+1. Blocking, waiting on Mitch: if the database stops answering the work connection during a pass (for example the retry read) and the API is stopped, `stop()` waits on the pass without bound. This is the fourth case of one class: a database peer that stalls rather than fails can hold the sweep, or the whole API, at shutdown. Rounds 1–3 were the listener's phases, and #840 and #847 hold the merged-code cases. Asked Mitch whether to bound it once at the process (a shutdown deadline in `main.ts`), record it under #847, or bound each sweep call.
+2. Blocking, fixed: the full-page test could pass on a second notification, because `moveQuietly`'s Part edit committed its own event. The Part is now made before the sweep starts, and the move commits in the same transaction as the one event (`quietEvent`'s `alongside`). Removing the full-page rule now fails it.
+3. Non-blocking, waiting on Mitch: a listener whose peer goes silent with the socket still open is never detected, so the sweep stays on the 15 s fallback. Same class as 1.
+4. Non-blocking, fixed: the HTTP-exhausted test joins every checkout (`allSettled`) before raising a failure, so a late checkout is still released.
+5. Non-blocking, fixed: `ARCHITECTURE.md`'s health-fence paragraph says six connections are the HTTP pool's and points to the ledger for the total.
+
+Impact check of the fixes: `quietEvent`'s new optional argument keeps every existing caller as it was (searched `quietEvent(`: all in `match-drift.integration.test.ts`, none pass it). `moveQuietly` is still used by the other drift tests. The architecture line has no other copy (searched "six database connections").
+
 ## Open items
 
 - #840: three other listeners send LISTEN with no client-side deadline (Medium).

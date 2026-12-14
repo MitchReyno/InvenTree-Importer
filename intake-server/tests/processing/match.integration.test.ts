@@ -641,14 +641,21 @@ describe('match', () => {
     await fixture.stop()
     own(async () => gate.resolve())
     await fixture.start({ matchSweep: { reader: gated, log: failOnWarnings() } })
-    // Each client is owned as its checkout succeeds, so a failed checkout still releases the rest.
+    // Every checkout is joined before a failure is raised, so teardown releases each one taken.
     const held: PoolClient[] = []
     own(async () => held.forEach((client) => client.release()))
-    await Promise.all(
-      Array.from({ length: fixture.api.pool.options.max }, async () => {
-        held.push(await fixture.api.pool.connect())
-      }),
+    const checkouts = await Promise.allSettled(
+      Array.from({ length: fixture.api.pool.options.max }, () => fixture.api.pool.connect()),
     )
+    for (const checkout of checkouts) {
+      if (checkout.status === 'fulfilled') {
+        held.push(checkout.value)
+      }
+    }
+    const refused = checkouts.find((checkout) => checkout.status === 'rejected')
+    if (refused) {
+      throw refused.reason
+    }
     gate.resolve()
     await until(
       'the sweep settles while the HTTP pool is exhausted',

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { appendEvent } from '#/db/authority.ts'
 import { database, transaction } from '#/db/database.ts'
@@ -98,8 +98,13 @@ describe('match drift scan', () => {
   }
 
   /** Commits an event to the batch's stream that changes nothing Match reads, as agent work does. */
-  async function quietEvent(fixture: Fixture, batchId: string) {
+  async function quietEvent(
+    fixture: Fixture,
+    batchId: string,
+    alongside: (client: PoolClient) => Promise<unknown> = async () => undefined,
+  ) {
     await transaction(fixture.db.pool, async (client) => {
+      await alongside(client)
       const stream = await client.query<{ stream_id: string }>(
         'SELECT stream_id FROM capture_batch WHERE id=$1',
         [batchId],
@@ -363,6 +368,10 @@ describe('match drift scan', () => {
     await staleIdentity(batch, second)
     await pinWritten(batch, [first, second, searchable])
     const generation = await searchGeneration(batch, searchable)
+    // Made before the sweep starts, so its event is behind the catch-up pass.
+    const moved = (await edit(batch, { kind: 'add_part', label: 'Moved' })).parts.find(
+      (item) => item.label === 'Moved',
+    )!
 
     const db = database(batch.fixture.api.url, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
     own(() => db.close())
@@ -383,9 +392,14 @@ describe('match drift scan', () => {
     // Past the catch-up pass, so the sweep is idle until notified.
     await new Promise((resolve) => setTimeout(resolve, 2_000))
 
-    await moveQuietly(batch, lotIds, 'Moved')
-    // One wake: the page it scans fills with the two unsearchable lots and commits nothing.
-    await quietEvent(batch.fixture, batch.batchId)
+    // Exactly one wake, committed with the move: the page it scans fills with the two
+    // unsearchable lots and commits nothing, so only the full-page rule brings the third.
+    await quietEvent(batch.fixture, batch.batchId, (client) =>
+      client.query('UPDATE capture_lot SET part_subject_id=$2 WHERE id=ANY($1::uuid[])', [
+        lotIds,
+        moved.id,
+      ]),
+    )
     const woken = Date.now()
     await until(
       'the lot behind the full page has its search requested',
