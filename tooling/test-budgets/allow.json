@@ -16,7 +16,7 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/raw-output-startup-check.test.ts",
+    "file": "intake-server/src/agents/raw-output-storage.startup-check.test.ts",
     "issue": 643
   },
   {
@@ -52,15 +52,15 @@
     "issue": 643
   },
   {
-    "file": "intake-server/tests/agents/credential-routes.test.ts",
+    "file": "intake-server/src/agents/credential-routes.integration.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/events/request-recorder-sequence.test.ts",
+    "file": "intake-server/src/events/request-recorder.sequence.integration.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/redaction/log-redaction-property.test.ts",
+    "file": "intake-server/src/redaction/log-redaction.planted-credentials.test.ts",
     "issue": 643
   },
   {

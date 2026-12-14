@@ -1446,3 +1446,7 @@ The first capture rerun exposed a formatting regression and then a mixed-block c
 ### PR-B review 23
 
 Review of 3b6cd11e3 found that a literal copy of the same key masked its nested copy. Added the literal copy to both regressions. Selection now uses the quoting view whenever it differs and reveals a secret, without treating another occurrence as evidence that the whole block is safe.
+
+### Main integration before review 24
+
+Merged main through #864. Its subject-based test moves conflicted with the guest raw-output regression. Kept the full regression under the new source-area path and removed the old path. The placement check passes. Reviewed the two updated testing guides and the automatic merges in the session effort and shared-VM policy tests.

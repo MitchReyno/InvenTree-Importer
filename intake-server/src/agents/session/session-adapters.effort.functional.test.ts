@@ -31,7 +31,7 @@ describe('session-effort', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     const executable = join(root, 'provider.cjs')
     const source = await readFile(
-      new URL('../../tests/fixtures/session-agent.cjs', import.meta.url),
+      new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
       'utf8',
     )
     await writeFile(executable, '#!/usr/bin/env node\n' + source)

@@ -1,0 +1,3605 @@
+[
+  {
+    "from": "src/agents/agents.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/codex.ts",
+      "src/agents/claude.ts",
+      "src/agents/environment.ts",
+      "src/agents/settings.ts",
+      "src/agents/result.ts",
+      "src/agents/child.ts"
+    ],
+    "why": "cases run runCodex and runClaude against a stub CLI, and assert agentEnvironment, unsavedAgentSettings, decodeNativeResult and AgentChild cancellation; most cases call two of these, so no split",
+    "to": "src/agents/agents.functional.test.ts"
+  },
+  {
+    "from": "src/agents/child-differential.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/child.ts"],
+    "why": "every case drives AgentChild over scripted or real processes and asserts its trace; the parent child in tests/support is only the comparison",
+    "to": "src/agents/child-differential.functional.test.ts"
+  },
+  {
+    "from": "src/agents/child-lifecycle.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/child-lifecycle.ts"],
+    "why": "cases call the lifecycle machine functions and assert their transitions; failure-model supplies only an error class",
+    "to": "src/agents/child-lifecycle.test.ts"
+  },
+  {
+    "from": "src/agents/child.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/child.ts"],
+    "why": "every case starts an AgentChild and asserts its frame limits, memory-kill reading and drain",
+    "to": "src/agents/child.functional.test.ts"
+  },
+  {
+    "from": "src/agents/concurrent-relay-turns.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/session/session-runner.ts", "src/agents/shared-vm/coordinator.ts"],
+    "why": "every case runs runSessionTurn through startSessionBridge and asserts overlap, requeueing and guest launches; the real relay.mjs it spawns is a dependency, not the subject",
+    "to": "src/agents/concurrent-relay-turns.functional.test.ts"
+  },
+  {
+    "from": "src/agents/container-memory.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/container-memory.ts"],
+    "why": "the case calls containerOomKills on a temporary cgroup file and asserts the count",
+    "to": "src/agents/container-memory.test.ts"
+  },
+  {
+    "from": "src/agents/credential-command-channel.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/credential-command-channel.ts"],
+    "why": "cases call sealMessage, openMessage, credentialCommandServer and credentialCommandClient on a fake pool; serveProviderStatusRequests only carries the listener",
+    "to": "src/agents/credential-command-channel.test.ts"
+  },
+  {
+    "from": "src/agents/credential-commands.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/credential-commands.ts"],
+    "why": "every case calls changeClaudeCredential, readClaudeCredential, changeCodexSignIn or pollCodexSignIn and asserts receipts, replays and locks; the channel modules are wired as dependencies",
+    "to": "src/agents/credential-commands.integration.test.ts"
+  },
+  {
+    "from": "src/agents/environment.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/environment.ts"],
+    "why": "the case calls nativeAgentHost and agentEnvironment and asserts which selection gets the setup token",
+    "to": "src/agents/environment.test.ts"
+  },
+  {
+    "from": "src/agents/held-capacity.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/held-capacity.ts",
+      "src/agents/worker.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases call recoverHeldCapacity, acquireAgentSupervisor and lockAgentSupervisor, and runSessionTurn and interruptRunningSessions, asserting slot records and releases; several cases call two of them",
+    "to": "src/agents/held-capacity.integration.test.ts"
+  },
+  {
+    "from": "src/agents/held-capacity.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/held-capacity.ts"],
+    "why": "each table case calls heldCapacityVerdict and asserts its verdict",
+    "to": "src/agents/held-capacity.test.ts"
+  },
+  {
+    "from": "src/agents/model-catalog-cli.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/model-catalog/cli-readers.ts", "src/agents/model-catalog/readers.ts"],
+    "why": "two cases call readClaudeCliModels and readCodexCliModels against a fake CLI, three call hostClaudeApiReader and hostCodexApiReader; normalise only checks results",
+    "to": "src/agents/model-catalog/model-catalog-cli.functional.test.ts"
+  },
+  {
+    "from": "src/agents/model-catalog-normalise.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/model-catalog/normalise.ts",
+      "src/agents/model-catalog/readers.ts",
+      "src/agents/shared-vm/model-catalog.ts"
+    ],
+    "why": "cases call claudeCliModels, codexModels and claudeApiModels, others guestReader, others guestCatalogAnswer; one case calls both guestCatalogAnswer and guestReader, so no split",
+    "to": "src/agents/model-catalog-normalise.test.ts"
+  },
+  {
+    "from": "src/agents/model-catalog.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/model-catalog/api.ts",
+      "src/agents/model-catalog/worker.ts",
+      "src/agents/model-catalog/store.ts",
+      "src/agents/model-catalog/readers.ts"
+    ],
+    "why": "cases run modelCatalogWorker with scripted or host readers and assert readModelCatalog, refreshModelCatalog and the stored rows; doubt: one of 33 cases reads /agents/models through src/agents/routes.ts, which read strictly makes the closest directory src/agents, where the file is now",
+    "to": "src/agents/model-catalog/model-catalog.functional.test.ts"
+  },
+  {
+    "from": "src/agents/provider-status-channel.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/provider-status-channel.ts", "src/agents/provider-status.ts"],
+    "why": "four cases call requestProviderStatus or serveProviderStatusRequests on fake pools; the last calls only workerStatusSource and asserts its reuse window",
+    "to": "src/agents/provider-status-channel.test.ts"
+  },
+  {
+    "from": "src/agents/provider-status.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/credential-status.ts",
+      "src/agents/shared-vm/credential-versions.ts",
+      "src/agents/shared-vm/coordinator.ts",
+      "src/agents/provider-status-channel.ts"
+    ],
+    "why": "cases assert the provider statuses, credential command and pump retries the agents modules report; the real relay.mjs they cross is a dependency, not the subject",
+    "to": "src/agents/provider-status.functional.test.ts"
+  },
+  {
+    "from": "src/agents/provider-status.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/provider-status.ts",
+      "src/agents/provider-status-channel.ts",
+      "src/agents/routes.ts"
+    ],
+    "why": "cases call requestProviderStatus, serveProviderStatusRequests and readProviderStatus with workerStatusSource, and read /agents/provider-status and /agents/sign-in-failures",
+    "drives": "routes.ts through fixture.http",
+    "to": "src/agents/provider-status.integration.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-capture.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/child.ts",
+      "src/agents/raw-output.ts",
+      "src/agents/session/session-adapters.ts",
+      "src/agents/session/session-raw-output.ts"
+    ],
+    "why": "cases run AgentChild with a RawOutputRecorder tap and assert the record, run runClaudeSession and runCodexSession and assert the record they return, and one asserts rawOutputRoute",
+    "to": "src/agents/raw-output-capture.functional.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-connection.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/raw-output-storage.ts"],
+    "why": "cases call rawOutputConnectionAvailable, RawOutputConnection, retainRawOutput and sweepRawOutput against a real database; rawOutputEvents only captures the log lines",
+    "to": "src/agents/raw-output-storage.connection.integration.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-events.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/raw-output-events.ts"],
+    "why": "every case writes through a RawOutputEvents sink and asserts order, drops and drop reports",
+    "to": "src/agents/raw-output-events.functional.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-property.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/raw-output.ts", "src/agents/raw-output-redaction.ts"],
+    "why": "seeded cases feed a RawOutputRecorder and assert no secret reaches the record; one case calls decodedWithStarts, decodedFully and startOf directly",
+    "to": "src/agents/raw-output-property.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-reads.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/raw-output-reads.ts", "src/agents/raw-output-storage.ts"],
+    "why": "cases call readRawOutputList and readRawOutputTurn on stored rows; the last asserts the SQL from retainedSince; runSessionTurn and retainRawOutput only make rows",
+    "to": "src/agents/raw-output-reads.integration.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-runner.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/session-runner.ts"],
+    "why": "every case calls runSessionTurn with a scripted driver and asserts when its raw output observer runs and what a failed capture leaves; RawOutputRecorder only builds the turn's record",
+    "to": "src/agents/session/session-runner.raw-output.integration.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-startup-check.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/raw-output-storage.ts"],
+    "why": "every case calls rawOutputConnectionAvailable on a fake pool and asserts the result and the connection's release; rawOutputEvents only swaps the writer",
+    "to": "src/agents/raw-output-storage.startup-check.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-storage.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/raw-output-storage.ts", "src/agents/session/session-runner.ts"],
+    "why": "cases run runSessionTurn with a writer and assert the stored rows, or call retainRawOutput, sweepRawOutput, startRawOutputSweep and the startup checks directly; doubt: three cases assert the table's constraints, grants and dump exclusion, which come from the migrations outside src",
+    "to": "src/agents/raw-output-storage.functional.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-storage.raw-output-connection-open.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/raw-output-storage.ts"],
+    "why": "the case opens a RawOutputConnection whose dial completes late and asserts it is refused and ended",
+    "to": "src/agents/raw-output-storage.raw-output-connection-open.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-storage.raw-output-logging.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/raw-output-storage.ts"],
+    "why": "every case calls parametersLogged on scripted settings and asserts the verdict",
+    "to": "src/agents/raw-output-storage.raw-output-logging.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output-storage.raw-output-writer.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/raw-output-storage.ts"],
+    "why": "the case calls startRawOutputWriter and asserts that closing stops waiting and queued capture work",
+    "to": "src/agents/raw-output-storage.raw-output-writer.test.ts"
+  },
+  {
+    "from": "src/agents/raw-output.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/raw-output.ts",
+      "src/agents/raw-output-redaction.ts",
+      "src/agents/raw-output-frames.ts",
+      "src/agents/session/session-raw-output.ts"
+    ],
+    "why": "most cases feed RawOutputRecorder or RawOutputSink and assert the record; others call frameText, bearerSpans, jwtSpans, partialEnding, environmentSecrets and Redactor, and two call sessionRawOutputRecorder; all share the in-file line, err and finish helpers, so no split",
+    "to": "src/agents/raw-output.test.ts"
+  },
+  {
+    "from": "src/agents/resolve-selection.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/resolve-selection.ts"],
+    "why": "every case calls resolveSelection and asserts the provider, model and effort",
+    "to": "src/agents/resolve-selection.test.ts"
+  },
+  {
+    "from": "src/agents/session-continuation-groups.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/session/continuation.ts",
+      "src/agents/session/session-execution.ts",
+      "src/agents/session/session-runner.ts",
+      "src/agents/pause.ts",
+      "src/agents/tools/inbox.ts"
+    ],
+    "why": "seeded and regression cases pause, send, wake and run group session turns and assert the continuation each read shows against what the session then did; doubt: the continuation is read through the processing history and snapshot routes as well as /agent-sessions, so it could be cross-area agents and processing",
+    "drives": "continuation.ts through fixture.http reads in support/continuation.ts",
+    "to": "src/agents/session-continuation-groups.integration.test.ts"
+  },
+  {
+    "from": "src/agents/session-effort.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/session-adapters.ts"],
+    "why": "every case calls runClaudeSession, runCodexSession or deliveryLoop against a scripted CLI and asserts the effort sent and how the turn ends; TurnEnding is subclassed only to watch",
+    "to": "src/agents/session/session-adapters.effort.functional.test.ts"
+  },
+  {
+    "from": "src/agents/session-failures.policy.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/failure-model.ts",
+      "src/agents/failures.ts",
+      "src/agents/shared-vm/native-outcome.ts"
+    ],
+    "why": "most cases call sessionFailure, recoveryFor, providerError and retainedCause; two call failureCause and one nativeTurnOutcome; one reads the sources beside the file; decideContinuation only builds an input",
+    "to": "src/agents/session-failures.policy.test.ts"
+  },
+  {
+    "from": "src/agents/session-resume-ended.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/turn-error.ts"],
+    "why": "both cases call cliEndedBeforeInit and assert which errors it recognises",
+    "drives": "re-exported by session-adapters.ts",
+    "to": "src/agents/session/turn-error.resume-ended.test.ts"
+  },
+  {
+    "from": "src/agents/session/claude-session-admission.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/claude-session-admission.ts"],
+    "why": "cases start a stub CLI in an AgentChild and assert the pre-input admission result",
+    "to": "src/agents/session/claude-session-admission.functional.test.ts"
+  },
+  {
+    "from": "src/agents/session/continuation.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/continuation.ts"],
+    "why": "cases run the contract continuation vectors through the module's decision and assert each matches",
+    "to": "src/agents/session/continuation.vectors.test.ts"
+  },
+  {
+    "from": "src/agents/session/database-urls.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/database-urls.ts"],
+    "why": "cases call schedulerDatabaseUrl and localDatabaseUrl and assert what is accepted",
+    "to": "src/agents/session/database-urls.test.ts"
+  },
+  {
+    "from": "src/agents/session/driving-turns.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/driving-turns.ts"],
+    "why": "the case calls drivingTurns and asserts the attempt stays protected",
+    "to": "src/agents/session/driving-turns.test.ts"
+  },
+  {
+    "from": "src/agents/session/group-opening.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/group-opening.ts"],
+    "why": "the case calls groupBrief and asserts the shared budget; briefPages and sealBrief from processing only build and check the input",
+    "to": "src/agents/session/group-opening.test.ts"
+  },
+  {
+    "from": "src/agents/session/session-admission.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/session-admission.ts"],
+    "why": "every case calls the admission checks and asserts what is admitted or refused",
+    "to": "src/agents/session/session-admission.test.ts"
+  },
+  {
+    "from": "src/agents/session/session-continuation.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/continuation.ts"],
+    "why": "every case calls decideContinuation with a built view and asserts the decision",
+    "to": "src/agents/session/continuation.decisions.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead-state.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead-state.ts"],
+    "why": "cases decode, encode and apply events to the lead state and its store",
+    "to": "src/agents/session/synthetic-lead-state.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.checkpoints.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs the synthetic lead in the support world and asserts its checkpoint behaviour",
+    "to": "src/agents/session/synthetic-lead.checkpoints.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.counts.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs the synthetic lead in the support world and asserts its count behaviour",
+    "to": "src/agents/session/synthetic-lead.counts.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.estimates.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs the synthetic lead in the support world and asserts its estimate behaviour",
+    "to": "src/agents/session/synthetic-lead.estimates.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.limits.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs the synthetic lead in the support world and asserts its limit behaviour",
+    "to": "src/agents/session/synthetic-lead.limits.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.notes.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs syntheticLeadTurn against a scripted batch and asserts which sealed notes its identities cite or pass over",
+    "to": "src/agents/session/synthetic-lead.notes.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.removal.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs syntheticLeadTurn through a photo removal and Undo and asserts what the lead publishes, withholds or states again",
+    "to": "src/agents/session/synthetic-lead.removal.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.resume.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs the lead (syntheticLeadTurn, through the leadTurn helper) stopped at each call or save, or from an older checkpoint, and asserts the resumed checkpoint and calls",
+    "drives": "most cases call syntheticLeadTurn through leadTurn in tests/support/synthetic-lead-batch.ts",
+    "to": "src/agents/session/synthetic-lead.resume.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.retries.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs syntheticLeadTurn with failed or refused tool replies and asserts what the next turn retries, keeps or fails",
+    "to": "src/agents/session/synthetic-lead.retries.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.sequence.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "seeded and fast-check sequences of Review events plus recorded regressions run syntheticLeadTurn and check its invariants after each step",
+    "to": "src/agents/session/synthetic-lead.sequence.test.ts"
+  },
+  {
+    "from": "src/agents/session/synthetic-lead.stale.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/synthetic-lead.ts"],
+    "why": "every case runs syntheticLeadTurn against stale or suggested lot proposals and changed observations and asserts what it plans again and cites",
+    "to": "src/agents/session/synthetic-lead.stale.test.ts"
+  },
+  {
+    "from": "src/agents/session/turn-error.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/turn-error.ts"],
+    "why": "cases record events on TurnEnding, call turnError and deliveryFailureHandler and assert the precedence table; deliveryLoop and the error classes only feed the handler",
+    "to": "src/agents/session/turn-error.test.ts"
+  },
+  {
+    "from": "src/agents/settings.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/settings.ts"],
+    "why": "cases call saveAgentSettings with save IDs and assert the receipt rows, replay, pruning and rollback; one case repeats the replay through the agents route and one checks the role grants",
+    "to": "src/agents/settings.save-receipts.integration.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-claude-catalog.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/credential-catalog.ts",
+      "src/agents/shared-vm/model-catalog.ts"
+    ],
+    "why": "five cases call claudeCatalogReader(...).read against a scripted models endpoint and assert the list or its error; one calls serveModelCatalog over a paired socket and asserts the version 2 request and answer; claudeApiModels only checks the result",
+    "to": "src/agents/shared-vm/shared-vm-claude-catalog.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-codex-catalog.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/codex-login.ts"],
+    "why": "every case calls CodexAccount.readModels beside account.action sign-in changes over a recording RPC and asserts the list, its version and the app-server events; codexModels only counts the result",
+    "to": "src/agents/shared-vm/codex-login.catalog-read.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-deliveries.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/shared-vm/coordinator.ts", "src/agents/shared-vm/native-turn.ts"],
+    "why": "five cases run bridge.driver from startSessionBridge against a scripted guest and assert delivery acknowledgements and the send gate; one calls AcceptedDeliveries.accept/report",
+    "to": "src/agents/shared-vm/shared-vm-deliveries.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-evidence.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/stage-evidence.ts",
+      "src/agents/shared-vm/evidence-request.ts"
+    ],
+    "why": "cases call stageEvidence and evidenceDelivery and assert staged files, refusals and digests; the first also asserts evidenceRequest kinds; AgentChild is only the transport the staged replies are read back through",
+    "to": "src/agents/shared-vm/shared-vm-evidence.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-raw-output.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/raw-output-trailer.ts",
+      "src/agents/shared-vm/guest-turn.ts",
+      "src/agents/shared-vm/tool-client.ts",
+      "src/agents/shared-vm/worker-turn.ts",
+      "src/agents/shared-vm/coordinator.ts",
+      "src/agents/shared-vm/frames.ts"
+    ],
+    "why": "cases call trailerBytes, readTrailer, awaitTrailer, receivedCutoff and trailerSource, then serveWorkerTurn, isolatedToolTurnAt, serveGuestTurn and the coordinator bridge, and assert the raw-output trailer kept or dropped at each hop; two cases assert Frames reads; RawOutputSink only receives the record",
+    "drives": "the coordinator through bridgeFixture and the tool worker through toolWorkerListening in tests/support/vm-hops.ts",
+    "to": "src/agents/shared-vm/shared-vm-raw-output.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-terminal.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/session/session-runner.ts", "src/agents/shared-vm/coordinator.ts"],
+    "why": "each case runs runSessionTurn with the bridge driver from startSessionBridge against scripted guests and asserts the session outcome, slot and stored failure; journalTurn and recordedOutcome stand in for the guest",
+    "to": "src/agents/shared-vm-terminal.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-tool-client.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/tool-client.ts"],
+    "why": "every case calls isolatedToolTurnAt against a fake tool worker socket and asserts what is forwarded, refused or passed back at each frame limit",
+    "to": "src/agents/shared-vm/tool-client.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-tool-images.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/evidence-request.ts",
+      "src/agents/shared-vm/stage-evidence.ts",
+      "src/agents/shared-vm/mcp-proxy.ts",
+      "src/agents/shared-vm/coordinator.ts"
+    ],
+    "why": "cases assert evidenceRequest kinds for the image tools, stageToolImage staging and refusals, startMcpProxy handling of tool image replies, and bridge.driver carrying oversized image replies",
+    "to": "src/agents/shared-vm/shared-vm-tool-images.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-turn-capacity.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/coordinator.ts"],
+    "why": "every case starts startSessionBridge and asserts bridge.driver, turnCapacity and confirmReaped under busy, missing, starting or failing guest connections",
+    "to": "src/agents/shared-vm/coordinator.turn-capacity.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-turn-end-codec.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/turn-end.ts"],
+    "why": "cases call turnEndOf, workerFrame, finalFrame, probeAnswer, the three readers and turnEndError and assert each mapping, kept or dropped field and rebuilt error",
+    "to": "src/agents/shared-vm/turn-end.codec.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm-worker-outcome.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/turn-end.ts"],
+    "why": "cases call workerFailure, readWorkerFrame and turnEndError and assert the provider error, cause and outcome that cross the worker socket",
+    "to": "src/agents/shared-vm/turn-end.worker-outcome.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/claude-token-check.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/claude-token-check.ts"],
+    "why": "every case calls checkClaudeToken with a scripted fetch and asserts the request and the checked, refused or unavailable result",
+    "to": "src/agents/shared-vm/claude-token-check.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/claude-token-reader.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/claude-token-reader.ts"],
+    "why": "every case calls claudeTokenReader and asserts the token read, failure, timeout, discard and process exit",
+    "to": "src/agents/shared-vm/claude-token-reader.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/claude-transcripts.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/claude-transcripts.ts"],
+    "why": "every case calls keepClaudeTranscripts and asserts the projects folder link it leaves or refuses",
+    "to": "src/agents/shared-vm/claude-transcripts.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/credential-versions.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/credential-versions.ts"],
+    "why": "every case calls VersionStore methods or contentHash and asserts versions, default, generation and limits on disk",
+    "to": "src/agents/shared-vm/credential-versions.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/frames.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/frames.ts"],
+    "why": "both cases read and send through Frames and assert message boundaries and the size refusals",
+    "to": "src/agents/shared-vm/frames.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/guest-main.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/guest-main.ts"],
+    "why": "the one case starts the guest entry point with a launch it cannot run and asserts the single refusal record it writes, with its cause",
+    "drives": "spawns guest-main.ts as a child process",
+    "to": "src/agents/shared-vm/guest-main.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/journal.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/journal.ts"],
+    "why": "every case calls journalTurn and asserts the recorded outcome, single launch and probe behaviour",
+    "to": "src/agents/shared-vm/journal.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/model-catalog.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/coordinator.ts",
+      "src/agents/shared-vm/credential-catalog.ts",
+      "src/agents/shared-vm/credential-status.ts"
+    ],
+    "why": "cases call bridge.modelCatalog and bridge.providerStatus on startSessionBridge, answered by startCatalogService and startStatusService through a relay child, and assert the read, timeout and fixed refusal codes",
+    "to": "src/agents/shared-vm/model-catalog.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-claude-versions-command.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/credential-command.ts"],
+    "why": "cases call claudeVersionRunner, credentialCommand and guestCommandAnswer and assert the versions held, listed, deleted and the decoded command; VersionStore is the store they act on",
+    "to": "src/agents/shared-vm/credential-command.claude-versions.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-codex-login.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/codex-login.ts"],
+    "why": "every case calls CodexAccount actions (and parseDevice) over a scripted RPC and asserts the sign-in versions, default and holds in the VersionStore",
+    "to": "src/agents/shared-vm/codex-login.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-credential-command.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/credential-command.ts",
+      "src/agents/shared-vm/coordinator.ts"
+    ],
+    "why": "cases call bridge.credentialCommand on startSessionBridge, answered by serveCredentialCommands with claudeVersionRunner or codexCommandRunner, and assert the stored change and the answer; two cases assert CLAUDE_TOKEN_PATTERN and legacyRevision alone",
+    "to": "src/agents/shared-vm/shared-vm-credential-command.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-credential-import.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/credential-import.ts",
+      "src/agents/shared-vm/credential-rollback.ts"
+    ],
+    "why": "cases call importLegacyClaude, importLegacyCodex, moveFile and convertForRollback and assert the versions made and the legacy layout rebuilt; credentialStore and readClaudeToken set up and read the old store",
+    "to": "src/agents/shared-vm/shared-vm-credential-import.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-credential-intent.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/credential-start.ts",
+      "src/agents/shared-vm/credential-import.ts",
+      "src/agents/shared-vm/credential-rollback.ts",
+      "src/agents/shared-vm/codex-login.ts",
+      "src/agents/shared-vm/credential-command.ts",
+      "src/agents/shared-vm/credential-intent.ts"
+    ],
+    "why": "cases stop prepareClaude, prepareCodex, the legacy imports, convertForRollback, CodexAccount actions and claudeVersionRunner at every step and assert the recorded intent finishes on the next start",
+    "drives": "credential-intent.ts is reached through prepareClaude/prepareCodex, CodexAccount and the command runner, which finish the recorded change",
+    "to": "src/agents/shared-vm/shared-vm-credential-intent.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-credential-process.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/credential-process.ts"],
+    "why": "every case calls startCredentialProcess and asserts its sockets, the store it creates or imports and whether it reports ready; the bridge only reads its status",
+    "to": "src/agents/shared-vm/credential-process.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-guest-claim.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/guest-turn.ts"],
+    "why": "the one case calls serveGuestTurn on a paired socket and asserts when the claim frame is sent",
+    "to": "src/agents/shared-vm/guest-turn.claim.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-lane-sequence.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/shared-vm/coordinator.ts", "src/agents/shared-vm/guest-turn.ts"],
+    "why": "the seeded sequence runs bridge.driver and bridge.confirmReaped against real guests under injected saves, sign-outs, drops and held removals and checks the lane invariants; the error classes only compare results",
+    "drives": "startSessionBridge through laneWorld and serveGuestTurn through realGuest in tests/support/vm-lanes.ts",
+    "to": "src/agents/shared-vm/shared-vm-lane-sequence.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-lanes.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/shared-vm/coordinator.ts", "src/agents/shared-vm/guest-turn.ts"],
+    "why": "cases run bridge.driver and bridge.confirmReaped against scripted lanes and call serveGuestTurn, asserting lane start lines, commands, greetings and probes; doubt: the first case asserts only the laneRelay fixture in tests/support/vm-lanes.ts",
+    "drives": "startSessionBridge through laneWorld in tests/support/vm-lanes.ts; serveGuestTurn also through realGuest",
+    "to": "src/agents/shared-vm/shared-vm-lanes.functional.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-preview.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/evidence-request.ts",
+      "src/agents/shared-vm/stage-evidence.ts",
+      "src/agents/shared-vm/mcp-proxy.ts"
+    ],
+    "why": "one case each asserts evidenceRequest for an ask preview, stagePreview against the trusted listing, and startMcpProxy refusing a preview reply with a release receipt",
+    "to": "src/agents/shared-vm/shared-vm-preview.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-protected-hosts.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/shared-vm/protected-hosts.ts", "src/agents/shared-vm/turn-policy.ts"],
+    "why": "cases call protectedHosts and bridgeProtectedHosts and assert the host list and refusals, and call turnPolicy and writeTurnPolicy and assert the policy, its size and the atomic file",
+    "to": "src/agents/shared-vm/shared-vm-protected-hosts.test.ts"
+  },
+  {
+    "from": "src/agents/shared-vm/shared-vm-startup.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/turn-capacity.ts",
+      "src/agents/shared-vm/guest-memory.ts",
+      "src/agents/shared-vm/lane-offers.ts",
+      "src/agents/shared-vm/startup-gate.ts"
+    ],
+    "why": "cases call vmTurnCapacity and reportedMemory, memTotalBytes, offerRoute and LaneOffers, and StartupGate, and assert capacity, routes and the order guests start in",
+    "to": "src/agents/shared-vm/shared-vm-startup.test.ts"
+  },
+  {
+    "from": "src/agents/stale-slots.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/session/session-worker-main.ts",
+      "src/agents/session/session-runner.ts",
+      "src/agents/shared-vm/coordinator.ts"
+    ],
+    "why": "seven cases spawn the session worker for shared-vm-agent/3 against scripted guests and assert the agent slot kept or released; one calls runSessionTurn with the bridge driver and asserts the slot is freed; saveAgentSettings is setup",
+    "drives": "src/agents/session/session-worker-main.ts as a child process",
+    "to": "src/agents/stale-slots.functional.test.ts"
+  },
+  {
+    "from": "src/agents/step-instructions.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/session/session-runner.ts", "src/agents/shared-vm/guest-turn.ts"],
+    "why": "cases call runSessionTurn with a fake provider CLI, on the host and through a guest, and assert the opening the CLI received holds the step instructions; the tool server is a dependency",
+    "drives": "serveGuestTurn through guestTurn in tests/support/guest-turn.ts",
+    "to": "src/agents/step-instructions.functional.test.ts"
+  },
+  {
+    "from": "src/agents/supervisor-fence.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/worker.ts",
+      "src/agents/supervisor-fence.ts",
+      "src/agents/session/session-runner.ts",
+      "src/agents/session/slots.ts"
+    ],
+    "why": "cases take and lose the supervisor lock with lockAgentSupervisor and acquireAgentSupervisor, then call runSessionTurn, recordTurnChild, interruptRunningSessions and requireSupervisorFence and assert what the fenced worker may write; doubt: one case asserts the fence through processing/runner.ts claimProcessingCommand",
+    "to": "src/agents/supervisor-fence.integration.test.ts"
+  },
+  {
+    "from": "src/agents/supervisor-fence.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/supervisor-fence.ts"],
+    "why": "a table of cases calls fencePermits with a fence, a lock holder and a write kind and asserts the answer; session-runner supplies only a retry constant",
+    "to": "src/agents/supervisor-fence.test.ts"
+  },
+  {
+    "from": "src/agents/tools/brief-read.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/brief-read.ts"],
+    "why": "the one case calls sealedContextNow and asserts the fallback notes leave out removed evidence and retired groups",
+    "to": "src/agents/tools/brief-read.test.ts"
+  },
+  {
+    "from": "src/agents/tools/image-tools.dispatcher.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/tools/image-tools.ts", "src/media/decoder-dispatcher.ts"],
+    "why": "the one case runs the image tools and an Images session through a real createDecoderDispatcher, asserts the dispatcher launch count, then renderFigureStep and sweepFigureRenders keeping the crop",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "media"]
+    },
+    "to": "tests/agents/image-tools.dispatcher.functional.test.ts"
+  },
+  {
+    "from": "src/agents/tools/image-tools.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/tools/handlers.ts", "src/agents/tools/server.ts"],
+    "why": "cases call the sessionTools image tools (inspect_region, preview_images, match_logo, propose_images) and one runs a session through startSessionToolServer, asserting offers, refusals, budgets and published images/1; pinned, so not split; doubt: several cases read the result through processing readImagesReview and media renderFigureStep, and the last asserts readImagesReview ordering",
+    "to": "src/agents/tools/image-tools.functional.test.ts"
+  },
+  {
+    "from": "src/agents/tools/server.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/server.ts"],
+    "why": "every case sends a request to startSessionToolServer and asserts the reply and the failure record it logs or leaves out",
+    "to": "src/agents/tools/server.test.ts"
+  },
+  {
+    "from": "src/attention/projection.test.ts",
+    "rule": 1,
+    "subjects": ["src/attention/projection.ts"],
+    "why": "every case calls projectAttention with built reads and asserts the counts, routes, order and step states",
+    "to": "src/attention/projection.test.ts"
+  },
+  {
+    "from": "src/capture/capture-boundaries.policy.test.ts",
+    "rule": 1,
+    "subjects": ["src/capture/repository.ts"],
+    "why": "audits the imports of src/capture/repository.ts and asserts none reaches operator-review; the other case checks the audit helper itself. Pinned: keep the base name, or name the reader edit",
+    "drives": "reads the module source text and parses its imports",
+    "to": "src/capture/capture-boundaries.policy.test.ts"
+  },
+  {
+    "from": "src/capture/catalogue.test.ts",
+    "rule": 1,
+    "subjects": ["src/capture/catalogue.ts"],
+    "why": "nine cases call catalogueReader over stubbed list/read and assert its results; one calls inventoryTransport().list and asserts its URLs and refusals; one calls readBoundedBody. Placed with its main subject; the stray cases are too few to split out.",
+    "to": "src/capture/catalogue.test.ts"
+  },
+  {
+    "from": "src/capture/evidence-observations.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/capture/evidence-observations.ts"],
+    "why": "most cases call recordObservation/proposeLot/regroup and read the batch over HTTP; three start startSessionToolServer and assert tool listing, tool_not_allowed, tool_failed and ask results; two call operatorRepository restructure/bulkEdit and assert the result; one runs migrate() from before 0019. Not split: several cases have two subjects and most share the withLead fixture. Placed with capture, which nearly every case asserts.",
+    "to": "src/capture/evidence-observations.integration.test.ts"
+  },
+  {
+    "from": "src/capture/repository.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/capture/repository.ts"],
+    "why": "the one case calls captureRepository methods on a real database and asserts each read equals what the contracts Capture builders predict. Doubt: the case is named for the builders (contracts/src/testing/capture.ts), so it could instead be outside-src",
+    "to": "src/capture/repository.builder-parity.integration.test.ts"
+  },
+  {
+    "from": "src/config.test.ts",
+    "rule": 1,
+    "subjects": ["src/config.ts"],
+    "why": "cases call devConfig and catalogueCreationSwitch and assert their results",
+    "to": "src/config.test.ts"
+  },
+  {
+    "from": "src/db/database.cancel-statement.test.ts",
+    "rule": 1,
+    "subjects": ["src/db/database.ts"],
+    "why": "cases call cancelRunningStatement against a loopback socket and assert the cancel request sent",
+    "to": "src/db/database.cancel-statement.test.ts"
+  },
+  {
+    "from": "src/db/database.db-prewarm.test.ts",
+    "rule": 1,
+    "subjects": ["src/db/database.ts"],
+    "why": "cases call prewarm, relax and restoreIdleExpiry on fake pools and assert which clients close",
+    "to": "src/db/database.db-prewarm.test.ts"
+  },
+  {
+    "from": "src/db/database.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/db/database.ts"],
+    "why": "cases call prewarm, relax and restoreIdleExpiry on a real pool at the role limit and assert logins and idle closes",
+    "to": "src/db/database.integration.test.ts"
+  },
+  {
+    "from": "src/dev/agent-writer.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/agent-writer.ts"],
+    "why": "the case calls ensureAgentWriter on a real database and asserts the writer file and role",
+    "to": "src/dev/agent-writer.integration.test.ts"
+  },
+  {
+    "from": "src/dev/agent-writer.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/agent-writer.ts"],
+    "why": "cases call readAgentWriterUrl and ensureAgentWriter with stub pools and files and assert results and refusals",
+    "to": "src/dev/agent-writer.test.ts"
+  },
+  {
+    "from": "src/dev/dev-local-inventree.test.ts",
+    "rule": 2,
+    "subjects": ["src/dev/local-inventree.ts", "src/dev/state.ts"],
+    "why": "first case calls readLocalInventree and readLocalWriter on private state files; second calls readDevState on version 3 app state and asserts what it accepts and refuses",
+    "to": "src/dev/dev-local-inventree.test.ts"
+  },
+  {
+    "from": "src/dev/dev-pg-identity.test.ts",
+    "rule": 2,
+    "subjects": ["src/dev/pg-identity.ts", "src/dev/target.ts", "src/dev/state.ts"],
+    "why": "most cases call pg-identity exports (server identity, admin access, sharedServerAdmin, compose drift constants); one calls developmentStateRoot and one assertStateServer, each asserting its own result",
+    "to": "src/dev/dev-pg-identity.test.ts"
+  },
+  {
+    "from": "src/dev/docker-cli.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/docker-cli.ts"],
+    "why": "cases call the docker-cli diagnostics, requireDockerDaemon and runner and assert the stopped-engine refusal",
+    "to": "src/dev/docker-cli.functional.test.ts"
+  },
+  {
+    "from": "src/dev/listen.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/listen.ts"],
+    "why": "the case calls devListenPort and asserts accepted and rejected ports",
+    "to": "src/dev/listen.test.ts"
+  },
+  {
+    "from": "src/dev/postgres-url.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/postgres-url.ts"],
+    "why": "cases call developmentAdminUrl and developmentRuntimeUrl and assert accepted and refused URLs",
+    "to": "src/dev/postgres-url.test.ts"
+  },
+  {
+    "from": "src/dev/scheduler-owner.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/scheduler-owner.ts"],
+    "why": "cases call reownProcessingRows and assert, through a queue-owner worker, which application can then register; processingApplication is only a name passed in",
+    "to": "src/dev/scheduler-owner.functional.test.ts"
+  },
+  {
+    "from": "src/dev/target.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/target.ts"],
+    "why": "cases call developmentTarget, developmentCredential and developmentStateRoot and assert results and refusals",
+    "to": "src/dev/target.test.ts"
+  },
+  {
+    "from": "src/drain-deadline.test.ts",
+    "rule": 1,
+    "subjects": ["src/drain-deadline.ts"],
+    "why": "both cases call the drain deadline and assert the record it logs, the exit code, and that its timer does not hold the process open",
+    "to": "src/drain-deadline.test.ts"
+  },
+  {
+    "from": "src/execution/apply-child-log.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/execution/supervisor.ts", "src/execution/worker-main.ts"],
+    "why": "forks the supervisor worker, which calls startApply, and asserts the apply child's apply_run_failed record on stderr, its redaction and that an invalid log level stops before the writer claim",
+    "drives": "forks tests/support/workers/executor-supervisor.ts, which starts the apply child",
+    "to": "src/execution/apply-child-log.functional.test.ts"
+  },
+  {
+    "from": "src/execution/attachments/part-attachment-wire.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/attachments/part-attachment-wire.ts"],
+    "why": "two cases call the part-attachment-wire multipart and metadata functions; the third calls only qualifiedAttachmentPath from inventory/transport.ts and asserts which paths pass. Placed with its main subject; the stray cases are too few to split out.",
+    "to": "src/execution/attachments/part-attachment-wire.test.ts"
+  },
+  {
+    "from": "src/execution/designation.functional.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/operations/designate.ts",
+      "src/execution/designation.ts",
+      "src/review/runner.ts"
+    ],
+    "why": "most cases call designate() and assert the deployment, gate and refusals, and one runs the designation command; others call bindDesignatedProfile/requireDesignatedWriter, publishExclusive and reserveApprovedStock (execution), applyTarget (operations) and executeManualDispatch (review) and assert their own results. Pinned, so not split",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["operations", "execution", "review"]
+    },
+    "to": "tests/execution/designation.functional.test.ts"
+  },
+  {
+    "from": "src/execution/effects/effects-capability.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/effects/effects-capability.ts"],
+    "why": "cases call the capability gating and manifest exports and assert the admitted kinds",
+    "to": "src/execution/effects/effects-capability.test.ts"
+  },
+  {
+    "from": "src/execution/effects/effects-plan.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/effects/effects-plan.ts"],
+    "why": "most cases call decodeEffectsPlan/partEffects and effects-apply's supportedResponseEvidence/attributedPks; the mapped-observation and parameter-mapping cases assert validatePartSpec (capture) and the capacity case asserts only planCapacityIssue (review). Not split: the cases share one large plan fixture. Placed with execution, which nearly every case asserts.",
+    "to": "src/execution/effects/effects-plan.test.ts"
+  },
+  {
+    "from": "src/execution/effects/stage-effects-plan.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/execution/effects/stage-effects-plan.ts",
+      "src/execution/effects/effects-plan.ts"
+    ],
+    "why": "cases call buildStageEffectsPlan and decodeEffectsPlan and assert the built plan, its round trip and refusals. Doubt: the last case only validates ManualRun/ManualActivity contract schemas (outside src), which read strictly would make the file rule 3",
+    "to": "src/execution/effects/stage-effects-plan.test.ts"
+  },
+  {
+    "from": "src/execution/response.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/response.ts"],
+    "why": "cases call recordGone on recorded InvenTree answers and assert which 404 means gone",
+    "to": "src/execution/response.test.ts"
+  },
+  {
+    "from": "src/inventory/complete-list.test.ts",
+    "rule": 1,
+    "subjects": ["src/inventory/complete-list.ts"],
+    "why": "cases call proveCompleteList and assert when a list is proved complete",
+    "to": "src/inventory/complete-list.test.ts"
+  },
+  {
+    "from": "src/inventory/datasheet.test.ts",
+    "rule": 1,
+    "subjects": ["src/inventory/datasheet.ts"],
+    "why": "the case calls isDatasheetAttachment and asserts its result",
+    "to": "src/inventory/datasheet.test.ts"
+  },
+  {
+    "from": "src/inventory/inventory-match-fake.integration.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "seeds the PostgreSQL inventory fake and asserts what it serves for Match lists and single reads, its recorded requests, its read fault and that it creates no tables uninitialised; the real transport and matchReader only carry the reads",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/fixtures/inventory-fake.ts"
+    },
+    "to": "tests/inventory/inventory-match-fake.integration.test.ts"
+  },
+  {
+    "from": "src/inventory/inventory-match-reads.test.ts",
+    "rule": 2,
+    "subjects": ["src/inventory/match-reads.ts", "src/inventory/transport.ts"],
+    "why": "cases call transport.matchList and assert the paths, parameters and refusals, and call matchReader over stubbed answers and assert its typed rows and unavailable/malformed results",
+    "to": "src/inventory/inventory-match-reads.test.ts"
+  },
+  {
+    "from": "src/inventory/tags.test.ts",
+    "rule": 1,
+    "subjects": ["src/inventory/tags.ts"],
+    "why": "the case calls approvedTagNamesValid and asserts the duplicate rule",
+    "to": "src/inventory/tags.test.ts"
+  },
+  {
+    "from": "src/inventory/transport.designated.test.ts",
+    "rule": 1,
+    "subjects": ["src/inventory/transport.ts"],
+    "why": "cases call inventoryTransport with designated profiles and assert which origins and kinds are sent or refused",
+    "to": "src/inventory/transport.designated.test.ts"
+  },
+  {
+    "from": "src/inventory/transport.single-send.test.ts",
+    "rule": 1,
+    "subjects": ["src/inventory/transport.ts"],
+    "why": "the case calls inventoryTransport against a loopback server answering 421 and asserts exactly one POST",
+    "to": "src/inventory/transport.single-send.test.ts"
+  },
+  {
+    "from": "src/inventory/transport.test.ts",
+    "rule": 1,
+    "subjects": ["src/inventory/transport.ts"],
+    "why": "cases call inventoryTransport reads, writes, probe and version and assert what is sent or refused before transport",
+    "to": "src/inventory/transport.test.ts"
+  },
+  {
+    "from": "src/live/frames.test.ts",
+    "rule": 1,
+    "subjects": ["src/live/frames.ts"],
+    "why": "the case calls sendLiveFrame on a slow peer and asserts it is terminated",
+    "to": "src/live/frames.test.ts"
+  },
+  {
+    "from": "src/live/projection-gate.test.ts",
+    "rule": 1,
+    "subjects": ["src/live/projection-gate.ts"],
+    "why": "cases call projectionGate passes over a fake pool and assert queueing, rollback and discarded connections",
+    "to": "src/live/projection-gate.test.ts"
+  },
+  {
+    "from": "src/media/blob-store.blob-verify.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/blob-store.ts"],
+    "why": "the case calls BlobStore.verify and asserts reuse and the corruption errors",
+    "to": "src/media/blob-store.blob-verify.test.ts"
+  },
+  {
+    "from": "src/media/blob-store.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/blob-store.ts"],
+    "why": "cases call BlobStore put, collection and root binding and assert stored bytes and refusals",
+    "to": "src/media/blob-store.test.ts"
+  },
+  {
+    "from": "src/media/decoder-admission.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/media/decoder-dispatcher.ts",
+      "src/media/decoder-admission.ts",
+      "src/media/dispatcher-client.ts",
+      "src/media/decoder-cleanup.ts",
+      "src/media/local-launcher.ts"
+    ],
+    "why": "cases start createDecoderDispatcher and assert reservations and 502s over HTTP, call reservedLauncher/withWaitingAdmission and the dispatcher client, and call reapDecoder, retireOwnerDecoders and reserveLocalDecoder, asserting each one's slot handling",
+    "to": "src/media/decoder-admission.functional.test.ts"
+  },
+  {
+    "from": "src/media/decoder-output.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/decoder-output.ts"],
+    "why": "cases call parseViewOutput on built results and on output of the media-decoder program run as a child, and assert what parses or is refused",
+    "to": "src/media/decoder-output.view.functional.test.ts"
+  },
+  {
+    "from": "src/media/decoder-runner.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/decoder-runner.ts"],
+    "why": "cases call decodeIsolated and renderIsolated with the real decoder image and assert the decoded pixels, renditions and limits",
+    "to": "src/media/decoder-runner.functional.test.ts"
+  },
+  {
+    "from": "src/media/dispatcher-client.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/dispatcher-client.ts"],
+    "why": "cases call requestDecode against a loopback dispatcher and assert waiting and the busy error",
+    "to": "src/media/dispatcher-client.test.ts"
+  },
+  {
+    "from": "src/media/host-decoder.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "cases exercise the test-only host decoder: its launcher, bootstrap, supervisor, install/restore and decode summary from tests/support/host-decoder.ts, plus the process-group helpers; the src media modules only carry decodes through it",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/host-decoder.ts"
+    },
+    "to": "tests/media/host-decoder-launcher.functional.test.ts"
+  },
+  {
+    "from": "src/media/media-renditions.test.ts",
+    "rule": 2,
+    "subjects": ["src/media/decoder-output.ts", "src/media/routes.ts", "src/media/backfill.ts"],
+    "why": "most cases call parseDecoderOutput and webpDimensions and assert rendition parsing and refusals; one calls matchesEntityTag from routes.ts and one pauseAfter from backfill.ts",
+    "to": "src/media/media-renditions.test.ts"
+  },
+  {
+    "from": "src/media/region-crops.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/region-crops.ts"],
+    "why": "cases call regionCropCache and assert the crops, cache reuse and revision",
+    "to": "src/media/region-crops.test.ts"
+  },
+  {
+    "from": "src/media/stop-report.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/stop-report.ts"],
+    "why": "most cases call stopReport, stopSummary, ownerFailure and ownerFailureMessage; the development decoder cases spawn src/dev/media-main.ts and assert the record and summary it prints; owner cases fork media/local-dispatcher-main.ts and call reserveLocalDecoder. Placed with media, which nearly every case asserts.",
+    "drives": "spawns src/dev/media-main.ts and forks src/media/local-dispatcher-main.ts",
+    "to": "src/media/stop-report.functional.test.ts"
+  },
+  {
+    "from": "src/operations/archive-model.test.ts",
+    "rule": 1,
+    "subjects": ["src/operations/archive-model.ts"],
+    "why": "the case calls decodeArchiveManifest and asserts the round trip and bound",
+    "to": "src/operations/archive-model.test.ts"
+  },
+  {
+    "from": "src/operations/designation-input.test.ts",
+    "rule": 1,
+    "subjects": ["src/operations/designate-input.ts"],
+    "why": "cases call readTokenFile and designationRefusalLine and assert results; DesignationRefusal only builds the input",
+    "to": "src/operations/designate-input.test.ts"
+  },
+  {
+    "from": "src/operations/effects-activation.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/operations/effects-activation.ts"],
+    "why": "every case calls activateEffectsDeployment (one through the shipped operator command) and asserts what it refuses, fences, switches and publishes; review and execution modules only set up or check the result",
+    "to": "src/operations/effects-activation.functional.test.ts"
+  },
+  {
+    "from": "src/operations/history-identity.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/operations/history-identity.ts"],
+    "why": "the one case calls readHistoryId as the web role and asserts the read and the refused write",
+    "to": "src/operations/history-identity.integration.test.ts"
+  },
+  {
+    "from": "src/operations/migrate.integration.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "seven cases call sweepStaleAllocations, withAdvisoryLock and STALE_ALLOCATION_POLICY, four call isolatedDatabase, migratedTemplateName and testAdminUrl from tests/support/database.ts; migrate() is called once with nothing asserted on it. Doubt: two support modules are the subjects and the register takes one path",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/stale-allocations.ts"
+    },
+    "to": "tests/operations/migrate.integration.test.ts"
+  },
+  {
+    "from": "src/operations/migration-files.policy.test.ts",
+    "rule": 1,
+    "subjects": ["src/operations/migration-files.ts"],
+    "why": "both cases match the migrations directory against MIGRATION_FILE_NAME and assert every entry is applied and numbers are unique",
+    "to": "src/operations/migration-files.policy.test.ts"
+  },
+  {
+    "from": "src/operations/pg-tools.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/operations/pg-tools.ts"],
+    "why": "the case calls nativePgTools against fake pg_dump and pg_restore programs and asserts the scrubbed environment, argv and redacted failure",
+    "to": "src/operations/pg-tools.functional.test.ts"
+  },
+  {
+    "from": "src/processing/answer-summary.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/answer-summary.ts"],
+    "why": "every case calls answeredValues, fullAnswerSummary, compactAnswerSummary, answerMemberBytes or budgetAnswers and asserts the result",
+    "to": "src/processing/answer-summary.test.ts"
+  },
+  {
+    "from": "src/processing/examine-trigger.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/examine-trigger.ts"],
+    "why": "every case calls triggerExamine and asserts the lead sessions it creates, notifies or skips; agent settings are saved only as setup",
+    "to": "src/processing/examine-trigger.integration.test.ts"
+  },
+  {
+    "from": "src/processing/grants.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/grants.ts"],
+    "why": "both cases call grantProcessing with a stub pool and assert which provisioning failures it tolerates",
+    "to": "src/processing/grants.test.ts"
+  },
+  {
+    "from": "src/processing/lot-groups.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/processing/lot-claim.ts", "src/agents/session/session-runner.ts"],
+    "why": "cases assert claimLotGroups, lot-work, cancel, Start fresh and the Processing read on one side, and group session turns, session tools, read_inbox and instruction delivery on the other",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "to": "tests/processing/lot-groups.functional.test.ts"
+  },
+  {
+    "from": "src/processing/match-rules.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/processing/match/keys.ts",
+      "src/processing/match/identity.ts",
+      "src/processing/match/outcome.ts",
+      "src/processing/match/correction.ts",
+      "src/processing/match/questions.ts",
+      "src/processing/jobs.ts"
+    ],
+    "why": "cases call the Match key, identity, outcome, correction and question rules and assert their results; one case calls jobsAfter in src/processing, so the closest directory is src/processing",
+    "to": "src/processing/match-rules.test.ts"
+  },
+  {
+    "from": "src/processing/match/drift-memory.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/drift-memory.ts"],
+    "why": "every case calls driftMemory and asserts which lots it skips, orders and drops, and the query it builds",
+    "to": "src/processing/match/drift-memory.test.ts"
+  },
+  {
+    "from": "src/processing/match/sweep-schedule.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/sweep-schedule.ts"],
+    "why": "every case drives the sweep schedule with scripted passes, notifications and listener changes and asserts when it runs a pass, listens and stops",
+    "to": "src/processing/match/sweep-schedule.test.ts"
+  },
+  {
+    "from": "src/processing/match/sweep.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/sweep.ts"],
+    "why": "the one case listens on the channel sweep.ts names and asserts the wake-up its subscription relies on: one notification per committed transaction that appends events, none for a rollback. appendEvent is how the events are written",
+    "to": "src/processing/match/sweep.integration.test.ts"
+  },
+  {
+    "from": "src/processing/match/sweep.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/sweep.ts"],
+    "why": "every case calls the commit subscription with a scripted connection and asserts how a LISTEN is refused, stopped or answered",
+    "to": "src/processing/match/sweep.test.ts"
+  },
+  {
+    "from": "src/processing/match/work.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/work.ts"],
+    "why": "every case calls matchOwningStage, matchSettled or matchWork and asserts the counts",
+    "to": "src/processing/match/work.test.ts"
+  },
+  {
+    "from": "src/processing/research-model.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/model.ts", "src/processing/authority.ts"],
+    "why": "cases call researchInputManifest and sealed, then processingInputIsCurrent, and assert the sealed bytes and staleness",
+    "to": "src/processing/research-model.test.ts"
+  },
+  {
+    "from": "src/processing/session-replacement.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/session-replacement.ts"],
+    "why": "every case calls replaceSession and asserts lineage, refusals, the identity pin and the unread instructions of the replacement",
+    "to": "src/processing/session-replacement.integration.test.ts"
+  },
+  {
+    "from": "src/processing/stable-identity.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/processing/stable-identity.ts", "src/agents/session/slots.ts"],
+    "why": "cases assert the successors onLeadIdentity queues, supersedes or keeps and the Inventory start gate, and also which attempts claimSessionSlot admits and in what order",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "to": "tests/processing/stable-identity.integration.test.ts"
+  },
+  {
+    "from": "src/processing/stage-briefs.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/session/session-worker-main.ts", "src/processing/examine-trigger.ts"],
+    "why": "cases start the session worker and assert the lead input version it or triggerExamine seals, the Match question, the Research brief read and the worker refusing the switch",
+    "drives": "spawns src/agents/session/session-worker-main.ts as a child process",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "to": "tests/processing/stage-briefs.functional.test.ts"
+  },
+  {
+    "from": "src/processing/stage-replacement.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/routes.ts", "src/processing/session-replacement.ts"],
+    "why": "the case posts the replacement route on a web child and asserts the new attempt input version and route for each synthetic route",
+    "drives": "HTTP to a web child process started by manualProcess",
+    "to": "src/processing/stage-replacement.functional.test.ts"
+  },
+  {
+    "from": "src/processing/steps.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/steps.ts"],
+    "why": "every case calls countSteps, countStageWork, activeSubjectJobs or liveLotIds and asserts the counts",
+    "to": "src/processing/steps.test.ts"
+  },
+  {
+    "from": "src/processing/sweep-failures.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/processing/lot-claim.ts",
+      "src/processing/examine-trigger.ts",
+      "src/processing/match/identity-work.ts"
+    ],
+    "why": "cases call claimLotGroups, triggerExamine and applyPendingIdentityWork with a scripted pool and assert the retry and recovery log records; they share the scripted pool and config, so the file stays whole",
+    "to": "src/processing/sweep-failures.test.ts"
+  },
+  {
+    "from": "src/processing/vocabulary.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/vocabulary.ts"],
+    "why": "the case calls catalogueVocabulary and asserts the records by kind then label",
+    "to": "src/processing/vocabulary.test.ts"
+  },
+  {
+    "from": "src/research/research-broker.test.ts",
+    "rule": 2,
+    "subjects": ["src/research/broker.ts", "src/research/evidence.ts"],
+    "why": "cases call researchBroker tools and stagedEvidenceReader and assert receipts, refusals, revocation and the tool budget; errors.ts is used inside the fake tools",
+    "to": "src/research/research-broker.test.ts"
+  },
+  {
+    "from": "src/research/research-source.test.ts",
+    "rule": 2,
+    "subjects": ["src/research/source-policy.ts", "src/research/source-fetch.ts"],
+    "why": "cases call publicSourceAddress and pinSourceDestination, then sourceFetcher and requestPinnedSource, and assert refusals, pinning and retained bytes",
+    "to": "src/research/research-source.test.ts"
+  },
+  {
+    "from": "src/review/preparation-tree.test.ts",
+    "rule": 1,
+    "subjects": ["src/review/preparation-tree.ts"],
+    "why": "every case calls preparationTree or accountsForPlan on a built plan and asserts the tree; the execution effects modules only build keys for the plans",
+    "to": "src/review/preparation-tree.test.ts"
+  },
+  {
+    "from": "src/review/runner-config.test.ts",
+    "rule": 1,
+    "subjects": ["src/review/runner-config.ts"],
+    "why": "every case calls readRunnerConfig or runnerReadyLine and asserts what is accepted or refused",
+    "to": "src/review/runner-config.test.ts"
+  },
+  {
+    "from": "tests/agents/agent-child-lifecycle.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/child.ts"],
+    "why": "every case drives an AgentChild against a scripted CLI process and asserts framing, limits, cancellation, reaping and memory-exit outcomes",
+    "to": "src/agents/child.lifecycle.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/agent-effort.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/settings.ts", "src/processing/session-attempts.ts"],
+    "why": "cases assert saveAgentSettings and readAgentSettings for efforts, the effort createSessionAttempt and startProcessing seal into the input, and the effort a session turn records",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "to": "tests/agents/agent-effort.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/agent-hints.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/session/session-runner.ts",
+      "src/agents/session/sessions.ts",
+      "src/agents/pause.ts",
+      "src/agents/held-capacity.ts",
+      "src/agents/tools/inbox.ts",
+      "src/agents/instructions.ts",
+      "src/agents/worker.ts"
+    ],
+    "why": "sixteen cases assert the stream hints agents code publishes (slot release, interruption, sent effort, pause, instructions, inbox, tools); one asserts recordsReader and the session-free Processing read touch no session table. Placed with agents, which nearly every case asserts.",
+    "to": "src/agents/agent-hints.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/agent-session-rows.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/session/sessions.ts", "src/processing/start-fresh-eligibility.ts"],
+    "why": "cases assert listAgentSessions rows, counts, the route and failure summaries, and six assert startFreshEligibility against what replaceSession refuses",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "to": "tests/agents/agent-session-rows.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/agent-sessions-supported.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/sessions.ts"],
+    "why": "the case calls sessionsSupported for each profile and asserts its result",
+    "to": "src/agents/session/sessions.supported.test.ts"
+  },
+  {
+    "from": "tests/agents/agent-settings.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/settings.ts", "src/processing/session-attempts.ts"],
+    "why": "about half the cases assert saveAgentSettings and readAgentSettings alone; the rest assert what createSessionAttempt, startProcessing and triggerExamine seal from them and what the opening turn text carries. Doubt: could be read as rule 1 on src/agents/settings.ts with sealing as its observable effect",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "to": "tests/agents/agent-settings.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/agents.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/worker-main.ts"],
+    "why": "the case starts the supervised native worker with a controlled CLI and asserts the session it settles and its retained model; src/agents already has an agents.functional.test.ts, so the name must change",
+    "drives": "spawns src/agents/worker-main.ts as a child process",
+    "to": "src/agents/worker-main.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/agents.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/settings.ts",
+      "src/agents/session/sessions.ts",
+      "src/agents/worker.ts",
+      "src/agents/prompt.ts"
+    ],
+    "why": "cases assert agent settings binding and scoping through listAgentSessions, the supervisor lock, session history paging and stageNativePrompt; processing commands only queue and settle the attempt",
+    "to": "src/agents/agents.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/answered-questions.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/tools/inbox.ts", "src/processing/read.ts"],
+    "why": "cases assert the session tools side (ask replacing a question, read_inbox acknowledgement and its log) and the Processing read of answered questions with its summary, delivery state and size tiers",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "drives": "reads Processing over the HTTP routes the fixture serves",
+    "to": "tests/agents/answered-questions.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/batch-activity.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/activity.ts"],
+    "why": "every case calls readBatchActivity and asserts the actions, statuses and refusals it returns; tools and replaceSession only build the history",
+    "to": "src/agents/tools/activity.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/build-guest.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case runs scripts/build-guest.cjs and asserts the bundle or the build failure",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/scripts/build-guest.cjs"
+    },
+    "to": "tests/agents/build-guest.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/credential-command-locks.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/credential-commands.ts"],
+    "why": "both cases call commandLocks with a failing fake pool and assert how lock sessions are dropped and replaced",
+    "to": "src/agents/credential-commands.locks.test.ts"
+  },
+  {
+    "from": "tests/agents/credential-routes.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/credential-routes.ts", "src/agents/credential-commands.ts"],
+    "why": "cases inject requests at the credential routes and assert methods, CSRF, refusals and receipts; one calls readClaudeCredential and pollCodexSignIn directly",
+    "drives": "app.inject on createServer with registerAgents, which registers credential-routes.ts",
+    "kind": "integration",
+    "to": "src/agents/credential-routes.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/examine-lead.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/session/session-runner.ts", "src/agents/session/synthetic-lead.ts"],
+    "why": "the case runs synthetic lead turns with runSessionTurn and asserts the lots and observations the lead forms. Doubt: it also asserts which photo triggerExamine notifies, a processing behaviour",
+    "drives": "synthetic-lead.ts through syntheticSessionDriver",
+    "to": "src/agents/session/examine-lead.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/fake-codex-account.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "the case runs the fake Codex app-server fixture and asserts the account it reports for each auth file",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/fixtures/session-agent.cjs"
+    },
+    "to": "tests/agents/fake-codex-account.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/guest-bundle-imports.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "cases build the guest bundles with scripts/build-guest.cjs and assert from the metafile that no bundle loads database code",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/scripts/build-guest.cjs"
+    },
+    "to": "tests/agents/guest-bundle-imports.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/qualification-chat.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case calls chatHandled from the qualification script and asserts its verdict",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/scripts/native-session-qualification/chat.ts"
+    },
+    "to": "tests/agents/qualification-chat.test.ts"
+  },
+  {
+    "from": "tests/agents/qualification-trace.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "the case calls readSessionTrace and retainedChatTime from the qualification script and asserts the trace",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/scripts/native-session-qualification/trace.ts"
+    },
+    "to": "tests/agents/qualification-trace.test.ts"
+  },
+  {
+    "from": "tests/agents/question-figures.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/agents/tools/handlers.ts",
+      "src/media/figure-renders.ts",
+      "src/processing/question-figures.ts"
+    ],
+    "why": "cases assert the ask and preview tools and VM evidence release, the figure render queue, consumer and sweep, and the Processing read and figure route",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "media", "processing"]
+    },
+    "drives": "reads Processing and the figure route over HTTP",
+    "to": "tests/agents/question-figures.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/raw-output-serialize.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "both cases call jsonStringBytes, storedTextBytes, storedPrefixEnd and storedSuffixStart from @invimport/contracts and assert sizes and cuts",
+    "register": {
+      "reason": "outside-src",
+      "subject": "contracts/src/raw-output.ts"
+    },
+    "to": "tests/agents/raw-output-serialize.test.ts"
+  },
+  {
+    "from": "tests/agents/relay-launches.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "both cases call the support helper relayLaunches on a log and assert the launches it finds",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/relay-launches.ts"
+    },
+    "to": "tests/agents/relay-launches.test.ts"
+  },
+  {
+    "from": "tests/agents/selective-rework.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/processing/currentness.ts", "src/agents/session/session-runner.ts"],
+    "why": "cases edit the batch over HTTP and assert proposal currentness in the Processing read and the revision notices in session inboxes; one asserts a paused Research session resumes after a lead turn. Doubt: most cases assert processing currentness alone, so it could be rule 2 in src/processing",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "drives": "edits the batch and reads Processing over HTTP",
+    "to": "tests/agents/selective-rework.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/send-gate-sequence.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/session-runner.ts"],
+    "why": "every case runs runSessionTurn with a driver that uses the send gate and asserts whether the command is sent or the turn is put back as cancel, Match hold, edits and archive land",
+    "to": "src/agents/session/session-runner.send-gate.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-continuation.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/continuation.ts"],
+    "why": "seeded and regression cases compare each read's continuation with what the wake sweep, a claim, a send and Start fresh then do; two cases call headerWork and assert its work item and stage counts for an interrupted session. Pinned, so not split. Placed with agents, which nearly every case asserts.",
+    "drives": "continuation.ts through the history, Agents and Processing reads over HTTP in support/continuation.ts",
+    "to": "src/agents/session/session-continuation.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-evidence-bounds.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/handlers.ts"],
+    "why": "every case calls sessionTools(...).fetch_evidence and asserts the delivered image's size, format, citation or refusal",
+    "to": "src/agents/tools/handlers.evidence-bounds.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-evidence-citations.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/handlers.ts"],
+    "why": "each mode calls sessionTools fetch_evidence and propose and asserts the cited source digest and that a proposal needs a recorded delivery; TurnEvidenceReleases only stands in for the VM's delivery confirmation",
+    "to": "src/agents/tools/handlers.evidence-citations.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-failures.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/failures.ts",
+      "src/agents/failure-model.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases fail or interrupt a turn with runSessionTurn/interruptRunningSessions and sessionFailure, then assert readSessionFailure and the session list's failure, advice and gates; all in agents",
+    "to": "src/agents/session-failures.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-history-brief.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/history.ts"],
+    "why": "every case reads a session's history or one brief and asserts the brief entries, their page and scope; processing and media calls only build the sealed inputs",
+    "drives": "HTTP GET /batches/:id/processing/:jobId/history and its brief read, which call readSessionHistory and readSessionBrief",
+    "to": "src/agents/tools/history.briefs.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-history.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/history.ts"],
+    "why": "every case builds inbox, outbox, failure or replacement rows, then asserts the entries, attempt headers, cursor pages and scope readSessionHistory returns, directly or through the history route",
+    "drives": "most cases read through HTTP GET /batches/:id/processing/:jobId/history",
+    "to": "src/agents/tools/history.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-photo-view-crops.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/media/content.ts", "src/media/routes.ts"],
+    "why": "every case fetches the photo-view crop route and asserts its status, size, pixels and scope, and one calls mediaContent().photoViewCrop directly; fetch_evidence and appendSessionOutbox only create the view. Doubt: the first case also compares the recut with what the agents tool delivered",
+    "drives": "HTTP GET .../photo-views/:attemptId/:seq/crop in media/routes.ts",
+    "to": "src/media/session-photo-view-crops.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-photo-views.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/tools/handlers.ts", "src/agents/tools/server.ts"],
+    "why": "cases call sessionTools fetch_evidence/propose under commit, revocation and removal races and assert the recorded photo view and budget; two go through startSessionToolServer's MCP endpoint and assert its result",
+    "to": "src/agents/tools/session-photo-views.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-questions.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/tools/server.ts", "src/processing/answers.ts"],
+    "why": "ask cases call the ask tool through the MCP server and assert what is stored or refused; answer cases post answers or call answerQuestion and assert the capture edits, replay and refusals; both sides are asserted",
+    "drives": "ask through an MCP client on startSessionToolServer; answers through HTTP POST .../questions/:id/answers",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "to": "tests/agents/session-questions.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-retirement.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/session-runner.ts"],
+    "why": "each case runs runSessionTurn (one after queueSessionResume) on a shared-vm-agent/2 attempt and asserts it settles failed as retired; latestSessionFailures only reads the result",
+    "to": "src/agents/session/session-runner.retirement.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-schema.integration.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "cases run raw SQL against the migrated session tables and assert constraints, triggers, role grants and seeded profiles; one replays the session migration on a database at the previous one",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/migrations/0011_agent_sessions.sql"
+    },
+    "to": "tests/agents/session-schema.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-slots.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/session/slots.ts", "src/agents/worker.ts", "src/agents/settings.ts"],
+    "why": "cases call claimSessionSlot/releaseSessionSlot and assert who gets a slot and in what order; one asserts acquireAgentSupervisor against an occupied slot and one the settings API's running-session limit",
+    "to": "src/agents/session-slots.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-tool-refusal.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/server.ts"],
+    "why": "the one case calls propose with a bad argument through startSessionToolServer and asserts validation_failed with issues listed while no connection is held",
+    "drives": "an MCP client connected to the started tool server",
+    "to": "src/agents/tools/server.refusal.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-tools.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/tools/server.ts",
+      "src/agents/tools/inbox.ts",
+      "src/agents/pause.ts",
+      "src/agents/instructions.ts"
+    ],
+    "why": "most cases assert the tool server, inbox, wake sweep, pause and instruction delivery in agents; two call activeHeaderSessions and assert the header's status line and a cancelled attempt holding a slot. Cases share one large setup and most have several subjects, so no split. Placed with agents, which nearly every case asserts.",
+    "to": "src/agents/session-tools.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/session-worker.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "starts the real session worker and runs synthetic sessions through the queue; named by the VM smoke scripts",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/session-worker.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/sessions.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/session/session-runner.ts", "src/agents/session/session-adapters.ts"],
+    "why": "cases run runSessionTurn with real Claude and Codex adapter children (fake CLIs) and assert chat delivery, resume, interruption, reaping, cancellation and refused configurations; the tool server and inbox are its dependencies",
+    "to": "src/agents/session/sessions.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-admission.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "real-VM smoke cases for admission retries and the startup gate, run by the deployment smoke script",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm-admission.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-cancellation.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/shared-vm/coordinator.ts"],
+    "why": "runs a turn through startSessionBridge on the VM and asserts a cancelled worker is removed while its sibling stays",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm-cancellation.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-capacity.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "real-VM smoke cases for VM capacity and relay-lane binding, run by the deployment smoke script",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm-capacity.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-codex-threads.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "both cases spawn the fake Codex app-server fixture with a mounted CODEX_HOME and assert a thread resumes, or is lost, after the sign-in version is replaced; no src module is called",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/fixtures/session-agent.cjs"
+    },
+    "to": "tests/agents/shared-vm-codex-threads.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-effort.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/shared-vm/coordinator.ts", "src/agents/shared-vm/guest-turn.ts"],
+    "why": "both cases run one guest turn and assert the effort the guest passes to the CLI and that the coordinator records or refuses the guest's reported effort",
+    "drives": "support/guest-turn.ts starts startSessionBridge and serveGuestTurn",
+    "to": "src/agents/shared-vm/shared-vm-effort.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-gate-cancel.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "real-VM smoke case cancelling a turn at the startup gate, run by the deployment smoke script",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm-gate-cancel.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-greeting-cancel.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "real-VM smoke case cancelling a turn held before greeting, run by the deployment smoke script",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm-greeting-cancel.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-native-outcome.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/shared-vm/native-outcome.ts", "src/agents/shared-vm/turn-end.ts"],
+    "why": "cases call nativeTurnOutcome with stub turns and assert the outcome and policy order; three also pass it to finalFrame and assert the frame's error",
+    "to": "src/agents/shared-vm/shared-vm-native-outcome.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-policy.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/coordinator.ts",
+      "src/agents/shared-vm/guest-turn.ts",
+      "src/agents/shared-vm/mcp-proxy.ts"
+    ],
+    "why": "all but one case drive the coordinator, guest turn, MCP proxy and tool worker and assert evidence release, protected hosts and policy refusals; the last calls only decodeSessionInput and asserts sealed web settings decode or throw. The other cases have several subjects, so no split. Placed with agents, which nearly every case asserts.",
+    "to": "src/agents/shared-vm/shared-vm-policy.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-provider-status.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/provider-status.ts",
+      "src/agents/shared-vm/credential-status.ts",
+      "src/agents/shared-vm/codex-login.ts",
+      "src/agents/shared-vm/claude-credential.ts",
+      "src/agents/shared-vm/coordinator.ts"
+    ],
+    "why": "cases call the Claude and Codex status readers, serveProviderStatus and the bridge's provider statuses and assert the answers, check sharing, timeouts and that sign-ins are untouched",
+    "to": "src/agents/shared-vm/shared-vm-provider-status.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-raw-output-vm.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "real-VM smoke cases storing a tool turn's raw output record, run by the deployment smoke script",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm-raw-output-vm.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-raw-output.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/raw-output-storage.ts",
+      "src/agents/shared-vm/guest-turn.ts",
+      "src/agents/shared-vm/coordinator.ts"
+    ],
+    "why": "the one case runs a guest turn with raw output on and asserts the stored record's settled state and redacted credentials. Placed in src/agents it meets an existing shared-vm-raw-output.functional.test.ts there, so it needs another name. Doubt: which module owns the redaction asserted",
+    "drives": "support/guest-turn.ts starts the raw output writer, startSessionBridge and serveGuestTurn",
+    "to": "src/agents/shared-vm-raw-output.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-synthetic-failure.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/shared-vm/guest-turn.ts", "src/agents/shared-vm/coordinator.ts"],
+    "why": "the one case runs a guest turn whose synthetic run throws and asserts the guest's journal line and the coordinator's failed outcome",
+    "drives": "support/guest-turn.ts starts startSessionBridge and serveGuestTurn",
+    "to": "src/agents/shared-vm/shared-vm-synthetic-failure.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-tools.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/agents/shared-vm/coordinator.ts", "src/agents/tools/server.ts"],
+    "why": "runs real provider tool turns on the paired VM through startSessionBridge and the tool server",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm-tools.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm-turn-end.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/guest-turn.ts",
+      "src/agents/shared-vm/tool-client.ts",
+      "src/agents/shared-vm/worker-turn.ts",
+      "src/agents/shared-vm/coordinator.ts"
+    ],
+    "why": "cases send each turn end across the tool worker, supervisor, guest and coordinator hops and assert the frame sent and how each receiver reads it",
+    "drives": "runToolWorker and startSessionBridge through support/vm-hops.ts",
+    "to": "src/agents/shared-vm/shared-vm-turn-end.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/shared-vm.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "runs a sealed session on the paired guest through Processing; named by the VM smoke scripts",
+    "register": {
+      "reason": "vm-mounted"
+    },
+    "to": "tests/agents/shared-vm.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/stage-profile-admission.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/config.ts",
+      "src/agents/shared-vm/turn-policy.ts",
+      "src/agents/shared-vm/protected-hosts.ts",
+      "src/agents/model-catalog/readers.ts",
+      "src/agents/tools/image-tools.ts",
+      "src/processing/stage-policy.ts",
+      "src/processing/session-policy.ts"
+    ],
+    "why": "cases build a profile's processingConfig and assert what configuredInputVersion, webAccess, turnPolicy, bridgeProtectedHosts, catalogRoute and configuredImageOperations each give for it",
+    "register": {
+      "reason": "cross-area",
+      "areas": [".", "agents", "processing"]
+    },
+    "to": "tests/agents/stage-profile-admission.test.ts"
+  },
+  {
+    "from": "tests/agents/stage-profile-vm.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/shared-vm/coordinator.ts",
+      "src/agents/shared-vm/mcp-proxy.ts",
+      "src/agents/shared-vm/guest-turn.ts",
+      "src/agents/session/session-execution.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases run a /4 lead turn across the bridge, guest and MCP proxy and assert the web setting, evidence release order and requeue on a Match hold; one runs executeSessionCommand. triggerExamine and decodeSessionInput only build the turn",
+    "to": "src/agents/stage-profile-vm.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/startup-timeouts.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/session/session-runner.ts", "src/agents/session/slots.ts"],
+    "why": "cases run runSessionTurn with drivers that time out at admission and assert requeue counts, resets and the final failure; two call claimSessionSlot and assert the VM capacity bound",
+    "to": "src/agents/session/startup-timeouts.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/turn-capacity.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/agents/session/session-runner.ts",
+      "src/agents/session/slots.ts",
+      "src/agents/session/session-execution.ts"
+    ],
+    "why": "cases run runSessionTurn with a driver out of capacity and assert the requeue, cancellation and queue order; claimSessionSlot and wakePendingSessions results are asserted too",
+    "to": "src/agents/session/turn-capacity.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/vm-agent-drain-sequence.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/agents/vm-drain.ts", "src/agents/session/session-execution.ts"],
+    "why": "one seeded sequence per seed mixes drain, wake, turn, chat and pause events with Start, cancel, replacement and the Examine trigger, and checks the drain invariants and each command's refusal after every step. Placed with agents, which nearly every case asserts.",
+    "to": "src/agents/vm-agent-drain-sequence.integration.test.ts"
+  },
+  {
+    "from": "tests/agents/vm-agent-drain-workers.functional.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/main.ts",
+      "src/agents/session/session-worker-main.ts",
+      "src/agents/vm-drain.ts"
+    ],
+    "why": "cases start the web child and the session worker child and assert which refuses or starts under the drain fence and retained /3 work, and what fence rows they write",
+    "drives": "spawns src/main.ts and src/agents/session/session-worker-main.ts as child processes",
+    "register": {
+      "reason": "cross-area",
+      "areas": [".", "agents"]
+    },
+    "to": "tests/agents/vm-agent-drain-workers.functional.test.ts"
+  },
+  {
+    "from": "tests/agents/vm-agent-drain.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/agents/vm-drain.ts",
+      "src/agents/session/session-runner.ts",
+      "src/agents/session/session-execution.ts",
+      "src/processing/commands.ts",
+      "src/processing/session-replacement.ts",
+      "src/processing/examine-trigger.ts"
+    ],
+    "why": "most cases call the vm-drain functions, runSessionTurn and the wake sweep and assert parking, withheld inbox and drain completion; several call startProcessing, replaceSession, triggerExamine and the command dispatch and assert they refuse or queue nothing under the fence",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "to": "tests/agents/vm-agent-drain.integration.test.ts"
+  },
+  {
+    "from": "tests/api/api.test.ts",
+    "rule": 3,
+    "subjects": ["src/api/server.ts", "src/config.ts"],
+    "why": "seven cases call createServer/installContracts and assert parsing, bootstrap, history and update-required answers; three call only processingConfig and assert research configuration. Cases share only the examples constant and devConfig, so it splits",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["api", "."]
+    },
+    "split": [
+      {
+        "kind": "integration",
+        "cases": [
+          "first-slice examples traverse actual strict HTTP parser/serializer (fixture routes only)",
+          "HTTP adversarial parsing rejects equal duplicates, nested fields, wrong-model refs, bytes/depth and contradictory envelopes",
+          "bootstrap stable attribution, safe missing-key state, redaction, Host/Origin and mutation refusal",
+          "every response names its history, and a write naming no history or another is update-required",
+          "a chat body an outdated tab shaped differently is update-required, not a validation error",
+          "generated typed client consumes actual loopback bootstrap API",
+          "a route schema is matched to its contract by content, and an unregistered one refuses startup"
+        ],
+        "rule": 1,
+        "subjects": ["src/api/server.ts"],
+        "to": "src/api/server.integration.test.ts"
+      },
+      {
+        "kind": "unit",
+        "cases": [
+          "research profile configuration is explicit, server-only and carries no inventory credential",
+          "research configuration refuses unqualified profiles and malformed or excessive URL admissions",
+          "invalid protected-origin configuration does not retain private URL input in errors"
+        ],
+        "rule": 1,
+        "subjects": ["src/config.ts"],
+        "to": "src/config.research.test.ts"
+      }
+    ],
+    "kind": "integration",
+    "to": "tests/api/api.integration.test.ts"
+  },
+  {
+    "from": "tests/api/web-logging.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/api/server.ts",
+      "src/api/frontend-assets.ts",
+      "src/live/routes.ts",
+      "src/header/binding.ts",
+      "src/attention/routes.ts",
+      "src/operator-review/routes.ts"
+    ],
+    "why": "cases send requests to a server with a recording log and assert the records: the server's own request records, then the live socket's warning, targetHealthReport's warning, the attention and Operator Review routes' errors and the static fallback's record",
+    "drives": "createServer through support/web-logging.ts",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["api", "live", "header", "attention", "operator-review"]
+    },
+    "kind": "integration",
+    "to": "tests/api/web-logging.integration.test.ts"
+  },
+  {
+    "from": "tests/api/web-process-logging.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/main.ts", "src/events/log.ts", "src/redaction/log-redaction.ts"],
+    "why": "three cases spawn the web process and assert its startup and shutdown log records and exit code; the last writes an error through recordingLog with a LogRedactor and asserts the password is redacted",
+    "drives": "spawns src/main.ts as a child process",
+    "register": {
+      "reason": "cross-area",
+      "areas": [".", "events", "redaction"]
+    },
+    "to": "tests/api/web-process-logging.functional.test.ts"
+  },
+  {
+    "from": "tests/app/cutover-phase.test.ts",
+    "rule": 3,
+    "subjects": ["src/config.ts", "src/agents/drain-build.ts"],
+    "why": "three cases call cutoverPhase and assert the phase or refusal for each profile and drain setting; one asserts the build's VM_AGENT_DRAIN_ENABLED value. The design names this file as its rule 3 example",
+    "register": {
+      "reason": "cross-area",
+      "areas": [".", "agents"]
+    },
+    "to": "tests/app/cutover-phase.test.ts"
+  },
+  {
+    "from": "tests/app/startup.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/main.ts", "src/api/server.ts"],
+    "why": "the one case starts the web entry point twice and asserts the bootstrap attribution stays and the CSRF token rotates: startup itself",
+    "drives": "spawns src/main.ts and reads /api/v1/bootstrap over HTTP",
+    "register": {
+      "reason": "cross-area",
+      "areas": [".", "api"]
+    },
+    "to": "tests/app/startup.functional.test.ts"
+  },
+  {
+    "from": "tests/attention/attention-routes.test.ts",
+    "rule": 1,
+    "subjects": ["src/attention/routes.ts"],
+    "why": "every case registers registerAttention on a server with a stub reader and asserts the route's gate, id validation, serialisation and error answers",
+    "kind": "integration",
+    "to": "src/attention/routes.integration.test.ts"
+  },
+  {
+    "from": "tests/attention/attention.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/attention/routes.ts",
+      "src/attention/reader.ts",
+      "src/attention/projection.ts"
+    ],
+    "why": "every case reads GET /batches/:id/attention and asserts its items against the review, manual and Processing reads, for each question version, and that it reads one snapshot per request; the other areas only build the state",
+    "drives": "HTTP through the manual fixture",
+    "to": "src/attention/attention.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/batch-defaults.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/capture/routes.ts", "src/capture/batch-defaults.ts"],
+    "why": "every case calls the Capture HTTP API (PUT /batch-defaults, POST /batches, catalogue pickers) and asserts its replies and rows; saveAgentSettings only sets up the agent defaults a new batch copies. Doubt: one case also calls processing inputManifest and review materialize to show the copied supplier reaches them (three assertions), which could make it cross-area",
+    "drives": "batch-defaults.ts through the capture routes over HTTP (registerCapture on createServer)",
+    "to": "src/capture/batch-defaults.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-catalogue-drafts.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/capture/repository.ts", "src/capture/operator-commands.ts"],
+    "why": "cases call captureRepository create/edit/read for catalogue_draft changes and applyRestructure for split and merge, asserting snapshots, CaptureError refusals and capture_catalogue_draft rows",
+    "to": "src/capture/capture-catalogue-drafts.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-catalogue.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/capture/routes.ts", "src/capture/catalogue.ts"],
+    "why": "both cases call the Capture catalogue HTTP routes with the real catalogueReader against an owned loopback target and assert the replies and the target traffic; inventoryTransport and captureRead are its dependencies",
+    "to": "src/capture/capture-catalogue.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-groups.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/edit.ts"],
+    "why": "the one case calls editMedia for group, move_many, rename, note and ungroup and asserts its snapshots, conflicts and media rows; captureRepository only creates and archives the batch. Doubt: it also asserts recordInstruction (capture/operator-commands.ts) refuses a stale group once, which could make it cross-area capture and media",
+    "to": "src/media/edit.groups.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-intent.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/capture/repository.ts"],
+    "why": "every case calls captureRepository create/edit/read under a Capture-only role and asserts retained intent, reference drafts and refusals; the last case applies migrations up to 0014 only to build a legacy batch the repository then reads and edits",
+    "to": "src/capture/repository.intent.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-locations.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/capture/repository.ts", "src/review/media-material.ts"],
+    "why": "the first case asserts captureRepository Part and group location edits; the other two assert the locations and issues materializeWithMedia resolves per lot after capture and media edits. They share a 130-line setup, so no split",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["capture", "review"]
+    },
+    "to": "tests/capture/capture-locations.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-process.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/main.ts", "src/capture/routes.ts"],
+    "why": "one case asserts Capture batches and the rotated command token across a restart of the real web process; the other asserts startup itself reads the drain fence under a Capture-only role and that an earlier build refuses to start",
+    "drives": "starts src/main.ts as a child process through tests/support/capture-process.ts and calls the Capture API over HTTP",
+    "register": {
+      "reason": "cross-area",
+      "areas": [".", "capture"]
+    },
+    "to": "tests/capture/capture-process.functional.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-read.test.ts",
+    "rule": 1,
+    "subjects": ["src/capture/read.ts"],
+    "why": "both cases call captureRead with stub fetches and assert its results and the log record; recordingLog stands in for the log",
+    "to": "src/capture/read.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-settings.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/capture/repository.ts",
+      "src/capture/operator-commands.ts",
+      "src/capture/routes.ts"
+    ],
+    "why": "four cases call captureRepository settings edits and assert snapshots and rows, one asserts applyRestructure keeps context on split lots, and one posts settings through the Capture HTTP routes; the migration case replays old migrations only to build a legacy batch",
+    "drives": "routes.ts in one case, over HTTP through manualFixture (tests/support/manual.ts)",
+    "to": "src/capture/capture-settings.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-static.test.ts",
+    "rule": 1,
+    "subjects": ["src/api/server.ts"],
+    "why": "the one case builds createServer, registers @fastify/static on it and asserts which files it serves and that the API guards still apply",
+    "kind": "integration",
+    "to": "src/api/server.static-assets.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture-stock-details.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/capture/repository.ts", "src/capture/operator-commands.ts"],
+    "why": "cases call captureRepository edits for lot stock details, tags, prices and defaults, and applyRestructure for split and merge, asserting snapshots and CaptureError refusals",
+    "to": "src/capture/capture-stock-details.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/capture.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/capture/routes.ts", "src/capture/grants.ts"],
+    "why": "the one case drives the Capture HTTP routes under a role granted by grantCapture and asserts replies, retained rows across a restart, and that the role and immutability triggers refuse rewrites",
+    "to": "src/capture/capture.integration.test.ts"
+  },
+  {
+    "from": "tests/capture/drizzle-capture-review.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/capture/review-context.ts", "src/capture/operator-commands.ts"],
+    "why": "the one case calls loadReviewContext and latestInstructions and asserts their rows, and asserts recordDisposition is read back and recordInstruction refuses a missing group",
+    "to": "src/capture/drizzle-capture-review.integration.test.ts"
+  },
+  {
+    "from": "tests/db/table-ownership.policy.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case calls ownership.analyse or its generate* functions on a fixture tree and asserts the failures; the last runs it over the server's own source",
+    "register": {
+      "reason": "outside-src",
+      "subject": "tooling/data-layer/ownership.cjs"
+    },
+    "to": "tests/db/table-ownership.policy.test.ts"
+  },
+  {
+    "from": "tests/dev/dev-connection-limit.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/connection-limit.ts"],
+    "why": "the one case calls raiseConnectionLimit on real roles and asserts their limits; PROCESSING_CONNECTION_LIMIT is only a constant it compares with",
+    "to": "src/dev/connection-limit.integration.test.ts"
+  },
+  {
+    "from": "tests/dev/dev-effects-migration.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/effects-migration.ts"],
+    "why": "every case calls migrateDevEffects on a stock dev state and asserts its result, the files and the rows; readDevState, readRunnerConfig and the cutover helpers read the result back",
+    "to": "src/dev/dev-effects-migration.functional.test.ts"
+  },
+  {
+    "from": "tests/dev/dev-environment.functional.serial.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "two cases spawn tooling/dev.cjs and one tooling/dev/api.cjs, and assert the processes started, the state files and the HTTP replies; database() only opens a connection to check rows",
+    "register": {
+      "reason": "outside-src",
+      "subject": "tooling/dev.cjs"
+    },
+    "to": "tests/dev/dev-environment.functional.serial.test.ts"
+  },
+  {
+    "from": "tests/dev/dev-local-writer.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/dev/local-writer.ts", "src/dev/setup-refusal.ts"],
+    "why": "cases call ensureLocalWriter, startLocalWriter and removeLocalRunnerConfig and assert roles, files and locks; one asserts setupRefusal never prints a token. applyTarget and readRunnerConfig read results back",
+    "to": "src/dev/dev-local-writer.integration.test.ts"
+  },
+  {
+    "from": "tests/dev/dev-retained-grants.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/retained-grants.ts"],
+    "why": "the one case calls grantRetainedRunner and asserts the table privileges it gives; migrate and grantManual build the earlier database",
+    "to": "src/dev/retained-grants.integration.test.ts"
+  },
+  {
+    "from": "tests/dev/dev-stack.functional.serial.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "the one case spawns tooling/dev.cjs and asserts the whole dev app: retained data, proxied HTTP and WebSocket, media processing and reloads",
+    "register": {
+      "reason": "outside-src",
+      "subject": "tooling/dev.cjs"
+    },
+    "to": "tests/dev/dev-stack.functional.serial.test.ts"
+  },
+  {
+    "from": "tests/dev/stage-cutover.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/dev/setup.ts"],
+    "why": "the one case runs dev setup under several profiles and asserts its refusals, app.json, the activation file and role limits; serverIdentity and readDevState build and read the state",
+    "drives": "runs src/dev/setup.ts as a child process with execFile",
+    "to": "src/dev/setup.stage-cutover.functional.test.ts"
+  },
+  {
+    "from": "tests/dev/startup-owner.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case calls startupOwner from the support module and asserts its release order and deadline handling",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/startup-owner.ts"
+    },
+    "to": "tests/dev/startup-owner.test.ts"
+  },
+  {
+    "from": "tests/dev/tooling.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case spawns scripts/dev-services.cjs with a stub Docker and asserts its exit status, Docker calls and state files; DOCKER_NOT_RUNNING_STATUS is only a constant it compares with",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/scripts/dev-services.cjs"
+    },
+    "to": "tests/dev/tooling.functional.test.ts"
+  },
+  {
+    "from": "tests/errors/route-id-context.policy.test.ts",
+    "rule": 1,
+    "subjects": ["src/errors/foreign.ts"],
+    "why": "both cases call routeIdContext on the :id route patterns read from the route modules' source and assert the context name it gives",
+    "to": "src/errors/foreign.route-id-context.policy.test.ts"
+  },
+  {
+    "from": "tests/events/event-log.policy.test.ts",
+    "rule": 3,
+    "subjects": ["src/errors/intake-error.ts", "src/redaction/secrets.ts"],
+    "why": "one case asserts only errors/intake-error.ts extends Error, the other that only redaction/secrets.ts handles role passwords and mounted secrets; they share an eight-line file walker. Doubt: both audit the whole source tree, so the owning module is a reading of each rule",
+    "drives": "reads every src file as text; imports nothing from src",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["errors", "redaction"]
+    },
+    "to": "tests/events/event-log.policy.test.ts"
+  },
+  {
+    "from": "tests/events/event-log.test.ts",
+    "rule": 3,
+    "subjects": ["src/events/log.ts", "src/redaction/log-redaction.ts"],
+    "why": "25 cases call processLog/recordingLog, errorRecord, failureRun/keyedFailureRun and fastifyLogger and assert the records; 4 cases call only LogRedactor.redact and share no setup with them. The many error classes are inputs to errorRecord. Doubt: the events cases often use log.ts and error-record.ts together, so that part is rule 2 rather than one subject per case",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["events", "redaction"]
+    },
+    "split": [
+      {
+        "kind": "unit",
+        "cases": [
+          "a record is one JSON line holding the envelope and its declared fields",
+          "records below the minimum level are not written; lifecycle records always are",
+          "drain progress is written at the highest minimum, as the cutover waits on it",
+          "a lower level for one record is filtered like any other",
+          "INTAKE_LOG_LEVEL names one of the four levels, defaulting to info only when unset",
+          "a child binds its fields to every record, and only declared bindings",
+          "a closed stream stops writing without reaching the caller",
+          "an undeclared or wrongly typed field is dropped and counted",
+          "typechecking refuses an undeclared field and a field of the wrong kind",
+          "strings are clipped at 4096 characters and stacks at 16384, with how much was cut",
+          "a pg error keeps its message and PostgreSQL fields as the cause of our error",
+          "a system error keeps its syscall, errno, address and port",
+          "a foreign error is presented as unexpected_error naming the event that caught it",
+          "a cause chain is recorded five deep and stops at a repeated error",
+          "an AggregateError records its first five errors",
+          "a thrown string and an error whose getters throw are recorded without throwing",
+          "a record that fits once causes are reduced keeps every cause identity",
+          "a record that cannot fit falls back to the fixed small record, within the byte cap",
+          "the fixed small record holds only the base envelope, the leading identity and what was omitted",
+          "failureRun writes one failed record per run and one recovered record after it",
+          "keyedFailureRun warns once per failing key and recovers each key on its own success",
+          "keyedFailureRun keeps its per-key invariants over seeded random event sequences",
+          "the Fastify adapter writes framework events and never runs Fastify serializers",
+          "Fastify accepts the adapter as its logger instance and never calls its serializers",
+          "each error class logs its own fixed code"
+        ],
+        "rule": 2,
+        "subjects": [
+          "src/events/log.ts",
+          "src/events/error-record.ts",
+          "src/events/failure-run.ts",
+          "src/events/fastify-logger.ts"
+        ],
+        "to": "src/events/event-log.test.ts"
+      },
+      {
+        "kind": "unit",
+        "cases": [
+          "the logging policy keeps detail that holds no credential, byte for byte",
+          "a key shape inside a longer word is not a key",
+          "a known value holding an escape is redacted raw and JSON-escaped",
+          "the logging policy removes credentials by value, by shape and after a credential word"
+        ],
+        "rule": 1,
+        "subjects": ["src/redaction/log-redaction.ts"],
+        "to": "src/redaction/log-redaction.test.ts"
+      }
+    ],
+    "to": "tests/events/event-log.test.ts"
+  },
+  {
+    "from": "tests/events/log-error-record.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/events/log.ts"],
+    "why": "both cases assert the error record recordingLog writes for a real duplicate key: one written directly, one from request_failed after a Capture edit over HTTP. Doubt: the second also shows Capture's own wrapping error leading the record, which could make it capture and events",
+    "to": "src/events/log.pg-cause.integration.test.ts"
+  },
+  {
+    "from": "tests/events/log-writing.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/events/log.ts", "src/events/interface-lines.ts", "src/events/entrypoint.ts"],
+    "why": "the cases run the child and assert its log lines reach a stalled reader whole and before process.exit or an uncaught throw (log.ts), that a marker is written as its own line (interface-lines.ts), and that a service whose startup fails exits while a listener holds it open (entrypoint.ts)",
+    "drives": "spawns tests/fixtures/log-child.ts, which writes through processLog",
+    "to": "src/events/log-writing.functional.test.ts"
+  },
+  {
+    "from": "tests/events/request-recorder-sequence.test.ts",
+    "rule": 1,
+    "subjects": ["src/events/request-recorder.ts"],
+    "why": "both cases send seeded request sequences (complete, abort, throw, upgrade, drain) and assert each request gets exactly one terminal log record",
+    "drives": "through loggedServer (tests/support/web-logging.ts), whose createServer installs the recorder; registerLive adds the upgrade route",
+    "kind": "integration",
+    "to": "src/events/request-recorder.sequence.integration.test.ts"
+  },
+  {
+    "from": "tests/events/settled.test.ts",
+    "rule": 1,
+    "subjects": ["src/events/settled.ts"],
+    "why": "both cases call settled on an emitter handler and assert when onEscape runs",
+    "to": "src/events/settled.test.ts"
+  },
+  {
+    "from": "tests/execution/drizzle-phase-two.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/execution/schema.ts",
+      "src/review/schema.ts",
+      "src/capture/schema.ts",
+      "src/db/schema.ts"
+    ],
+    "why": "the first case asserts every table declared in the four schema modules matches the migrated PostgreSQL columns, keys and defaults; the second calls stockDeployment (execution/source.ts) and asserts an exact target revision",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["execution", "review", "capture", "db"]
+    },
+    "to": "tests/execution/drizzle-phase-two.integration.test.ts"
+  },
+  {
+    "from": "tests/execution/effects-cutover-scheduler.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/execution/ownership.ts", "src/review/cutover.ts"],
+    "why": "both cases start the web and runner processes, settle a fenced run through the scheduler, switch the deployment and assert a verify-only runner checks it while ExternalGate and WriterConnection hold the /3 writer",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["execution", "review"]
+    },
+    "to": "tests/execution/effects-cutover-scheduler.functional.test.ts"
+  },
+  {
+    "from": "tests/execution/effects-cutover.functional.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/execution/ownership.ts",
+      "src/review/cutover.ts",
+      "src/operations/retained-apply.ts",
+      "src/dev/retained-grants.ts"
+    ],
+    "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification, the packaged upgradeRetainedApply step and dev's bindRetainedRunner, plus migration 0065's refusals",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["execution", "review", "operations", "dev"]
+    },
+    "to": "tests/execution/effects-cutover.functional.test.ts"
+  },
+  {
+    "from": "tests/execution/executor-dbos.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/execution/authority.ts",
+      "src/execution/transaction.ts",
+      "src/execution/supervisor.ts",
+      "src/execution/delivery.ts",
+      "src/execution/verification.ts",
+      "src/execution/apply.ts",
+      "src/execution/ownership.ts"
+    ],
+    "why": "cases call reserveApprovedStock, deliverStockCommand, startApply, executeRun, selectRecovery and verifyKnownStock with real DBOS and forked worker children, asserting adoption, unknown results and host claims; all are execution modules",
+    "to": "src/execution/executor-dbos.functional.test.ts"
+  },
+  {
+    "from": "tests/execution/executor-plan.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/plan.ts"],
+    "why": "the one case calls encodePlan, decodePlan and the other plan.ts functions and asserts exact bytes and refusals; sha256 only computes a digest to compare",
+    "to": "src/execution/plan.test.ts"
+  },
+  {
+    "from": "tests/execution/executor.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/execution/authority.ts",
+      "src/execution/supervisor.ts",
+      "src/execution/verification.ts",
+      "src/execution/grants.ts",
+      "src/execution/plan.ts"
+    ],
+    "why": "cases call the authority functions, startApply and verifyKnownStock through executorFixture and assert runs, operations, recovery and the fake target; one asserts what the role from grantExecutor may do; all are execution modules",
+    "to": "src/execution/executor.functional.test.ts"
+  },
+  {
+    "from": "tests/execution/fourth-effects-plan.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/effects/stage-effects-plan.ts"],
+    "why": "four cases call buildFourthEffectsPlan, decodeEffectsPlan and effectsManifestDigestFor and assert plans and digests; the fifth asserts review's planCapacityIssue gives no issue for derived /4 steps. Placed with execution, which nearly every case asserts.",
+    "to": "src/execution/effects/stage-effects-plan.fourth.test.ts"
+  },
+  {
+    "from": "tests/execution/fourth-effects-sequence.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/apply.ts"],
+    "why": "the one seeded case applies and recovers /4 runs with faults and cancelRun between calls and asserts execution's invariants; each recovery it takes is one supportedEffectResultState offers, and it asserts a run needing recovery is offered one. Placed with execution, which nearly every case asserts.",
+    "drives": "executeRun and selectSupportedRecovery through fourthEffectsFixture (tests/support/fourth-effects.ts)",
+    "to": "src/execution/apply.fourth-effects-sequence.integration.test.ts"
+  },
+  {
+    "from": "tests/execution/fourth-effects.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/execution/apply.ts", "src/review/supported-effect-result.ts"],
+    "why": "cases apply /4 runs against the fake and assert the requests sent and each effect's state, and many also assert what supportedEffectResultState offers for it (verify, resend, settle_without_link or nothing) before recovering",
+    "drives": "executeRun and selectSupportedRecovery through fourthEffectsFixture (tests/support/fourth-effects.ts)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["execution", "review"]
+    },
+    "to": "tests/execution/fourth-effects.integration.test.ts"
+  },
+  {
+    "from": "tests/execution/stage-effects.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/execution/apply.ts",
+      "src/execution/effects/effects-recovery.ts",
+      "src/execution/authority.ts"
+    ],
+    "why": "cases apply /3 runs against the fake and assert requests, effect states, conflicts and recovery refusals; one calls reserveApprovedStock directly; gapsFillKey and partImageKey only name effects. Doubt: two cases also assert review's supportedEffectResultState once each",
+    "drives": "executeRun and selectSupportedRecovery through stageEffectsFixture (tests/support/stage-effects.ts)",
+    "to": "src/execution/stage-effects.integration.test.ts"
+  },
+  {
+    "from": "tests/execution/supported-effects.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/review/runner.ts", "src/execution/effects/effects-state.ts"],
+    "why": "cases take a Capture choice through Review's HTTP prepare, approve, start and recover, run executeManualDispatch and assert both the run Review reports and execution's effects, intents and requests to the fake",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["execution", "review"]
+    },
+    "to": "tests/execution/supported-effects.functional.test.ts"
+  },
+  {
+    "from": "tests/header/connection-health.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/header/binding.ts"],
+    "why": "every case calls scopedConnectionStatus, targetHealthReport or requireHeaderContext on a real database and asserts the scheduled checks, snapshots and health log",
+    "to": "src/header/binding.connection-health.integration.test.ts"
+  },
+  {
+    "from": "tests/header/connection-status.test.ts",
+    "rule": 2,
+    "subjects": ["src/header/connection.ts", "src/header/binding.ts"],
+    "why": "cases call connectionStatus and observationFreshness with stub probes and assert the status; two also assert what statusBinding keeps in scope; inventoryTransport is the real dependency in two cases",
+    "to": "src/header/connection-status.test.ts"
+  },
+  {
+    "from": "tests/header/header-match-work.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/header/work.ts", "src/attention/reader.ts"],
+    "why": "cases settle Match searches and assert headerWork and the attention read count the same Match work, and that an older build's reads leave it out; the processing and pause calls set up the work",
+    "drives": "attention/reader.ts over HTTP (GET /batches/:id/attention) through manualFixture",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["header", "attention"]
+    },
+    "to": "tests/header/header-match-work.integration.test.ts"
+  },
+  {
+    "from": "tests/header/header-routes.test.ts",
+    "rule": 1,
+    "subjects": ["src/header/routes.ts"],
+    "why": "every case registers registerHeader on createServer with stub readers and asserts the HTTP replies, gates and serialised contracts",
+    "kind": "integration",
+    "to": "src/header/routes.integration.test.ts"
+  },
+  {
+    "from": "tests/header/header-stage-counts.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/header/work.ts", "src/attention/reader.ts"],
+    "why": "two cases assert headerWork and attentionReader report the same stage counts for seeded work; the third asserts headerWork's list of paused batches; processing, pause and tool-server calls set up the work",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["header", "attention"]
+    },
+    "to": "tests/header/header-stage-counts.integration.test.ts"
+  },
+  {
+    "from": "tests/header/header-work.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/header/work.ts", "src/header/binding.ts"],
+    "why": "four cases call headerWork and assert the header work answer; two call scopedConnectionStatus and assert its context and token fencing; other areas only seed sessions, grants and processing",
+    "to": "src/header/header-work.integration.test.ts"
+  },
+  {
+    "from": "tests/inbox/inbox.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/inbox/projection.ts"],
+    "why": "every case reads the inbox list (three through GET /inbox, one by calling inboxProjection) and asserts its search, paging, scoping, preview and totals; capture, media and processing only seed state. Doubt: the /inbox route and its query refusals are registered in src/review/routes.ts, so this could be read as inbox plus review",
+    "drives": "GET /api/v1/inbox through manualFixture.http; the route in review/routes.ts calls inboxProjection",
+    "to": "src/inbox/inbox.functional.test.ts"
+  },
+  {
+    "from": "tests/inventory/fill-confirmations.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/capture/repository.ts", "src/records/fills.ts", "src/records/reader.ts"],
+    "why": "cases post fill confirmations as capture edits and assert capture's fill_* refusals, then assert what recordsReader, confirmedFills and fillConfirmations return; Match and inventory modules only set the lot up",
+    "drives": "capture edits through POST /batches/:id/edits",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["capture", "records"]
+    },
+    "to": "tests/inventory/fill-confirmations.integration.test.ts"
+  },
+  {
+    "from": "tests/inventory/inventory-credential-process.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/inventory/credential-routes.ts", "src/inventory/credential-store.ts"],
+    "why": "starts the server process, replaces the token through PUT/DELETE /inventory-credential and asserts the saved token is used, survives a restart and never appears in a body or log",
+    "drives": "server child process via support/capture-process.ts, then HTTP",
+    "to": "src/inventory/inventory-credential-process.functional.test.ts"
+  },
+  {
+    "from": "tests/inventory/inventory-credential.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/inventory/credential-store.ts",
+      "src/inventory/credential-routes.ts",
+      "src/inventory/transport.ts"
+    ],
+    "why": "most cases call the credential-store functions, the credential routes, inventoryTransport and configureReadTarget; two call header connectionStatus and assert its reset behaviour, one asserts registerFrontendAssets never serves the saved file, two spawn src/main.ts and assert the startup refusal. Placed with inventory, which nearly every case asserts.",
+    "to": "src/inventory/inventory-credential.functional.test.ts"
+  },
+  {
+    "from": "tests/inventory/inventree-1.5.0-fake.integration.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "cases send requests to the InvenTree 1.5.0 fake and assert its replies equal the recorded ones; the last two check the migration 0070 constraint and that manualFixture provisions the fake",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/fixtures/inventree-1.5.0-fake.ts"
+    },
+    "to": "tests/inventory/inventree-1.5.0-fake.integration.test.ts"
+  },
+  {
+    "from": "tests/inventory/inventree-1.5.0-parity-recordings.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case reads recorded /5 sequences through support/inventree-recordings.ts and asserts what the recorded server replied; no src module is used",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/fixtures/inventree-1.5.0"
+    },
+    "to": "tests/inventory/inventree-1.5.0-parity-recordings.test.ts"
+  },
+  {
+    "from": "tests/inventory/inventree-1.5.0-recordings.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case reads the recorded 1.5.0 fixtures through support/inventree-recordings.ts and asserts their provenance, leak freedom and recorded replies; no src module is used",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/fixtures/inventree-1.5.0"
+    },
+    "to": "tests/inventory/inventree-1.5.0-recordings.test.ts"
+  },
+  {
+    "from": "tests/inventory/match-validation-identity.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/review/match-gate.ts"],
+    "why": "the one case calls matchStandings, runValidations, publishValidations and requireMatchValidations and asserts their issues and refusals while Research's identity work is pending and its question open; identity-work, transport and tools only move the lot",
+    "to": "src/review/match-gate.identity-work.integration.test.ts"
+  },
+  {
+    "from": "tests/inventory/transport-fourth.test.ts",
+    "rule": 1,
+    "subjects": ["src/inventory/transport.ts"],
+    "why": "four cases call inventoryTransport sends and assert the requests made or refused; the last wraps it in execution's readOnlyTransport and asserts every send is refused. Doubt: the split depends on moving the owned() and recordingSend() helpers (about 25 lines) to tests/support; unsplit, the file has subjects in inventory and execution",
+    "to": "src/inventory/transport.fourth-effects.test.ts"
+  },
+  {
+    "from": "tests/live/event-kinds.policy.test.ts",
+    "rule": 1,
+    "subjects": ["src/live/topics.ts"],
+    "why": "three cases scan every src file for appendEvent kinds and session-writer tables and check them against EVENT_KIND_TOPICS; the fourth calls db inStreamOrder and asserts the stream-ID order. Placed with live, which nearly every case asserts.",
+    "to": "src/live/event-kinds.policy.test.ts"
+  },
+  {
+    "from": "tests/live/live-bounds-process.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/live/projection-gate.ts", "src/live/routes.ts"],
+    "why": "starts the server process, stalls live projections behind a table lock over WebSocket subscriptions and asserts HTTP and health reads still get a connection within the projection deadline",
+    "drives": "server child process via support/capture-process.ts and /api/v1/live sockets",
+    "to": "src/live/live-bounds-process.functional.test.ts"
+  },
+  {
+    "from": "tests/live/live.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/live/projection.ts", "src/live/routes.ts", "src/live/topics.ts"],
+    "why": "cases call liveProjection and open real /api/v1/live sockets, asserting cursors, resets, frames, upgrade refusals and bounds; one checks trigger-written kinds with isEventKind",
+    "drives": "WebSocket to /api/v1/live on the manualFixture server",
+    "to": "src/live/live.integration.test.ts"
+  },
+  {
+    "from": "tests/media/batch-settings-journey.functional.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/capture/routes.ts",
+      "src/processing/routes.ts",
+      "src/review/routes.ts",
+      "src/review/runner.ts"
+    ],
+    "why": "one journey: autosave conflict on capture edits, a Processing estimate, review, preparation, approval and a supervised run, asserting each step and the records created",
+    "drives": "HTTP through manualFixture, plus claimProcessingCommand and executeManualDispatch",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["capture", "processing", "review"]
+    },
+    "to": "tests/media/batch-settings-journey.functional.test.ts"
+  },
+  {
+    "from": "tests/media/drizzle-locks.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/capture/repository.ts", "src/media/worker.ts"],
+    "why": "three cases call captureInTransaction and lockCaptureForInputs and assert which rows PostgreSQL locks; the fourth calls processMediaCommand and asserts the media claim skips a locked command. The parts share only backendPid, observeBlocked and release",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["capture", "media"]
+    },
+    "split": [
+      {
+        "kind": "integration",
+        "cases": [
+          "capture lock keeps exact revisions, permits ordinary reads and blocks a competing update until commit",
+          "capture read without locking and refused actor/target/context scopes leave another batch unlocked",
+          "capture input locks subjects in ID order and rollback releases the acquired prefix"
+        ],
+        "rule": 1,
+        "subjects": ["src/capture/repository.ts"],
+        "to": "src/capture/repository.locks.integration.test.ts"
+      },
+      {
+        "kind": "integration",
+        "cases": [
+          "media claim skips a locked command and locks only its chosen command, not joined authority rows"
+        ],
+        "rule": 1,
+        "subjects": ["src/media/worker.ts"],
+        "to": "src/media/worker.claim-locks.integration.test.ts"
+      }
+    ],
+    "to": "tests/media/drizzle-locks.integration.test.ts"
+  },
+  {
+    "from": "tests/media/figure-renders.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/media/render-worker-main.ts", "src/media/figure-render-consumer.ts"],
+    "why": "both cases start a render consumer process, ask a figure question through sessionTools and assert the figure render rows, lease recovery and decoder launches. Doubt: the second case starts src/dev/media-main.ts, so dev could count as a second area, and the preview is returned by the agents ask tool",
+    "drives": "child processes src/media/render-worker-main.ts and src/dev/media-main.ts",
+    "to": "src/media/figure-renders.functional.test.ts"
+  },
+  {
+    "from": "tests/media/host-decoder-supervisor.functional.serial.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "spawns fixtures/host-decoder-parent.ts, kills it and asserts the test decoder child and its supervisor from support/decoder-child.ts end; no src module is exercised",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/decoder-child.ts"
+    },
+    "to": "tests/media/host-decoder-supervisor.functional.serial.test.ts"
+  },
+  {
+    "from": "tests/media/host-decoder.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "both cases install the test host decoder (installHostDecoder, hostLauncher) and assert a decode through it is stored ready under HOST_TEST_DECODER_IMAGE, or interrupted when its program fails; mediaRepository only uploads and reads back",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/host-decoder.ts"
+    },
+    "to": "tests/media/host-decoder.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-admission.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/media/worker.ts",
+      "src/media/decoder-dispatcher.ts",
+      "src/media/local-launcher.ts",
+      "src/media/dispatcher-client.ts"
+    ],
+    "why": "the one case runs parallel processMediaCommand claims against a real dispatcher and decoder and asserts admission, the reservation and the published originals",
+    "to": "src/media/media-admission.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-backfill.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/backfill.ts"],
+    "why": "every case calls backfillRenditions or mediaWorkerStep and asserts the rendition rows, backfill attempts, claims and log records; store, grants and repository only build the retained pages",
+    "to": "src/media/media-backfill.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-busy-decoder.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/worker.ts"],
+    "why": "every case calls processMediaCommand against a stand-in dispatcher that answers busy or fails and asserts the decode stays queued, is interrupted, or is taken by one worker",
+    "to": "src/media/media-busy-decoder.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-executor.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/review/runner.ts", "src/execution/supervisor.ts"],
+    "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner.ts is the alternative",
+    "drives": "review HTTP routes, then executeManualDispatch starts the supervised apply",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["review", "execution"]
+    },
+    "to": "tests/media/media-executor.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-image-selection.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/media/edit.ts",
+      "src/media/image-selections.ts",
+      "src/media/worker.ts",
+      "src/media/inputs.ts"
+    ],
+    "why": "cases confirm lot images through the media editor and assert imageSelections, the refusals, the queued derivations the worker makes ready and the scoped inputs; operatorRepository only retires a lot",
+    "drives": "editMedia through support/media-removal.ts mediaEditor; the worker through support/media-decode.ts",
+    "to": "src/media/media-image-selection.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-input-scopes.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/media/inputs.ts",
+      "src/media/locked-inputs.ts",
+      "src/media/command-inputs.ts"
+    ],
+    "why": "cases call readMediaInputs, readMediaInputScopes, lockMediaInputScopes and readCommandMediaInputs and assert scopes, capacity, lock order and pin checks; capture locks are the precondition, asserted only for the archived refusal in the grants case",
+    "to": "src/media/media-input-scopes.integration.test.ts"
+  },
+  {
+    "from": "tests/media/media-removal-processing.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/media/edit.ts",
+      "src/processing/examine-trigger.ts",
+      "src/agents/tools/handlers.ts",
+      "src/agents/prompt.ts"
+    ],
+    "why": "cases remove and restore photos and assert what follows in other areas: stale processing proposals, session inbox notices, the Examine trigger, tool publication refusals and native prompt staging",
+    "drives": "removal through support/media-removal.ts mediaEditor",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["media", "processing", "agents"]
+    },
+    "to": "tests/media/media-removal-processing.integration.test.ts"
+  },
+  {
+    "from": "tests/media/media-removal-session.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/session/session-worker-main.ts"],
+    "why": "the one case spawns the session worker and asserts its Examine lead observes no removed photo and examines it once restored; media only removes and restores the photo. Doubt: the behaviour could be read as media removal reaching agents, which would be cross-area",
+    "drives": "child process src/agents/session/session-worker-main.ts",
+    "to": "src/agents/session/session-worker-main.media-removal.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-removal-upgrade.integration.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "applies the migrations before 0031 by hand, then migrate, and asserts existing evidence stays present with no removal rows",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/migrations/0031_media_evidence_removal.sql"
+    },
+    "to": "tests/media/media-removal-upgrade.integration.test.ts"
+  },
+  {
+    "from": "tests/media/media-removal.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/media/edit.ts",
+      "src/media/routes.ts",
+      "src/media/read.ts",
+      "src/media/content.ts"
+    ],
+    "why": "cases remove and restore evidence and assert media revisions, refusals, removal rows, the removal-impact route, inbox counts and content reads; review and operator-review routes show the effect on preparation and approval",
+    "drives": "editMedia through support/media-removal.ts mediaEditor; GET /media/removal-impact over HTTP",
+    "to": "src/media/media-removal.integration.test.ts"
+  },
+  {
+    "from": "tests/media/media-renditions.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/media/worker.ts", "src/media/routes.ts", "src/media/repository.ts"],
+    "why": "cases decode an upload and assert the committed renditions, then read the preview and observation-crop routes and assert sizes, revalidation and refusals",
+    "drives": "the worker through support/media-decode.ts; routes on an in-process server",
+    "to": "src/media/media-renditions.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-resources.functional.serial.test.ts",
+    "rule": 1,
+    "subjects": ["src/media/decoder-runner.ts"],
+    "why": "every case runs decodeIsolated with the probe image and asserts the sandbox limits and the kernel OOM outcome",
+    "to": "src/media/decoder-runner.resources.functional.serial.test.ts"
+  },
+  {
+    "from": "tests/media/media-startup-authority.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/main.ts", "src/media/store-binding.ts"],
+    "why": "spawns src/main.ts three times and asserts it reopens its bound store and exits with media_store_identity_mismatch before listening when the database differs",
+    "drives": "child process src/main.ts",
+    "register": {
+      "reason": "cross-area",
+      "areas": [".", "media"]
+    },
+    "to": "tests/media/media-startup-authority.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media-startup.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/main.ts"],
+    "why": "spawns src/main.ts with a media root and no database and asserts exit 1 with media_database_required, raised in main.ts, before any file is created",
+    "drives": "child process src/main.ts",
+    "to": "src/main.media-root.functional.test.ts"
+  },
+  {
+    "from": "tests/media/media.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/media/routes.ts",
+      "src/media/repository.ts",
+      "src/media/edit.ts",
+      "src/media/locked-inputs.ts",
+      "src/media/blob-reference.ts",
+      "src/media/commands.ts",
+      "src/media/blob-store.ts"
+    ],
+    "why": "cases upload and read originals over HTTP, decode them, and call the media lock, blob reference and edit functions, asserting bytes, grants, lock order and capacity; capture and operations grants only set up roles",
+    "to": "src/media/media.functional.test.ts"
+  },
+  {
+    "from": "tests/media/operator-media-retirement.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/media/edit.ts", "src/media/routes.ts"],
+    "why": "the one case retires a lot, then asserts the media route and editMedia refuse a link or attachment selection with lot_retired; operatorRepository.restructure is the setup",
+    "to": "src/media/operator-media-retirement.integration.test.ts"
+  },
+  {
+    "from": "tests/operations/effects-activation.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/operations/effects-activation-main.ts"],
+    "why": "runs effects-activation-main.ts as a child, asserts its activated outcome, then starts runners on the two configs it wrote and asserts the earlier run verifies with reads only",
+    "drives": "child process src/operations/effects-activation-main.ts; runners via support/manual-process.ts",
+    "to": "src/operations/effects-activation-main.functional.test.ts"
+  },
+  {
+    "from": "tests/operations/foundation.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/db/authority.ts", "src/db/database.ts", "src/operations/migrate.ts"],
+    "why": "cases assert the migrated schema's constraints and migrate's drift refusal, then call appendEvent, idempotent, queryDatabase and executeDatabaseQuery and assert ordering, idempotency and exact values",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["db", "operations"]
+    },
+    "to": "tests/operations/foundation.integration.test.ts"
+  },
+  {
+    "from": "tests/operations/operations-recovery.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/operations/archive.ts", "src/execution/supervisor.ts", "src/main.ts"],
+    "why": "cases run a real DBOS run to completion, back up and restore, and assert startApply cannot repeat the remote create; then assert the web process drains, quarantines incompatible migrations and logs without secrets",
+    "drives": "web and runner child processes via support/manual-process.ts",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["operations", "execution", "."]
+    },
+    "to": "tests/operations/operations-recovery.functional.test.ts"
+  },
+  {
+    "from": "tests/operations/operations.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/operations/archive.ts",
+      "src/operations/readiness.ts",
+      "src/operations/quiescence.ts",
+      "src/operations/compatibility.ts",
+      "src/operations/history-identity.ts"
+    ],
+    "why": "cases call backupArchive, restoreArchive, requireDisabledGate, compatibleSchema and the readiness route and assert archives, refusals and the readiness answer; media only supplies blobs",
+    "to": "src/operations/operations.functional.test.ts"
+  },
+  {
+    "from": "tests/operator-review/operator-retirement.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/routes.ts", "src/processing/runner.ts"],
+    "why": "cases retire a lot with the operator restructure command as setup, then assert Processing's starts, claims, questions, answers and lane for that lot",
+    "drives": "processing HTTP routes through processingFixture.http",
+    "to": "src/processing/operator-retirement.integration.test.ts"
+  },
+  {
+    "from": "tests/operator-review/operator-review-model.test.ts",
+    "rule": 1,
+    "subjects": ["src/review/model.ts"],
+    "why": "every case calls materialize or unresolvedWarnings and asserts the review material, issues and sealed bytes; capture/review-context only supplies the context value",
+    "to": "src/review/model.operator-review.test.ts"
+  },
+  {
+    "from": "tests/operator-review/operator-review.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/operator-review/routes.ts", "src/operator-review/repository.ts"],
+    "why": "cases drive the operator-review, bulk-edits, restructures, issue-dispositions and instructions routes and assert their results, lineage and refusals; preparations are read to show staleness",
+    "drives": "HTTP through manualFixture.http",
+    "to": "src/operator-review/operator-review.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/drizzle-domain.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/state.ts",
+      "src/processing/scope.ts",
+      "src/execution/authority.ts",
+      "src/capture/repository.ts"
+    ],
+    "why": "the first case asserts processing job revisions and releaseProcessingLane/lockLane; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split",
+    "drives": "capture edits through POST /batches/:id/edits",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "execution", "capture"]
+    },
+    "to": "tests/processing/drizzle-domain.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/drizzle-processing-bigint.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/runner.ts", "src/processing/authority.ts"],
+    "why": "the one case sets attempt number, capture revision and message sequence above 2^53, then calls claimProcessingCommand, acceptEnvelope and loadProcessingAuthority and asserts the exact values",
+    "to": "src/processing/drizzle-processing-bigint.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/identify.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/match/identity-work.ts",
+      "src/processing/match/work.ts",
+      "src/agents/session/session-runner.ts",
+      "src/agents/session/session-execution.ts"
+    ],
+    "why": "most cases publish amendments and assert applyPendingIdentityWork, Match questions and stage ownership; several assert the agents side: runSessionTurn putting a turn back unsent and wakePendingSessions re-queuing a session",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "to": "tests/processing/identify.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/match-drift.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/processing/match/commands.ts",
+      "src/processing/match/drift-memory.ts",
+      "src/processing/match/sweep.ts",
+      "src/processing/match/settle.ts"
+    ],
+    "why": "every case calls requestDriftedSearches with a drift memory, most through the running sweep, and asserts which lots are locked, skipped and reached; settle.ts settles the searches it requests",
+    "to": "src/processing/match/match-drift.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/match-validation.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/processing/match/validation.ts", "src/review/match-gate.ts"],
+    "why": "the earlier cases prepare and approve over review's routes and assert the pass 3 validation rows and refusals; the later ones call validationSearch, validationFindings and journalledReader directly",
+    "drives": "review preparation and approval routes through manualFixture.http",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "review"]
+    },
+    "to": "tests/processing/match-validation.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/match.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/match/search.ts",
+      "src/processing/match/settle.ts",
+      "src/processing/match/sweep.ts",
+      "src/agents/session/slots.ts",
+      "src/agents/session/session-execution.ts",
+      "src/records/reader.ts"
+    ],
+    "why": "most cases assert Match search, settlement, questions and the sweep; others assert claimSessionSlot and wakePendingSessions pass over held lots, and that recordsReader sees one snapshot",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents", "records"]
+    },
+    "to": "tests/processing/match.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-catalogue.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/catalogue.ts"],
+    "why": "every case calls assessCatalogue or applicableCatalogueSpec and asserts the result; validatePartSpec only confirms a produced spec is valid",
+    "to": "src/processing/catalogue.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-compatibility.integration.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/runner.ts", "src/processing/routes.ts"],
+    "why": "cases assert claimProcessingCommand's refusals and fenced claim, and the processing read/start routes' blocked_code and fresh attempt; readCommandMediaInputs only confirms the binding the start route wrote",
+    "drives": "processing routes through processingFixture().http",
+    "to": "src/processing/processing-compatibility.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-dependencies.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/processing/runner.ts",
+      "src/processing/messages.ts",
+      "src/processing/routes.ts"
+    ],
+    "why": "cases call claimProcessingCommand, acceptEnvelope and interruptProcessing and assert their results, then read job state, lane occupancy and answer refusals over the processing routes",
+    "drives": "processing routes through processingFixture().http; acceptEnvelope through runner.ts's re-export of messages.ts",
+    "to": "src/processing/processing-dependencies.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-fixture-lifetime.integration.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "the one case makes processingFixture fail before it returns and asserts it disposed its own database, roles and listener",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/processing.ts"
+    },
+    "to": "tests/processing/processing-fixture-lifetime.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-http.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case calls requestProcessingFixtureJson against a local server and asserts ProcessingFixtureHttpError's phase and that the POST is sent once",
+    "register": {
+      "reason": "outside-src",
+      "subject": "intake-server/tests/support/processing-http.ts"
+    },
+    "to": "tests/processing/processing-http.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-media.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/processing/runner.ts",
+      "src/processing/messages.ts",
+      "src/processing/routes.ts"
+    ],
+    "why": "the one case starts processing over HTTP for a media-only lot, claims and sends envelopes through runner.ts, and asserts the sealed input's media scope, stale/accepted results, lane occupancy and route refusals; media upload and decode are setup and decodeMediaInputs/readCommandMediaInputs only read back the sealed binding",
+    "drives": "processing routes through processingFixture().http; acceptEnvelope through runner.ts's re-export of messages.ts",
+    "to": "src/processing/processing-media.functional.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-model.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/model.ts", "src/processing/authority.ts"],
+    "why": "most cases assert inputManifest/mediaInputManifest/sealed/unseal, processingInputIsCurrent and retainedQuestionSpec (processing), but 'only a selected Part attachment moves a media scope to media-inputs/2' calls and asserts only scopeMediaInputs (media). Placed with processing, which nearly every case asserts.",
+    "to": "src/processing/processing-model.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-provenance.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/provenance.ts", "src/processing/model.ts"],
+    "why": "three cases assert validateProposalSources and catalogueSources; the other three assert mediaInputManifest, inputManifest and processingSubjectScope from model.ts",
+    "to": "src/processing/processing-provenance.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-suggestions.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/processing/runner.ts", "src/processing/messages.ts"],
+    "why": "three cases send suggestion envelopes with acceptEnvelope and assert accepted/stale/refused and the processing snapshot; the fourth runs executeProcessingCommand with the real syntheticDevelopmentRunner and asserts what that runner cited. Placed with processing, which nearly every case asserts.",
+    "drives": "acceptEnvelope through runner.ts's re-export of messages.ts",
+    "to": "src/processing/processing-suggestions.functional.test.ts"
+  },
+  {
+    "from": "tests/processing/processing-worker.functional.test.ts",
+    "rule": 3,
+    "subjects": ["src/processing/runner.ts", "src/processing/routes.ts", "src/workers/delivery.ts"],
+    "why": "cases start the real DBOS processing worker child and assert questions, lanes, supersession and continuation over the processing routes, and the second also asserts deliverCommand's acked and conflict results for the original workflow",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "workers"]
+    },
+    "drives": "processing routes and the worker program tests/support/workers/processing-worker.ts through processingProcess()",
+    "to": "tests/processing/processing-worker.functional.test.ts"
+  },
+  {
+    "from": "tests/processing/processing.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/runner.ts",
+      "src/processing/answers.ts",
+      "src/capture/repository.ts"
+    ],
+    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish…') calls only lockCaptureForEdit and captureRepository().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/repository.ts",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "capture"]
+    },
+    "to": "tests/processing/processing.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/server-read-optimizations.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/read.ts"],
+    "why": "both cases count the queries made by processingSummary, inboxProcessing, processingActivity and processingSnapshot and compare their counts; the first also runs processingHeaderWork under the same query capture and asserts its batchSteps. steps.ts helpers only compute the expected values. Placed with processing, which nearly every case asserts.",
+    "to": "src/processing/read.query-counts.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-briefs.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/brief.ts",
+      "src/processing/brief-pages.ts",
+      "src/agents/tools/brief-read.ts",
+      "src/agents/instructions.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases seal briefs with assembleBrief, replaceSession and startFreshEligibility (processing) and assert how sessions read them through readBriefPage/retainBriefView, the MCP tools, deliverInstructions and runSessionTurn (agents)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "to": "tests/processing/stage-briefs.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-outputs-asks.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/handlers.ts"],
+    "why": "every case calls the session tools' ask (and propose to set up) and asserts the returned question, existing_question or refusal and the stored question count; syntheticQuestion and recordPhotoRelease build inputs",
+    "drives": "sessionTools through tools() in tests/support/stage-outputs.ts",
+    "to": "src/agents/tools/handlers.asks.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-outputs-publication.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/agents/tools/handlers.ts",
+      "src/agents/session/session-runner.ts",
+      "src/processing/stable-identity.ts",
+      "src/processing/read.ts"
+    ],
+    "why": "cases publish typed outputs through the session tools and runSessionTurn and assert their results (agents), and assert pinnedIdentityCurrent, proposalCurrentnessFacts, currentBinding and the processing history routes for what was published (processing)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "drives": "sessionTools through tools() in tests/support/stage-outputs.ts",
+    "to": "tests/processing/stage-outputs-publication.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-outputs-revisions.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/currentness.ts",
+      "src/agents/tools/inbox.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases correct readings, answer questions or call notifyRevision and assert the revision items each session's inbox receives (pendingSessionInbox, runSessionTurn) and what stableIdentityOf reports as stale",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "to": "tests/processing/stage-outputs-revisions.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-outputs-stale-edits.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/stable-identity.ts",
+      "src/processing/read.ts",
+      "src/processing/session-replacement.ts",
+      "src/agents/tools/handlers.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases publish identities through the session tools, edit Capture, media or Review, and assert pinnedIdentityCurrent, stableIdentityOf, proposalCurrentnessFacts and replaceSession (processing) plus the tools' and runSessionTurn's refusals and the delivered revision payload (agents)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "drives": "sessionTools through tools() in tests/support/stage-outputs.ts",
+    "to": "tests/processing/stage-outputs-stale-edits.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-outputs-stale-identities.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/read.ts",
+      "src/agents/tools/handlers.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases publish identities through the session tools, retire or split them, and assert proposalCurrentnessFacts (processing) and the tools' refusals and runSessionTurn's outcome (agents)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "drives": "sessionTools through tools() in tests/support/stage-outputs.ts",
+    "to": "tests/processing/stage-outputs-stale-identities.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-outputs-stale-photos.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/read.ts",
+      "src/agents/tools/handlers.ts",
+      "src/agents/session/session-runner.ts"
+    ],
+    "why": "cases remove or replace photos with editMedia as the trigger and assert proposalCurrentnessFacts (processing) and the session tools' refusal to publish again and runSessionTurn's outcome (agents)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "drives": "sessionTools through tools() in tests/support/stage-outputs.ts",
+    "to": "tests/processing/stage-outputs-stale-photos.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-outputs-successors.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/read.ts",
+      "src/agents/session/session-runner.ts",
+      "src/agents/session/session-execution.ts"
+    ],
+    "why": "cases break or split the identity a successor is pinned to and assert proposalCurrentnessFacts (processing) and that runSessionTurn and wakePendingSessions do not start or resume it (agents)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "to": "tests/processing/stage-outputs-successors.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-preparation.functional.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/review/preparation-issues.ts",
+      "src/review/routes.ts",
+      "src/review/runner.ts",
+      "src/execution/effects/stage-effects-apply.ts"
+    ],
+    "why": "cases prepare over the review routes and assert blocked issues, pages and replays (review); about a dozen also approve, run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["review", "execution"]
+    },
+    "drives": "review routes through manualFixture().http; the effects apply through executeManualDispatch",
+    "to": "tests/processing/stage-preparation.functional.test.ts"
+  },
+  {
+    "from": "tests/processing/stage-profile.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/session-attempts.ts",
+      "src/processing/session-policy.ts",
+      "src/processing/stage-policy.ts",
+      "src/agents/session/session-runner.ts",
+      "src/agents/tools/capability.ts"
+    ],
+    "why": "cases assert the stored profile and stage packs against sessionProfiles/stagePacks and what prepareSessionAttempt seals (processing), and what openingText, the claim in runSessionTurn and the read_guide/read_vocabulary MCP tools serve (agents)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "agents"]
+    },
+    "to": "tests/processing/stage-profile.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/step-instructions.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/agents/settings.ts",
+      "src/agents/session/session-runner.ts",
+      "src/processing/session-attempts.ts",
+      "src/processing/lot-claim.ts",
+      "src/processing/commands.ts"
+    ],
+    "why": "cases save step instructions with saveAgentSettings and assert openingText (agents), and assert what createSessionAttempt, queueLotWork, claimLotGroups, startProcessing and replaceSession seal and group (processing)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["agents", "processing"]
+    },
+    "to": "tests/processing/step-instructions.integration.test.ts"
+  },
+  {
+    "from": "tests/records/record-edits.integration.test.ts",
+    "rule": 3,
+    "subjects": ["src/capture/routes.ts", "src/records/routes.ts"],
+    "why": "six cases post record changes to the Capture edits route and assert the revision, Part specs and refusals; four read /records, /records/existing and its lookup and assert the records routes' replies. Not split because all cases share the 80-line recordBatch helper in the file",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["capture", "records"]
+    },
+    "drives": "both route modules through manualFixture().http",
+    "to": "tests/records/record-edits.integration.test.ts"
+  },
+  {
+    "from": "tests/records/record-effects-plan.test.ts",
+    "rule": 1,
+    "subjects": ["src/execution/effects/effects-plan.ts"],
+    "why": "every case calls recordEffects or decodeEffectsPlan and asserts the derived creates or the refusal; effectsManifestDigestFor and contributionBarcode build the plan input",
+    "to": "src/execution/effects/effects-plan.records.test.ts"
+  },
+  {
+    "from": "tests/records/record-effects.functional.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/review/runner.ts",
+      "src/review/routes.ts",
+      "src/execution/effects/effects-apply.ts"
+    ],
+    "why": "cases review, prepare, approve and recover over the review routes and run executeManualDispatch, asserting run state and recovery (review) and the location, supplier, stock and logo effects sent to and confirmed from the fake inventory (execution)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["review", "execution"]
+    },
+    "drives": "review routes through manualFixture().http; the effects apply through executeManualDispatch",
+    "to": "tests/records/record-effects.functional.test.ts"
+  },
+  {
+    "from": "tests/records/record-media-closure.test.ts",
+    "rule": 1,
+    "subjects": ["src/review/media-material.ts"],
+    "why": "the one case calls requireBoundedClosure at the 64-version and 256 MiB bounds and asserts its result",
+    "to": "src/review/media-material.bounded-closure.test.ts"
+  },
+  {
+    "from": "tests/records/records-existing.test.ts",
+    "rule": 2,
+    "subjects": ["src/records/existing.ts", "src/records/routes.ts"],
+    "why": "five cases call existingValuesReader with a fake transport and assert its result; four inject the lookup route registered by registerRecords and assert status, order and the rotation fence",
+    "kind": "integration",
+    "to": "src/records/records-existing.integration.test.ts"
+  },
+  {
+    "from": "tests/records/records-proposed.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/match/identity-work.ts",
+      "src/processing/match/commands.ts",
+      "src/records/reader.ts",
+      "src/review/routes.ts"
+    ],
+    "why": "cases run a Research turn, then assert applyPendingIdentityWork, requestDriftedSearches, pinnedValidationRefusal and proposalCurrentnessFacts (processing), the Match checks and preparation/approval replies over HTTP (review), and the last asserts recordsReader's scoped read (records)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "records", "review"]
+    },
+    "drives": "review and Match routes through manualFixture().http",
+    "to": "tests/records/records-proposed.integration.test.ts"
+  },
+  {
+    "from": "tests/redaction/credential-sources.test.ts",
+    "rule": 3,
+    "subjects": ["src/dev/agent-writer.ts", "src/dev/state.ts", "src/review/runner-config.ts"],
+    "why": "each case calls one of ensureAgentWriter, parseDevState or parseRunnerConfig and asserts a logged error no longer shows the credentials it registered; the cases share only a five-line logged() helper",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["dev", "review"]
+    },
+    "split": [
+      {
+        "kind": "unit",
+        "cases": [
+          "a generated writer password is hidden when the statement that sets it fails quoting it"
+        ],
+        "rule": 1,
+        "subjects": ["src/dev/agent-writer.ts"],
+        "to": "src/dev/agent-writer.credential-redaction.test.ts"
+      },
+      {
+        "kind": "unit",
+        "cases": [
+          "the dev state file's URL passwords and channel secret are hidden once it is read"
+        ],
+        "rule": 1,
+        "subjects": ["src/dev/state.ts"],
+        "to": "src/dev/state.credential-redaction.test.ts"
+      },
+      {
+        "kind": "unit",
+        "cases": [
+          "the runner config's database passwords and inventory credential are hidden once it is parsed"
+        ],
+        "rule": 1,
+        "subjects": ["src/review/runner-config.ts"],
+        "to": "src/review/runner-config.credential-redaction.test.ts"
+      }
+    ],
+    "to": "tests/redaction/credential-sources.test.ts"
+  },
+  {
+    "from": "tests/redaction/log-redaction-property.test.ts",
+    "rule": 1,
+    "subjects": ["src/redaction/log-redaction.ts"],
+    "why": "the one seeded case builds a LogRedactor, writes planted credentials through a recording log and asserts none survives in any record; recordingLog carries the records and quotingUndone only helps search them",
+    "to": "src/redaction/log-redaction.planted-credentials.test.ts"
+  },
+  {
+    "from": "tests/research/research-child.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/research/child-transport.ts", "src/research/adapter.ts"],
+    "why": "cases run restrictedResearchRunner over a real controlledResearchSession child and assert reaping, frame limits, cancellation and transported bytes; validateProposalSources only checks an emitted proposal",
+    "to": "src/research/research-child.functional.test.ts"
+  },
+  {
+    "from": "tests/research/research-inventory-adapter.test.ts",
+    "rule": 1,
+    "subjects": ["src/research/inventory.ts"],
+    "why": "the one case calls researchInventoryReadAdapter and asserts widened operations are refused before the transport",
+    "to": "src/research/inventory.test.ts"
+  },
+  {
+    "from": "tests/research/research-processing.functional.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/processing/routes.ts",
+      "src/research/child-transport.ts",
+      "src/media/routes.ts"
+    ],
+    "why": "the one case uploads media, starts processing over public HTTP with the real DBOS worker and a controlled research child, and asserts the retained PNG/PDF bytes, the question, the human continuation and the state after restart",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["processing", "research", "media"]
+    },
+    "drives": "HTTP and the worker program through researchProcessingFixture()",
+    "to": "tests/research/research-processing.functional.test.ts"
+  },
+  {
+    "from": "tests/research/research-protocol.test.ts",
+    "rule": 2,
+    "subjects": ["src/research/adapter.ts", "src/research/broker.ts"],
+    "why": "ten cases run restrictedResearchRunner against scripted sessions and assert envelopes, closes and refusals; 'actual broker rechecks authority…' also asserts researchBroker's replay behaviour. The processing model only builds the input",
+    "to": "src/research/research-protocol.test.ts"
+  },
+  {
+    "from": "tests/research/research.integration.test.ts",
+    "rule": 3,
+    "subjects": [
+      "src/research/broker.ts",
+      "src/research/receipts.ts",
+      "src/processing/runner.ts",
+      "src/processing/research.ts",
+      "src/processing/delivery.ts"
+    ],
+    "why": "cases assert researchBroker and researchReceiptStore budgets, adoption and corruption refusals (research) and claimProcessingCommand, acceptEnvelope, researchAttemptAccess, executeProcessingCommand, continuations and lane retention (processing)",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["research", "processing"]
+    },
+    "to": "tests/research/research.integration.test.ts"
+  },
+  {
+    "from": "tests/resources/owned-resources.functional.test.ts",
+    "rule": 3,
+    "subjects": [],
+    "why": "every case calls ownedResources or stoppable from @invimport/test-kit/owned and asserts release order and child stopping",
+    "register": {
+      "reason": "outside-src",
+      "subject": "test-kit/src/owned.ts"
+    },
+    "to": "tests/resources/owned-resources.functional.test.ts"
+  },
+  {
+    "from": "tests/review/manual-runner.functional.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/review/runner.ts",
+      "src/review/approve-preparation.ts",
+      "src/review/routes.ts",
+      "src/review/runner-main.ts"
+    ],
+    "why": "cases start the real web process and the review runner process and assert approval, run results, recovery and POST counts over the review routes, plus approvePreparation's recall after a lost COMMIT ACK and executeManualDispatch's result; ExternalGate only sets up the checkpoint",
+    "drives": "src/main.ts and src/review/runner-main.ts as child processes through manualProcess()",
+    "to": "src/review/manual-runner.functional.test.ts"
+  },
+  {
+    "from": "tests/review/manual.functional.test.ts",
+    "rule": 2,
+    "subjects": ["src/review/routes.ts", "src/review/runner.ts"],
+    "why": "nine cases prepare, approve, start, cancel and recover over the review routes and run executeManualDispatch, asserting approval authority, replay refusals and how many POSTs the fake inventory got. Doubt: '0004 upgrades retained native capture identity…' runs migrations/0004_manual_review.sql directly, a subject outside src, and the file is pinned so that case cannot be split out",
+    "drives": "review routes through manualFixture().http",
+    "to": "src/review/manual.functional.test.ts"
+  },
+  {
+    "from": "tests/review/preparation-tree.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/review/routes.ts"],
+    "why": "both cases prepare over HTTP and assert the reply of GET /preparations/:id/tree",
+    "drives": "review routes through manualFixture().http",
+    "to": "src/review/routes.preparation-tree.integration.test.ts"
+  },
+  {
+    "from": "tests/review/review-vectors.test.ts",
+    "rule": 1,
+    "subjects": ["src/review/model.ts"],
+    "why": "every case calls materialize on fixed vector snapshots and asserts the retained bytes or digests",
+    "to": "src/review/model.vectors.test.ts"
+  },
+  {
+    "from": "tests/workers/dbos.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/workers/delivery.ts"],
+    "why": "the one case runs deliverCommand against the real DBOS API and asserts duplicate, redelivery, recovery and version-refusal results",
+    "to": "src/workers/delivery.dbos.functional.test.ts"
+  }
+]

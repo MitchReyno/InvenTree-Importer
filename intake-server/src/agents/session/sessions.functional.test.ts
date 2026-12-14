@@ -40,7 +40,10 @@ describe('sessions', () => {
     await writeFile(
       executable,
       '#!/usr/bin/env node\n' +
-        (await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')),
+        (await readFile(
+          new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
+          'utf8',
+        )),
       { mode: 0o700 },
     )
     const stateRoot = join(root, 'state')

@@ -7,7 +7,7 @@ import { describe } from 'node:test'
 import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
 
 describe('log-writing', () => {
-  const CHILD = fileURLToPath(new URL('../fixtures/log-child.ts', import.meta.url))
+  const CHILD = fileURLToPath(new URL('../../tests/fixtures/log-child.ts', import.meta.url))
   const ROOT = fileURLToPath(new URL('../../', import.meta.url))
   /** How long the reader stops reading, long enough for the child's pipe to fill and stay full. */
   const PAUSE_MS = 3000

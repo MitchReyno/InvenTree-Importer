@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -13,6 +13,7 @@ const smoke = 'tooling/deployment/tests/dispatch/smoke.sh'
 const contention = 'intake-server/tests/qualification/host-decoder-contention.ts'
 const deep = '.github/workflows/deep.yml'
 const media = 'intake-server/scripts/run-media-pg.cjs'
+const services = 'intake-server/scripts/dev-services.cjs'
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'intake-selector-'))
@@ -154,13 +155,23 @@ test('every intake runner has a deadline decision and Deep keeps the fast timeou
     })
   assert.deepEqual(
     runners.sort(),
-    [deep, media, smoke, contention, 'tooling/deployment/tests/dispatch/live-tools.sh'].sort(),
+    [
+      deep,
+      media,
+      smoke,
+      contention,
+      services,
+      'tooling/deployment/tests/dispatch/live-tools.sh',
+    ].sort(),
   )
-  assert.match(read(media), /'--test',\s*'--test-timeout=60000'/)
+  for (const runner of [media, services]) {
+    assert.match(read(runner), /'--test',\s*'--test-timeout=60000'/, runner)
+  }
   const workflow = read(deep)
   const entries = [...workflow.matchAll(/- file: (\S+\.test\.ts)(?:\s+timeout: (\d+))?/g)]
   assert.equal(entries.length, 5)
   for (const [, file, timeout] of entries) {
+    assert.ok(existsSync(join(root, 'intake-server', file)), file + ' is missing')
     const moved = file.endsWith('/child-differential.functional.test.ts')
     assert.equal(timeout, moved ? '60000' : undefined)
     assert.equal(deepArguments(workflow, timeout ?? '').includes('--test-timeout=60000'), moved)
