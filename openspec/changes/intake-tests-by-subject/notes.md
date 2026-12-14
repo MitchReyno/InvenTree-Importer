@@ -88,3 +88,18 @@ One blocking finding and two minor, all accepted. Round 4 confirmed round 3's fi
 
 - **Other indirect ways a test reaches its subject:** a re-export, a support helper, a worker program, a script, HTTP and a child process. The first is now import evidence. The rest are `drives`, which is free text a reviewer checks.
 - **Search for the count of Deep entries in the plan:** searched the plan for "two" near `deep.yml`. The proposal and the reader table said two; both now say five.
+
+### Round 5 (2026-12-14, GPT-6.2 Sol, reviewed `297f8684`)
+
+One blocking finding and two minor, all accepted. Round 5 confirmed round 4's fixes.
+
+1. **The register could not describe `tests/app/cutover-phase.test.ts`**, whose subjects are `src/config.ts` and `src/agents/drain-build.ts`. Fixed: the modules directly under `src` are an area, written `.`.
+2. **Minor:** the runner test finds the 60 s entry by base name. The reader table names that assertion.
+3. **Minor:** the split PR's comparison ran before its last commit. The split map is saved first, the tooling deleted, and the comparison run on the final head.
+
+Rounds 4 and 5 each found a validity rule that rejected one real file. That is one class: the rules were written from the files read so far, and 363 files will hold more shapes. Patching one shape per round does not converge, so the plan now says how the class is handled: the consistency test runs on the real table in PR-A, and a rule that rejects a correctly read row is changed there, with a fixture and a note. The rules are tooling in PR-A's own diff, so this needs no new plan round.
+
+### Impact check before round 6 (on the round 5 fixes)
+
+- **Readers of "area":** the subject rules, the register's `areas` field, the `invalid-placement-entry` finding and rule 3's `tests/<area>/` directory. For the root area the directory is `tests/app/`, which exists today and holds `cutover-phase` and `startup`.
+- **Order in PR-C:** the consistency test is deleted with the table in task 4.2, before the final comparison, so no check reads a table that has gone.

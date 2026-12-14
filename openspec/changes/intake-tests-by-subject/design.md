@@ -34,6 +34,8 @@ A test's **subject** is the module or modules whose exported behaviour its cases
 - stand in for a dependency;
 - compare a result, such as a schema or an error class.
 
+An **area** is a top-level directory of `src`. The modules directly under `src`, such as `config.ts` and `main.ts`, form one more area, written `.` in the register. A test of one of them alone sits beside it under rule 1.
+
 Rules, applied in order:
 
 1. **One subject module.** The test sits beside it, named for it: `sessions.test.ts` beside `sessions.ts`. When several test files cover one module, each adds a behaviour after the stem: `sessions.supported.test.ts`. The kind suffix follows, as today.
@@ -61,7 +63,7 @@ Alternative considered: keep the closest-common-import rule and add a list of im
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `file`    | The path, relative to `intake-server`                                                                                                  |
 | `reason`  | `cross-area`, `outside-src` or `vm-mounted`                                                                                            |
-| `areas`   | For `cross-area`: at least two top-level directories of `src`                                                                          |
+| `areas` | For `cross-area`: at least two areas, each a top-level directory of `src` or `.` for the modules directly under `src` |
 | `subject` | For `outside-src`: the path of what is tested, relative to the repository, which must exist and must not be under `intake-server/src/` |
 | `why`     | One line a reviewer can check against the file                                                                                         |
 
@@ -134,6 +136,8 @@ The test has two modes, because it runs in the tooling suite before and after th
 
 A tree that matches neither fails.
 
+These rules describe the files as read so far. The table is data about 363 real files, and the rules must fit it, so the test runs on the real table in PR-A. When a rule rejects a row whose reading is right, PR-A changes the rule, adds the shape as a fixture and records the change in `notes.md`. It does not bend the row to fit.
+
 ### Moving the files
 
 `intake-move.cjs` is restored from `de8f5e6ee^` and reduced to what this move needs. It reads the table and:
@@ -173,7 +177,7 @@ Found by searching every file outside archives for an intake test path (`tests/<
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---- |
 | `intake-server/scripts/run-media-pg.cjs` | About 35 listed paths, including the `formerPg` set that keeps some functional files in `all-pg`, and nine named suites | Rewritten by the move script. No listed file is split. `all-pg` and `all-process` are otherwise found by suffix in both roots, so they follow the kind changes | 3 |
 | `tooling/tests/test-scripts.test.mjs` | The real tree for `all-pg` and `all-process`, by suffix, with its own copy of the `formerPg` set | The copy is rewritten with the runner's by the move script | 3 |
-| `tooling/tests/intake-runners.test.mjs` | Deep's named entries: exactly five, with the 60 s deadline only on `child-differential` | Also asserts that every matrix path exists. The count changes only if the table finds a kind-changing file that reads the run profile; none does today | 1, 3 |
+| `tooling/tests/intake-runners.test.mjs` | Deep's named entries: exactly five, with the 60 s deadline only on the entry whose base name is `child-differential` | Also asserts that every matrix path exists. Pinning keeps that base name, or the row that renames the file names this assertion as a reader edit. The count changes only if the table finds a kind-changing file that reads the run profile; none does today | 1, 3 |
 | `.github/workflows/deep.yml` | Five named files in its matrix, two under `tests/` and three under `src/` | Paths rewritten for any that move; all five are pinned. A file joins the named list only if it reads the run profile and leaves the fast suite | 3 |
 | `.github/scripts/test_ci_paths.py`                                                                                        | `REQUIRED_AUDITS` by path                               | Rewritten by the move script; the negative case is kept                                                                     | 3    |
 | `tooling/test-budgets/allow.json`                                                                                         | Entries keyed by path                                   | Keys rewritten by the move script                                                                                           | 3    |
