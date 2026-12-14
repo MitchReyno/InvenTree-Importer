@@ -152,9 +152,14 @@
         "media_rendition_backfill",
         "media_store_identity",
         "media_subject_link",
-        "media_version"
+        "media_version",
+        "processing_figure_blob_release",
+        "processing_figure_render"
       ],
-      "decisions": {}
+      "decisions": {
+        "processing_figure_blob_release": "Moved from processing: the figure-render sweep alone records and collects released blobs.",
+        "processing_figure_render": "Moved from processing: media/figure-renders.ts owns the render queue (dedupe, leases, settlement, requeue, sweep); processing reads its state."
+      }
     },
     "operations": {
       "tables": ["history_identity", "schema_migration"],
@@ -171,8 +176,6 @@
         "processing_attempt_lot",
         "processing_brief_view",
         "processing_dependency",
-        "processing_figure_blob_release",
-        "processing_figure_render",
         "processing_identity_basis",
         "processing_input",
         "processing_input_page",
@@ -197,8 +200,6 @@
       ],
       "decisions": {
         "agent_session_lineage": "Moved from agents: processing's lot-group claim creates every group lineage; agents only read it.",
-        "processing_figure_blob_release": "Kept: processing's question figures; media releases their blobs through processing's services.",
-        "processing_figure_render": "Kept: processing's question figures; media renders them through processing's services.",
         "processing_proposal_image": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
@@ -6298,8 +6299,7 @@
         "media_version",
         "processing_figure_render"
       ],
-      "writes": [],
-      "joined": true
+      "writes": []
     },
     {
       "file": "src/media/command-inputs.ts",
@@ -6762,8 +6762,7 @@
       "count": 1,
       "access": "read",
       "reads": ["media_version", "processing_figure_render"],
-      "writes": [],
-      "joined": true
+      "writes": []
     },
     {
       "file": "src/media/figure-renders.ts",

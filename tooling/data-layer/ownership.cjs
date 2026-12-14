@@ -1653,6 +1653,7 @@ function analyse({ files, migrations, map }) {
   }
 
   // A listed fragment producer's own statements stay in its module until that module's PR.
+  // TODO(#821): granted by file and fingerprint, so an identical direct query in the file is covered too.
   const producerNames = new Set(
     (map.fragments ?? []).map((entry) => `${entry.producer.file}\0${entry.producer.name}`),
   )

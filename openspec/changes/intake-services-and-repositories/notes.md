@@ -47,7 +47,7 @@ PR-A, 2026-12-14:
 
 - **2026-12-11, strict services rule (Mitch delegated the decision):** kept. Other modules call only the owner's services, with the design's listed exceptions. It is enforceable by import path, which the read-only-repository alternative is not, and the design and tasks were already written for it. The cost is some thin pass-through service functions.
 
-- **2026-12-14, ownership decisions (task 1.2.1):** recorded with reasons in the map. `manual_transfer_read_intent` and `manual_transfer_read_result` move to `review`; `processing_group_control_cursor` moves to `agents`, which alone writes and reads it as session bookkeeping; `agent_session_lineage` moves to `processing`, whose lot-group claim creates every group lineage; `processing_match_own_part` goes to `processing/match`. `processing_question_basis` and the other `processing_*` candidates stay with `processing`, and the deployment tables stay with `execution`. `history_identity` and `schema_migration` belong to `operations`.
+- **2026-12-14, ownership decisions (task 1.2.1):** recorded with reasons in the map. `manual_transfer_read_intent` and `manual_transfer_read_result` move to `review`; `processing_group_control_cursor` moves to `agents`, which alone writes and reads it as session bookkeeping; `agent_session_lineage` moves to `processing`, whose lot-group claim creates every group lineage; `processing_match_own_part` goes to `processing/match`. In review round 4, `processing_figure_render` and `processing_figure_blob_release` moved to `media`, whose `figure-renders.ts` owns the render queue and alone writes both. `processing_question_basis` and the remaining `processing_*` candidates stay with `processing`, and the deployment tables stay with `execution`. `history_identity` and `schema_migration` belong to `operations`.
 - **2026-12-14, PR-A review scope and bar.** Recorded before the first round.
   - **Scope:** the ownership map is complete and its decisions follow the design's rule; the analyser finds each failure the design lists, and passes the real tree; the ESLint rules refuse the design's imports and allow the listed exceptions; `entries-shrink.cjs` refuses growth and allows moves; the docs state the rules and where new SQL goes.
   - **Non-goals:** moving any SQL; the analyser's documented gaps (tests and scripts, dynamic SQL, triggers, table-free effects); performance of the check.
@@ -413,4 +413,29 @@ Rounds 2 and 3 both found a planned stage that the check would refuse, both abou
 - a fragment producer statement's own module;
 - otherwise, its tables' owners.
 
-The stages judge between 326 and 2219 expected failures each, and find none early. Against the round-3 analyser the test fails, with more cases than round 3 named, such as `agents/instructions.ts`'s producers.
+The stages judge between 326 and 2219 expected failures each, and find none early. Against the round-3 analyser the test fails, with more cases than round 3 named, such as `agents/instructions.ts`'s producers. Round 4 tightened it to an exact due stage per entry (below).
+
+### PR-A round 4 (GPT-6.2 Sol, c51c5cb46)
+
+Three blocking findings, all fixed, and one non-blocking finding:
+
+1. The stage test counted a joined write as due once its own file's module migrated, so it missed a joined write failing one PR early. Each legacy entry now gets one due stage:
+   - a joined write: its written tables' earliest owner PR;
+   - a joined read, or a fragment producer's statement: its own module's PR;
+   - otherwise: the earlier of its module's and its tables' owners' PRs.
+
+   The test asserts that every entry first fails exactly there, both early and late. Removing the analyser's later-write allowance now fails it.
+2. `processing_figure_render` and `processing_figure_blob_release` were given to processing, though `media/figure-renders.ts` owns the render queue and alone writes both. They moved to `media`, and the map was regenerated. Task 5 now counts 27 media tables.
+3. The design's legacy conditions and the task gate did not state the fragment producer exception. Both do now, and the design names the stage test.
+4. (Non-blocking) The producer exception is granted by file and fingerprint, so it can cover an identical direct query. Filed as #821 (Low), with a TODO.
+
+### PR-A: impact check and adversarial pass before round 5
+
+- **Readers of the ownership move:**
+  - The map's `owners` are read by the analyser, ESLint (migrated modules only; none yet) and the stage test.
+  - `generate` rewrote the legacy entries for the two tables. `check` gives 0 failures, and the stage test passes for all 1070 entries.
+  - A search for `processing_figure` in the change's docs found the design table (now with a recommendation), the proposal's historical list and task 5, all consistent. `intake-server/ARCHITECTURE.md` already says media owns the queue.
+- **Mutation:** removing the later-write allowance fails the stage test, at `agents/instructions.ts` and `agents/tools/handlers.ts`.
+- **What was tried:**
+  - a module with no planned stage (PR-I's), which is due at the final stage, where nothing fails;
+  - a joined write with several write owners, due at the earliest, matching the analyser.

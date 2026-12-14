@@ -77,6 +77,7 @@ Recommendations for PR-A to confirm:
 - **Move** the two `manual_transfer_read_*` tables to `review`, which alone uses them.
 - **Keep the `processing_*` tables with `processing`.** They are processing's records of questions and proposals; agents write them as the producer, through processing's services. A joined write among them, such as the `processing_proposal_match` insert that calls `processing_match_binding()`, follows the joined rule: it moves into processing's repository in processing's PR, and agents reach it through a processing service.
 - **Move `processing_question_basis` and `processing_group_control_cursor`** only if reading their writers shows they are agent bookkeeping rather than processing records.
+- **Move `processing_figure_render` and `processing_figure_blob_release` to `media`.** `media/figure-renders.ts` owns the render queue and alone writes both; processing only reads render state.
 - **Keep the deployment tables with `execution`.** `operations/designate.ts` is a trusted command; it calls an execution service.
 - **Give `processing_match_own_part` to `processing/match`**, whose choice code alone decides it. Its `INSERT … SELECT` becomes a joined write in a match repository in PR-G.
 
@@ -167,8 +168,10 @@ Each failure names the file, the line, the table, its owner and the access.
 
 **The legacy list** is generated in PR-A from today's code. It has one entry per file and fingerprint, with its tables, access and count, marked `joined` when the statement names tables of more than one owner. After owner `O`'s PR:
 
-- no legacy entry names one of `O`'s tables, except a `joined` read in a module whose own PR comes later, or a `joined` write to another owner's table that moves later;
-- every legacy entry for a file in `O` is waiting for a later PR: a [carry-over](#statements-on-tables-whose-owner-moves-later) that writes, or reads only, tables whose owners move later, or a `joined` write whose written table's owner moves later.
+- no legacy entry names one of `O`'s tables, except a `joined` read in a module whose own PR comes later, a `joined` write to another owner's table that moves later, or a statement of a listed [fragment producer](#fragments-composed-into-another-modules-statement) in a module whose own PR comes later;
+- every legacy entry for a file in `O` is waiting for a later PR: a [carry-over](#statements-on-tables-whose-owner-moves-later) in one of `O`'s repositories that writes, or reads only, tables whose owners move later, or a `joined` write whose written table's owner moves later. `O`'s own fragment producers move into its repositories and lose their legacy entries.
+
+A policy test replays the owner PRs in their planned order on the real tree and checks that each legacy entry first fails at the PR these conditions assign it to.
 
 The test checks both conditions for every module in the map's `migratedModules` list, so a PR cannot claim a module it has not finished. The last delivery PR checks that the list is empty and then removes it.
 
