@@ -24,14 +24,14 @@ import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { issueSessionCapability, resolveSessionCapability } from '#/agents/tools/capability.ts'
 import { lockInboxBatch, pendingSessionInbox, readSessionInbox } from '#/agents/tools/inbox.ts'
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
 import { readBriefPage, retainBriefView, stagePrincipal } from '#/agents/tools/brief-read.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput, briefScope } from '#/processing/session-input.ts'
-import { assembleBrief } from '#/processing/brief.ts'
+import { assembleBrief } from '#/processing/brief.service.ts'
 import {
   BRIEF_OPENING_MAX_BYTES,
   BRIEF_VIEWS_PER_ATTEMPT,
@@ -39,10 +39,10 @@ import {
   keepCurrentView,
   keptCurrentView,
   pageToken,
-} from '#/processing/brief-pages.ts'
+} from '#/processing/brief-pages.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { replaceSession } from '#/processing/session-replacement.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
 import {
   closeWithin,
   openingManifest,

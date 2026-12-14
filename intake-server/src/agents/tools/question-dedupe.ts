@@ -5,14 +5,16 @@ import type {
   CaptureSnapshotDto,
   SessionAskArgsV2Dto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import {
   answerEntry,
   questionEntry,
   readAnswers,
   readQuestions,
   type StoredQuestion,
-} from '#/processing/brief.ts'
+} from '#/processing/brief.service.ts'
+import { questionEvidence } from '#/processing/reads.service.ts'
+import { addQuestionBasis } from '#/processing/writes.service.ts'
 
 /** What a `/7` ask rests on besides its sealed question: evidence it names as new, its conflict. */
 export interface QuestionBasis {
@@ -35,17 +37,7 @@ function conflictKey(conflict: string | null) {
 
 /** The evidence each question showed in its figures or named as new, and the conflict it named. */
 async function coveredBy(client: PoolClient, questionIds: readonly string[]) {
-  const rows = await client.query<{ id: string; evidence: string[]; conflict: string | null }>(
-    `SELECT q.id,
-       ARRAY(SELECT f.version_id::text FROM public.processing_question_figure f WHERE f.question_id=q.id
-             UNION
-             SELECT unnest(b.evidence_version_ids)::text) AS evidence,
-       b.conflict
-     FROM public.processing_question q
-     LEFT JOIN public.processing_question_basis b ON b.question_id=q.id
-     WHERE q.id = ANY($1::uuid[])`,
-    [[...questionIds]],
-  )
+  const rows = await questionEvidence(client, questionIds)
   return new Map<string, Covered>(
     rows.rows.map((row) => [row.id, { evidence: new Set(row.evidence), conflict: row.conflict }]),
   )
@@ -119,9 +111,11 @@ export async function storeQuestionBasis(
   questionId: string,
   basis: QuestionBasis,
 ) {
-  await client.query(
-    `INSERT INTO public.processing_question_basis(question_id,batch_id,evidence_version_ids,conflict)
-     VALUES ($1,$2,$3::uuid[],$4)`,
-    [questionId, batchId, basis.evidence.map((named) => named.version_id), basis.conflict],
+  await addQuestionBasis(
+    client,
+    questionId,
+    batchId,
+    basis.evidence.map((named) => named.version_id),
+    basis.conflict,
   )
 }

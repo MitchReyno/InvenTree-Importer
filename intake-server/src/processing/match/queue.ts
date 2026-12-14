@@ -10,15 +10,16 @@ import type {
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { checkJobCapacity, queueJob } from '#/processing/jobs.ts'
-import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { checkJobCapacity, queueJob } from '#/processing/job-queue.service.ts'
+import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.service.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import { bindingContinues, effectiveMatch, stageModeOf } from './modes.ts'
-import { notifyRevision } from '#/processing/currentness.ts'
+import { notifyRevision } from '#/processing/currentness.service.ts'
 import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.ts'
+import { ownProposalsCount } from '#/processing/reads.service.ts'
 
 const STAGES: readonly MatchStage[] = ['research', 'images']
 /** Attempt states that end a stage's work; anything else is still the stage's current work. */
@@ -161,11 +162,7 @@ async function continuable(
   if (!added.length) {
     return true
   }
-  const own = await client.query<{ own: number }>(
-    `SELECT count(*)::int AS own FROM public.processing_proposal p
-     WHERE p.id = ANY($1::uuid[]) AND public.processing_proposal_job(p.id)=$2`,
-    [added, job.jobId],
-  )
+  const own = await ownProposalsCount(client, added, job.jobId)
   return own.rows[0]?.own === added.length
 }
 

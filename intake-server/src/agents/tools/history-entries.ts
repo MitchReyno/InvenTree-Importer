@@ -18,11 +18,12 @@ import {
 import { fail } from '#/processing/model.ts'
 import { answerEffects } from '#/processing/answer-summary.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
+import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { removedEvidenceIds } from '#/media/removal.service.ts'
 import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
 import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
+import { batchQuestionsById } from '#/processing/reads.service.ts'
 
 /** The session job a history page belongs to. */
 export interface HistoryJob {
@@ -312,33 +313,7 @@ async function questionsById(client: PoolClient, context: HistoryContext, ids: S
   if (!ids.size) {
     return byId
   }
-  const rows = await client.query<{
-    id: string
-    attempt_id: string
-    job_id: string
-    job_subject_id: string | null
-    job_current_attempt_id: string
-    command_id: string
-    state: string
-    manifest_digest: Buffer
-    spec_bytes: Buffer
-    spec_digest: Buffer
-    envelope_bytes: Buffer
-    envelope_digest: Buffer
-    disposition: string
-  }>(
-    `SELECT q.id, q.attempt_id, q.job_id, j.subject_id AS job_subject_id,
-            j.current_attempt_id AS job_current_attempt_id, a.command_id, q.state,
-            i.manifest_digest, q.spec_bytes, q.spec_digest, m.envelope_bytes, m.envelope_digest,
-            m.disposition
-       FROM public.processing_question q
-       JOIN public.processing_job j ON j.id=q.job_id
-       JOIN public.processing_attempt a ON a.id=q.attempt_id
-       JOIN public.processing_input i ON i.id=q.input_id
-       JOIN public.processing_message m ON m.id=q.message_id
-      WHERE q.batch_id=$1 AND j.batch_id=$1 AND q.id = ANY($2::uuid[])`,
-    [context.batchId, [...ids]],
-  )
+  const rows = await batchQuestionsById(client, context.batchId, ids)
   const subjects = new Set([
     ...context.capture.lots.map((lot) => lot.id),
     ...context.capture.parts.map((part) => part.id),

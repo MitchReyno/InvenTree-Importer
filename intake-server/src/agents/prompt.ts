@@ -13,9 +13,9 @@ import { removedEvidenceAndNotes } from '#/media/removal.service.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { CaptureError } from '#/capture/model.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import type { ResearchInput } from '#/processing/runner.ts'
-import { loadProcessingAuthority } from '#/processing/authority.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ResearchInput } from '#/processing/runner.service.ts'
+import { loadProcessingAuthority } from '#/processing/authority.service.ts'
 import type { NativePrompt } from './types.ts'
 
 const MAX_NATIVE_IMAGE_BYTES = 8 * 1024 * 1024

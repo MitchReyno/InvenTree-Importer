@@ -181,7 +181,7 @@ it.each([
     "Attempt 1 · This session can't be resumed. Start a fresh session.",
     'Failed',
   ],
-  // The cancel commits the job before the worker settles the session row (`commands.ts`).
+  // The cancel commits the job before the worker settles the session row (`cancelProcessing` in `jobs.service.ts`).
   [
     'cancelled',
     'interrupted',

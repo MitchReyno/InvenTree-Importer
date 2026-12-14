@@ -1,8 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
-import { eq } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { processingAttempts } from '#/processing/schema.ts'
+import { nativeAttemptState } from '#/processing/reads.service.ts'
 
 /** Poll durable cancellation at a bounded rate; database uncertainty stops new native work. */
 export function monitorNativeAttempt(pool: Pool, attemptId: string, shutdown?: AbortSignal) {
@@ -22,12 +20,7 @@ export function monitorNativeAttempt(pool: Pool, attemptId: string, shutdown?: A
         break
       }
       try {
-        const attempts = await executeDatabaseQuery(
-          queryDatabase(pool)
-            .select({ state: processingAttempts.state })
-            .from(processingAttempts)
-            .where(eq(processingAttempts.id, attemptId)),
-        )
+        const attempts = await nativeAttemptState(pool, attemptId)
         if (attempts[0]?.state !== 'running') {
           controller.abort()
         }

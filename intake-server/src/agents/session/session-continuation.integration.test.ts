@@ -14,7 +14,7 @@ import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { type SessionDriver } from '#/agents/session/session-runner.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { supersedeJobAttempts } from '#/processing/supersede.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
   SEED,

@@ -23,7 +23,7 @@ import {
   restoreIdleExpiry,
 } from '#/db/database.ts'
 import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import {
   DRAINED_PROFILE,
@@ -37,7 +37,7 @@ import {
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
-import { dispatchProcessingCommands } from '#/processing/delivery.ts'
+import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { requireHandlerVersion } from '#/workers/delivery.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import {
@@ -47,9 +47,9 @@ import {
   vmAgentProfile,
 } from '#/processing/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
   writeHeldCapacityChecked,

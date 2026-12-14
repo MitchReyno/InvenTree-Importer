@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
@@ -39,6 +40,9 @@ const fragment = (producer, consumers, owner = 'media') => ({
     count,
   })),
 })
+/** The fingerprint a one-statement producer gets from its statement's fingerprint. */
+const producerOf = (fingerprint) =>
+  createHash('sha256').update(fingerprint).digest('hex').slice(0, 16)
 const map = (lists) => ({ owners: {}, legacy: [], exempt: [], joined: [], fragments: [], ...lists })
 
 test('the ownership exceptions may only shrink', async (t) => {
@@ -185,6 +189,54 @@ test('the ownership exceptions may only shrink', async (t) => {
       ['fragment producer processing:p1 (processing:removed): 0 -> 1 consumer(s)'],
     ],
   ]
+  const extracted = (consumers) =>
+    fragment(
+      producerOf('l2'),
+      consumers.map((fingerprint) => ['src/agents/y.ts', 'g', fingerprint]),
+      'processing',
+    )
+  cases.push(
+    [
+      'a legacy statement extracted unchanged into a fragment producer passes',
+      map({
+        ...base,
+        legacy: [legacy('src/a.ts', 'l1')],
+        fragments: [...base.fragments, extracted(['c2', 'c3'])],
+      }),
+      [],
+    ],
+    [
+      'an extracted producer with more consumers than the statement had occurrences fails',
+      map({
+        ...base,
+        legacy: [legacy('src/a.ts', 'l1')],
+        fragments: [...base.fragments, extracted(['c2', 'c3', 'c4'])],
+      }),
+      [`fragment producer processing:${producerOf('l2')} (processing:removed): 2 -> 3 consumer(s)`],
+    ],
+    [
+      'a producer whose statement changed as it was extracted fails',
+      map({
+        ...base,
+        legacy: [legacy('src/a.ts', 'l1')],
+        fragments: [
+          ...base.fragments,
+          fragment('p8', [['src/agents/y.ts', 'g', 'c2']], 'processing'),
+        ],
+      }),
+      ['fragment producer processing:p8 (processing:removed): 0 -> 1 consumer(s)'],
+    ],
+    [
+      'one removed legacy occurrence backs a producer consumer or a joined entry, not both',
+      map({
+        ...base,
+        legacy: [legacy('src/a.ts', 'l1')],
+        joined: [...base.joined, joined('src/review/y.repository.ts', 'j9')],
+        fragments: [...base.fragments, extracted(['c2', 'c3'])],
+      }),
+      ['joined j9: 1 added and 0 legacy (read t) removed'],
+    ],
+  )
   for (const [name, head, expected] of cases) {
     await t.test(name, () => assert.deepEqual(compare(base, head), expected))
   }

@@ -7,7 +7,7 @@ import type {
   MergedIdentityFieldDto,
 } from '@invimport/contracts'
 import { identityProposals, keysOfIdentity, mergeIdentity, searchKeysOf } from './identity.ts'
-import { stableIdentityOf } from '#/processing/stable-identity.ts'
+import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { companiesAgree, mpnKey, operatorKeys, operatorLot } from './keys.ts'
 import {
   decodeIdentity,

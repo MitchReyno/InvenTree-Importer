@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { requireFreeCapacity, type HeldCapacityChecks } from './held-capacity.ts'
 import {
   awaitFencedWrites,

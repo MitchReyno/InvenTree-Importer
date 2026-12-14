@@ -2,7 +2,7 @@ import type { ProcessingEnvelopeV2Dto, ProcessingSourceDto } from '@invimport/co
 import { sha256 } from '#/db/authority.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
-import type { RestrictedResearchRunner } from '#/processing/runner.ts'
+import type { RestrictedResearchRunner } from '#/processing/runner.service.ts'
 
 /** Deterministic development runner: cites retained evidence only; no model or inventory research. */
 export const syntheticDevelopmentRunner: RestrictedResearchRunner = {

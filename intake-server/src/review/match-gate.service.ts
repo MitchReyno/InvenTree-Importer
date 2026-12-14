@@ -14,8 +14,8 @@ import type {
 import type { MatchListKind, MatchListOperation } from '#/inventory/transport.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { batchInputVersion } from '#/processing/stage-policy.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   pinnedValidationRefusal,
   validationFindings,

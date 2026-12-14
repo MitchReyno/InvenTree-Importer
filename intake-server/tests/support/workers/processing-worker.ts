@@ -3,9 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { database } from '#/db/database.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { dispatchProcessingCommands, executeProcessingCommand } from '#/processing/delivery.ts'
-import type { RestrictedResearchRunner } from '#/processing/runner.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import {
+  dispatchProcessingCommands,
+  executeProcessingCommand,
+} from '#/processing/delivery.service.ts'
+import type { RestrictedResearchRunner } from '#/processing/runner.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'

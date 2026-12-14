@@ -9,8 +9,12 @@ import type {
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
-import { claimProcessingCommand, acceptEnvelope, interruptProcessing } from '#/processing/runner.ts'
-import { answerQuestion } from '#/processing/answers.ts'
+import {
+  claimProcessingCommand,
+  acceptEnvelope,
+  interruptProcessing,
+} from '#/processing/runner.service.ts'
+import { answerQuestion } from '#/processing/answers.service.ts'
 import { lockCaptureForEdit, captureService } from '#/capture/capture.service.ts'
 import { database, transaction } from '#/db/database.ts'
 import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'

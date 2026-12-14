@@ -19,9 +19,9 @@ import {
 } from '#/capture/capture.service.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
-import { commandScope } from '#/processing/scope.ts'
+import { commandScope } from '#/processing/scope.service.ts'
 import { identitySources } from './identity.ts'
 import { notesCurrent, questionAmendmentCurrent } from './modes.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
@@ -46,7 +46,7 @@ import {
   searchPending,
   type MatchRow,
 } from './state.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 
 export type QuestionRow = typeof processingMatchQuestions.$inferSelect

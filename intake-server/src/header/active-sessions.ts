@@ -13,7 +13,7 @@ import {
 import { fail } from '#/processing/model.ts'
 import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 
 /** Filter active/physically occupied attempts before the history-independent limit. */
 export async function activeHeaderSessions(

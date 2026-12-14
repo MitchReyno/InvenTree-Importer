@@ -5,7 +5,7 @@ import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimp
 import { strictJson } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'

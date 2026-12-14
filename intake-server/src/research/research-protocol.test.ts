@@ -6,7 +6,7 @@ import type { ProcessingEnvelopeDto, ProcessingProposalV3Dto } from '@invimport/
 import { deferred } from '@invimport/test-kit'
 import { researchTrustedInstructions } from '#/processing/policy.ts'
 import { researchInputManifest, sealed } from '#/processing/model.ts'
-import type { ResearchInput } from '#/processing/runner.ts'
+import type { ResearchInput } from '#/processing/runner.service.ts'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import type { ResearchProtocolSession } from '#/research/protocol.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'

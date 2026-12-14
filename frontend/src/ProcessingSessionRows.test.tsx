@@ -64,8 +64,8 @@ const batch: CaptureSnapshotDto = {
 
 /**
  * A Research session on its third attempt that failed. The job was created at revision 1; each
- * attempt's running and failed states (`processing/state.ts`) and each replacement
- * (`session-replacement.ts`) raised it once.
+ * attempt's running and failed states (`processing/state.service.ts`) and each replacement
+ * (`session-replacement.service.ts`) raised it once.
  */
 function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): ProcessingJobDto {
   return {
@@ -78,7 +78,7 @@ function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): P
     input_sha256: 'a'.repeat(64),
     attempt_number: '3',
     qualification: 'native_unverified',
-    // A failed attempt cannot be cancelled (`canCancelProcessingAttempt`, `processing/state.ts`).
+    // A failed attempt cannot be cancelled (`canCancelProcessingAttempt`, `processing/state.service.ts`).
     can_cancel: false,
     session_state: 'failed',
     earlier_sessions: 2,
@@ -111,7 +111,7 @@ const refused = {
 
 /**
  * The job's history metadata: attempts 1 and 2 failed before the current one. Start fresh
- * supersedes only live attempts (`processing/supersede.ts`), so failed ones stay failed. Each
+ * supersedes only live attempts (`processing/supersede.service.ts`), so failed ones stay failed. Each
  * failed at admission, before the provider started, so none recorded a model or its event.
  */
 function threeAttempts() {
@@ -677,8 +677,8 @@ test('a retired lot’s reason holds while the Processing read shows a running a
 /**
  * The Processing read after another tab's Start fresh and the worker's claim. Each commits one
  * event and raises the job's revision: the replacement queues the new attempt
- * (`processing/session-replacement.ts`), and the claim marks it running (`session-runner.ts`).
- * A running session cannot be replaced (`start-fresh-eligibility.ts`).
+ * (`processing/session-replacement.service.ts`), and the claim marks it running (`session-runner.ts`).
+ * A running session cannot be replaced (`start-fresh-eligibility.service.ts`).
  */
 function startedFresh(attemptId: string): ProcessingSnapshotDto {
   return nextProcessing(snapshotWith(failedJob()), { events: 2, jobs: { [H.job]: 2 } }, (read) => ({

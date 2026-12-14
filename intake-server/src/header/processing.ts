@@ -7,14 +7,14 @@ import {
   type ProcessingActivityDto,
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { processingSummary } from '#/processing/read.ts'
-import { processingJobs } from '#/processing/schema.ts'
-import { unclaimedJobs } from '#/processing/job-state.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { processingSummary } from '#/processing/read.service.ts'
+import { unclaimedJobs } from '#/processing/job-state.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import { batchMatchIn } from '#/processing/match/read.ts'
 import { readMatchWork } from '#/processing/match/work.ts'
+import { jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
@@ -24,10 +24,10 @@ async function unclaimedSummary(client: PoolClient, batchId: string) {
   if (!waiting.length) {
     return []
   }
-  const open = await client.query<{ job_id: string; open_count: number }>(
-    `SELECT job_id, COUNT(*)::int AS open_count FROM public.processing_question
-     WHERE batch_id=$1 AND state='open' AND job_id = ANY($2::uuid[]) GROUP BY job_id`,
-    [batchId, waiting.map((job) => job.id)],
+  const open = await jobOpenCounts(
+    client,
+    batchId,
+    waiting.map((job) => job.id),
   )
   const openByJob = new Map(open.rows.map((row) => [row.job_id, row.open_count]))
   return waiting.map((job) => ({
@@ -112,16 +112,9 @@ export async function processingHeaderWork(
       !work.some((entry) => entry.kind === 'processing' && entry.attempt_id === job.attempt_id),
   )
   const stages = remaining.length
-    ? await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ id: processingJobs.id, stage: processingJobs.stage })
-          .from(processingJobs)
-          .where(
-            inArray(
-              processingJobs.id,
-              remaining.map((job) => job.job_id),
-            ),
-          ),
+    ? await jobStages(
+        client,
+        remaining.map((job) => job.job_id),
       )
     : []
   const stageById = new Map(stages.map((job) => [job.id, job.stage]))

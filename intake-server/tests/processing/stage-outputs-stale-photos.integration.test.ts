@@ -12,9 +12,9 @@ import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { sha256 } from '#/db/authority.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
 import {
   changeStales,

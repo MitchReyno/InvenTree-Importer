@@ -1,4 +1,4 @@
-import { holdInGroups } from '#/processing/lot-groups.ts'
+import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -9,13 +9,13 @@ import { appendEvent, sha256 } from '#/db/authority.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { notifyRevision } from '#/processing/currentness.ts'
-import { reserveProcessingMedia } from '#/processing/media.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { notifyRevision } from '#/processing/currentness.service.ts'
+import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { configuredInputVersion } from '#/processing/stage-policy.ts'
+import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   coveredOf,
   IDENTIFY_MODES,

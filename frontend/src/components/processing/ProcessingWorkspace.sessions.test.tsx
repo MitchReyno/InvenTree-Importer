@@ -473,7 +473,7 @@ function packetBQuestion(
 
 /**
  * Packets A and B in one Research session. The read lists each lot's questions under its own job
- * (`questionsByJob` in intake-server's `processing/read.ts`).
+ * (`questionsByJob` in intake-server's `processing/read.service.ts`).
  */
 function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
   const research = (id: string, lot: string, questions: ProcessingQuestionDto[]) => ({

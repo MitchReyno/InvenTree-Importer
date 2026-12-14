@@ -10,20 +10,21 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { and, eq, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { inboxRefusal } from '#/agents/tools/inbox.ts'
 import { agentSessions } from '#/agents/schema.ts'
-import { lotGroupOf } from '#/processing/lot-groups.ts'
+import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
-import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
+import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.ts'
 import { groupMembers, type GroupMember } from './group-members.ts'
 import { lookAtPin, memberBlock, memberClaim, memberWork } from './group-turn.ts'
 import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.ts'
+import { attemptInput } from '#/processing/reads.service.ts'
 
 /**
  * Where the viewing job stands with the attempt: it is the job's current attempt, a newer attempt
@@ -531,13 +532,6 @@ async function queuedScanTakes(client: PoolClient, attemptId: string) {
 }
 
 async function sealedInput(client: PoolClient, attemptId: string) {
-  const db = queryDatabase(client)
-  const [row] = await executeDatabaseQuery(
-    db
-      .select({ bytes: processingInputs.manifestBytes, digest: processingInputs.manifestDigest })
-      .from(processingAttempts)
-      .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
-      .where(eq(processingAttempts.id, attemptId)),
-  )
+  const [row] = await attemptInput(client, attemptId)
   return decodeSessionInput(row.bytes, row.digest)
 }

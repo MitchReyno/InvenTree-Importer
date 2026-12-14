@@ -34,7 +34,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  *   skips that check (#386).
  * - Review correcting an observation's region marks it operator-edited at the next revision
  *   (`applyOneObservationEdit`). Only a `/7` lead is told, in a `revision/2` item naming the
- *   region before and after and the proposals made stale (`processing/currentness.ts`
+ *   region before and after and the proposals made stale (`processing/currentness.service.ts`
  *   `observationCorrected`, `notifyRevision`).
  * - A `/7` identity carrying a quantity sets its lot's estimate and basis at the next revision,
  *   unless they are unchanged (`handlers.ts` `leadEstimate`; `capture/evidence-observations.service.ts`
@@ -43,7 +43,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  *   revision the lead reads (`media/edit.service.ts`, `media/batches.service.ts` `advanceMediaRevision`). It
  *   tells the lead with the evidence removed and the proposals made stale under `/7`, naming the
  *   Capture revision as the brief's, and with only its fields and reason under `/6`
- *   (`processing/currentness.ts` `evidenceRemoved`, `notifyRevision`). Undo tells the lead of the
+ *   (`processing/currentness.service.ts` `evidenceRemoved`, `notifyRevision`). Undo tells the lead of the
  *   restored evidence (`evidenceRestored`).
  * - A turn reads its pending inbox and acknowledges it once the turn completes
  *   (`agents/session/synthetic-turn.ts` `syntheticTurn`).

@@ -6,7 +6,10 @@ import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
-import { dispatchProcessingCommands, executeProcessingCommand } from '#/processing/delivery.ts'
+import {
+  dispatchProcessingCommands,
+  executeProcessingCommand,
+} from '#/processing/delivery.service.ts'
 import { requireHandlerVersion } from '#/workers/delivery.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import { nativeAgentHost, privateDirectory } from './environment.ts'

@@ -27,7 +27,7 @@ import type {
   MatchReader,
   MatchRecordResult,
 } from '#/inventory/match-reads.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { identityProposals } from './identity.ts'
 import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
 import { competingLots, contributionApprovals, type ContributionApproval } from './local-reads.ts'

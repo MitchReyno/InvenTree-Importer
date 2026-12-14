@@ -971,3 +971,34 @@ The fixes change a comment, a doc paragraph and formatting-only fixture files, s
 The tier-baseline run on `9e63626bb` (run 49385484257) matches the base run on `338f4dbae` (run 49373355800): 2251 cases in 7 shards on both sides. `test:pg` 1011 passed; `test:process:parallel` 1231 with 19 skipped; `test:process:serial` 9. No case changed outcome.
 
 `media/local-dispatcher-main.ts` is unchanged. `media/figure-render-consumer.ts` changed only its imports: `FIGURE_RENDER_CHANNEL` now comes from the figure-renders repository and the rest from the service. Its listen, unsubscribe-and-release and discard paths are untouched. The `pg_notify` statement is byte-identical and runs on the caller's client at the same point in the enqueue transaction.
+
+### PR-F: placement decisions (2026-12-15)
+
+- Processing outside `match` now has 18 repositories (answers, attempt-currentness, attempt-lots, attempt-state, attempts, brief-pages, inputs, jobs, lanes, lot-groups, lot-jobs, messages, proposal-staleness, proposals, question-details, questions, session-attempts, stage-config) and 43 services. `db/outbox.repository.ts` takes the outbox statements processing used to write inline.
+- Other modules reach processing through `reads.service.ts` (53 pass-throughs) and `writes.service.ts` (12): agents (17 files), capture, header and review.
+- Renames: `repository.ts` became `processing.service.ts`, `commands.ts` became `jobs.service.ts` and `jobs.ts` became `job-queue.service.ts`. `dependencies`, `media` and `research-sources` became services because they hold no SQL of their own.
+- A naming pass named each repository function for its statement (`select…`, `insert…`, `update…`). Functions with identical bodies in two repositories were merged (16 duplicate definitions). The carry-overs on agents' tables were split back into their base shapes (`insertNativeSession`, `insertJobSession`, `insertLineageSession`, `selectSessionStates`, `selectInterruptedSessionStates`, `selectAgentSlot`), since the design moves carry-overs unchanged.
+- `CLASSIFIED_SESSIONS` stays agents' fragment producer in `agents/session/sessions.ts`; processing's `selectBatchSessionSummaries` imports it. Moving it would have made a new processing producer.
+- `SESSION_PEER_LOTS` is the inline peer-lots subquery of `agents/tools/history.ts`, extracted unchanged into `session-attempts.repository.ts`. `entries-shrink.cjs` now treats a legacy statement extracted unchanged into a one-statement producer as a move: each removed legacy occurrence covers one consumer and can no longer back a `joined` entry. The design's shrink-check section and the tooling tests (four new cases, one mutation-checked) say so.
+- The worker-profile filter in `agents/session/slots.ts` (`queuedAhead`'s drain fence) is a single-owner reference to `processing_attempt.profile_id`. It moved unchanged into `attempts.repository.ts` as `workerAttemptsFilter`, reached through `reads.service.ts` `workerAttempts`, so `queuedAhead`'s joined read keeps its fingerprint.
+- Literal to parameter, each passed by its service with the old value: `updateMembershipsReleased` state, `selectExamineCandidates` limit (`CANDIDATES_PER_SWEEP = 50`), `insertSessionLineage` kind, `updateReadyJobWaiting` state, `updateJobUnclaimed` state, `insertUnclaimedJob` state and queue generation (`FIRST_QUEUE_GENERATION = 1`), `updateJobClaimed` state, `updateDetachedJobSuperseded` state, `updateJobQueuedAttempt` state, `insertSupersededStale` reason and `updateMemberOpenQuestions` state.
+- Kept as storage shape: `brief-pages` `read_at=clock_timestamp()`, the `inputs` INSERT…SELECT that aggregates the selected rows with `jsonb_object_agg`, `proposals` `processing_match_binding($2)`, and `queue_generation+1` as the row's own counter step.
+- The map lists processing's 34 new joined reads with reasons. Legacy entries fell from 532 to 288 and joined rose from 23 to 57.
+- Stale citations of processing paths in frontend tests, contracts testing helpers, `docs/agent-sessions.md` and `docs/tech-debt.md` now name functions. Other active changes' plans still cite old processing files and are left as written, as in PR-E, except `catch-version-skew-early`, whose cited file this PR deletes.
+
+### PR-F: adversarial pass before round 1 (2026-12-15, by me)
+
+- SQL text: `rawsql2` compares every SQL literal in base and head. The only differences are the eleven declared literal-to-parameter changes and counts dropped by merging identical functions (``sql`${}+1`` 18 to 13; the `evidence_removed` stale insert 2 to 1). Statement order within each turn (`order-f`) is unchanged except for 17 sites, each a call moved into a service with the same sequence of statements.
+- Merged functions: each pair used the same schema tables from the same module, so a merge cannot change which table a call reaches. tsc rules out duplicate or dangling imports.
+- Services hold no SQL beyond transaction control (`SET TRANSACTION`, savepoints). The Drizzle repositories write no literals.
+- The shrink rule: a multi-statement producer never matches a single legacy fingerprint. An extracted producer's consumers are capped by the removed legacy count. A removed occurrence spent on a producer cannot also back a `joined` entry (tested; dropping the deduction fails that test). The ownership check still places every producer in its owner's repository, so a copy in a foreign module fails.
+- Import cycles: `jobs.repository.ts` imports `CLASSIFIED_SESSIONS` from `agents/session/sessions.ts`, which reaches processing through `reads.service.ts`. The constant is read only inside a function, at call time, so module order cannot leave it undefined. `worker-profiles.ts` imports only drizzle.
+- Callers of the parameterised functions pass the old literal. tsc checks the literal types (`'released'`, `'unclaimed'`, `'queued'`, `'superseded'`, `'waiting_for_user'`, `'group'`, `'source_superseded'`).
+
+### PR-F: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, ownership check 0 failures.
+- PG files covering the changed statements: lot groups, examine trigger, processing integration, stable identity, stage-output successors and stale edits, step instructions, VM-agent drain, session rows, answered questions and stage briefs, 161/161. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` against `5f033a69e`: passes. Its tooling tests: 32/32.
+- Prettier on every changed file: clean.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:tooling`, `test:known-issues` and `lint:unused` all pass.

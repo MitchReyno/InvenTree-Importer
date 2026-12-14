@@ -20,14 +20,14 @@ import {
   steppedClock,
   type ScheduledWorkflow,
 } from '#test/support/session-scheduler.ts'
-import { dispatchProcessingCommands } from '#/processing/delivery.ts'
+import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
-import { cancelProcessing, startProcessing } from '#/processing/commands.ts'
-import { replaceSession } from '#/processing/session-replacement.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
