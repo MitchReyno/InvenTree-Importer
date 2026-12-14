@@ -119,14 +119,15 @@ describe('claude-token-check', () => {
         },
       )
     }
-    // Each failure is kept with what caused it; a reply that isn't JSON is Anthropic's own answer.
+    // Each failure is kept with what caused it.
     assert.partialDeepStrictEqual(log.records, [
       { event: 'claude_token_check_unavailable', error: { cause: { message: 'fetch failed' } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 429 } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 500 } } },
       { event: 'claude_token_check_unavailable', error: { context: { http_status: 529 } } },
+      { event: 'claude_token_check_unavailable', error: { code: 'malformed' } },
     ])
-    assert.equal(log.records.length, 4)
+    assert.equal(log.records.length, 5)
   })
 
   test('a check past its deadline reads as unavailable', async () => {

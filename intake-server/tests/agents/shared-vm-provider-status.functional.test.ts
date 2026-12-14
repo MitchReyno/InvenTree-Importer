@@ -777,6 +777,7 @@ const { appendFileSync, existsSync } = require('node:fs')
 // The account process gets a fixed environment: its log and hang switch sit beside its home.
 const log = (line) => appendFileSync(process.env.CODEX_HOME + '/../fake.log', line + '\\n')
 const hang = existsSync(process.env.CODEX_HOME + '/../hang')
+const refuse = existsSync(process.env.CODEX_HOME + '/../refuse')
 log('started ' + process.pid)
 let buffer = ''
 process.stdin.on('data', (chunk) => {
@@ -791,7 +792,10 @@ process.stdin.on('data', (chunk) => {
     if (message.method === 'initialize') {
       process.stdout.write(JSON.stringify({ id: message.id, result: { userAgent: 'bench_intake/0.166.0' } }) + '\\n')
     }
-    if (message.method === 'account/read' && !hang) {
+    if (message.method === 'account/read' && refuse) {
+      process.stdout.write(JSON.stringify({ id: message.id, error: { code: -32603, message: 'account store locked' } }) + '\\n')
+    }
+    if (message.method === 'account/read' && !hang && !refuse) {
       process.stdout.write(JSON.stringify({ id: message.id, result: { account: { type: 'chatgpt', email: 'operator@example.com', planType: 'plus' } } }) + '\\n')
     }
   }
@@ -860,6 +864,39 @@ process.stdin.on('data', (chunk) => {
     const kept = await checked(account)
     assert.ok(kept.state === 'signed_in' && status.state === 'signed_in')
     assert.ok(kept.ageMs > status.ageMs)
+  })
+
+  test("the real Codex account RPC keeps the app-server's error reply in the check's record", async (t) => {
+    const root = await scratch(t, 'codex-status-refused-')
+    await fakeCodexBin(t, root)
+    const store = signins(root)
+    await signIn(store)
+    await writeFile(join(store.directory, 'refuse'), '')
+    const log = recordingLog()
+    // A long interval, so the failed check isn't started again while the test waits.
+    const account = new CodexAccount(store, undefined, {
+      status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 60_000 },
+      log,
+    })
+    await account.readStatus()
+    await waitFor(() => log.records.length > 0, 'the failed check', 10_000)
+    assert.partialDeepStrictEqual(log.records, [
+      {
+        event: 'codex_account_check_retrying',
+        error: {
+          cause: {
+            message: 'codex_account_unavailable',
+            cause: {
+              code: 'codex_rpc_error',
+              context: {
+                method: 'account/read',
+                rpc_error: '{"code":-32603,"message":"account store locked"}',
+              },
+            },
+          },
+        },
+      },
+    ])
   })
 
   // The account process ignores SIGTERM, so stopping it needs the SIGKILL that follows.

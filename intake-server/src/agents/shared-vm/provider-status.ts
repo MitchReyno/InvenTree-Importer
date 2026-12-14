@@ -295,6 +295,7 @@ async function readWithin(
     },
     (error: unknown) => {
       const reaped = !(error instanceof ResearchReapPendingError)
+      // TODO(#841): a read past the deadline, or an unconfirmed reap, loses its cause here.
       // An abandoned read's error is its abort; any other is kept before it becomes a code.
       if (!signal.aborted) {
         reads.failed({ error })

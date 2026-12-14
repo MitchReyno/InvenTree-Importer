@@ -9,7 +9,7 @@ import { connect, type ConnectionOptions } from 'node:tls'
 import { CATALOG_FAILURES, type AgentCatalogFailure } from '@invimport/contracts'
 import { settled } from '#/events/settled.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
+import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { Frames } from './frames.ts'
@@ -244,11 +244,12 @@ async function readWithin(
       throw new Error('catalog_reap_unconfirmed', { cause: error })
     }
     closed.throwIfAborted()
+    // TODO(#841): a read past the deadline, or an unconfirmed reap above, loses its cause here.
     if (deadline.aborted) {
       return { failure: 'timeout' }
     }
     // A provider's own answer is its code; anything unexpected is kept before it becomes one.
-    if (!(error instanceof CatalogReadError) || error.unexpected) {
+    if (!isProviderAnswer(error)) {
       reads.failed({ error })
     }
     return { failure: error instanceof CatalogReadError ? error.code : 'unavailable' }

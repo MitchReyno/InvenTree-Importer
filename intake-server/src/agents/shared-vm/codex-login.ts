@@ -44,7 +44,13 @@ type Login = {
 const LOGIN_LIFETIME_MS = 15 * 60_000
 const AUTH_FILE = 'auth.json'
 
-const unavailable = () => new Error('codex_account_unavailable')
+const unavailable = (cause?: unknown) =>
+  new Error('codex_account_unavailable', cause === undefined ? undefined : { cause })
+
+/** The app-server's error reply to one request, kept as the cause of the account's failure. */
+class CodexRpcError extends IntakeError {
+  readonly code = 'codex_rpc_error'
+}
 
 /**
  * Marks an action's `disconnected` result that only ended an expired sign-in attempt. A symbol, so
@@ -114,7 +120,11 @@ class LoginRpc {
         }
         if (msg.id === id) {
           if (msg.error) {
-            throw unavailable()
+            throw unavailable(
+              new CodexRpcError('codex_rpc_error', {
+                context: { method, rpc_error: JSON.stringify(msg.error) },
+              }),
+            )
           }
           return record(msg.result ?? {})
         }

@@ -69,9 +69,17 @@ const GUEST_LIST_MS = 4_000
 /** A guest kind's generation with no default, so a sign-out marks the earlier list stale. */
 const GUEST_SIGNED_OUT_GENERATION = 'signed-out'
 
-/** A guest failure; `not_listed` comes only from the worker's own reading of a reply. */
+/**
+ * A guest failure; `not_listed` comes only from the worker's own reading of a reply. A signed-out
+ * guest is the provider's answer; any other failure is kept, as the host's only sign of it.
+ */
 function guestFailure(failure: AgentCatalogFailure) {
-  return new CatalogReadError(failure === 'not_listed' ? 'malformed' : failure)
+  if (failure === 'signed_out') {
+    return new CatalogReadError(failure)
+  }
+  return new CatalogReadError(failure === 'not_listed' ? 'malformed' : failure, {
+    context: { guest_failure: failure },
+  })
 }
 
 /**
@@ -87,13 +95,14 @@ async function guestDefaultVersion(catalog: GuestCatalog, provider: CatalogProvi
   if (answer.outcome === 'versions') {
     return answer.default.version_id
   }
+  const context = { credential_list: answer.outcome }
   if (answer.outcome === 'timeout') {
-    throw new CatalogReadError('timeout')
+    throw new CatalogReadError('timeout', { context })
   }
   if (answer.outcome === 'vm_unreachable' || answer.outcome === 'guest_outdated') {
-    throw new CatalogReadError(answer.outcome)
+    throw new CatalogReadError(answer.outcome, { context })
   }
-  throw new CatalogReadError('unavailable')
+  throw new CatalogReadError('unavailable', { context })
 }
 
 /**
@@ -278,8 +287,8 @@ async function fetchJson(
   const text = await boundedText(response, signal)
   try {
     return JSON.parse(text) as unknown
-  } catch {
-    throw new CatalogReadError('malformed')
+  } catch (error) {
+    throw new CatalogReadError('malformed', { cause: error })
   }
 }
 

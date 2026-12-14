@@ -1,7 +1,7 @@
 // The check a Claude subscription token gets before it is held as a version (design decision 5):
 // Anthropic's `GET /v1/models` with the token as a Bearer credential, through the Anthropic-only
 // egress, which the caller's `fetch` reaches through `NODE_USE_ENV_PROXY`.
-import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
+import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
 import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
 import { CLAUDE_TOKEN_PATTERN } from './credential-command.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -41,7 +41,7 @@ export async function checkClaudeToken(
     if (error instanceof CatalogReadError && error.code === 'signed_out') {
       return { outcome: 'refused' }
     }
-    if (!(error instanceof CatalogReadError) || error.unexpected) {
+    if (!isProviderAnswer(error)) {
       options.log?.write('claude_token_check_unavailable', { error })
     }
     return { outcome: 'unavailable' }

@@ -28,6 +28,21 @@ export class CatalogReadError extends IntakeError {
   }
 }
 
+/** Codes a provider answers with itself: signed out, nothing listed, or busy. */
+const PROVIDER_ANSWERS: ReadonlySet<AgentCatalogFailure> = new Set([
+  'signed_out',
+  'not_listed',
+  'unavailable',
+])
+
+/**
+ * Whether a failed read is the provider's own answer, which keeps its code and writes no record.
+ * Every boundary that turns a read failure into a code asks this before logging it.
+ */
+export function isProviderAnswer(error: unknown) {
+  return error instanceof CatalogReadError && !error.unexpected && PROVIDER_ANSWERS.has(error.code)
+}
+
 const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/
 const EFFORT = /^[a-z][a-z0-9_-]{0,31}$/
 /** Claude's model IDs carry the major version after the family: `claude-opus-4-8`. */

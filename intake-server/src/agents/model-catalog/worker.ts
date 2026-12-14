@@ -4,7 +4,7 @@ import type { Pool } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { CatalogReadError } from './normalise.ts'
+import { CatalogReadError, isProviderAnswer } from './normalise.ts'
 import type { CatalogAuthentication, CatalogProvider, CatalogReader } from './readers.ts'
 import {
   beginCatalogRead,
@@ -115,8 +115,11 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         if (stopping.signal.aborted) {
           return
         }
-        // The row keeps only a code; the record keeps what failed, a read or its publication.
-        readRuns.failed(keyName(key), { ...key, error })
+        // The row keeps only a code; the record keeps what failed, a read or its publication. A
+        // provider's own answer is no failure of the read, and leaves any run as it was.
+        if (!isProviderAnswer(error)) {
+          readRuns.failed(keyName(key), { ...key, error })
+        }
         const code = error instanceof ResearchReapPendingError ? 'unavailable' : failureCode(error)
         const timedOut = signal.aborted && !(error instanceof CatalogReadError)
         await recordCatalogFailure(pool, scope, key, timedOut ? 'timeout' : code, started, now())

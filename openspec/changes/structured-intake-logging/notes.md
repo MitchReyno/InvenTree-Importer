@@ -1825,3 +1825,34 @@ Rounds 2 and 3 found the same class twice: a reader turns an unexpected failure 
 - A token check past its deadline: the abort becomes `CatalogReadError('timeout', { cause })` and is kept, which is the intended record of a check with no answer.
 - A Codex catalogue read refused while the account is busy: `unavailable` without a cause, so not logged, as a deliberate refusal.
 - A Claude CLI refusal reply of any size: kept in context, cut to 2,000 characters.
+
+### PR-C review round 4 (GPT-6.2 Sol, on `6fff373eb`): the bar is narrowed for the reader class
+
+Round 4 found three more cases of the reader class, so the loop was still not converging. I asked Mitch, who chose to put the rule in one helper and narrow the bar: a failure that is logged but loses detail is a Low known issue; only an ordinary failure with no record at all blocks.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The host catalogue worker opened its failure run on an expected `signed_out`, so the first real failure after sign-in wrote nothing. | Blocking (no record), fixed by the helper below. Regression in `model-catalog.functional`: `signed_out`, an `ECONNRESET` failure, then a published list, which writes one warning with the cause and one recovery. |
+| 2 | Guest catalogue and status reads that hit the endpoint's deadline, or an unconfirmed reap, lose their cause. | The host still logs the code, so this is lost detail under the new bar: #841 (Low), `TODO(#841)` at both endpoints. |
+| 3 | The VM Codex RPC client replaced the app-server's error reply with a generic error. | Fixed: the reply is kept as a `CodexRpcError` cause, with the method and the reply. A test runs the real RPC client against a fake `codex` that refuses `account/read`. |
+| 4 | CLI reply text was clipped before redaction; a `success` reply with no body was given refusal context. | Fixed: the reader no longer clips, so the logger redacts and then caps. A body-less `success` is `malformed`. |
+| 5 | The tool-server architecture left out `tool_request_aborted` and the level. | Fixed. |
+| 6 | More unbound sites of the rule (the credential `list` store read, the worker's generation poll, the coordinator's relay I/O). | Inside #829's exclusion; the sites are added to #829. |
+
+**The helper.** `isProviderAnswer(error)` in `model-catalog/normalise.ts` holds the one rule. A failed read is the provider's own answer only when it is a `CatalogReadError` with no cause and no context, and its code is `signed_out`, `not_listed` or `unavailable` (a busy account, or no usable models). Every other failure is logged, `timeout` and `malformed` included. Four places ask it: the host worker, the guest catalogue endpoint, the token check and, through the error's shape, the host's relay mapping. The relay mapping gives every guest-reported failure except `signed_out`, and every coordinator outcome of the credential `list`, a context, so the host logs them.
+
+### Pre-review impact check of the round 4 fixes
+
+- Readers of `isProviderAnswer`: `worker.ts`, `shared-vm/model-catalog.ts` and `claude-token-check.ts`. Search: `rg -n "error.unexpected|isProviderAnswer" src`, which now matches only the helper and those three sites.
+- What changed for readers of `CatalogReadError`: guest failures now carry context, and `fetchJson`'s JSON failure carries its cause. The codes are unchanged. The one wire change is a body-less Claude CLI `success`, now `malformed` instead of `unavailable`. `model-catalog-cli.functional` passes.
+- The worker's run: an expected answer neither opens nor closes it, and a published read still closes it.
+- Codex: the `codex_account_unavailable` message is unchanged, so its readers still match it.
+- Run: the 13 reader test files (293 tests) and the new tests; all pass.
+
+### Adversarial pass before review round 5 (by hand)
+
+- `signed_out` after an open run: the run stays open until a list is published, which is correct, since nothing has worked yet.
+- A guest that answers `unavailable` because it is busy: the host now logs it, as `guest_failure` context. That is a warning while a sign-in change runs, which is acceptable, because the guest's busy refusal is rare and short.
+- A relay `timeout` on the credential `list`: now logged with `credential_list`. Before this fix it was a context-free `timeout` that the round 3 rule would also have logged.
+- A JSON parse failure: the cause is kept.
+- An empty `msg.error` object: still truthy, so it is kept as `{}`.

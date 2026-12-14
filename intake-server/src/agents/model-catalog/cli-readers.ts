@@ -93,11 +93,14 @@ export async function readClaudeCliModels(
         continue
       }
       const reply = record(response.response)
-      if (response.subtype !== 'success' || !reply) {
+      if (response.subtype !== 'success') {
         // The CLI's own refusal, kept so the log says what it answered.
         throw new CatalogReadError('unavailable', {
-          context: { cli_reply: JSON.stringify(response).slice(0, 2000) },
+          context: { cli_reply: JSON.stringify(response) },
         })
+      }
+      if (!reply) {
+        throw new CatalogReadError('malformed')
       }
       child.endInput()
       return { cliVersion: version(reply.claude_code_version), raw: reply.models }
@@ -161,7 +164,7 @@ export function childRpc(child: AgentChild): CodexRpc {
         }
         if ('error' in message) {
           throw new CatalogReadError('unavailable', {
-            context: { cli_error: JSON.stringify(message.error).slice(0, 2000) },
+            context: { cli_error: JSON.stringify(message.error) },
           })
         }
         return record(message.result) ?? {}
