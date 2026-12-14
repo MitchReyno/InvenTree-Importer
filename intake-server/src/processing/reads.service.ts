@@ -1,4 +1,4 @@
-import { workerAttemptsFilter } from './attempts.repository.ts'
+import { attemptProfileIn, attemptProfileNotIn } from './attempts.repository.ts'
 import { countAttemptProposals } from './proposals.repository.ts'
 import { countJobQuestions } from './questions.repository.ts'
 import { selectSessionInputVersion } from './inputs.repository.ts'
@@ -294,6 +294,10 @@ export function jobQuestionCount(client: PoolClient, jobId: string) {
   return countJobQuestions(client, jobId)
 }
 
-export function workerAttempts(profileId: string | undefined) {
-  return workerAttemptsFilter(profileId)
+export function attemptsSealedFor(profiles: string[]) {
+  return attemptProfileIn(profiles)
+}
+
+export function attemptsNotSealedFor(profiles: string[]) {
+  return attemptProfileNotIn(profiles)
 }

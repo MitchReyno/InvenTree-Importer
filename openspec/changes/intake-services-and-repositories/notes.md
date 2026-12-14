@@ -980,7 +980,7 @@ The tier-baseline run on `9e63626bb` (run 49385484257) matches the base run on `
 - A naming pass named each repository function for its statement (`select…`, `insert…`, `update…`). Functions with identical bodies in two repositories were merged (16 duplicate definitions). The carry-overs on agents' tables were split back into their base shapes (`insertNativeSession`, `insertJobSession`, `insertLineageSession`, `selectSessionStates`, `selectInterruptedSessionStates`, `selectAgentSlot`), since the design moves carry-overs unchanged.
 - `CLASSIFIED_SESSIONS` stays agents' fragment producer in `agents/session/sessions.ts`; processing's `selectBatchSessionSummaries` imports it. Moving it would have made a new processing producer.
 - `SESSION_PEER_LOTS` is the inline peer-lots subquery of `agents/tools/history.ts`, extracted unchanged into `session-attempts.repository.ts`. `entries-shrink.cjs` now treats a legacy statement extracted unchanged into a one-statement producer as a move: each removed legacy occurrence covers one consumer and can no longer back a `joined` entry. The design's shrink-check section and the tooling tests (four new cases, one mutation-checked) say so.
-- The worker-profile filter in `agents/session/slots.ts` (`queuedAhead`'s drain fence) is a single-owner reference to `processing_attempt.profile_id`. It moved unchanged into `attempts.repository.ts` as `workerAttemptsFilter`, reached through `reads.service.ts` `workerAttempts`, so `queuedAhead`'s joined read keeps its fingerprint.
+- The worker-profile filter in `agents/session/slots.ts` (`queuedAhead`'s drain fence) was a single-owner reference to `processing_attempt.profile_id`. Agents still decides which profiles a worker runs (`workerRunsProfiles`). Processing's `attemptProfileIn` and `attemptProfileNotIn` in `attempts.repository.ts` build the predicate, reached through `reads.service.ts`, so `queuedAhead`'s joined read keeps its fingerprint (changed in round 1).
 - Literal to parameter, each passed by its service with the old value: `updateMembershipsReleased` state, `selectExamineCandidates` limit (`CANDIDATES_PER_SWEEP = 50`), `insertSessionLineage` kind, `updateReadyJobWaiting` state, `updateJobUnclaimed` state, `insertUnclaimedJob` state and queue generation (`FIRST_QUEUE_GENERATION = 1`), `updateJobClaimed` state, `updateDetachedJobSuperseded` state, `updateJobQueuedAttempt` state, `insertSupersededStale` reason and `updateMemberOpenQuestions` state.
 - Kept as storage shape: `brief-pages` `read_at=clock_timestamp()`, the `inputs` INSERT…SELECT that aggregates the selected rows with `jsonb_object_agg`, `proposals` `processing_match_binding($2)`, and `queue_generation+1` as the row's own counter step.
 - The map lists processing's 34 new joined reads with reasons. Legacy entries fell from 532 to 288 and joined rose from 23 to 57.
@@ -1002,3 +1002,41 @@ The tier-baseline run on `9e63626bb` (run 49385484257) matches the base run on `
 - `entries-shrink.cjs` against `5f033a69e`: passes. Its tooling tests: 32/32.
 - Prettier on every changed file: clean.
 - Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:tooling`, `test:known-issues` and `lint:unused` all pass.
+
+### PR-F: review round 1 (2026-12-15, GPT-6.2 Sol, `3d797ecf6`)
+
+Four blocking findings, all fixed:
+
+1. The shrink check matched an extracted producer to a removed legacy statement by fingerprint alone, so a statement extracted into another owner's module passed. A removed statement now backs only a producer whose owner owns every table it names. Added a test, mutation-checked, and updated the design's shrink-check sentence.
+2. Two more repository writes chose their stale reason: the observation-removed insert (`'evidence_removed'`) and the broken-pins insert (`'source_superseded'`). The first now calls `insertCascadedStale`, whose text is the same statement with `$2`, and its callers pass `'evidence_removed'`. `insertBrokenPinsStale` takes `reason` as `$2`.
+3. `workerAttemptsFilter` put the VM-versus-host decision in a repository. `agents/session/worker-profiles.ts` now has `workerRunsProfiles`, which returns the profiles a worker runs (`only`) or never runs (`except`). `workerRunsColumn` uses it, and `queuedAhead` picks `attemptsSealedFor` or `attemptsNotSealedFor`. These are pass-throughs to `attemptProfileIn`/`attemptProfileNotIn` in `attempts.repository.ts`, which build the same `IN`/`NOT IN` on `profile_id` with the same bindings.
+4. `brief-pages`'s `read_at=clock_timestamp()` was not on the storage-shape list. The guideline now lists the statement's own time where a repeated write in one transaction must order after the last.
+
+Low, fixed: the declared changes' old and new text is below. Out of scope: `insertJobSession` and `insertLineageSession` still write `'queued'`. They are carry-overs that match base, and PR-H passes the state from the service when agents moves.
+
+Declared SQL text changes (old → new; each new placeholder is bound to the old value by its service):
+
+| Function | Old | New |
+| --- | --- | --- |
+| `updateMembershipsReleased` | `SET state='released'` | `SET state=$2` |
+| `selectExamineCandidates` | `LIMIT 50` | `LIMIT $7` |
+| `insertSessionLineage` | `VALUES($1,$2,'group',$3)` | `VALUES($1,$2,$4,$3)` |
+| `updateReadyJobWaiting` | `SET state='waiting_for_user'` | `SET state=$3` |
+| `updateJobUnclaimed` | `state='unclaimed'` | `state=$4` |
+| `insertUnclaimedJob` | `VALUES($1,$2,$3,$4,NULL,'unclaimed',now(),1,$5)` | `VALUES($1,$2,$3,$4,NULL,$6,now(),$7,$5)` |
+| `updateJobClaimed` | `state='queued'` | `state=$4` |
+| `updateDetachedJobSuperseded` | `SET state='superseded'` | `SET state=$2` |
+| `updateJobQueuedAttempt` | `state='queued'` | `state=$3` |
+| `insertSupersededStale` | `VALUES ($1,'source_superseded')` | `VALUES ($1,$2)` |
+| `updateMemberOpenQuestions` | `SET state='superseded'` | `SET state=$3` |
+| observation removed, now `insertCascadedStale` | `SELECT unnest($1::uuid[]),'evidence_removed'` | `SELECT unnest($1::uuid[]),$2` |
+| `insertBrokenPinsStale` | `SELECT unnest($1::uuid[]),'source_superseded'` | `SELECT unnest($1::uuid[]),$2` |
+
+Impact check of the round 1 fixes, before round 2:
+
+- Readers: `workerRunsColumn`'s other callers get the same `IN`/`NOT IN` over the same lists, now built from `workerRunsProfiles`. `insertCascadedStale`'s existing callers are unchanged, and the two moved callers pass `'evidence_removed'` (tsc checks the `StaleReason` type). The broken-pins caller passes `'source_superseded'`.
+- Siblings, found by search rather than memory: quoted literals in `SET`, `VALUES` or an `INSERT … SELECT` list across `processing/*.repository.ts` and `db/outbox.repository.ts`, and boolean or numeric literals in `SET` or `VALUES`. The remaining matches are predicates, JSON keys in reads, placeholders and the two carry-overs PR-H owns.
+- Order: `queuedAhead` still awaits `drainFenced` before building the predicate. `workerRunsProfiles` is a pure function, so computing it before the fence read changes nothing.
+- Shrink rule: the owner comes from the head map's `owners`, which the ownership check keeps complete; a statement on tables of two owners is never eligible.
+- Checks after the fixes: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, shrink tests 33/33, ownership check 0 failures, `entries-shrink.cjs 5f033a69e` passes, rawsql shows only the thirteen declared changes, and 8 PG/process files (stable identity, four stale/successor stage-output files, the three VM-agent drain files) 91/91.
+- Sibling found by `pnpm impact report`: `agents/session/session-execution.ts` builds the same `workerRunsColumn(config.profileId, processingAttempts.profileId)` inline, inside an agents joined statement that keeps its legacy entry until PR-H. It moves with that statement there.

@@ -1,8 +1,7 @@
 import type { ProcessingQuestionDto } from '@invimport/contracts'
-import { and, eq, getTableColumns, inArray } from 'drizzle-orm'
+import { and, eq, getTableColumns, inArray, notInArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessions } from '#/agents/schema.ts'
-import { workerRunsColumn } from '#/agents/session/worker-profiles.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
 import { jobColumns } from './attempt-state.repository.ts'
@@ -554,7 +553,12 @@ export function selectJobsHoldingSlots(client: PoolClient, jobIds: readonly stri
   )
 }
 
-/** The attempts a worker of `profileId` runs. Carry-over from agents' slot queue. */
-export function workerAttemptsFilter(profileId: string | undefined) {
-  return workerRunsColumn(profileId, processingAttempts.profileId)
+/** Attempts sealed for one of `profiles`. */
+export function attemptProfileIn(profiles: string[]) {
+  return inArray(processingAttempts.profileId, profiles)
+}
+
+/** Attempts sealed for none of `profiles`. */
+export function attemptProfileNotIn(profiles: string[]) {
+  return notInArray(processingAttempts.profileId, profiles)
 }

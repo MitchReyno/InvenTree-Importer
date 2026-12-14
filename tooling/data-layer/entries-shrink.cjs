@@ -85,9 +85,19 @@ function compare(base, head) {
 
   // A producer's consumers may change or move, but their total may not rise. A changed producer
   // replaces a removed one with the same owner and name. A legacy statement extracted unchanged
-  // into a producer moves too: each removed occurrence covers one consumer.
+  // into its owner's repository as a producer moves too: each removed occurrence covers one consumer.
+  const ownerOf = new Map()
+  for (const [owner, { tables = [] }] of Object.entries(head.owners ?? {}))
+    for (const table of tables) ownerOf.set(table, owner)
   const legacyBehind = new Map()
-  for (const fingerprint of removed.keys()) legacyBehind.set(producerOf(fingerprint), fingerprint)
+  for (const entry of base.legacy ?? []) {
+    if (!removed.has(entry.fingerprint)) continue
+    const owners = new Set(
+      [...(entry.reads ?? []), ...(entry.writes ?? [])].map((t) => ownerOf.get(t)),
+    )
+    if (owners.size !== 1 || owners.has(undefined)) continue
+    legacyBehind.set(`${[...owners][0]}:${producerOf(entry.fingerprint)}`, entry.fingerprint)
+  }
   const producersBase = producers(base.fragments)
   const producersHead = producers(head.fragments)
   const replaceable = new Map()
@@ -99,7 +109,7 @@ function compare(base, head) {
       was = replaceable.get(name) ?? 0
       replaceable.set(name, 0)
     }
-    const statement = legacyBehind.get(key.slice(key.lastIndexOf(':') + 1))
+    const statement = legacyBehind.get(key)
     if (count > was && statement !== undefined) {
       const moved = Math.min(removed.get(statement), count - was)
       removed.set(statement, removed.get(statement) - moved)

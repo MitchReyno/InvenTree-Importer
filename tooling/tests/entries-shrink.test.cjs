@@ -195,11 +195,26 @@ test('the ownership exceptions may only shrink', async (t) => {
       consumers.map((fingerprint) => ['src/agents/y.ts', 'g', fingerprint]),
       'processing',
     )
+  const owners = { processing: { tables: ['t'] } }
   cases.push(
+    [
+      "a legacy statement extracted unchanged into another owner's module fails",
+      map({
+        ...base,
+        owners,
+        legacy: [legacy('src/a.ts', 'l1')],
+        fragments: [
+          ...base.fragments,
+          fragment(producerOf('l2'), [['src/agents/y.ts', 'g', 'c2']], 'agents'),
+        ],
+      }),
+      [`fragment producer agents:${producerOf('l2')} (agents:removed): 0 -> 1 consumer(s)`],
+    ],
     [
       'a legacy statement extracted unchanged into a fragment producer passes',
       map({
         ...base,
+        owners,
         legacy: [legacy('src/a.ts', 'l1')],
         fragments: [...base.fragments, extracted(['c2', 'c3'])],
       }),
@@ -209,6 +224,7 @@ test('the ownership exceptions may only shrink', async (t) => {
       'an extracted producer with more consumers than the statement had occurrences fails',
       map({
         ...base,
+        owners,
         legacy: [legacy('src/a.ts', 'l1')],
         fragments: [...base.fragments, extracted(['c2', 'c3', 'c4'])],
       }),
@@ -230,6 +246,7 @@ test('the ownership exceptions may only shrink', async (t) => {
       'one removed legacy occurrence backs a producer consumer or a joined entry, not both',
       map({
         ...base,
+        owners,
         legacy: [legacy('src/a.ts', 'l1')],
         joined: [...base.joined, joined('src/review/y.repository.ts', 'j9')],
         fragments: [...base.fragments, extracted(['c2', 'c3'])],

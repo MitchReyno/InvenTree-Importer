@@ -29,14 +29,6 @@ export function insertStaleProposals(
   )
 }
 
-export function insertObservationRemovedStale(client: PoolClient, map: string[]) {
-  return client.query(
-    `INSERT INTO public.processing_proposal_stale(proposal_id,reason)
-       SELECT unnest($1::uuid[]),'evidence_removed' ON CONFLICT DO NOTHING`,
-    [map],
-  )
-}
-
 export function insertCascadedStale(client: PoolClient, map: string[], reason: StaleReason) {
   return client.query(
     `INSERT INTO public.processing_proposal_stale(proposal_id,reason)
@@ -87,10 +79,14 @@ export function insertSuccessorStale(
   )
 }
 
-export function insertBrokenPinsStale(client: PoolClient, broken: string[]) {
+export function insertBrokenPinsStale(
+  client: PoolClient,
+  broken: string[],
+  reason: 'source_superseded',
+) {
   return client.query<{ id: string }>(
     `INSERT INTO public.processing_proposal_stale(proposal_id,reason)
-     SELECT unnest($1::uuid[]),'source_superseded' ON CONFLICT DO NOTHING RETURNING proposal_id AS id`,
-    [broken],
+     SELECT unnest($1::uuid[]),$2 ON CONFLICT DO NOTHING RETURNING proposal_id AS id`,
+    [broken, reason],
   )
 }

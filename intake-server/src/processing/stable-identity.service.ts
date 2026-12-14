@@ -462,7 +462,7 @@ export async function claimPinnedIdentity(
   }
   // One repair per batch at a time, so claims staling related identities never wait on each other.
   await advisoryLockIdentityBasis(client, broken[0])
-  const written = await insertBrokenPinsStale(client, broken)
+  const written = await insertBrokenPinsStale(client, broken, 'source_superseded')
   const fresh = written.rows.map((row) => row.id)
   if (!fresh.length) {
     return { current: false, repaired: false }

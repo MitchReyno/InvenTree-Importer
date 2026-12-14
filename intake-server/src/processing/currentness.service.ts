@@ -32,7 +32,6 @@ import { selectLotSessionJobs } from './jobs.repository.ts'
 import { selectLineagesPinningProposals } from './inputs.repository.ts'
 import {
   insertCascadedStale,
-  insertObservationRemovedStale,
   insertStaleProposals,
   insertCorrectedStale,
 } from './proposal-staleness.repository.ts'
@@ -433,9 +432,10 @@ export async function observationRemoved(
   }
   const citing = await selectProposalsCitingObservation(client, observationId, lotId)
   if (citing.rows.length) {
-    await insertObservationRemovedStale(
+    await insertCascadedStale(
       client,
       citing.rows.map((row) => row.id),
+      'evidence_removed',
     )
   }
   const moved: RevisionChangeDto = {
@@ -636,7 +636,7 @@ export async function evidenceRemoved(
   )
   const ids = affected.rows.map((row) => row.id)
   if (ids.length) {
-    await insertObservationRemovedStale(client, ids)
+    await insertCascadedStale(client, ids, 'evidence_removed')
     await cascadeAll(client, ids, 'evidence_removed', context)
   }
   const lead = await leadSession(client, input.batchId)

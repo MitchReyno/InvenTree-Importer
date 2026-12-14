@@ -2,6 +2,7 @@ import { drainFenced, notParked } from '#/agents/vm-drain.ts'
 import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { workerRunsProfiles } from './worker-profiles.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
 import { commands } from '#/db/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
@@ -17,7 +18,8 @@ import {
   groupedCurrentMember,
   jobCurrentAttemptForShare,
   heldLaneAttempts,
-  workerAttempts,
+  attemptsNotSealedFor,
+  attemptsSealedFor,
 } from '#/processing/reads.service.ts'
 
 export const MAX_SESSION_SLOTS = 8
@@ -146,8 +148,11 @@ export async function queuedAhead(client: PoolClient, config: ProcessingConfig, 
       .where(eq(agentSessions.attemptId, attemptId)),
   )
   // During the drain, work this worker can't claim holds no place ahead of work it can.
+  const runs = workerRunsProfiles(config.profileId)
   const drainOnly = (await drainFenced(client, config.actorId, config.profileId ?? ''))
-    ? workerAttempts(config.profileId)
+    ? 'only' in runs
+      ? attemptsSealedFor(runs.only)
+      : attemptsNotSealedFor(runs.except)
     : undefined
   const lot = mine[0] === undefined || mine[0].subjectId !== null
   const queuedAt = mine[0] ? sql`${mine[0].queuedAt.toISOString()}::timestamptz` : sql`now()`
