@@ -66,6 +66,7 @@ import {
 } from './events/log.ts'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { exitAfterDrainDeadline } from '#/drain-deadline.ts'
 
 /** The built browser app, served as static files; secrets must never live under it. */
 const FRONTEND_ASSETS = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
@@ -148,9 +149,10 @@ async function main(log: EventLog) {
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
-  // The web role's six connections, its whole limit: two for HTTP, one for live projections and,
-  // below, one for status fences, so neither a stalled projection nor a fence waits behind the
-  // other's work; then one for credential command replies and one holding their in-flight locks.
+  // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
+  // projections and, below, one for status fences, so neither a stalled projection nor a fence
+  // waits behind the other's work; then one for credential command replies and one holding their
+  // in-flight locks. The Match sweep's pool holds the other two.
   const db = process.env.INTAKE_DATABASE_URL
     ? database(process.env.INTAKE_DATABASE_URL, 2)
     : undefined
@@ -270,7 +272,7 @@ async function main(log: EventLog) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, db.pool, processing, reader, log)
+      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, log)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
@@ -350,6 +352,7 @@ async function main(log: EventLog) {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
         log.write('web_draining')
+        exitAfterDrainDeadline(log)
         void server!.close()
       })
     }

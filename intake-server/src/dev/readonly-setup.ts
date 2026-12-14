@@ -12,6 +12,7 @@ import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import type { LocalDevState, ReadOnlyDevState } from './state.ts'
 import type { DevelopmentTarget } from './target.ts'
+import { WEB_CONNECTION_LIMIT } from './connection-limit.ts'
 
 type ReadTarget = Extract<DevelopmentTarget, { kind: 'read-only' | 'local-inventree' }>
 
@@ -38,7 +39,7 @@ export async function readonlyState(
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = generatePassword()
       await db.pool.query(
-        `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6; ${rolePasswordSql(name, password)}`,
+        `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${purpose === 'api' ? WEB_CONNECTION_LIMIT : 6}; ${rolePasswordSql(name, password)}`,
       )
       if (purpose === 'scheduler') {
         await db.pool.query(`GRANT CREATE ON DATABASE ${db.name} TO ${name}`)

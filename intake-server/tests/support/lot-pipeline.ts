@@ -1,5 +1,7 @@
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
+import { driftMemory } from '#/processing/match/drift-memory.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -32,14 +34,15 @@ export type Fixture = Awaited<ReturnType<typeof processingFixture>>
  */
 export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
   const outcomes: string[] = []
+  const looked = driftMemory(systemClock)
   for (;;) {
-    await requestDriftedSearches(fixture.api.pool, fixture.config)
+    const scan = await requestDriftedSearches(fixture.api.pool, fixture.config, looked)
     const settled = await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
       matchSearch(fixture.api.pool, fixture.config, reader),
     )
-    if (!settled.length) {
+    if (!settled.length && !scan.pageFilled) {
       // Lots Match queued wait unclaimed; the session worker's claim groups them.
       await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
       return outcomes
@@ -54,8 +57,9 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
  * identified first, as PR-C's tests expect of a batch that needs no identification.
  */
 export async function settleClear(fixture: Fixture) {
+  const looked = driftMemory(systemClock)
   for (;;) {
-    await requestDriftedSearches(fixture.api.pool, fixture.config)
+    const scan = await requestDriftedSearches(fixture.api.pool, fixture.config, looked)
     const settled = await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
@@ -71,7 +75,7 @@ export async function settleClear(fixture: Fixture) {
         notes: [],
       }),
     )
-    if (!settled.length) {
+    if (!settled.length && !scan.pageFilled) {
       await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
       return
     }

@@ -13,6 +13,8 @@ import type {
 import { strictJson } from '@invimport/contracts/json'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
+import { driftMemory } from '#/processing/match/drift-memory.ts'
+import { systemClock } from '#/time/clock.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import {
@@ -64,14 +66,15 @@ describe('match-validation', () => {
   /** Settles every committed Match search as the API's sweep would. */
   async function settle(fixture: Fixture) {
     const outcomes: string[] = []
+    const looked = driftMemory(systemClock)
     for (;;) {
-      await requestDriftedSearches(fixture.api.pool, processing(fixture))
+      const scan = await requestDriftedSearches(fixture.api.pool, processing(fixture), looked)
       const settled = await settlePendingSearches(
         fixture.api.pool,
         processing(fixture),
         matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
       )
-      if (!settled.length) {
+      if (!settled.length && !scan.pageFilled) {
         return outcomes
       }
       outcomes.push(...settled)

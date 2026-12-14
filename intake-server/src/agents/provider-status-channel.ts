@@ -500,6 +500,7 @@ export function serveProviderStatusRequests(
         })
         client.on('error', lose)
         client.on('notification', receive)
+        // TODO(#840): a LISTEN the socket never answers has no client-side deadline.
         await client.query(`LISTEN ${STATUS_REQUEST_CHANNEL}`)
         for (const channel of Object.keys(channels)) {
           await client.query(`LISTEN ${channel}`)
