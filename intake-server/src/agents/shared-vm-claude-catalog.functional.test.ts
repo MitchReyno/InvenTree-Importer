@@ -1,4 +1,5 @@
 import { test, type TestContext } from 'node:test'
+import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -262,7 +263,7 @@ describe('shared-vm-claude-catalog', () => {
    * A catalogue endpoint serving `reader`, and the paired coordinator's side of one connection to
    * it, driven by the test. `close` ends the connection, which the endpoint's cleanup waits for.
    */
-  async function pairedCatalog(t: TestContext, reader: GuestCatalogReader) {
+  async function pairedCatalog(t: TestContext, reader: GuestCatalogReader, log?: EventLog) {
     const root = await mkdtemp(join(tmpdir(), 'catalog-endpoint-'))
     t.after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
@@ -272,6 +273,7 @@ describe('shared-vm-claude-catalog', () => {
       pairing: await pairing(join(root, 'bench-guest')),
       socketPath,
       reader,
+      ...(log ? { log } : {}),
     })
     t.after(() => new Promise<void>((resolve) => endpoint.close(() => resolve())))
     const coordinator = createTlsServer({
@@ -310,6 +312,47 @@ describe('shared-vm-claude-catalog', () => {
       },
     }
   }
+
+  test('a catalogue read that fails unexpectedly answers unavailable and keeps its error', async (t) => {
+    const versionId = 'e7'.repeat(16)
+    const answers: Array<Error | null> = [
+      new Error('store_read_failed'),
+      new CatalogReadError('signed_out'),
+      null,
+    ]
+    const reader: GuestCatalogReader = {
+      async read() {
+        const answer = answers.shift()
+        if (answer) {
+          throw answer
+        }
+        return { versionId, source: 'api', cliVersion: null, raw: [] }
+      },
+    }
+    const log = recordingLog()
+    const request = {
+      catalog: 'read',
+      within_ms: 5000,
+      method: 'subscription',
+      version_id: versionId,
+    }
+    const client = await pairedCatalog(t, reader, log)
+    try {
+      assert.deepEqual(await client.ask(request), { model_catalog_failure: 'unavailable' })
+      // A provider's own answer is a code it already names; only the unexpected one is recorded.
+      assert.deepEqual(await client.ask(request), { model_catalog_failure: 'signed_out' })
+      assert.ok('model_catalog' in (await client.ask(request)))
+    } finally {
+      client.close()
+    }
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['guest_catalog_read_retrying', 'guest_catalog_read_recovered'],
+    )
+    assert.partialDeepStrictEqual(log.records[0], {
+      error: { cause: { message: 'store_read_failed' } },
+    })
+  })
 
   test('a version 2 catalogue request names the method and the version, and the answer names it too', async (t) => {
     const versionId = 'e7'.repeat(16)

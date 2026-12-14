@@ -1,4 +1,5 @@
 import { test, type TestContext } from 'node:test'
+import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -132,6 +133,7 @@ describe('shared-vm-provider-status', () => {
     provider: 'claude' | 'codex',
     read: StatusReader,
     deadlineMs?: number,
+    log?: EventLog,
   ) {
     const socketPath = join(root, provider + '-status', 'status.sock')
     const server = await serveProviderStatus({
@@ -140,6 +142,7 @@ describe('shared-vm-provider-status', () => {
       socketPath,
       read,
       deadlineMs,
+      ...(log ? { log } : {}),
     })
     t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
     return socketPath
@@ -1462,6 +1465,44 @@ process.stdin.on('data', (chunk) => {
     const ninth = await laneOffer(t, port, 'codex')
     await once(ninth, 'close')
     assert.ok(turns.every((socket) => !socket.destroyed))
+  })
+
+  test('a status read that fails unexpectedly answers unavailable and keeps its error', async (t) => {
+    const root = await scratch(t, 'status-read-failed-')
+    const { bridge, port } = await coordinator(t, root)
+    const log = recordingLog()
+    let fails = true
+    const socketPath = await statusService(
+      t,
+      root,
+      'claude',
+      async () => {
+        if (fails) {
+          throw new Error('store_read_failed')
+        }
+        return { provider: 'claude', state: 'not_saved', revision: randomUUID(), ...noVersion }
+      },
+      undefined,
+      log,
+    )
+    await relayStatus(t, socketPath, port)
+    // The coordinator shows a guest's `unavailable` as unknown.
+    assert.partialDeepStrictEqual((await bridge.providerStatus()).claude, {
+      state: 'unknown',
+      reason: 'service_unavailable',
+    })
+    assert.partialDeepStrictEqual(log.records, [
+      {
+        event: 'provider_status_read_retrying',
+        error: { cause: { message: 'store_read_failed' } },
+      },
+    ])
+    fails = false
+    assert.equal((await bridge.providerStatus()).claude.state, 'not_saved')
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['provider_status_read_retrying', 'provider_status_read_recovered'],
+    )
   })
 
   test("one provider's relays cannot take the other's status connections", async (t) => {

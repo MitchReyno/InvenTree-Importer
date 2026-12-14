@@ -84,5 +84,5 @@ export async function startStatusService(
     log.write('provider_status_unavailable', { error })
     return undefined
   }
-  return serveProviderStatus({ provider, pairing: identity, socketPath, read })
+  return serveProviderStatus({ provider, pairing: identity, socketPath, read, log })
 }

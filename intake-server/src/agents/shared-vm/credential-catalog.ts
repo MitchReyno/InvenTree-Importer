@@ -86,5 +86,5 @@ export async function startCatalogService(
     log.write('model_catalog_unavailable', { error })
     return undefined
   }
-  return serveModelCatalog({ provider, pairing: identity, socketPath, reader })
+  return serveModelCatalog({ provider, pairing: identity, socketPath, reader, log })
 }

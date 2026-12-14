@@ -196,6 +196,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       const provider = setting.provider
       const key = { provider, authentication: setting.authentication }
       const work = serveProvider(setting, rows, polled)
+        // TODO(#835): a failed store after a failed read joins the read's run and writes nothing.
         .catch((error: unknown) => readRuns.failed(keyName(key), { ...key, error }))
         .finally(() => running.delete(provider))
       running.set(setting.provider, work)

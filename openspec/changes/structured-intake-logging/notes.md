@@ -1773,3 +1773,25 @@ What was tried, and what was found:
 - A provider never signed in: each read fails with `CatalogReadError`; one warn per key until a published read, not one per pass.
 - Switching sign-in method while a key is failing: the new key starts its own run; the old one stays open until it publishes again.
 - A keeper that fails, then answers `in_use`: no recovery is written; `credential_removal_in_use` ends the start.
+
+### PR-C review round 2 (GPT-6.2 Sol, on `efa62ada0`)
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A credential or catalogue container whose pairing identity is unreadable logs the error and keeps running with only its proxy. | Predates this change (the starters returned `undefined` on `main`), and provisioning's ready wait shows it: #834 (Low), `TODO(#834)` in `credential-process.ts`. |
+| 2 | A catalogue read failure followed by a failed store sends the database error into the read's run, which writes nothing. | Needs two failures together, and the next pass's `model_catalog_pass_retrying` records a real outage: #835 (Low), `TODO(#835)`. Same rule as round 1's finding 3 (a run tracks only the work it names); the outer catch is the one remaining case. |
+| 3 | The guest's status and catalogue endpoints turned an unexpected reader failure into `unavailable` with no record. | Blocking, fixed. Each endpoint takes the service's log and keeps a failure run (`provider_status_read_retrying`/`_recovered`, `guest_catalog_read_retrying`/`_recovered`): an unexpected error starts it, a good read ends it; an aborted read and a provider's own code (`CatalogReadError`) write nothing. Tests through the paired endpoints. |
+| 4 | A long raw-output record partly written under stderr backpressure can corrupt the next line. | Needs a long record and a backed-up pipe: #836 (Low), `TODO(#836)`. |
+| 5 | The `session_reap_pending` sentence sat in the native runner's supervision section. | Fixed: moved to the session supervision list. |
+
+### Pre-review impact check of the round 2 fixes
+
+- Readers of the new `log` options: `startStatusService` and `startCatalogService` pass theirs (`credential-process.ts`, `catalog-main.ts`); the test starters omit it and keep `discardLog`.
+- Siblings: the command endpoint (`credential-command.ts`) answers each failure with its own outcome codes and already logs the replaced-removal failures; the coordinator's own status catch maps a lost peer to `service_unavailable`, which is the transport, not a reader error.
+- Order: the run is per endpoint, shared by its connections; a failure on one connection and a good read on another end the run, which is the intended "the reads work again" evidence.
+
+### Adversarial pass before review round 3 (by hand, on the round 2 fixes)
+
+- A Codex status read abandoned at its deadline: the reader rejects with the abort, `signal.aborted` is set, nothing is written.
+- An unconfirmed reap (`ResearchReapPendingError`) on the status endpoint: recorded once as an unexpected failure, then the connection closes as before; on the catalogue endpoint it is rethrown before the record, as before.
+- A signed-out catalogue answer between two failures: not recorded and does not end the run.

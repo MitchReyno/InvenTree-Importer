@@ -219,6 +219,10 @@ export const CATALOGUE = {
   raw_output_events_dropped: { level: 'warn', fields: { dropped: 'number' } },
 
   model_catalog_unavailable: { level: 'warn', fields: { error: 'error' } },
+  provider_status_read_retrying: { level: 'warn', fields: { error: 'error' } },
+  provider_status_read_recovered: { level: 'info', fields: {} },
+  guest_catalog_read_retrying: { level: 'warn', fields: { error: 'error' } },
+  guest_catalog_read_recovered: { level: 'info', fields: {} },
   provider_status_unavailable: { level: 'warn', fields: { error: 'error' } },
   credential_commands_unavailable: { level: 'warn', fields: { error: 'error' } },
   claude_replaced_removal_unfinished: { level: 'warn', fields: { error: 'error' } },

@@ -123,6 +123,7 @@ export async function startCredentialProcess(
       servers.push(server)
     }
   }
+  // TODO(#834): an endpoint that failed to start leaves the process running without it.
   const listening = status !== undefined && commands !== undefined
   if (listening && (!account || catalog !== undefined)) {
     await writeReady(paths.readyFile)

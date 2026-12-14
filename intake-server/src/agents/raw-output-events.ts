@@ -18,6 +18,7 @@ export type EventWriter = (line: string, done: (written: boolean) => void) => vo
 const threadPoolWriter: EventWriter = (line, done) => {
   const bytes = Buffer.byteLength(line)
   // A full nonblocking pipe answers EAGAIN: the line is lost, and counted as dropped.
+  // TODO(#836): a partial write leaves a prefix that the next line then follows.
   write(2, line, (error, written) => done(!error && written === bytes))
 }
 
