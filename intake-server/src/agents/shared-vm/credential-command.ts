@@ -1,3 +1,4 @@
+import { registerSecret } from '#/redaction/secrets.ts'
 // The paired command endpoint manages token, sign-in and API-key versions. Like the status endpoint, only the paired coordinator can connect, and it
 // needs no management key. It is a socket of its own, so the status socket keeps no action.
 import { createHash } from 'node:crypto'
@@ -202,7 +203,7 @@ function keyCommand(
         ? /^sk-ant-api03-[A-Za-z0-9_-]{10,2048}$/
         : /^sk-(?!ant-)[A-Za-z0-9_-]{10,2048}$/
     if (pattern.test(key)) {
-      return { ...base, action, key }
+      return { ...base, action, key: registerSecret(key, 'api key') }
     }
   }
   if (typeof version_id !== 'string' || !VERSION_ID_PATTERN.test(version_id)) {

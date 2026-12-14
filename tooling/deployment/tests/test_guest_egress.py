@@ -49,6 +49,9 @@ def dns(table, stalled=None, delays=None):
             stalled[host].wait(10)
         if delays and host in delays:
             time.sleep(delays[host])
+        # Public pages also resolve the protected API name on non-OpenAI lanes.
+        if host == "api.openai.com" and host not in table:
+            return answers("8.8.4.4")
         if host not in table:
             raise socket.gaierror(socket.EAI_NONAME, "unknown name")
         return answers(*table[host])
@@ -130,12 +133,13 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
                 written, upstream = await self.connect(target, {"api.openai.com": [OTHER_PUBLIC]})
                 self.assert_refused(written, upstream, "protected_destination")
 
-    async def test_subscription_public_pages_block_openai_api_addresses(self):
-        with patch.object(egress, "ROUTE", "codex"):
-            self.write_policy(route="codex")
-            table = {"api.openai.com": [OTHER_PUBLIC], "page.example": [OTHER_PUBLIC]}
-            written, upstream = await self.connect("page.example:443", table)
-            self.assert_refused(written, upstream, "protected_destination")
+    async def test_public_pages_block_openai_api_addresses_outside_codex_key(self):
+        for route in ("claude-key", "claude", "codex"):
+            with self.subTest(route=route), patch.object(egress, "ROUTE", route):
+                self.write_policy(route=route)
+                table = {"api.openai.com": [OTHER_PUBLIC], "page.example": [OTHER_PUBLIC]}
+                written, upstream = await self.connect("page.example:443", table)
+                self.assert_refused(written, upstream, "protected_destination")
 
     async def test_openai_api_needs_both_key_lane_and_policy_or_management_socket(self):
         table = {"api.openai.com": [OTHER_PUBLIC]}
@@ -1160,7 +1164,8 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         for written in (first, second):
             self.assertIn(b"X-Bench-Refusal: protected_destination\r\n", written)
         # Both requests joined one refresh, and its answer revoked the open tunnel.
-        self.assertEqual(len(lookups), 1)
+        self.assertCountEqual([call.args[0].rstrip(".") for call in lookups],
+                              ["inventory.example.com", "api.openai.com"])
         writer.transport.abort.assert_called_once()
 
     async def test_rotating_protected_answers_past_the_bound_fail_the_turn_closed(self):
@@ -1321,7 +1326,8 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
                 table = {"inventory.example.com": answer}
                 written, upstream = await self.connect("inventory.example.com:443", table)
                 self.assert_refused(written, upstream, "not_public")
-                self.assertEqual(self.lookups, 1)
+                self.assertCountEqual([call.args[0].rstrip(".") for call in self.guest_dns.call_args_list],
+                                      ["inventory.example.com", "api.openai.com"])
 
     async def test_exact_name_reason_comes_from_the_refresh_it_waited_on(self):
         self.write_policy(public_pages=True, protected_hosts=["inventory.example.com"])

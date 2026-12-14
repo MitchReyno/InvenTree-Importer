@@ -160,6 +160,41 @@ async function status(
   return { ...base, result, checked_at, saved_at: version.created_at }
 }
 
+// A keeper retirement is global. Only a version in this store can start one.
+// The checks directory survives removal until release succeeds, so an interrupted
+// delete can finish without retiring an unknown ID on a retry.
+async function deleteKey(
+  store: VersionStore,
+  keeper: RetireClient,
+  id: string,
+  inUseRowExists: boolean,
+) {
+  const directory = checks(store, id)
+  const { versions } = await store.list()
+  if (versions.some((version) => version.version_id === id)) {
+    const outcome = await deleteVersion({ store, keeper }, id, inUseRowExists)
+    if (outcome !== 'deleted') {
+      return outcome
+    }
+  } else {
+    try {
+      await readdir(directory)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return 'deleted'
+      }
+      throw error
+    }
+    // Removal unlinks the record before the directory. Finish both before release.
+    if ((await store.remove(id, { inUseRowExists })) === 'is_default') {
+      return 'is_default'
+    }
+    await keeper.release(id)
+  }
+  await rm(directory, { recursive: true, force: true })
+  return 'deleted'
+}
+
 export function keyRunner(
   provider: StatusProvider,
   store: VersionStore,
@@ -214,11 +249,10 @@ export function keyRunner(
     }
     const { version_id } = command
     if (command.action === 'delete') {
-      const outcome = await deleteVersion({ store, keeper }, version_id, command.in_use_row_exists)
+      const outcome = await deleteKey(store, keeper, version_id, command.in_use_row_exists)
       if (outcome !== 'deleted') {
         return { ...base, outcome }
       }
-      await rm(checks(store, version_id), { recursive: true, force: true })
       return { ...base, outcome, version_id }
     }
     if (command.action === 'recheck') {

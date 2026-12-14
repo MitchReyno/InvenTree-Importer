@@ -165,6 +165,50 @@ describe('shared-vm-lanes', () => {
     }
     for (const kind of ['plain', 'tools'] as const) {
       test(
+        provider + ' ' + kind + ' probes the original key turn after its version is removed',
+        async (t) => {
+          const route = provider === 'claude' ? 'claude-key' : 'codex-key'
+          for (const proof of ['wire', 'removal']) {
+            const world = await laneWorld(t)
+            world.keeper.holdRemovals = true
+            world.keeper.versions.add(V1).add(V2)
+            await world.offer(route, kind)
+            await world.offer(route, kind)
+            const turn = laneContext(laneManifest(provider, kind, 'api_key'), {
+              credentialVersion: V1,
+            })
+            const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+            const first = await world.started()
+            const command = await (await rawGuest(first)).read()
+            const recorded = (turn.children[0] as { command: string }).command
+            assert.equal(JSON.stringify(command), recorded)
+            assert.equal(first.binding.version_id, V1)
+            first.socket.destroy()
+            await closes(first.lane)
+            await world.keeper.remove(first.binding.run_id)
+            world.keeper.versions.delete(V1)
+            world.keeper.defaults[route] = V2
+            const probe = await world.started()
+            assert.equal(probe.selector, 'probe')
+            assert.equal(probe.binding.route, route)
+            assert.deepEqual(
+              [probe.binding.version_id, probe.binding.credential_missing],
+              [null, false],
+            )
+            if (proof === 'wire') {
+              const peer = await rawGuest(probe)
+              assert.equal(JSON.stringify((await peer.read()).inspectTerminal), recorded)
+              await peer.send({ terminalOutcome: 'done' })
+              assert.equal(await running, undefined)
+            } else {
+              await realGuest(world, probe, async () => assert.fail('probe launched a provider'))
+              assert.equal(failureCode(await running), 'agent_process_failed')
+            }
+          }
+        },
+      )
+
+      test(
         provider + ' key on ' + kind + ' reaches its provider and resumes across rotation',
         async (t) => {
           const world = await laneWorld(t)

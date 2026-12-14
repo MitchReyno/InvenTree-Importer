@@ -106,9 +106,9 @@ class Tunnel:
     def __init__(self, addresses, public_request, protected):
         self.addresses = {normalized(address) for address in addresses}
         self.public_request = public_request
-        # Public-only API alias checks must not revoke an approved subscription
+        # Public-only API alias checks must not revoke an approved provider
         # stream on a shared address. Explicit protected entries always apply.
-        self.public_api_only = (ROUTE == "codex" and not public_request
+        self.public_api_only = (ROUTE != "codex-key" and not public_request
                                 and "api.openai.com" not in protected)
         self.revoked = False
         self.streams = []
@@ -602,7 +602,7 @@ async def handle(reader, client, management=False):
         else:
             # Apply the usual public DNS and address checks to API aliases too.
             # Explicit provider hosts keep their own rules even on shared CDNs.
-            if ROUTE == "codex":
+            if ROUTE != "codex-key":
                 protected = protected | {"api.openai.com"}
             check_public_request(host, port, policy, protected)
             PROTECTION.check_latches(True)

@@ -1,3 +1,4 @@
+import { registerSecret } from '#/redaction/secrets.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
@@ -98,7 +99,7 @@ export async function nativeTurn(
     if (!key) {
       throw new NativeSessionError('agent_login_required')
     }
-    host.guestKey = { provider: selection.provider, key }
+    host.guestKey = { provider: selection.provider, key: registerSecret(key, 'api key') }
   }
   const proxy = await startMcpProxy(request, guestTools, delivery, host.guestKey?.key)
   try {

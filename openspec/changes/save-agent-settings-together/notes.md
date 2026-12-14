@@ -1348,3 +1348,13 @@ Checked the host and guest models readers, Claude token path, version checks and
 All 96 selected catalogue and credential cases passed at 68e67b475 with the test database configured. Merged main at abeae536c after its logging changes reached the same entry points. Kept the log bindings and recovery messages, the guest's route and version checks, the worker's provider proxy and the separate management socket. Checked the HTTP error context against response cancellation and the paired method against both reader branches. The catalogue reports recovery only after the named read succeeds.
 
 Traced the keeper offer through guest startup, the paired tool supervisor, the worker socket and provider admission. Checked wrong-method reads, loss of a key, proxy shutdown and a failed guest startup. The two sides still agree on the claim marker and the relay preserves complete records across concurrent launches. The architecture now describes both key and token reads.
+
+### PR-B review 10 and impact before review 11
+
+Review of 6d65a20f4 found four blockers. The merged log path needed registration of the mounted key, an unknown ID could reach global retirement, Claude key public requests omitted the API address check and the probe tests used only subscription turns. No unrelated findings.
+
+Reproduced disclosure in a diagnostic with a prefix adjoining the credential, retirement of an ID from the token store, and the public request reaching an API address in simulated DNS. Registered the command key, mounted key and version-store reads before use. The shared read also fixes #838 for Claude tokens. The log redactor retains registered values for the process lifetime as tracked by #830.
+
+Checked deletion against the key store before retirement. Its checks directory stays until release succeeds. Tried a retry after an interrupted release, missing metadata with the secret still present, a repeated delete and a foreign ID. Checked that the public DNS comparison covers every route without OpenAI API permission. Two lookup assertions now require exactly one refresh of each protected name. The four key recovery cases compare the recorded command byte for byte and exercise the actual removal record after losing the original version on each profile. The probe mounts nothing and keeps the original route.
+
+All 247 selected intake and 108 deployment tests passed. After adding the interrupted metadata removal case, all eight key cases passed again. Typecheck, test and readability lint, Python lint, guest build, formatting and strict validation passed.

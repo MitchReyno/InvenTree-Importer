@@ -1,3 +1,4 @@
+import { processRedactor } from '#/redaction/secrets.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -23,6 +24,18 @@ describe('credential-versions', () => {
   function tokenVersion(secret: string) {
     return { secret, checked: 'provider' as const, modelCount: 14 }
   }
+
+  test('a mounted credential is registered before the catalogue can log a failure', async (t) => {
+    const directory = await kindDirectory(t)
+    for (const secret of ['sk-ant-oat01-version-read-only', 'sk-proj-version-read-only']) {
+      const store = new VersionStore(directory)
+      const id = await store.createSecret(tokenVersion(secret))
+      const error = 'cli_error=prefix' + secret
+      assert.ok(processRedactor().redact(error).includes(secret))
+      assert.equal(await new VersionStore(directory).readSecret(id), secret)
+      assert.ok(!processRedactor().redact(error).includes(secret))
+    }
+  })
 
   test('a new store starts with no default, generation 0 and a random epoch', async (t) => {
     const first = new VersionStore(await kindDirectory(t), { now: clock })

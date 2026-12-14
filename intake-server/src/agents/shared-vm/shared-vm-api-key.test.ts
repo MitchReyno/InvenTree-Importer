@@ -37,6 +37,54 @@ describe('shared-vm-api-key', () => {
     assert.ok(after.outcome === 'checked' && after.result === 'accepted')
   })
 
+  test('a key delete only retires its own version and can finish an interrupted release', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'guest-delete-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const other = new VersionStore(join(root, 'token'))
+    const foreign = await other.createSecret({
+      secret: 'token-fixture',
+      checked: 'provider',
+      modelCount: 1,
+    })
+    const calls: string[] = []
+    let fail = true
+    const keeper = {
+      async retire(id: string) {
+        calls.push('retire ' + id)
+        return 'retired' as const
+      },
+      async release(id: string) {
+        calls.push('release ' + id)
+        if (fail) throw new Error('release interrupted')
+      },
+    }
+    const runner = () =>
+      keyRunner('claude', new VersionStore(join(root, 'key')), keeper, async () =>
+        Response.json({ data: [] }),
+      )
+    const base = { provider: 'claude', kind: 'key' } as const
+    const remove = (version_id: string) =>
+      runner()({ ...base, action: 'delete', version_id, in_use_row_exists: true })
+    assert.equal((await remove(foreign)).outcome, 'deleted')
+    assert.deepEqual(calls, [])
+    const held = await runner()({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    assert.equal(held.outcome, 'held')
+    const id = held.version_id
+    await assert.rejects(remove(id), /release interrupted/)
+    fail = false
+    assert.equal((await remove(id)).outcome, 'deleted')
+    assert.equal((await remove(id)).outcome, 'deleted')
+    assert.deepEqual(calls, ['retire ' + id, 'release ' + id, 'release ' + id])
+
+    const partial = await runner()({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    assert.equal(partial.outcome, 'held')
+    // VersionStore.removeFiles stopped at its unrecord checkpoint.
+    await rm(join(root, 'key', partial.version_id + '.json'))
+    assert.equal((await remove(partial.version_id)).outcome, 'deleted')
+    const reopened = new VersionStore(join(root, 'key'))
+    assert.equal(await reopened.readSecret(partial.version_id), undefined)
+  })
+
   for (const provider of ['claude', 'codex'] as const) {
     test(provider + ' checks, lists and rechecks only the named version', async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'guest-key-'))

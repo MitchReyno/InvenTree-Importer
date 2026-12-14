@@ -1,3 +1,4 @@
+import { registerSecret } from '#/redaction/secrets.ts'
 // One kind of credential version in the guest (design decision 3): its versions, each a directory
 // created whole and never changed, and the kind's `store.json`, which names the default with the
 // store's epoch and generation, and records the intent of a multi-step change before its first
@@ -465,13 +466,15 @@ export class VersionStore {
    * A token or key version's secret, read without writing anything, so a read-only mount can be
    * read. Undefined when the version doesn't exist.
    */
-  // TODO(#838): the secret read here is not registered with the process redactor.
   async readSecret(versionId: string): Promise<string | undefined> {
     if (!VERSION_ID_PATTERN.test(versionId)) {
       return undefined
     }
     try {
-      return await readFile(join(this.path(versionId), SECRET_FILE), 'utf8')
+      return registerSecret(
+        await readFile(join(this.path(versionId), SECRET_FILE), 'utf8'),
+        'provider credential',
+      )
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         return undefined
