@@ -17,7 +17,7 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { sealed } from '#/processing/model.ts'
 import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
-import { lockBlob, tryLockBlob } from './blobs.repository.ts'
+import { lockBlob, tryLockBlob } from './blob-locks.service.ts'
 import { blobReferenced, retainBlob } from './blob-reference.service.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import { tryLockMediaRevision } from './batches.service.ts'
@@ -28,7 +28,8 @@ import {
   deleteFigureBlobRelease,
   deleteSweptFigureRenders,
   insertFigureBlobRelease,
-  insertFigureRender,
+  insertPreviewRender,
+  insertViewRender,
   leaseFigureRender,
   lockLeasedFigureRender,
   lockNextClaimableRender,
@@ -117,7 +118,8 @@ async function enqueueFigureRender(
   const marks = request.marks === undefined ? undefined : sealed(request.marks)
   const purpose = marks ? 'preview' : 'view'
   for (let attempt = 0; attempt < ENQUEUE_ATTEMPTS; attempt += 1) {
-    const inserted = await insertFigureRender(client, {
+    const insertRender = purpose === 'preview' ? insertPreviewRender : insertViewRender
+    const inserted = await insertRender(client, {
       id: randomUUID(),
       batchId,
       versionId: request.recipe.source_version_id,

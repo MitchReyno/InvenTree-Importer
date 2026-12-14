@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import type { PoolClient } from 'pg'
 import { checkedDigest } from './blob-digest.ts'
-import { lockBlob } from './blobs.repository.ts'
+import { lockBlob } from './blob-locks.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Bytes on disk that no longer match their digest: a positive, permanent mismatch. */

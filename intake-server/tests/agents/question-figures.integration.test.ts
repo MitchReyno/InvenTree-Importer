@@ -27,7 +27,7 @@ import {
 } from '#test/support/question-figures.ts'
 import { seedAuthority } from '#test/support/database.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
-import { lockBlob } from '#/media/blobs.repository.ts'
+import { lockBlob } from '#/media/blob-locks.service.ts'
 import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'

@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from './batches.service.ts'
-import { lockBlob } from './blobs.repository.ts'
+import { lockBlob } from './blob-locks.service.ts'
 import {
   insertApprovalPin,
   selectApprovalPinVersions,

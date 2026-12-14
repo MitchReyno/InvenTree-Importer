@@ -8,7 +8,7 @@ import {
   insertClaim,
   insertDecodeResult,
   insertDeferral,
-  selectClaimableCommand,
+  lockNextClaimableDecodeCommand,
 } from './decode.repository.ts'
 import { insertVersion } from './evidence.repository.ts'
 import { insertPreview, insertRendition } from './previews.repository.ts'
@@ -17,7 +17,7 @@ import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { BlobStore } from './blob-store.service.ts'
-import { lockBlob } from './blobs.repository.ts'
+import { lockBlob } from './blob-locks.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { retainBlob } from './blob-reference.service.ts'
 import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
@@ -47,7 +47,7 @@ interface MediaCommand {
 async function claimCommand(pool: Pool, binding: CaptureBinding): Promise<MediaCommand | null> {
   return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
-    const commands = await selectClaimableCommand(client, binding, DECODER_BUILD)
+    const commands = await lockNextClaimableDecodeCommand(client, binding, DECODER_BUILD)
     const candidate = commands[0]
     if (!candidate) {
       return null

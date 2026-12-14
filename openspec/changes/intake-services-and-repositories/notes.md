@@ -939,3 +939,19 @@ What I tried, and what I found:
 - **Written values.** A sweep of the media repositories for literals in SET, VALUES and LIMIT finds only the shapes the guideline allows.
 - **Paths and cites.** A search for every renamed media path found the live docs, two test comments, the map's ownership reason and the policy test's allow-list. They now name the new files.
 - Fixes: the allow-list, the cites and the guideline's storage-shape list.
+
+### PR-E: review round 1 (2026-12-15, GPT-6.2 Sol, `8430d39d0`)
+
+Two blocking findings, one Low and one out of scope. All four are fixed:
+
+- **The render insert chose its conflict clause.** `insertFigureRender` picked between renewing a preview and doing nothing on conflict, from the row's purpose. It is now `insertViewRender` and `insertPreviewRender`, both calling one private insert with the clause, and the service picks one. The assembled SQL is the same.
+- **The blob locks validated the digest.** `lockBlob` and `tryLockBlob` computed the lock key through `checkedDigest`, which throws on a bad digest. They are now in `blob-locks.service.ts`, which computes the key and calls `lockBlobKey` and `tryLockBlobKey` in the blobs repository. The error, key and acquisition point are the same.
+- (Low) The decode claim took a row lock under a `select` name. It is now `lockNextClaimableDecodeCommand`.
+- (Out of scope, but fixed) `tooling/tests/test-placement.test.mjs` still imported `media/blob-store.ts`, so `pnpm test:tooling` would have failed. It imports `blob-store.service.ts`. My path search had looked for quoted `media/<name>.ts` strings and missed `intakeSource('media/…')`. `test:tooling` was not in my gate list; it is now.
+
+Impact check before round 2:
+
+- Readers: every importer of `lockBlob`/`tryLockBlob` (six services, three tests) now imports `blob-locks.service.ts`; the only caller of the render insert is `enqueueFigureRender`; the only caller of the decode claim is the worker.
+- Siblings: a search of the media repositories for `throw`, `if (` and ternaries finds none now. Their non-type imports are schema, `#/db` helpers and `MAX_ATTEMPTS`, which the eligibility fragment splices into its predicate text, unchanged from the base.
+- Order: the digest key is computed before the lock statement, as before; the render insert runs at the same point with the same values.
+- Checks: tsc, eslint, ownership check (0), the raw SQL comparison (still only the eight declared texts), `test:tooling` (807 passed), `lint:unused`, and 7 PG/process files covering the renders, locks, backfill and media paths (81 passed).

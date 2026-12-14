@@ -79,7 +79,11 @@ export function selectBatchDerivations(client: PoolClient, batchId: string) {
  * Joined read: the oldest command in the worker's scope that is unclaimed or deferred, locked
  * and skipped by other workers.
  */
-export function selectClaimableCommand(client: PoolClient, binding: CaptureBinding, build: string) {
+export function lockNextClaimableDecodeCommand(
+  client: PoolClient,
+  binding: CaptureBinding,
+  build: string,
+) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db

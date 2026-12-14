@@ -20,7 +20,7 @@ import {
 } from './rendition-backfill.repository.ts'
 import { insertRenditionIfAbsent } from './previews.repository.ts'
 import { BlobCorruptError, BlobStore } from './blob-store.service.ts'
-import { lockBlob } from './blobs.repository.ts'
+import { lockBlob } from './blob-locks.service.ts'
 import { retainBlob } from './blob-reference.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { renderIsolated } from './decoder-runner.ts'

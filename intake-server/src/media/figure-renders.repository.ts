@@ -91,15 +91,23 @@ export interface FigureRenderRow {
   sessionLineageId: string | null
 }
 
-/** Inserts a render request; a preview asked again keeps its row. Returns the stored ID, if any. */
-export async function insertFigureRender(client: PoolClient, row: FigureRenderRow) {
-  const purpose = row.purpose
+/** Inserts a view render request unless one exists. Returns the stored ID, if any. */
+export function insertViewRender(client: PoolClient, row: FigureRenderRow) {
+  return insertFigureRender(client, row, 'ON CONFLICT DO NOTHING')
+}
+
+/** Inserts a preview render request; a preview asked again keeps its row. Returns its ID. */
+export function insertPreviewRender(client: PoolClient, row: FigureRenderRow) {
+  return insertFigureRender(client, row, PREVIEW_ASKED_AGAIN)
+}
+
+async function insertFigureRender(client: PoolClient, row: FigureRenderRow, onConflict: string) {
   const inserted = await client.query<{ id: string }>(
     `INSERT INTO public.processing_figure_render(
          id, batch_id, version_id, page, purpose, recipe_bytes, recipe_digest,
          marks_bytes, marks_digest, session_lineage_id)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-       ${purpose === 'preview' ? PREVIEW_ASKED_AGAIN : 'ON CONFLICT DO NOTHING'}
+       ${onConflict}
        RETURNING id`,
     [
       row.id,

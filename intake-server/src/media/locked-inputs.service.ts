@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import { Id } from '@invimport/contracts'
 import { canonicalMedia } from './encoding.service.ts'
 import { blobLockCoordinates } from './blob-digest.ts'
-import { lockBlob } from './blobs.repository.ts'
+import { lockBlob } from './blob-locks.service.ts'
 import {
   advisoryLockInputHandle,
   selectHeldAdvisoryLock,

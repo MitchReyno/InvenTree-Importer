@@ -1,23 +1,20 @@
 import type { Pool, PoolClient } from 'pg'
 import { eq, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { digestLockKey } from './blob-digest.ts'
 import { mediaBlobs } from './schema.ts'
 
-/** Publication and GC retain this transaction lock through their DB decision. */
-export async function lockBlob(client: PoolClient, digest: string) {
+/** Takes a blob's transaction advisory lock by its key. */
+export async function lockBlobKey(client: PoolClient, key: string) {
   await executeDatabaseQuery(
-    queryDatabase(client).execute(
-      sql`SELECT pg_advisory_xact_lock(${digestLockKey(digest).toString()}::bigint)`,
-    ),
+    queryDatabase(client).execute(sql`SELECT pg_advisory_xact_lock(${key}::bigint)`),
   )
 }
 
-/** Takes the blob's lock only if it is free now; see `lockBlob`. */
-export async function tryLockBlob(client: PoolClient, digest: string) {
+/** Takes a blob's transaction advisory lock by its key only if it is free now. */
+export async function tryLockBlobKey(client: PoolClient, key: string) {
   const rows = await client.query<{ locked: boolean }>(
     'SELECT pg_try_advisory_xact_lock($1::bigint) AS locked',
-    [digestLockKey(digest).toString()],
+    [key],
   )
   return rows.rows[0]?.locked === true
 }
