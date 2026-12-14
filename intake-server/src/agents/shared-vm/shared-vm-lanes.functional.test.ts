@@ -15,7 +15,9 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { closes, guestRoot, pairedGuestSocket } from '#test/support/vm-hops.ts'
+import { guestRoot, pairedGuestSocket } from '#test/support/vm-hops.ts'
+import { closes } from '#test/support/vm-wire.ts'
+import { testScope } from '#test/support/test-scope.ts'
 import {
   laneContext,
   laneGreeting,
@@ -302,7 +304,8 @@ describe('shared-vm-lanes', () => {
   })
 
   test("the guest greets with its lane, and refuses a command whose credential isn't its mount", async (t) => {
-    const root = await guestRoot(t)
+    const scope = testScope(t)
+    const root = await guestRoot(scope)
     const lane: LaneBinding = {
       selector: 'default',
       route: 'claude',
@@ -342,7 +345,7 @@ describe('shared-vm-lanes', () => {
       { ...own, route: 'codex' },
       { route: 'claude', version_id: V1 },
     ]) {
-      const peer = await pairedGuestSocket(t, root)
+      const peer = await pairedGuestSocket(scope, root)
       const serving = serveGuestTurn(peer.socket, options)
       const greeting = await peer.coordinator.frame()
       assert.deepEqual(greeting.lane, lane)
@@ -355,7 +358,7 @@ describe('shared-vm-lanes', () => {
     }
     assert.deepEqual(runs, [])
     // Its own credential runs.
-    const peer = await pairedGuestSocket(t, root)
+    const peer = await pairedGuestSocket(scope, root)
     const serving = serveGuestTurn(peer.socket, options)
     await peer.coordinator.frame()
     peer.coordinator.send(command(own))
@@ -476,13 +479,18 @@ describe('shared-vm-lanes', () => {
       const command = await (await rawGuest(guest)).read()
       guest.socket.destroy()
       const first = await world.started()
-      assert.deepEqual(await (await rawGuest(first)).read(), { inspectTerminal: command })
+      // Each probe carries the time it has left (coordinator.ts, probeTerminal).
+      const { deadline_ms: firstLeft, ...firstProbe } = await (await rawGuest(first)).read()
+      assert.deepEqual(firstProbe, { inspectTerminal: command })
       // Spend two seconds before dropping the probe. The retry pause costs another second.
       await delay(2000)
       first.socket.destroy()
       const next = await world.started()
       const frames = await rawGuest(next)
-      assert.deepEqual(await frames.read(), { inspectTerminal: command })
+      const { deadline_ms: left, ...probe } = await frames.read()
+      assert.deepEqual(probe, { inspectTerminal: command })
+      assert.ok(typeof firstLeft === 'number' && firstLeft <= 5000, String(firstLeft))
+      assert.ok(typeof left === 'number' && left <= firstLeft - 2000, `${left} of ${firstLeft}`)
       if (answer) {
         await frames.send({ terminalOutcome: 'done' })
         assert.equal(await running, undefined)
@@ -508,7 +516,7 @@ describe('shared-vm-lanes', () => {
 
   test('an interrupted attempt settles through the exact-journal probe: as recorded, or interrupted from the removal record, never as done', async (t) => {
     for (const kind of ['plain', 'tools'] as LaneKind[]) {
-      for (const found of ['journal', 'record', 'neither', 'unreadable'] as const) {
+      for (const found of ['journal', 'record', 'incomplete', 'neither', 'unreadable'] as const) {
         const world = await laneWorld(t)
         world.keeper.versions.add(V1)
         world.keeper.defaults.claude = V1
@@ -526,6 +534,14 @@ describe('shared-vm-lanes', () => {
         const command = JSON.parse((turn.children[0] as { command: string }).command)
         if (found === 'journal') {
           await journal(world.sessionsRoot, command, 'done')
+        } else if (found === 'incomplete') {
+          // Digest only: the guest was removed before it wrote the outcome line.
+          const directory = join(world.sessionsRoot, command.lineage)
+          await mkdir(directory, { recursive: true })
+          await writeFile(
+            join(directory, `${command.attemptId}-${command.turn}`),
+            commandDigest(command) + '\n',
+          )
         } else if (found === 'unreadable') {
           // A directory in place of the journal makes the read fail even when running as root.
           await mkdir(
@@ -538,6 +554,7 @@ describe('shared-vm-lanes', () => {
         // The keeper has removed the run by the time the probe looks, unless held.
         await delay(100)
         const probe = await world.started()
+        const probedAt = performance.now()
         const serving = realGuest(world, probe).catch((error: NodeJS.ErrnoException) => {
           // guest-main.ts closes a failed guest's connection, so the coordinator can reconcile.
           probe.socket.destroy()
@@ -551,8 +568,12 @@ describe('shared-vm-lanes', () => {
         const label = `${kind} ${found}`
         if (found === 'journal') {
           assert.equal(settled, undefined, label)
-        } else if (found === 'record') {
+        } else if (found === 'record' || found === 'incomplete') {
           assert.equal(failureCode(settled), 'agent_process_failed', label)
+          // A removed run's journal can't change, so its probe doesn't wait out the guest's 12 s
+          // for an incomplete entry (guest-turn.ts, PROBE_ENTRY_WAIT_MS).
+          const waited = performance.now() - probedAt
+          assert.ok(waited < 6_000, `${label}: ${waited} ms`)
         } else {
           assert.ok(settled instanceof ResearchReapPendingError, label)
         }

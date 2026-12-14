@@ -1,6 +1,7 @@
 // What a VM turn's end carries across each hop: the tool worker's frame to its supervisor, the
-// guest's final frame to the coordinator, and the probe answer. Each envelope keeps its own key
-// and its own rules for which fields it sends and keeps, so older peers read every frame as before.
+// guest's final frame to the coordinator, the guest journal's detail record and the probe answer.
+// Each envelope keeps its own key and its own rules for which fields it sends and keeps, so older
+// peers read every frame as before.
 import {
   failureCauseCode,
   NativeSessionError,
@@ -9,7 +10,13 @@ import {
   type ProviderErrorDto,
 } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import { refusalOutcome, TURN_OUTCOMES, type TurnOutcome } from './journal.ts'
+import {
+  refusalOutcome,
+  TURN_OUTCOMES,
+  type JournalEnvelope,
+  type TurnOutcome,
+  type UnusableRecord,
+} from './journal.ts'
 
 /** One turn's end, as a fact independent of any envelope. */
 export interface TurnEnd {
@@ -23,19 +30,22 @@ export interface TurnEnd {
   cause?: string
 }
 
-type Provider = 'claude' | 'codex' | null | undefined
+/** The provider of the route a turn ran on, which a received provider error is checked against. */
+export type Provider = 'claude' | 'codex' | null | undefined
 
-export type TurnEndHop = 'worker' | 'final' | 'probe'
+export type TurnEndHop = 'worker' | 'final' | 'probe' | 'journal'
 
 export interface FieldDrop {
   hop: TurnEndHop
-  field: 'provider_error' | 'cause'
+  /** `detail`: the journal's whole detail record, which the guest wrote beside the entry. */
+  field: 'provider_error' | 'cause' | 'detail'
   /**
    * `not_accepted`: the envelope carries no such field for this outcome; `no_provider`: the route
    * has no provider to check a provider error against; `not_an_object`: the provider error isn't
-   * an object; `unregistered`: the cause isn't a registered code.
+   * an object; `unregistered`: the cause isn't a registered code. For a detail record:
+   * `oversized`, `malformed`, `other_command` (its digest is another command's) or `unreadable`.
    */
-  reason: 'not_accepted' | 'no_provider' | 'not_an_object' | 'unregistered'
+  reason: 'not_accepted' | 'no_provider' | 'not_an_object' | 'unregistered' | UnusableRecord
 }
 
 type DropReport = (drop: FieldDrop) => void
@@ -164,6 +174,15 @@ function providerErrorDrop(accepted: boolean, provider: Provider): FieldDrop['re
   return provider ? 'not_an_object' : 'no_provider'
 }
 
+/**
+ * Whether the guest's envelopes (the final frame, the probe answer and the journal's detail
+ * record) carry a provider error and cause for the outcome: every failure but an unavailable
+ * resume, refusals included.
+ */
+function guestCarriesDetail(outcome: TurnOutcome) {
+  return outcome !== 'done' && outcome !== 'resume_unavailable'
+}
+
 /** A value naming one of the outcomes a turn can end with, or undefined. */
 function turnOutcome(value: unknown) {
   return TURN_OUTCOMES.find((outcome) => outcome === value)
@@ -215,7 +234,7 @@ export function readFinalFrame(
 ): TurnEnd | undefined {
   const failure = turnOutcome(frame.failure)
   if (failure && failure !== 'done') {
-    const accepted = failure !== 'resume_unavailable'
+    const accepted = guestCarriesDetail(failure)
     return { outcome: failure, ...receivedFields(frame, 'final', accepted, provider, report) }
   }
   if (frame.done === true) {
@@ -224,19 +243,57 @@ export function readFinalFrame(
   return undefined
 }
 
-/** The guest's answer to a probe of a turn its journal recorded. */
-export function probeAnswer(outcome: TurnOutcome) {
-  return { terminalOutcome: outcome }
+/**
+ * The fields the guest journals beside a turn's outcome, the final frame's, or undefined when the
+ * end has none. The outcome itself is in the journal file.
+ */
+export function journalDetail(end: TurnEnd) {
+  if (end.outcome === 'done') {
+    return undefined
+  }
+  const fields = sentFields(end, false)
+  return Object.keys(fields).length > 0 ? fields : undefined
 }
 
-/** The turn end a probe answer stands for, which is its outcome alone, or undefined. */
+/** The turn end a journal entry's outcome and its detail record's fields stand for. */
+export function readJournalDetail(
+  outcome: TurnOutcome,
+  fields: Record<string, unknown>,
+  provider: Provider,
+  report: DropReport = logDrop,
+): TurnEnd {
+  const accepted = guestCarriesDetail(outcome)
+  return { outcome, ...receivedFields(fields, 'journal', accepted, provider, report) }
+}
+
+/** The journal's detail record rules, reading a provider error for the turn's own route. */
+export function journalEnvelope(provider: Provider): JournalEnvelope {
+  return {
+    detail: journalDetail,
+    read: (outcome, fields) => readJournalDetail(outcome, fields, provider),
+    dropRecord: (reason) => logDrop({ hop: 'journal', field: 'detail', reason }),
+  }
+}
+
+/** The guest's answer to a probe of a turn its journal recorded, with the final frame's fields. */
+export function probeAnswer(end: TurnEnd) {
+  const fields = end.outcome === 'done' ? {} : sentFields(end, false)
+  return { terminalOutcome: end.outcome, ...fields }
+}
+
+/**
+ * The turn end a probe answer stands for, or undefined. It keeps a provider error and cause as
+ * the final frame does; an older guest's answer has the outcome alone.
+ */
 export function readProbeAnswer(
   answer: Record<string, unknown>,
+  provider: Provider,
   report: DropReport = logDrop,
 ): TurnEnd | undefined {
   const outcome = turnOutcome(answer.terminalOutcome)
   if (!outcome) {
     return undefined
   }
-  return { outcome, ...receivedFields(answer, 'probe', false, undefined, report) }
+  const accepted = guestCarriesDetail(outcome)
+  return { outcome, ...receivedFields(answer, 'probe', accepted, provider, report) }
 }

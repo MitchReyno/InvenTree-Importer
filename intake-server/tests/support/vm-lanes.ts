@@ -189,7 +189,7 @@ export interface OfferedLane {
  * writes their start lines; `started()` gives them in that order.
  */
 export function laneRelay(
-  t: TestContext,
+  t: { after(dispose: () => unknown): void },
   { port, root, keeper }: { port: number; root: string; keeper: FakeKeeper },
   options: LaneRelayOptions = {},
 ) {

@@ -14,6 +14,7 @@ import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
+import { DEADLINE_FIELD } from './journal.ts'
 import {
   LaneOffers,
   laneStart,
@@ -249,6 +250,8 @@ export async function startSessionBridge(
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.
   const trailerPeers = new WeakSet<TLSSocket>()
+  // Guests that take the turn's remaining budget beside its command.
+  const deadlinePeers = new WeakSet<TLSSocket>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
   // Turn connections ever admitted per route, so a waiter sees one that came and went unsampled.
@@ -359,6 +362,9 @@ export async function startSessionBridge(
           }
           if (greeting[RAW_OUTPUT_FIELD] === true) {
             trailerPeers.add(socket)
+          }
+          if (greeting[DEADLINE_FIELD] === true) {
+            deadlinePeers.add(socket)
           }
           // A turn greeting's service flags say nothing about support: each service's own
           // connection decides it.
@@ -1281,12 +1287,18 @@ export async function startSessionBridge(
           throw new NativeSessionError('agent_vm_unavailable')
         }
         dispatched = true
-        // The cutoff goes beside the recorded command, as the time left when it is sent.
-        await frames.send(
-          trailer
-            ? { ...command, [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } }
-            : command,
-        )
+        // The cutoff and the turn's deadline go beside the recorded command, as the time left
+        // when it is sent, each only to a guest that offered it, since any other would digest
+        // it: the cutoff to one that offered `raw_output`, the deadline to one that offered
+        // `deadline_ms`. A guest older than the deadline field can offer the first alone.
+        const deadline = context.deadline
+        await frames.send({
+          ...command,
+          ...(trailer ? { [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } } : {}),
+          ...(deadline !== undefined && deadlinePeers.has(socket)
+            ? { [DEADLINE_FIELD]: remainingMs(deadline) }
+            : {}),
+        })
       }
 
       await (context.sendGate ? context.sendGate(send) : send())
@@ -1477,20 +1489,22 @@ export async function startSessionBridge(
           // control.
           admitted()
           const probe = probeConnections(context.manifest, false)
+          const probeMs = turnTiming.journalProbeMs ?? JOURNAL_PROBE_MS
+          // The turn's own deadline closes the probe too (`context.signal`), so each guest asked
+          // is told whichever comes first.
+          const endsAt = Math.min(performance.now() + probeMs, context.deadline ?? Infinity)
           const answer = await probeTerminal(
             probe.available,
             idle,
             command,
-            AbortSignal.any([
-              context.signal,
-              closing.signal,
-              AbortSignal.timeout(turnTiming.journalProbeMs ?? JOURNAL_PROBE_MS),
-            ]),
+            AbortSignal.any([context.signal, closing.signal, AbortSignal.timeout(probeMs)]),
+            false,
+            endsAt,
           ).finally(probe.leave)
           if (answer?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
-          const end = answer && readProbeAnswer(answer)
+          const end = answer && readProbeAnswer(answer, context.manifest.agent?.provider)
           if (end?.outcome === 'done') {
             return
           }
@@ -1640,12 +1654,18 @@ function bridgeStatus(
   }
 }
 
+/**
+ * Asks probe guests about `command` until one answers or `deadline` ends. A journal probe sends
+ * each guest the time left before `endsAt` (`performance.now()` clock), the same one deadline
+ * for every guest asked; a reap probe sends none.
+ */
 async function probeTerminal(
   available: (probe: boolean) => [TLSSocket, Frames] | undefined,
   idle: Map<TLSSocket, Frames>,
   command: Record<string, unknown>,
   deadline: AbortSignal,
   requireReap = false,
+  endsAt = Infinity,
 ) {
   let claimed: TLSSocket | undefined
 
@@ -1663,9 +1683,11 @@ async function probeTerminal(
       idle.delete(socket)
       deadline.addEventListener('abort', stop, { once: true })
       try {
+        // The probe's time left, so a late peer spends none of it on optional reads; an older
+        // guest ignores it, as it ignores any key beside the command.
         await frames.send({
           inspectTerminal: command,
-          ...(requireReap ? { requireReap: true } : {}),
+          ...(requireReap ? { requireReap: true } : { [DEADLINE_FIELD]: remainingMs(endsAt) }),
         })
         const answer = await frames.read()
         // A removal receipt can land after one relay has already given up. Ask the next one

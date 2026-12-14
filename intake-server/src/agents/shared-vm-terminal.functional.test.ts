@@ -12,7 +12,8 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { protocol } from '#/agents/shared-vm/frames.ts'
-import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
+import { journalTurn, recordedEnd } from '#/agents/shared-vm/journal.ts'
+import { probeAnswer } from '#/agents/shared-vm/turn-end.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-terminal', () => {
@@ -40,6 +41,7 @@ describe('shared-vm-terminal', () => {
           settingsRevision: '1',
         },
       })
+      // TODO(#711): the peers are unowned, so an early failure leaves them open.
       const session = ownedTask(own, (signal) =>
         runSessionTurn(
           {
@@ -82,17 +84,22 @@ describe('shared-vm-terminal', () => {
       first.socket.destroy()
       const dropped = await (await peer()).greeted
       t.after(() => legacy.lane.destroy())
-      // The journal is durable but the first probe disconnects before delivering its answer.
-      assert.deepEqual(await dropped.frames.read(), { inspectTerminal: command })
+      // The journal is durable but the first probe disconnects before delivering its answer. Each
+      // probe carries the time it has left (coordinator.ts, probeTerminal).
+      const { deadline_ms: firstLeft, ...firstProbe } = await dropped.frames.read()
+      assert.deepEqual(firstProbe, { inspectTerminal: command })
       const replacement = await peer()
       dropped.socket.destroy()
       const next = await Promise.race([
         replacement.greeted,
         session.then((result) => assert.fail(`session settled before the retry: ${result}`)),
       ])
-      const probe = await next.frames.read()
+      const { deadline_ms: left, ...probe } = await next.frames.read()
       assert.deepEqual(probe, { inspectTerminal: command })
-      await next.frames.send({ terminalOutcome: await recordedOutcome(path, command) })
+      // A retry keeps the first probe's deadline rather than starting its own.
+      assert.ok(typeof firstLeft === 'number' && firstLeft <= 45_000, String(firstLeft))
+      assert.ok(typeof left === 'number' && left > 0 && left <= firstLeft, String(left))
+      await next.frames.send(probeAnswer(await recordedEnd(path, command)))
       assert.equal(await session, 'finished')
       assert.equal(starts, 1)
       const persisted = await fixture.db.pool.query(
