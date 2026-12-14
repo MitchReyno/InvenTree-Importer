@@ -724,3 +724,7 @@ Impact check before round 2:
 - **Readers of the changed signature.** `insertPreparation` has one caller. Typecheck is clean. `routes.preparation-tree.integration` and `manual.functional` pass (12 tests).
 - **Citations.** The citation audit now covers every tracked text file, not only Markdown. It checked 59 citations and flags only the four judged earlier.
 - **Formatting.** Prettier listed nine files this change left unformatted, because the rename scripts lengthened lines. They were formatted at base, and CI's lint job runs `pnpm format:check`. They are formatted now, `pnpm format:check` passes over the repository, and the ownership check still passes, so no fingerprint changed.
+
+### PR-C: merge of `main` after round 1
+
+`main` gained intake-tests-by-subject's PR-C ([#865](https://github.com/MitchReyno/InvenTree-Importer/pull/865)), which split four test files and removed the move tooling, including the placement table `tooling/test-placement/intake-subjects.json`. That table's edits on this branch (one subject path and three `why` strings) go with it. `tests/placement.json` keeps `main`'s rows, plus this branch's `runner.service.ts` in one `why`. None of the split files names a path or export this branch renamed. On the merge: typecheck, `format:check`, the placement check, the ownership check and `test:tooling` (794/794) pass.

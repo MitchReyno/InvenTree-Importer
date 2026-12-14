@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import Fastify from 'fastify'
 import {
@@ -9,14 +9,13 @@ import {
 } from '@invimport/contracts'
 import { intakeClient } from '@invimport/contracts/client'
 import type { Pool } from 'pg'
-import { createServer, installContracts } from '#/api/server.ts'
+import { createServer, installContracts } from './server.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
-describe('api', () => {
+describe('server', () => {
   const id = '00000000-0000-4000-8000-000000000001'
   const secondId = '00000000-0000-4000-8000-000000000002'
   const thirdId = '00000000-0000-4000-8000-000000000003'
@@ -414,94 +413,6 @@ describe('api', () => {
     } finally {
       await app.close()
     }
-  })
-
-  test('research profile configuration is explicit, server-only and carries no inventory credential', () => {
-    const development = devConfig({
-      INTAKE_DEV_API_KEY: 'owned-fake-key',
-      INTAKE_CREDENTIAL_REF: 'owned-fake',
-    })
-    const legacy = processingConfig(development, {})
-    assert.equal(legacy.profileId, 'synthetic-session/1')
-    assert.deepEqual(legacy.approvedSourceUrls, [])
-    assert.deepEqual(legacy.sourceProtectedOrigins, [])
-    assert.equal('apiKey' in legacy, false)
-    assert.equal('credentialRef' in legacy, false)
-    const configured = processingConfig(development, {
-      INTAKE_PROCESSING_PROFILE: 'restricted-research-stub/1',
-      INTAKE_PROCESSING_CHANNEL_SECRET: 'owned-fixture-channel',
-      INTAKE_RESEARCH_SOURCE_URLS: JSON.stringify([
-        'https://EXAMPLE.COM/b',
-        'https://example.com/a',
-        'https://example.com/a',
-      ]),
-      INTAKE_READ_ORIGIN: 'http://127.0.0.1:7102',
-      INTAKE_RESEARCH_PROTECTED_ORIGINS: '["http://127.0.0.1:7102/","https://inventory.invalid/"]',
-    })
-    assert.equal(configured.profileId, 'restricted-research-stub/1')
-    assert.deepEqual(configured.approvedSourceUrls, [
-      'https://example.com/a',
-      'https://example.com/b',
-    ])
-    assert.deepEqual(configured.sourceProtectedOrigins, [
-      'http://127.0.0.1:7102',
-      'https://inventory.invalid',
-    ])
-    assert.equal(configured.channelSecret, 'owned-fixture-channel')
-    assert.ok(Object.isFrozen(configured))
-    assert.ok(Object.isFrozen(configured.approvedSourceUrls))
-    assert.ok(Object.isFrozen(configured.sourceProtectedOrigins))
-  })
-
-  test('research configuration refuses unqualified profiles and malformed or excessive URL admissions', () => {
-    const development = devConfig({})
-    for (const profile of ['', 'codex', 'native', 'synthetic-research/1']) {
-      assert.throws(
-        () => processingConfig(development, { INTAKE_PROCESSING_PROFILE: profile }),
-        /unsupported_processing_profile/,
-      )
-    }
-    for (const sourceList of [
-      'null',
-      '{}',
-      '[1]',
-      '["file:///private/evidence"]',
-      '["https://user:secret@example.com/"]',
-      '["https://example.com/#private"]',
-      JSON.stringify(Array.from({ length: 17 }, (_, index) => `https://example.com/${index}`)),
-      ' '.repeat(64 * 1024 + 1),
-    ]) {
-      assert.throws(() =>
-        processingConfig(development, { INTAKE_RESEARCH_SOURCE_URLS: sourceList }),
-      )
-    }
-    for (const protectedList of [
-      '["https://example.com/path"]',
-      '["https://example.com/?query"]',
-      '["https://user:secret@example.com/"]',
-      JSON.stringify(Array.from({ length: 9 }, (_, index) => `https://target${index}.example.com`)),
-    ]) {
-      assert.throws(() =>
-        processingConfig(development, { INTAKE_RESEARCH_PROTECTED_ORIGINS: protectedList }),
-      )
-    }
-  })
-
-  test('invalid protected-origin configuration does not retain private URL input in errors', () => {
-    const canary = 'owned-fixture-private-url-canary'
-    assert.throws(
-      () =>
-        processingConfig(devConfig({}), {
-          INTAKE_RESEARCH_PROTECTED_ORIGINS: JSON.stringify([canary]),
-        }),
-      (error: unknown) => {
-        assert.ok(error instanceof Error)
-        assert.equal(error.message, 'invalid_research_configuration')
-        assert.equal(JSON.stringify(error).includes(canary), false)
-        assert.equal(error.stack?.includes(canary), false)
-        return true
-      },
-    )
   })
 
   test('a route schema is matched to its contract by content, and an unregistered one refuses startup', async () => {

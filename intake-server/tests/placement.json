@@ -207,12 +207,6 @@
     "why": "most cases call the vm-drain functions, runSessionTurn and the wake sweep and assert parking, withheld inbox and drain completion; several call startProcessing, replaceSession, triggerExamine and the command dispatch and assert they refuse or queue nothing under the fence"
   },
   {
-    "file": "tests/api/api.integration.test.ts",
-    "reason": "cross-area",
-    "areas": ["api", "."],
-    "why": "seven cases call createServer/installContracts and assert parsing, bootstrap, history and update-required answers; three call only processingConfig and assert research configuration. Cases share only the examples constant and devConfig, so it splits"
-  },
-  {
     "file": "tests/api/web-logging.integration.test.ts",
     "reason": "cross-area",
     "areas": ["api", "live", "header", "attention", "operator-review"],
@@ -285,12 +279,6 @@
     "why": "one case asserts only errors/intake-error.ts extends Error, the other that only redaction/secrets.ts handles role passwords and mounted secrets; they share an eight-line file walker. Doubt: both audit the whole source tree, so the owning module is a reading of each rule"
   },
   {
-    "file": "tests/events/event-log.test.ts",
-    "reason": "cross-area",
-    "areas": ["events", "redaction"],
-    "why": "25 cases call processLog/recordingLog, errorRecord, failureRun/keyedFailureRun and fastifyLogger and assert the records; 4 cases call only LogRedactor.redact and share no setup with them. The many error classes are inputs to errorRecord. Doubt: the events cases often use log.ts and error-record.ts together, so that part is rule 2 rather than one subject per case"
-  },
-  {
     "file": "tests/execution/drizzle-phase-two.integration.test.ts",
     "reason": "cross-area",
     "areas": ["execution", "review", "capture", "db"],
@@ -361,12 +349,6 @@
     "reason": "cross-area",
     "areas": ["capture", "processing", "review"],
     "why": "one journey: autosave conflict on capture edits, a Processing estimate, review, preparation, approval and a supervised run, asserting each step and the records created"
-  },
-  {
-    "file": "tests/media/drizzle-locks.integration.test.ts",
-    "reason": "cross-area",
-    "areas": ["capture", "media"],
-    "why": "three cases call captureInTransaction and lockCaptureForInputs and assert which rows PostgreSQL locks; the fourth calls processMediaCommand and asserts the media claim skips a locked command. The parts share only backendPid, observeBlocked and release"
   },
   {
     "file": "tests/media/host-decoder-supervisor.functional.serial.test.ts",
@@ -462,7 +444,7 @@
     "file": "tests/processing/processing.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "capture"],
-    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish…') calls only lockCaptureForEdit and captureRepository().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/repository.ts"
+    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish\u2026') calls only lockCaptureForEdit and captureRepository().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/repository.ts"
   },
   {
     "file": "tests/processing/stage-briefs.integration.test.ts",
@@ -541,12 +523,6 @@
     "reason": "cross-area",
     "areas": ["processing", "records", "review"],
     "why": "cases run a Research turn, then assert applyPendingIdentityWork, requestDriftedSearches, pinnedValidationRefusal and proposalCurrentnessFacts (processing), the Match checks and preparation/approval replies over HTTP (review), and the last asserts recordsReader's scoped read (records)"
-  },
-  {
-    "file": "tests/redaction/credential-sources.test.ts",
-    "reason": "cross-area",
-    "areas": ["dev", "review"],
-    "why": "each case calls one of ensureAgentWriter, parseDevState or parseRunnerConfig and asserts a logged error no longer shows the credentials it registered; the cases share only a five-line logged() helper"
   },
   {
     "file": "tests/research/research-processing.functional.test.ts",
