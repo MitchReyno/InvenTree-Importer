@@ -31,7 +31,7 @@ Tasks 4 to 8 do not depend on each other's code, but a conversion reaches outsid
 
 Tasks 4 to 8 each convert a set of files. For each file:
 
-1. **Count first.** List the functions that will take a clock, and for each that has an injected time today the direct reads reachable from it (D1's separate inputs). Then trace each function's callers up to every entry point that reaches it, and count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
+1. **Count first.** List the functions that will take a clock, and for each that has an injected time today the direct reads reachable from it (D1's separate inputs). Then trace each function's callers up to every entry point that reaches it, searching the whole repository and not only `intake-server/src`: scripts, `tooling/` and the inline Node programs in shell tests import intake source too. Then count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
 2. **Convert, one expression at a time.** `new Date()` becomes `clock.wallNow()`, `Date.now()` becomes `clock.epochMs()`, and `performance.now()` becomes `clock.now()` (D1). Change nothing else: no read changes clock or moves to a different point in the code, no deadline changes unit, no rounding is added or removed, and no timer is touched (D4, D5). A function with an injected time whose callees also read a global keeps the two as separate clocks (D1). Replace an existing `now` parameter with the clock as D1's second table says, and remove its default. Thread the clock from the entry point.
 3. **Tally.** Per file, count the reads of each kind removed and the clock reads of each kind added, and note any replaced by a value argument. The two must match (D4). Put the table in the PR body.
 4. **Tests.** Pass `systemClock` where a test calls a converted function, so its mocks and expectations are unchanged (D6). A test that passed a fake `now` passes a `Clock` with the same readings, or a `manualClock`. A test that replaces a global after building a subject that captured it by reference passes a `capturedClock()` made beforehand. Change no expectation; a test that needs one changed is a finding, not an edit.
@@ -85,7 +85,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Verification: `pnpm test:tooling`, `pnpm test:formatting`, `pnpm lint:readability`, `pnpm lint:tooling`, `pnpm lint:unused`.
 - Risks and decisions: the existing `no-restricted-syntax` and `no-restricted-imports` entries for `intake-server/src` must keep applying to every file, legacy files included; 2.1 and 2.3 check it. D3's three known gaps are accepted and are not tested for.
 
-- [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import, and a `processStartedAt` import in a library file, and for a dynamic `#test/` import in a legacy file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a legacy file importing it and reading time directly, a test file, and a `realTime` file's disable comment with a reason.
+- [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources, in a fixture project with real TypeScript file paths and its own `clock-rule.json` so conversions do not change its cases, and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import, and a `processStartedAt` import in a library file, and for a dynamic `#test/` import in a legacy file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a legacy file importing it and reading time directly, a test file, and a `realTime` file's disable comment with a reason.
 - [ ] 2.2 GREEN: write `clock.mjs` and `clock-rule.json`.
   - [ ] 2.2.1 Leave `realTime` empty: the slicer's file stays on `legacy` until task 7, where a disable comment would be unused. Generate `legacy` by running the clock's read rules over the tree, and review it against the proposal's inventory: 153 calls in 53 files, plus the two by-reference sites and the `performance.timeOrigin` read in `shared-vm/credential-process.ts`, so 156 sites in 54 files. Record the command and its totals in `notes.md`, with the reason for any difference from `main` having moved.
   - [ ] 2.2.2 Build `entryPoints` as exact paths from what launches a process: `package.json` scripts, the Compose files and Dockerfiles under `tooling/deployment`, `tooling/dev.cjs` and its profile, `scripts/build-guest.cjs`, and every `fork`, `spawn` and `Worker` of an intake source file. Expect the 25 files the design names, with `operations/deployment-provision.ts` under whatever name `main` then gives it (it has since become `deployment-provision.service.ts`); record any difference in `notes.md`.
@@ -158,12 +158,12 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Prerequisites: Task 3.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage; `media-backfill.functional`, `question-figures.integration` and `image-tools.dispatcher.functional` already pass a fake `() => Date` and pass a `Clock` with the same readings.
-- Verification: the conversion checks; the media and decoder files individually, with the decoder images built first.
+- Verification: the conversion checks; the media and decoder files individually, with the decoder images built first; `tooling/deployment/tests/decoder-dispatch.sh`, which no CI job runs: run it as `tooling/deployment/README.md` describes if a disposable Linux engine is available, and otherwise say in the PR body that its edited program was not run.
 - Risks and decisions: `sweepFigureRenders` has two time inputs today: the injected date that picks due releases, and the `Date.now()` in `collectReleasedBlob` that sets the deletion cutoff. They stay two clocks (D1), production passes one clock for both, and `question-figures.integration`'s 25-hour case passes its fake for the first and `systemClock` for the second. #508 stays open: keep its `TODO(#508)`.
 
 - [ ] 6.1 Convert `backfill.ts` and `figure-renders.ts`, replacing their `() => Date` parameters.
 - [ ] 6.2 Convert `blob-store.ts` and `gc-main.ts`.
-- [ ] 6.3 Convert the admission, dispatcher, client and launcher files.
+- [ ] 6.3 Convert the admission, dispatcher, client and launcher files. `tooling/deployment/tests/decoder-dispatch.sh` calls `decodeIsolated` and `withDecoderAdmission` from an inline Node program that it runs in both the candidate image and the previous one for the rolling-upgrade check. Pass `systemClock` there in a form the previous image's signature also accepts, or branch on the image, and say which in the PR body.
 - [ ] 6.4 Convert `drain.ts` and `figure-render-consumer.ts`.
 - [ ] 6.5 Run the conversion checks and delist all ten files.
 
@@ -220,7 +220,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - [ ] 9.1 Confirm `legacy` is empty; convert any straggler under the conversion steps.
 - [ ] 9.2 Remove the `legacy` key, its handling in `clock.mjs`, and `legacy-shrinks.cjs` with its lint-job step. In `clock-legacy.test.cjs` remove the shrink-script and staleness cases and keep the `realTime` disable-comment check. In `clock-eslint.test.mjs` turn the legacy-file control into a case that expects reports, and keep the `#test/` and `realTime` cases.
-- [ ] 9.3 Confirm no non-entry-point file imports `systemClock` or `processStartedAt`.
+- [ ] 9.3 Confirm no non-test file under `intake-server/src` other than an entry point imports `systemClock` or `processStartedAt`. Tests and test support may.
 - [ ] 9.4 Search non-test `intake-server/src` for the proposal's three patterns, for `Date.now` and `performance.now` without a call, for `performance.timeOrigin`, and for D3's known gaps: an inline `eslint` configuration comment naming these rules, an alias of `Date` or `performance`, and `globalThis.Date` or `globalThis.performance`. Expect only `time/clock.ts` and the slicer. Put the commands and results in the PR body.
 - [ ] 9.5 Update the guidelines to drop the legacy wording.
 - [ ] 9.6 Check each open item in `notes.md` about merged behaviour has a known issue.
@@ -234,7 +234,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
 - [ ] 10.2 Run `pnpm openspec:overlap --change inject-the-clock`. The change declares `skip_specs: true`, so there is nothing to sync.
-- [ ] 10.3 Record the final open items in `notes.md`, archive the change, and update the BI-055 index entry's status and links, and BI-062's link to this change, to the archived path.
+- [ ] 10.3 Record the final open items in `notes.md`, archive the change, and update to the archived path the BI-055 index entry's status and links, BI-062's index link to this change, and the link in `openspec/changes/monotonic-deadlines-and-clock-timers/README.md`. Check each resolves after the move.
 
 ## Delivery evidence and lifecycle follow-up
 
