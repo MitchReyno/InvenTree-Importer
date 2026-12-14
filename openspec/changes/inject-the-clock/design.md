@@ -41,7 +41,7 @@ export interface Clock {
 
 Each `systemClock` member is the expression it replaces: `now` is `performance.now()`, `wallNow` is `new Date()` and `epochMs` is `Date.now()`. The two wall members are separate because existing tests tell them apart: replacing `Date.now` alone changes `Date.now()` and leaves `new Date()` on real time, and the drain harness (`tests/support/session-scheduler.ts:111–121`) relies on that. `after` is unchanged and keeps its Match users; this change gives it no new ones (D5). A function that needs one member takes `Pick<Clock, 'wallNow'>`, `Pick<Clock, 'epochMs'>` or `Pick<Clock, 'now'>`, as `driftMemory` does today, so its signature says which kind of time it uses.
 
-PR-E adds `processStartedAt(): Date` to `time/clock.ts`, the one place that reads `performance.timeOrigin`, together with its only caller: the guest credential process writes its start time to a marker file (`shared-vm/credential-process.ts:52`), and its entry point calls `processStartedAt()` and passes the value in. Importing it is restricted to entry points, as `systemClock` is.
+PR-E adds `processStartedAt(): Date` to `time/clock.ts`, the one place that reads `performance.timeOrigin`, together with its only caller: the guest credential process writes its start time to a marker file (`shared-vm/credential-process.ts:52`), and its entry point passes `processStartedAt` itself, and the process calls it where it reads the origin today, when it writes the marker. Importing it is restricted to entry points, as `systemClock` is.
 
 Every direct read maps to the member that is the same expression:
 
@@ -50,7 +50,7 @@ Every direct read maps to the member that is the same expression:
 | `new Date()` | `clock.wallNow()` |
 | `Date.now()` | `clock.epochMs()` |
 | `performance.now()` | `clock.now()` |
-| `new Date(performance.timeOrigin)` | The value of `processStartedAt()`, passed from the entry point |
+| `new Date(performance.timeOrigin)` | `processStartedAt()`, the function passed from the entry point and called at the same place |
 
 The existing injected shapes map the same way:
 
@@ -66,6 +66,7 @@ The existing injected shapes map the same way:
 Two rules keep a conversion exact where the tables alone would not:
 
 - **A function keeps every separate time input it has.** Where a function takes an injected time and something it calls also reads a global, those are two inputs today, and a test can set one without the other. `sweepFigureRenders` picks due releases from its injected date while `collectReleasedBlob` works out the deletion cutoff from `Date.now()` (`media/figure-renders.ts:702, 794`), and a test advances the first by 25 hours and requires a fresh file to survive. Such a function takes two clocks, each named for what it times; production passes the same clock for both. The count-first step of each conversion finds these by listing, for every function with an injected time, the direct reads reachable from it.
+- **Either order between conversion PRs.** A file that needs a clock for something it calls takes it from its own caller when that caller already has one. Otherwise, if it is a legacy file, it passes `systemClock` until its own conversion. `guest-turn.ts` and `worker-turn.ts` build `RawOutputSink`, which PR-D converts and PR-E's files construct: whichever of the two lands second finds the other's work in place and uses the first form.
 - **A read is live.** `connectionStatus` and the header binding take `Date.now` by reference (`header/connection.ts:157`, `header/binding.ts:72`), which fixes the function at that moment; `clock.epochMs()` reads the global at each call. Production never replaces the global, so nothing changes there. A test that replaces it after building the subject passes a clock made beforehand by `capturedClock()` (D6).
 
 Alternatives rejected:
@@ -86,30 +87,42 @@ One import-time construction is in the way and PR-B moves it. `agents/raw-output
 
 Accepted costs:
 
-- **Threading.** The clock is passed down from every entry point that reaches a converted function, through each function on the way, including files that read no time themselves. Those files have no read suppression, so they cannot import `systemClock` as a stopgap; the whole path converts in one PR. Where the path already carries a dependencies object (`SessionRunnerDeps`, `SessionToolContext`, `SessionBridgeOptions`, a route's registration arguments), the clock rides in it. How deep these paths are has not been measured; each conversion task measures its own before it starts.
+- **Threading.** The clock is passed down from every entry point that reaches a converted function, through each function on the way, including files that read no time themselves. Those files are not on the legacy list, so they cannot import `systemClock` as a stopgap; the whole path converts in one PR. Where the path already carries a dependencies object (`SessionRunnerDeps`, `SessionToolContext`, `SessionBridgeOptions`, a route's registration arguments), the clock rides in it. How deep these paths are has not been measured; each conversion task measures its own before it starts.
 - **Test call sites.** Tests that call a converted function pass a clock. Test files may import `systemClock`, and D6 explains why that keeps an existing test's behaviour exactly. A `tests/support` builder that wraps the function passes one clock for all its users, and a value argument (the paragraph above) needs no clock at all. Each conversion task counts its test call sites first.
 
-### D3. A rule, with ESLint's own suppressions file as the list that only shrinks
+### D3. A rule with a list of unconverted files that only shrinks
 
-`tooling/eslint/clock.mjs` builds the rule; `intake-server/clock-rule.json` holds `entryPoints` (exact paths) and `realTime` (`[{ "file": "src/agents/raw-output.ts", "reads": 2, "reason": "the slicer yields after 1 ms of real work" }]`).
+`tooling/eslint/clock.mjs` builds the rule from `intake-server/clock-rule.json`:
 
-- **Direct reads.** For every non-test file under `intake-server/src` except `src/time/clock.ts`: `no-restricted-properties` on `Date.now`, `performance.now` and `performance.timeOrigin`, which reports a call and a read by reference, and `no-restricted-syntax` selectors for `new Date()` with no arguments and for `Date()` called as a function. `new Date(value)` and `Date.parse` stay allowed: they convert, they do not read the clock. Entry points get no exemption from this part; they use `systemClock` like anything else.
-- **The legacy list is ESLint's bulk suppressions file.** The rule is on for unconverted files too. PR-A records their existing reports in the root `eslint-suppressions.json` with `eslint --suppress-rule`, which stores a count per file and rule. ESLint then fails when a file has more reports of a rule than its count, and, with the unused-suppression check left on, when it has fewer. So a new read in a listed file fails lint, and a converted file must have its entry lowered or removed with `--prune-suppressions`. A probe on the pinned ESLint 10.14.0 confirmed each of these, and that a justified inline disable still works beside a file's suppressed reads. No file is exempt from the rule, so there is no separate configuration in which to count.
-- **The real clock.** `no-restricted-imports` on `systemClock` and `processStartedAt` from `#/time/clock.ts` or a relative path to it, and a `no-restricted-syntax` selector for a dynamic `import()` of that module, as the config already has for `#test/`. It applies to every file except `entryPoints` and the files that still have a read suppression, which `clock.mjs` reads from the suppressions file. A listed file on the path to a converted function may therefore pass `systemClock` until its own conversion empties its entry, at which point the import is reported. A file that is not listed has no such stopgap.
-- **Merging.** `no-restricted-syntax` and `no-restricted-imports` are already set for `intake-server/src`, and flat config replaces a rule's options, so `clock.mjs` exports the selectors and patterns and `eslint.config.mjs` composes one entry per rule. The data-layer blocks set `@typescript-eslint/no-restricted-imports`, a different rule, so they do not collide. `no-restricted-properties` is not set anywhere today.
-- **Exceptions.** Code that must measure real time and must not be driven by a fake clock keeps the direct call under `// eslint-disable-next-line <rule> -- real time: <reason>`, and its file is listed under `realTime` with the number of such reads and the reason. One site qualifies today: the raw-output `slicer` (`agents/raw-output.ts:211–213`), which yields to the event loop after 1 ms of actual work; under a manual clock it would never yield or always yield. That file's other reads are suppressed until PR-D converts them.
-- **The list cannot grow.** `tooling/clock/suppressions-shrink.cjs <base-sha>`, run beside `entries-shrink.cjs` in the lint job, compares the suppressions for these two rules under `intake-server/src` with a baseline per file: the base commit's entry when the base has a suppressions file, otherwise the number of reports ESLint gives the base commit's version of that file under the pull request's rule (zero when the base has no such file). A count above its baseline fails. The second form is what checks PR-A, whose base has no suppressions file: it can seed only reads that were already there. A moved file is checked against the entry or source of the path git reports it was renamed from, and each old path can be used once. The same script fails when a disable comment for these rules is not one of the reads a `realTime` entry counts, or a `realTime` entry is new or larger than the base's.
-- **The end state.** When no suppression for these rules remains, PR-F removes the suppressions file if it is then empty and the shrink check's suppression half. `entryPoints`, `realTime` and the disable-comment check stay.
+```json
+{
+  "entryPoints": ["src/main.ts", "src/operations/deployment-provision.ts", "…"],
+  "legacy": ["src/agents/child.ts", "…"],
+  "realTime": [{ "file": "src/agents/raw-output.ts", "reads": 2, "reason": "the slicer yields after 1 ms of real work" }]
+}
+```
 
-Alternatives rejected: a compiler-API policy test (the proposal's table); a rule with no list that lands only after every file is converted, which would leave new code unchecked for the length of the change; and a hand-kept list of exempt files with counts, which needs a second configuration to count reads the first one exempts and a bootstrap rule of its own.
+- **Direct reads.** For every non-test file under `intake-server/src` except `src/time/clock.ts` and the `legacy` files: `no-restricted-properties` on `Date.now`, `performance.now` and `performance.timeOrigin`, which reports a call and a read by reference, and `no-restricted-syntax` selectors for `new Date()` with no arguments and for `Date()` called as a function. `new Date(value)` and `Date.parse` stay allowed: they convert, they do not read the clock. Entry points get no exemption from this part; they use `systemClock` like anything else.
+- **The real clock.** `no-restricted-imports` on `systemClock` and `processStartedAt` from `#/time/clock.ts` or a relative path to it, and a `no-restricted-syntax` selector for a dynamic `import()` of that module, as the config already has for `#test/`, for every file except `entryPoints` and `legacy` files. A legacy file on the path to a converted function may pass `systemClock` until its own conversion, which removes both the import and its list entry. A file that is not on the list has no such stopgap.
+- **Merging.** `no-restricted-syntax` and `no-restricted-imports` are already set for `intake-server/src`, and flat config replaces a rule's options, so `clock.mjs` exports the clock selectors and patterns and `eslint.config.mjs` composes them: a legacy file gets the existing entries alone, every other file gets the existing entries plus the clock's. The existing `#test/` refusals therefore apply to a legacy file exactly as today. The data-layer blocks set `@typescript-eslint/no-restricted-imports`, a different rule, so they do not collide. `no-restricted-properties` is not set anywhere today.
+- **Exceptions.** Code that must measure real time and must not be driven by a fake clock keeps the direct call under `// eslint-disable-next-line <rule> -- real time: <reason>`, and its file is listed under `realTime` with the number of such reads and the reason. One site qualifies today: the raw-output `slicer` (`agents/raw-output.ts:211–213`), which yields to the event loop after 1 ms of actual work; under a manual clock it would never yield or always yield. A `realTime` entry is a reviewed exception like any other disable; nothing ratchets it.
+- **The list only shrinks.** `tooling/clock/legacy-shrinks.cjs <base-sha>`, run beside `entries-shrink.cjs` in the lint job, fails when `legacy` names a path the base's list did not. A moved file is the one allowed new path: git must report it as a rename of a listed file, and each old path can be used once. When the base has no `clock-rule.json`, which is PR-A's case, every listed path must exist in the base commit, so PR-A can list only files that were already there.
+- **The list is not stale.** A tooling test lints each `legacy` file through ESLint's Node API with only the clock's read rules and the TypeScript parser, and fails when a listed file does not exist or has no report, so a converted file must leave the list. The same test fails when a disable comment for the clock's rules sits outside a `realTime` file or a `realTime` file's count of them differs from its entry.
+- **The end state.** When `legacy` is empty, PR-F deletes the key, its handling in `clock.mjs`, `legacy-shrinks.cjs` and the staleness half of the test. Nothing then reads a list of exempt files, so none can come back without a change to `clock.mjs`. `entryPoints`, `realTime` and the disable-comment check stay.
 
-Known gaps, accepted for a list that lives for six PRs and is then deleted:
+Alternatives rejected:
 
-- A read removed from a listed file and another added keeps the count, so the swap passes. The count is per rule, so this also holds across the selectors of `no-restricted-syntax`.
-- An inline `/* eslint no-restricted-properties: off */` comment turns the rule off for a file without a disable comment the check sees. Turning inline configuration off repository-wide would break the justified disables other rules rely on.
+- **A compiler-API policy test** (the proposal's table).
+- **A rule with no list that lands only after every file is converted.** New code would go unchecked for the length of the change.
+- **A count of reads per listed file, or ESLint's bulk suppressions file as the list.** Either stops a listed file from gaining a read. Two review rounds of each found more machinery behind it every time: a second configuration to count what the first exempts, a baseline for the first PR, suppression counts shared with the unrelated `#test/` selector under one rule id, and a root file that every later ESLint run would load. That is out of proportion to a list that lives for six pull requests.
+
+Known gaps, accepted for that reason:
+
+- A listed file can gain a direct read until its conversion PR, which must remove every read to take it off the list.
+- An inline `/* eslint no-restricted-properties: off */` comment turns the rule off for a file without a disable comment the test sees. Turning inline configuration off repository-wide would break the justified disables other rules rely on.
 - An aliased global (`const D = Date; D.now()`) and `globalThis.Date.now()` are not reported.
 
-None exists in the tree today. The guidelines state the rule's intent so review catches them, and PR-F's closing search (task 9.4) looks for all three.
+The guidelines state the rule's intent so review catches them, and PR-F's closing search (task 9.4) looks for the last two.
 
 ### D4. Every read keeps the clock it uses today
 
@@ -162,8 +175,8 @@ A child process, worker or VM guest gets `systemClock` from its own entry point.
 
 | Outcome or risk | Check | Boundary it establishes |
 | --- | --- | --- |
-| The rule reports each form of direct read and each wrong import, and allows the permitted forms | `tooling/tests/clock-eslint.test.mjs`, running ESLint with the real flat config on fixture sources: `Date.now()`, `Date.now` by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import and a `processStartedAt` import in a library file; and controls that pass: `new Date(value)`, `Date.parse`, an entry point importing `systemClock`, a file with a read suppression importing it, a test file, a `realTime` disable | ESLint configuration only |
-| The list cannot grow and cannot go stale | `tooling/tests/clock-suppressions.test.cjs` for `suppressions-shrink.cjs`, on temporary git repositories: a base with no suppressions file and a pull request that seeds only existing reads passes, one that also adds a read fails; with a base file, a higher count or a new file fails, a git rename passes once, and an unrelated file claiming a deleted file's entry fails; a disable comment outside `realTime` fails. ESLint itself fails a stale entry, which `pnpm lint:readability` shows on the real tree | The suppressions file, the base commit and the tree |
+| The rule reports each form of direct read and each wrong import, and allows the permitted forms | `tooling/tests/clock-eslint.test.mjs`, running ESLint with the real flat config on fixture sources: `Date.now()`, `Date.now` by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import and a `processStartedAt` import in a library file; and controls that pass: `new Date(value)`, `Date.parse`, an entry point importing `systemClock`, a legacy file importing it and reading time directly, a test file, a `realTime` disable; and a dynamic `#test/` import in a legacy file, still reported | ESLint configuration only |
+| The list cannot grow and cannot go stale | `tooling/tests/clock-legacy.test.cjs`: for `legacy-shrinks.cjs` on temporary git repositories, a new path fails, a git rename passes once, an unrelated file claiming a deleted file's entry fails, and with no base list a path absent from the base commit fails while PR-A's own shape passes; against the real tree, every listed file exists and has a report, and every disable comment for the rules is counted by a `realTime` entry | The list file, the base commit and the tree |
 | A conversion preserved behaviour | Every existing unit, policy, integration and functional test of each converted file, with `systemClock` passed in and no expectation changed. The individual integration and functional files run locally; CI runs the full tiers, and `tier-baseline.yml` shows the tiers run the same tests as the base | Whatever each existing test already establishes |
 | No read changed clock | The per-file tally of D4 in each PR body, and review of the diff against it | Review |
 | The doubles and the real clock do what they say | Unit tests of `manualClock`'s wall members and `stepWall`, `fastClock`'s wall members and `capturedClock`; `systemClock` under `t.mock.method(Date, 'now')` (only `epochMs()` follows), under `t.mock.timers` with `Date` (both wall members follow) and under a mocked `performance.now` | The doubles and `systemClock` |
@@ -176,14 +189,14 @@ Limits: no test would catch a read mapped to the wrong member where both are num
 
 ## Migration, rollout and recovery
 
-No migration, no stored shape and no contract changes, so no rows are affected and nothing is dropped. Host and guest need not be upgraded together: nothing on the wire changes. Each PR is revertible on its own. A revert of a conversion PR re-adds its files' suppressions, which the shrink check refuses; such a revert names the entries in its body and needs Mitch's decision to merge with that step failing.
+No migration, no stored shape and no contract changes, so no rows are affected and nothing is dropped. Host and guest need not be upgraded together: nothing on the wire changes. Each PR is revertible on its own. A revert of a conversion PR re-adds its files' legacy entries, which the shrink check refuses; such a revert names the entries in its body and needs Mitch's decision to merge with that step failing.
 
 Order: PR-A first. PR-B to PR-E in any order. PR-F after all of them. Deployment needs no step.
 
 ## Risks and open decisions
 
 - **A read mapped to the wrong member.** `Date.now()` turned into `clock.now()` would compare epoch and monotonic numbers. Mitigated by D4's tally and the member names.
-- **Partial lint runs.** The suppressions file is read by every ESLint run, including editor and pre-commit runs on a few files. Task 2 confirms those runs pass on a listed file and on an unlisted one.
+- **The config gains two files it loads.** `tooling/tests/formatting.test.mjs` copies the root ESLint config and its dependencies into a temporary repository, and CI chooses jobs by path. Task 2 adds `clock.mjs` and `clock-rule.json` to that fixture and confirms a change to `clock-rule.json` alone selects the lint job.
 - **Threading depth and test call-site churn.** Neither is measured yet. Mitigated by D2's dependency objects, builders and value arguments, and by measuring first. A task that finds a path or function it cannot convert without hundreds of edits records it in `notes.md` and raises it before proceeding; PR-B's server wiring is the first real measure.
 - **Merge conflicts with BI-052 and other open PRs** in `agents` and `processing`. Mitigated by short-lived conversion PRs and by the rename allowance in the growth check.
 - **Real-guest evidence** for PR-E depends on a VM smoke run that needs Mitch's go-ahead each time. Without it, PR-E's guest evidence is the bundle build and in-process tests, stated as such.
