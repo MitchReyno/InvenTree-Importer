@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { manualFixture } from '#test/support/manual.ts'
-import { readHistoryId } from '#/operations/history-identity.ts'
+import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { describe } from 'node:test'
 
 describe('history-identity', () => {

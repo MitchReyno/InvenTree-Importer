@@ -1,0 +1,63 @@
+import type { Pool, PoolClient } from 'pg'
+import { and, eq, inArray } from 'drizzle-orm'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { supportedRecoveries, type SupportedRecoveryKind } from '#/execution/schema.ts'
+
+export function insertSupportedRecovery(
+  client: PoolClient,
+  id: string,
+  runId: string,
+  key: string,
+  actorId: string,
+  version: string,
+  kind: SupportedRecoveryKind,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .insert(supportedRecoveries)
+      .values({
+        id,
+        runId,
+        operationKey: key,
+        actorId,
+        cancelVersion: BigInt(version),
+        kind,
+      }),
+  )
+}
+
+export function selectSupportedRecoveryKinds(client: PoolClient, runId: string, ids: string[]) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ kind: supportedRecoveries.kind })
+      .from(supportedRecoveries)
+      .where(and(eq(supportedRecoveries.runId, runId), inArray(supportedRecoveries.id, ids))),
+  )
+}
+
+export function selectSupportedRecoveries(deps: { pool: Pool }, recoveryIds: readonly string[]) {
+  return executeDatabaseQuery(
+    queryDatabase(deps.pool)
+      .select()
+      .from(supportedRecoveries)
+      .where(inArray(supportedRecoveries.id, [...recoveryIds])),
+  )
+}
+
+export function selectRunSupportedRecoveryKinds(
+  pool: Pool,
+  runId: string,
+  recoveryIds: readonly string[],
+) {
+  return executeDatabaseQuery(
+    queryDatabase(pool)
+      .select({ kind: supportedRecoveries.kind })
+      .from(supportedRecoveries)
+      .where(
+        and(
+          eq(supportedRecoveries.runId, runId),
+          inArray(supportedRecoveries.id, [...recoveryIds]),
+        ),
+      ),
+  )
+}

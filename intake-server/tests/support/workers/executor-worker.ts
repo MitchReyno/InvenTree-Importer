@@ -1,7 +1,7 @@
 import { database } from '#/db/database.ts'
-import { loadRun } from '#/execution/authority.ts'
-import { executeRun, type Checkpoint } from '#/execution/apply.ts'
-import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
+import { loadRun } from '#/execution/authority.service.ts'
+import { executeRun, type Checkpoint } from '#/execution/apply.service.ts'
+import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import type { WorkerInput } from '#/execution/supervisor.ts'
 
 // Process fault fixture: SAME public executor, only checkpoint publication/pausing differs.

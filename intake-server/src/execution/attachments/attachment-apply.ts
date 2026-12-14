@@ -1,7 +1,7 @@
 import type { AttachmentWire, inventoryTransport } from '#/inventory/transport.ts'
-import type { ApplyDependencies } from '#/execution/apply.ts'
+import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { resolvedStockOperation } from '#/execution/effects/effects-output.ts'
-import { loadRun, snapshot } from '#/execution/authority.ts'
+import { loadRun, snapshot } from '#/execution/authority.service.ts'
 import { attachmentOperations } from '#/execution/media-plan.ts'
 import {
   authorizeAttachmentRequest,
@@ -9,7 +9,7 @@ import {
   recordAttachmentVerification,
   type AttachmentJournalContext,
   type AttachmentRequestKind,
-} from './attachment-journal.ts'
+} from './attachment-journal.service.ts'
 import { attachmentReceipt, receiptMatches } from './attachment-response.ts'
 import {
   ATTACHMENT_RESPONSE_BYTES,
@@ -17,7 +17,7 @@ import {
   verifiedAttachmentFrame,
 } from './attachment-frame.ts'
 import { inventoryBody, responseObject, responsePk, stockMatches } from '#/execution/response.ts'
-import type { AttachmentRecovery } from './attachment-recovery.ts'
+import type { AttachmentRecovery } from './attachment-recovery.service.ts'
 import { sha256 } from '#/db/authority.ts'
 
 interface ReceivedAttachmentResponse {

@@ -5,14 +5,20 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
-import { boundClaimRoot } from '#/execution/cutover-policy.ts'
-import { CAPABILITY_GATES } from '#/execution/effects/effects-capability.ts'
 import {
-  DESIGNATED_EFFECTS_BUILD,
-  DESIGNATED_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
-import { loadDesignation, type Designation } from '#/execution/designation.ts'
-import { publishExclusive } from '#/execution/ownership.ts'
+  insertDesignatedTargetClaim,
+  selectOriginAndGateClaims,
+} from '#/execution/cutover.service.ts'
+import { boundClaimRoot } from '#/execution/cutover-policy.service.ts'
+import {
+  insertDeploymentDesignation,
+  insertDesignatedDeployment,
+  selectDeploymentContinuity,
+} from '#/execution/deployments.service.ts'
+import { CAPABILITY_GATES } from '#/execution/effects/effects-capability.ts'
+import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { loadDesignation, type Designation } from '#/execution/designation.service.ts'
+import { publishExclusive } from '#/execution/ownership.service.ts'
 import { id } from '#/execution/plan.ts'
 import {
   readApiVersion,
@@ -28,6 +34,12 @@ import {
   TokenEchoError,
 } from '#/inventory/transport.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import {
+  lockDesignationTarget,
+  readDesignationTarget,
+  type DesignatableTarget,
+} from './designations.repository.ts'
+import { markTargetDesignated } from './targets.repository.ts'
 
 /** The writer's InvenTree rulesets (D2): parts and parameters, stock, locations, companies. */
 const REQUIRED_ROLES: readonly (readonly [string, string])[] = [
@@ -41,7 +53,6 @@ const REQUIRED_ROLES: readonly (readonly [string, string])[] = [
   ['purchase_order', 'change'],
   ['part_category', 'view'],
 ]
-const DESIGNATED_CONTINUITY = 'designated-inventree-1'
 const MAX_LABEL_CHARACTERS = 100
 
 export type DesignationRefusalCode =
@@ -150,13 +161,7 @@ function requireRequest(input: DesignationInput) {
  * Without one, the target must be designatable.
  */
 async function priorDesignation(pool: Pool, input: DesignationInput) {
-  const target = await pool.query<DesignatableTarget & { deployment_id: string | null }>(
-    `SELECT t.profile, t.current_context_id, g.deployment_id,
-            EXISTS (SELECT 1 FROM executor_deployment d WHERE d.target_id = t.id) AS deployed
-     FROM target t LEFT JOIN deployment_designation g ON g.target_id = t.id
-     WHERE t.id = $1`,
-    [input.targetId],
-  )
+  const target = await readDesignationTarget(pool, input)
   const row = target.rows[0]
   if (!row) {
     throw new DesignationRefusal('designation_target_unknown')
@@ -169,12 +174,6 @@ async function priorDesignation(pool: Pool, input: DesignationInput) {
     throw new DesignationRefusal('designation_exists')
   }
   return loadDesignation(pool, row.deployment_id)
-}
-
-interface DesignatableTarget {
-  profile: string
-  current_context_id: string | null
-  deployed: boolean
 }
 
 /**
@@ -286,20 +285,7 @@ async function requireSameDesignation(
 
 /** The origin's listener and the gate must not belong to another target; the DB enforces both too. */
 async function requireUnclaimed(pool: Pool, input: DesignationInput, gateRoot: string) {
-  const claims = await pool.query<{ origin_in_use: boolean; gate_in_use: boolean }>(
-    `SELECT EXISTS (
-              SELECT 1 FROM executor_origin_target
-              WHERE listener = executor_origin_listener($1) AND target_id <> $2
-            ) OR EXISTS (
-              SELECT 1 FROM executor_deployment
-              WHERE executor_origin_listener(origin) = executor_origin_listener($1)
-                AND target_id <> $2
-            ) AS origin_in_use,
-            EXISTS (
-              SELECT 1 FROM executor_target_claim WHERE claim_root = $3 AND target_id <> $2
-            ) AS gate_in_use`,
-    [input.origin, input.targetId, gateRoot],
-  )
+  const claims = await selectOriginAndGateClaims(pool, input, gateRoot)
   if (claims.rows[0].origin_in_use) {
     throw new DesignationRefusal('designation_origin_in_use')
   }
@@ -341,13 +327,7 @@ async function insertDesignation(
   facts: ServerFacts,
   gateRoot: string,
 ): Promise<Designation> {
-  const locked = await client.query<DesignatableTarget & { designated: boolean }>(
-    `SELECT profile, current_context_id,
-              EXISTS (SELECT 1 FROM executor_deployment WHERE target_id = t.id) AS deployed,
-              EXISTS (SELECT 1 FROM deployment_designation WHERE target_id = t.id) AS designated
-       FROM target t WHERE id = $1 FOR UPDATE`,
-    [input.targetId],
-  )
+  const locked = await lockDesignationTarget(client, input)
   const target = locked.rows[0]
   if (target?.designated) {
     throw new DesignationRefusal('designation_exists')
@@ -365,43 +345,10 @@ async function insertDesignation(
     writerUserId: facts.writer.userId,
     apiVersion: facts.apiVersion,
   }
-  await client.query(`UPDATE target SET profile = 'designated-inventree' WHERE id = $1`, [
-    input.targetId,
-  ])
-  await client.query(
-    `INSERT INTO executor_deployment(
-         id, epoch, target_id, context_id, origin, continuity, build, capability
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [
-      designation.deploymentId,
-      randomUUID(),
-      designation.targetId,
-      designation.contextId,
-      designation.origin,
-      DESIGNATED_CONTINUITY,
-      DESIGNATED_EFFECTS_BUILD,
-      designation.capability,
-    ],
-  )
-  await client.query(
-    `INSERT INTO deployment_designation(
-         deployment_id, target_id, context_id, kind, label, writer_username, writer_user_id, api_version
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [
-      designation.deploymentId,
-      designation.targetId,
-      designation.contextId,
-      designation.kind,
-      designation.label,
-      designation.writerUsername,
-      designation.writerUserId,
-      designation.apiVersion,
-    ],
-  )
-  await client.query('INSERT INTO executor_target_claim(target_id, claim_root) VALUES ($1, $2)', [
-    designation.targetId,
-    gateRoot,
-  ])
+  await markTargetDesignated(client, input)
+  await insertDesignatedDeployment(client, designation)
+  await insertDeploymentDesignation(client, designation)
+  await insertDesignatedTargetClaim(client, designation, gateRoot)
   return designation
 }
 
@@ -505,10 +452,7 @@ async function prepareGate(gateRoot: string) {
 }
 
 async function deploymentRow(pool: Pool, deploymentId: string) {
-  const rows = await pool.query<{ epoch: string; continuity: string; build: string }>(
-    'SELECT epoch, continuity, build FROM executor_deployment WHERE id = $1',
-    [deploymentId],
-  )
+  const rows = await selectDeploymentContinuity(pool, deploymentId)
   return rows.rows[0]
 }
 

@@ -7,7 +7,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { describe } from 'node:test'
 

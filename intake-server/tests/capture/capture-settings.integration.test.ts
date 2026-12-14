@@ -324,7 +324,7 @@ describe('capture-settings', () => {
   test('additive context migrations preserve legacy batches and old edit commands keep the new context', async () => {
     const { readFile, readdir } = await import('node:fs/promises')
     const { createHash } = await import('node:crypto')
-    const { migrate } = await import('#/operations/migrate.ts')
+    const { migrate } = await import('#/operations/migrate.service.ts')
     const db = await isolatedDatabase({ migrate: false })
     try {
       await db.pool.query(

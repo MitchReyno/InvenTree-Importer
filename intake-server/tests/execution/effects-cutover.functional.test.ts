@@ -6,25 +6,25 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
-import { CutoverBlockedError } from '#/execution/cutover.ts'
+import { CutoverBlockedError } from '#/execution/cutover.service.ts'
 import {
   boundClaimRoot,
   fenceEffectsCutover,
   requireCutoverWriter,
   writerClaimHeld,
-} from '#/execution/cutover-policy.ts'
+} from '#/execution/cutover-policy.service.ts'
 import { transaction } from '#/db/database.ts'
-import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.ts'
+import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.service.ts'
 import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { upgradeRetainedApply } from '#/operations/retained-apply.ts'
 import { bindRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
 import { isolatedDatabase, migrateBefore } from '#test/support/database.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
-import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
+import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import {
   bindManualClaimLocation,
@@ -32,9 +32,9 @@ import {
   switchManualEffectsDeployment,
 } from '#/review/cutover.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
-import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.ts'
+import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.service.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { executeRun, requireRunProfile } from '#/execution/apply.ts'
+import { executeRun, requireRunProfile } from '#/execution/apply.service.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { seedReadyVersion } from '#test/support/stage-effects.ts'
 import { manualFixture } from '#test/support/manual.ts'

@@ -10,7 +10,7 @@ import {
   sha256,
   verifyBytes,
 } from '#/db/authority.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { streams } from '#/db/schema.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { readFile } from 'node:fs/promises'

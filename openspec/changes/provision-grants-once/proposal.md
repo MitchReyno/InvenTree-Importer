@@ -32,7 +32,7 @@ Callers:
 
 - Development setup (`dev/setup.ts:171-186`) migrates, then calls the functions for the API, coordinator and media roles, `dev/retained-grants.ts` for the fake target's Apply runner and writer, and `dev/agent-writer.ts:124` for the Examine writer.
 - Deployment provisioning (`operations/deployment-provision.ts:18-29`) migrates as `postgres`, then creates and grants `intake_api` only. The README (`tooling/deployment/README.md:96`) says the coordinator, scheduler, Examine writer, media and Apply logins are "pre-provisioned": no command grants them. The upgrade notes for migrations `0038`, `0041`, `0042`, `0045` and `0049` (README lines 162-166, 260-262) each ask the operator to refresh named roles' grants by hand.
-- The Apply upgrade step (`operations/retained-apply.ts:11-43`, Compose profile `apply-upgrade`) refreshes the Apply runner and writer grants and then performs the trusted claim-location bind, which needs the operator's `INTAKE_EARLIER_WRITER_EXITED=1` confirmation (`execution/cutover-bind.ts:66`).
+- The Apply upgrade step (`operations/retained-apply.ts:11-43`, Compose profile `apply-upgrade`) refreshes the Apply runner and writer grants and then performs the trusted claim-location bind, which needs the operator's `INTAKE_EARLIER_WRITER_EXITED=1` confirmation (`execution/cutover-bind.service.ts:66`).
 - Test fixtures compose their own roles: `tests/support/processing.ts:113-135` gives its API role foundation, capture and processing grants only, so about 30 test sites add `grantMedia(..., 'api')` or `grantManual(..., 'api')` by hand; `tests/support/manual.ts:176-211` adds an ad hoc `SELECT ON processing_job, processing_question`.
 
 Characterization run for this plan (a scratch database on the test server, migrated to `0066`, each role composition granted to a fresh role exactly as the callers above do):
@@ -67,7 +67,7 @@ Non-goals:
 
 ## Reuse and dependency assessment
 
-The work is SQL privilege management inside the existing intake server, which already depends on `pg` and runs migrations through `operations/migrate.ts`.
+The work is SQL privilege management inside the existing intake server, which already depends on `pg` and runs migrations through `operations/migrate.service.ts`.
 
 | Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |

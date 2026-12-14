@@ -12,13 +12,18 @@ import { executorFixture } from '#test/support/executor.ts'
 import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
 import { database } from '#/db/database.ts'
 import { executorTransaction as transaction } from '#/execution/transaction.ts'
-import { cancelRun, reserveApprovedStock, selectRecovery, snapshot } from '#/execution/authority.ts'
+import {
+  cancelRun,
+  reserveApprovedStock,
+  selectRecovery,
+  snapshot,
+} from '#/execution/authority.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { executeRun } from '#/execution/apply.ts'
-import { WriterConnection } from '#/execution/ownership.ts'
+import { executeRun } from '#/execution/apply.service.ts'
+import { WriterConnection } from '#/execution/ownership.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
-import { deliverStockCommand } from '#/execution/delivery.ts'
-import { verifyKnownStock } from '#/execution/verification.ts'
+import { deliverStockCommand } from '#/execution/delivery.service.ts'
+import { verifyKnownStock } from '#/execution/verification.service.ts'
 import { describe } from 'node:test'
 
 describe('executor-dbos', () => {

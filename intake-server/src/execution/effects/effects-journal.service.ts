@@ -1,0 +1,159 @@
+import { cancellationVersion } from '#/execution/cancellation.service.ts'
+import { randomUUID } from 'node:crypto'
+import type { Pool, PoolClient } from 'pg'
+import { canonical } from '@invimport/contracts/json'
+import { executorTransaction } from '#/execution/transaction.ts'
+import { lockRun, snapshot } from '#/execution/authority.service.ts'
+import { selectContextGuardOwner } from '#/execution/guards.repository.ts'
+import type { supportedRecoveries, SupportedConflictReason } from '#/execution/schema.ts'
+import {
+  insertSupportedAssessment,
+  insertSupportedConflict,
+} from './supported-assessments.repository.ts'
+import {
+  insertSupportedEffect,
+  insertSupportedIntent,
+  insertSupportedResult,
+  selectPreviousSupportedIntents,
+  selectSupportedCreates,
+} from './supported-journal.repository.ts'
+import type { EffectsPlan } from './effects-plan.ts'
+import { supportedStates } from './effects-state.service.ts'
+import { linkRecovery } from './link-recovery.ts'
+import { type EffectStep, effectStepKey } from './effects-step.ts'
+
+export type SupportedRecovery = typeof supportedRecoveries.$inferSelect
+
+export type SupportedRequestKind = 'read' | 'create' | 'verify'
+
+export interface SupportedJournalContext {
+  pool: Pool
+  runId: string
+  plan: EffectsPlan
+  health: () => Promise<void>
+}
+
+export async function authorizeSupportedRequest(
+  context: SupportedJournalContext,
+  step: EffectStep,
+  kind: SupportedRequestKind,
+  specification: unknown,
+  recovery: SupportedRecovery | undefined,
+): Promise<{ planDigest: string; intentId: string; bytes: Buffer } | null> {
+  const intentId = randomUUID()
+  const bytes = Buffer.from(canonical(specification))
+  return executorTransaction(context.pool, async (client) => {
+    const authority = await lockRun(client, context.runId)
+    await context.health()
+    const guard = await selectContextGuardOwner(client, context)
+    if (guard[0]?.active_run !== context.runId) {
+      throw new Error('source_not_owned')
+    }
+    const version = await cancellationVersion(client, context.runId)
+    if (version !== '0' && !recovery) {
+      return null
+    }
+    if (
+      recovery &&
+      (recovery.cancelVersion !== BigInt(version) || recovery.operationKey !== effectStepKey(step))
+    ) {
+      throw new Error('recovery_authority_changed')
+    }
+    if (kind === 'create') {
+      await refuseUnrecoverableCreate(client, context, step, recovery)
+    }
+    const previous = await selectPreviousSupportedIntents(client, context, step, kind)
+    if (
+      previous.some(
+        (row) => row.requestBytes.equals(bytes) && (!recovery || row.recoveryId === recovery.id),
+      )
+    ) {
+      throw new Error('selected_effect_recovery_required')
+    }
+    await insertSupportedIntent(client, intentId, context, step, recovery, kind, previous, bytes)
+    return { planDigest: authority.planDigest, intentId, bytes }
+  })
+}
+
+async function refuseUnrecoverableCreate(
+  client: PoolClient,
+  context: SupportedJournalContext,
+  step: EffectStep,
+  recovery: SupportedRecovery | undefined,
+) {
+  const runId = context.runId
+  if (recovery?.kind === 'resend_link') {
+    // The one resendable request, checked again from a fresh read just before it is authorised.
+    const states = await supportedStates(client, runId, context.plan)
+    const own = states.find((state) => state.operationKey === effectStepKey(step))
+    if (!own || linkRecovery(own, states) !== 'resend_link') {
+      throw new Error('unknown_effect_blocks_create')
+    }
+    return
+  }
+  if ((await snapshot(client, runId)).state === 'recovery_required') {
+    throw new Error('unknown_effect_blocks_create')
+  }
+  if (recovery?.kind === 'verify_effect') {
+    throw new Error('assessment_is_read_only')
+  }
+  const creates = await selectSupportedCreates(client, runId, step)
+  if (creates.some((row) => row.certainty !== 'none')) {
+    throw new Error('effect_create_not_recoverable')
+  }
+}
+
+export async function checkpointSupportedRequest(
+  context: SupportedJournalContext,
+  step: EffectStep,
+  kind: SupportedRequestKind,
+  intentId: string,
+  outcome: 'response' | 'transport_loss' | 'proven_not_sent',
+  received: { status: number; bytes: Buffer } | null,
+  evidence: { pks: string[]; confirmed: boolean },
+) {
+  await executorTransaction(context.pool, async (client) => {
+    await lockRun(client, context.runId)
+    await insertSupportedResult(client, intentId, outcome, received)
+    if (kind === 'create') {
+      await insertSupportedEffect(client, intentId, context, step, outcome, evidence)
+    }
+  })
+}
+
+export async function recordSupportedAssessment(
+  pool: Pool,
+  runId: string,
+  operationKey: string,
+  intentId: string,
+  createIntentId: string,
+  outcome: 'matches' | 'missing_or_changed' | 'unavailable',
+  remotePk: string,
+) {
+  await executorTransaction(pool, async (client) => {
+    await lockRun(client, runId)
+    await insertSupportedAssessment(
+      client,
+      intentId,
+      createIntentId,
+      runId,
+      operationKey,
+      outcome,
+      remotePk,
+    )
+  })
+}
+
+/** Records that the re-read `readIntentId` found the field filled, so the write is never sent. */
+export async function recordSupportedConflict(
+  pool: Pool,
+  runId: string,
+  operationKey: string,
+  readIntentId: string,
+  reason: SupportedConflictReason,
+) {
+  await executorTransaction(pool, async (client) => {
+    await lockRun(client, runId)
+    await insertSupportedConflict(client, readIntentId, runId, operationKey, reason)
+  })
+}

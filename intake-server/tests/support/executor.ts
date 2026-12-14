@@ -10,11 +10,11 @@ import {
   reserveApprovedStock,
   retainOriginalSource,
   type Reservation,
-} from '#/execution/authority.ts'
+} from '#/execution/authority.service.ts'
 import { CAPABILITY, EXECUTOR_BUILD, encodePlan, type StockPlan } from '#/execution/plan.ts'
-import { ExternalGate, WriterConnection, durableExclusive } from '#/execution/ownership.ts'
+import { ExternalGate, WriterConnection, durableExclusive } from '#/execution/ownership.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
-import { executeRun, type ApplyDependencies } from '#/execution/apply.ts'
+import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts'
 
 // Deliberately asymmetric literal source/contribution identities for independent wire assertions.
 export const ORIGINAL = '10000000-0000-4000-8000-000000000011'

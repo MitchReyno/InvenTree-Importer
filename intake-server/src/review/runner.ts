@@ -14,11 +14,14 @@ import {
 } from './schema.ts'
 import { dispatchColumns } from './row-projections.ts'
 import { verifyBytes } from '#/db/authority.ts'
-import { loadRun, snapshot } from '#/execution/authority.ts'
+import { loadRun, snapshot } from '#/execution/authority.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
-import { verificationOnlySelection, verifyEarlierRun } from '#/execution/verification-entry.ts'
-import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
-import { requireDesignatedWriter } from '#/execution/designation.ts'
+import {
+  verificationOnlySelection,
+  verifyEarlierRun,
+} from '#/execution/verification-entry.service.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
 

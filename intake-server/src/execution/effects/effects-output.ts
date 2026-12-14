@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import type { StockOperation } from '#/execution/plan.ts'
 import type { EffectsStockOperation } from './effects-plan.ts'
-import { supportedStates } from './effects-state.ts'
+import { supportedStates } from './effects-state.service.ts'
 
 export function stockIndexBytes(
   operation: StockOperation | EffectsStockOperation,

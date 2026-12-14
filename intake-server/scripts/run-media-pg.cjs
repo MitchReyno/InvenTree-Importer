@@ -16,7 +16,7 @@ const formerPg = new Set([
   'src/agents/model-catalog.functional.test.ts',
   'tests/capture/capture-process.functional.test.ts',
   'tests/dev/dev-effects-migration.functional.test.ts',
-  'src/execution/designation.functional.test.ts',
+  'src/execution/designation.service.functional.test.ts',
   'tests/execution/effects-cutover.functional.test.ts',
   'tests/execution/executor.functional.test.ts',
   'tests/execution/supported-effects.functional.test.ts',

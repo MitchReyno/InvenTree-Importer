@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
 
 export const TEMPLATE_PREFIX = 'intake_template_'
@@ -25,7 +25,7 @@ const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 // Read alongside the `migrate` import above, so the digest names the runner this process executes.
 const MIGRATION_RUNNER_BYTES = Buffer.concat(
-  ['migrate.ts', 'migration-files.ts'].map((name) =>
+  ['migrate.service.ts', 'migrations.repository.ts', 'migration-files.ts'].map((name) =>
     readFileSync(new URL(`../../src/operations/${name}`, import.meta.url)),
   ),
 )

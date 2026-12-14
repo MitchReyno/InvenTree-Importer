@@ -1,5 +1,6 @@
 import type { Pool } from 'pg'
-import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.ts'
+import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.service.ts'
+import { selectRetainedRunnerTarget } from '#/execution/deployments.service.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
 import { refreshApplyGrants } from '#/operations/retained-apply.ts'
 import type { DevState } from './state.ts'
@@ -21,11 +22,7 @@ export async function bindRetainedRunner(pool: Pool, state: DevState): Promise<s
   if (state.version !== 1) {
     return null
   }
-  const deployment = await pool.query<{ target_id: string }>(
-    `SELECT d.target_id FROM executor_deployment d
-     JOIN executor_retained_deployment r ON r.deployment_id=d.id WHERE d.id=$1`,
-    [state.runnerConfig.deploymentId],
-  )
+  const deployment = await selectRetainedRunnerTarget(pool, state)
   const target = deployment.rows[0]?.target_id
   if (!target || (await boundClaimRoot(pool, target))) {
     return null

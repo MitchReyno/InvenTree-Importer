@@ -53,7 +53,7 @@ import {
 } from '#/review/schema.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { stockDeployment } from '#/execution/source.ts'
+import { stockDeployment } from '#/execution/source.service.ts'
 import { describe } from 'node:test'
 
 describe('drizzle-phase-two', () => {

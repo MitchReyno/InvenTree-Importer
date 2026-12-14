@@ -17,8 +17,8 @@ import {
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { canonical } from '@invimport/contracts/json'
-import { CutoverBlockedError } from '#/execution/cutover.ts'
-import { ExternalGate } from '#/execution/ownership.ts'
+import { CutoverBlockedError } from '#/execution/cutover.service.ts'
+import { ExternalGate } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import {
   RUNTIME_PRIVILEGES,

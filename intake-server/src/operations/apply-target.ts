@@ -1,9 +1,7 @@
-import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import type { ApplyTargetDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { loadDesignation } from '#/execution/designation.ts'
-import { executorDeployments } from '#/execution/schema.ts'
+import { loadDesignation } from '#/execution/designation.service.ts'
+import { selectTargetDeployment } from '#/execution/deployments.service.ts'
 
 /** Where approvals write, as readiness and connection status report it. Holds no secret. */
 export interface ApplyTargetView {
@@ -40,13 +38,6 @@ export async function applyTarget(
       writer: designation.writerUsername,
     }
   }
-  const owned = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: executorDeployments.id })
-      .from(executorDeployments)
-      .where(
-        and(eq(executorDeployments.id, deploymentId), eq(executorDeployments.targetId, targetId)),
-      ),
-  )
+  const owned = await selectTargetDeployment(client, deploymentId, targetId)
   return owned.length === 1 ? { writes: 'owned_test', label: null, writer: null } : NONE
 }

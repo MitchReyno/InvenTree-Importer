@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { selectRetainedConfigDeployment } from '#/execution/deployments.service.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
 import { grantManual } from '#/review/grants.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
@@ -28,10 +29,7 @@ export async function upgradeRetainedApply(
 ): Promise<'bound' | 'not_retained'> {
   const config = await readRunnerConfig(input.runnerConfigPath)
   await refreshApplyGrants(pool, config)
-  const retained = await pool.query(
-    'SELECT 1 FROM executor_retained_deployment WHERE deployment_id=$1',
-    [config.deploymentId],
-  )
+  const retained = await selectRetainedConfigDeployment(pool, config)
   if (!retained.rows.length) {
     return 'not_retained'
   }

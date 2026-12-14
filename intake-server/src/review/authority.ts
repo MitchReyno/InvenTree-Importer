@@ -6,7 +6,10 @@ import {
 import { and, desc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { manualReviews } from './schema.ts'
-import { effectsDeployment, type EffectsDeployment } from '#/execution/effects/effects-source.ts'
+import {
+  effectsDeployment,
+  type EffectsDeployment,
+} from '#/execution/effects/effects-source.service.ts'
 import type { PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
@@ -17,8 +20,8 @@ import {
   stockSourceHistory,
   stockDeployment,
   type StockDeployment,
-} from '#/execution/source.ts'
-import { mediaDeployment, type MediaDeployment } from '#/execution/media-source.ts'
+} from '#/execution/source.service.ts'
+import { mediaDeployment, type MediaDeployment } from '#/execution/media-source.service.ts'
 import type { StockPlan } from '#/execution/plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { issue, type ManualMaterial } from './model.ts'

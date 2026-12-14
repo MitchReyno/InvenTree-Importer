@@ -34,7 +34,7 @@ import {
   parkStrandedAttempts,
   admitSwitchedChild,
 } from '#/agents/vm-drain.ts'
-import { compatibleSchema } from '#/operations/compatibility.ts'
+import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.ts'

@@ -1,6 +1,6 @@
 import { sha256 } from '#/db/authority.ts'
 import { inventoryBody } from '#/execution/response.ts'
-import type { ApplyDependencies } from '#/execution/apply.ts'
+import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { replyRules, supportedResponseEvidence } from './effects-evidence.ts'
 import {
   authorizeSupportedRequest,
@@ -8,7 +8,7 @@ import {
   type SupportedJournalContext,
   type SupportedRecovery,
   type SupportedRequestKind,
-} from './effects-journal.ts'
+} from './effects-journal.service.ts'
 import type { EffectStep } from './effects-step.ts'
 import { canonical } from '@invimport/contracts/json'
 

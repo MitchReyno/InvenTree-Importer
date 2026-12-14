@@ -3,7 +3,8 @@ import type { Pool } from 'pg'
 import { schemas } from '@invimport/contracts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { webAccess } from '#/processing/session-policy.ts'
-import { compatibleSchema } from './compatibility.ts'
+import { compatibleSchema } from './compatibility.service.ts'
+import { readTargetAuthority } from './targets.repository.ts'
 import { applyTarget, type ApplyTargetView } from './apply-target.ts'
 
 export function registerReadiness(
@@ -25,10 +26,7 @@ export function registerReadiness(
       let target: ApplyTargetView | undefined
       try {
         if (pool && configured) {
-          const authority = await pool.query(
-            'SELECT id FROM public.target WHERE id=$1 AND current_context_id=$2',
-            [config.targetId, config.targetContextId],
-          )
+          const authority = await readTargetAuthority(pool, config)
           ready = authority.rowCount === 1 && (await compatibleSchema(pool))
           target = ready ? await applyTarget(pool, deploymentId, config.targetId) : undefined
         }

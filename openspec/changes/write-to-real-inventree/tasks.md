@@ -206,7 +206,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - PR delivery: PR-E.
 - Outcome: A target moves from its earlier build to the next one under the existing fence, switch and verify-only rules. `pnpm dev`'s writable mock then runs `/4`.
 - Scope and approach:
-  - `execution/cutover-policy.ts` and `cutover.ts` take an ordered build list instead of the `/3` constant;
+  - `execution/cutover-policy.service.ts` and `cutover.ts` take an ordered build list instead of the `/3` constant;
   - a migration generalises the `0065` partial indexes;
   - `src/dev/setup.ts` provisions the mock on `/4` with the cutover;
   - `review/cutover.ts` follows;

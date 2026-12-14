@@ -900,7 +900,7 @@ async function applyLockedCaptureEdit(
         const executor = privilege.rows[0]?.executor === true
         if (executor) {
           // Loaded on use: execution depends on capture, so capture must not import it eagerly.
-          const { stockSourceHistory } = await import('#/execution/source.ts')
+          const { stockSourceHistory } = await import('#/execution/source.service.ts')
           const history = await stockSourceHistory(
             c,
             { targetId: b.target_id, sourceId: b.source_id, originalSourceKey: b.source_id },

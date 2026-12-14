@@ -165,7 +165,7 @@
       "tables": ["history_identity", "schema_migration"],
       "decisions": {
         "history_identity": "Operations' archive alone writes and reads it.",
-        "schema_migration": "The migration runner creates it in operations/migrate.ts."
+        "schema_migration": "The migration runner creates it in operations/migrate.service.ts."
       }
     },
     "processing": {
@@ -252,7 +252,7 @@
       }
     }
   },
-  "migratedModules": [],
+  "migratedModules": ["execution", "operations"],
   "functions": {
     "executor_origin_listener": {
       "migration": "0065_effects_cutover.sql",
@@ -293,7 +293,7 @@
   },
   "exempt": [
     {
-      "file": "src/operations/archive.ts",
+      "file": "src/operations/archive.service.ts",
       "fingerprint": "a4c91bca78456bba",
       "count": 1,
       "reason": "Archive backup locks every relation the catalogue lists at run time, in share mode, so a consistent snapshot covers them all; the list is not a literal."
@@ -650,67 +650,21 @@
     {
       "producer": {
         "owner": "execution",
-        "file": "src/execution/attachments/attachment-recovery.ts",
-        "name": "attachmentRecoveryColumns",
-        "fingerprint": "f4d3fa4e7f258055"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/execution/attachments/attachment-recovery.ts",
-          "function": "attachmentVerificationOnly",
-          "fingerprint": "e632905a8cad4528",
-          "count": 1
-        },
-        {
-          "file": "src/execution/effects/effects-apply.ts",
-          "function": "applySupportedEffects",
-          "fingerprint": "4614dc278dc6764f",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "execution",
-        "file": "src/execution/attachments/part-attachment-index.ts",
-        "name": "retainedTransfer",
-        "fingerprint": "4ce3198b5b62936f"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/execution/attachments/part-attachment-index.ts",
-          "function": "priorPartTransfer",
-          "fingerprint": "37084ac51ad56e4b",
-          "count": 1
-        },
-        {
-          "file": "src/execution/attachments/part-attachment-index.ts",
-          "function": "requirePartTransfers",
-          "fingerprint": "750897dc10423c12",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "execution",
-        "file": "src/execution/authority.ts",
+        "file": "src/execution/approvals.repository.ts",
         "name": "approvalColumns",
         "fingerprint": "01c6bc0256a40079"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/execution/authority.ts",
-          "function": "reserveApprovedStock",
+          "file": "src/execution/approvals.repository.ts",
+          "function": "selectPreparedApproval",
           "fingerprint": "0fa042497167e872",
           "count": 1
         },
         {
-          "file": "src/execution/authority.ts",
-          "function": "loadRun",
+          "file": "src/execution/runs.repository.ts",
+          "function": "selectRunAuthority",
           "fingerprint": "a348370f97e3755e",
           "count": 1
         }
@@ -719,15 +673,61 @@
     {
       "producer": {
         "owner": "execution",
-        "file": "src/execution/authority.ts",
+        "file": "src/execution/attachments/attachment-recoveries.repository.ts",
+        "name": "attachmentRecoveryColumns",
+        "fingerprint": "f4d3fa4e7f258055"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/execution/attachments/attachment-recoveries.repository.ts",
+          "function": "selectSelectedAttachmentRecoveries",
+          "fingerprint": "4614dc278dc6764f",
+          "count": 1
+        },
+        {
+          "file": "src/execution/attachments/attachment-recoveries.repository.ts",
+          "function": "selectRunAttachmentRecoveries",
+          "fingerprint": "e632905a8cad4528",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "execution",
+        "file": "src/execution/effects/identities.repository.ts",
+        "name": "retainedTransfer",
+        "fingerprint": "4ce3198b5b62936f"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/execution/effects/identities.repository.ts",
+          "function": "selectPartTransfers",
+          "fingerprint": "37084ac51ad56e4b",
+          "count": 1
+        },
+        {
+          "file": "src/execution/effects/identities.repository.ts",
+          "function": "selectRetainedPartTransfer",
+          "fingerprint": "750897dc10423c12",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "execution",
+        "file": "src/execution/operations.repository.ts",
         "name": "operationColumns",
         "fingerprint": "692279089d72feee"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/execution/authority.ts",
-          "function": "loadRun",
+          "file": "src/execution/operations.repository.ts",
+          "function": "selectRunOperations",
           "fingerprint": "0515512b3d8eb1a5",
           "count": 1
         }
@@ -1377,7 +1377,54 @@
       ]
     }
   ],
-  "joined": [],
+  "joined": [
+    {
+      "file": "src/execution/deployments.repository.ts",
+      "fingerprint": "adf465ed02bd944d",
+      "count": 1,
+      "access": "read",
+      "tables": { "executor_deployment": "execution", "target": "db" },
+      "constants": ["targets"]
+    },
+    {
+      "file": "src/execution/deployments.repository.ts",
+      "fingerprint": "fbc77cce200a706f",
+      "count": 1,
+      "access": "read",
+      "tables": { "executor_deployment": "execution", "target": "db" }
+    },
+    {
+      "file": "src/execution/runs.repository.ts",
+      "fingerprint": "a348370f97e3755e",
+      "count": 1,
+      "access": "read",
+      "tables": { "command": "db", "executor_approval": "execution", "executor_run": "execution" },
+      "constants": ["commands"]
+    },
+    {
+      "file": "src/operations/designations.repository.ts",
+      "fingerprint": "0a4dd3941f1eb1e5",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "deployment_designation": "execution",
+        "executor_deployment": "execution",
+        "target": "db"
+      }
+    },
+    {
+      "file": "src/operations/designations.repository.ts",
+      "fingerprint": "d0378013f3f0bff1",
+      "count": 1,
+      "access": "lock",
+      "tables": {
+        "deployment_designation": "execution",
+        "executor_deployment": "execution",
+        "target": "db"
+      },
+      "locks": ["FOR UPDATE"]
+    }
+  ],
   "legacy": [
     {
       "file": "src/agents/failures.ts",
@@ -4912,412 +4959,7 @@
       "writes": ["idempotency_record"]
     },
     {
-      "file": "src/dev/local-writer.ts",
-      "fingerprint": "4e22f8b6d5250948",
-      "count": 1,
-      "access": "read",
-      "reads": ["deployment_designation"],
-      "writes": []
-    },
-    {
-      "file": "src/dev/retained-grants.ts",
-      "fingerprint": "46b507ea836bfb97",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "executor_retained_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "06d2c02c6e9b9d4e",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_effect", "executor_intent", "executor_result"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "1495bc089a45e674",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_guard"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "1eb3f0bbaa904599",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "3771850289181cd9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_effect"]
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "38c9fa616493071e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "3f6986d86ef16c60",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "6837839bb68067fb",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "78e8a8b67b906612",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_intent"]
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "a6b4e0d4c90046fd",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "b9ed6e5abfb0f7e9",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/apply.ts",
-      "fingerprint": "f685a5f9a8c55f11",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_result"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-index.ts",
-      "fingerprint": "1fd853eccbb307a4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_attachment"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-index.ts",
-      "fingerprint": "efdaec31b54c1953",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-journal.ts",
-      "fingerprint": "020105e90817518e",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "executor_attachment_effect",
-        "executor_attachment_intent",
-        "executor_attachment_result"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-journal.ts",
-      "fingerprint": "59e3fbd6ceac1ba0",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_attachment_result"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-journal.ts",
-      "fingerprint": "82f26a30e3a57f0b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_attachment_effect"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-journal.ts",
-      "fingerprint": "a83027a9bf73ff35",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_attachment_verification"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-journal.ts",
-      "fingerprint": "caf68a15ec1945e6",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-journal.ts",
-      "fingerprint": "d5b85120478eeadd",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_guard"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-journal.ts",
-      "fingerprint": "fc03c8cf147e9793",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_attachment_intent"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-recovery.ts",
-      "fingerprint": "66bd2053aa52c5df",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-recovery.ts",
-      "fingerprint": "a9af99095ab9d24f",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_attachment_recovery"]
-    },
-    {
-      "file": "src/execution/attachments/attachment-recovery.ts",
-      "fingerprint": "c9bc902a98a54975",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_effect", "executor_attachment_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-recovery.ts",
-      "fingerprint": "e632905a8cad4528",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-recovery.ts",
-      "fingerprint": "ee1881cdbceb3489",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-state.ts",
-      "fingerprint": "975d69754994ec34",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_effect", "executor_attachment_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/attachment-state.ts",
-      "fingerprint": "bf128c0b6138aeb8",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_verification"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/part-attachment-apply.ts",
-      "fingerprint": "4d8a5ca99729214d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_assessment"]
-    },
-    {
-      "file": "src/execution/attachments/part-attachment-index.ts",
-      "fingerprint": "35f559e0bdde6587",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_operation"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/part-attachment-index.ts",
-      "fingerprint": "37084ac51ad56e4b",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_part_transfer"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/part-attachment-index.ts",
-      "fingerprint": "44e618844cc8f1ce",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_part_transfer"]
-    },
-    {
-      "file": "src/execution/attachments/part-attachment-index.ts",
-      "fingerprint": "750897dc10423c12",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_part_transfer"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/part-attachment-index.ts",
-      "fingerprint": "ccabde035a0e869d",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_part_transfer"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/attachments/part-attachment-index.ts",
-      "fingerprint": "ffa3b0a52a7705eb",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "015e471106033e90",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_recovery"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "0515512b3d8eb1a5",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_operation"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "09d47e7b638cf525",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_operation"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "0df7f600ec4aefe9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_source"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "0fa042497167e872",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "143f574c410bc2b5",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "16e10a534f321942",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "25f78c9fce69abea",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_source"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "2c04b80a1975095e",
-      "count": 1,
-      "access": "lock",
-      "reads": ["executor_guard"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "3dc4d896fd769504",
-      "count": 2,
-      "access": "read",
-      "reads": ["executor_cancel"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "42f9a8d4ecb6a7ea",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_approval"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "46a2d3b9efea3041",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_effect", "executor_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "4a682146151e65a6",
-      "count": 1,
-      "access": "lock",
-      "reads": ["target"],
-      "writes": [],
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "535fbe80b6b239f5",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/authority.ts",
+      "file": "src/execution/runs.repository.ts",
       "fingerprint": "557df846a3718a56",
       "count": 1,
       "access": "write",
@@ -5326,73 +4968,7 @@
       "constants": ["commands"]
     },
     {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "5f87a76d26bea74e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "66bd2053aa52c5df",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "69cf9179dba68f02",
-      "count": 1,
-      "access": "lock",
-      "reads": ["executor_guard"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "6a0f0ce462629d0f",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_operation"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "6cb996f2795160da",
-      "count": 1,
-      "access": "lock",
-      "reads": ["executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "8308306c37b99af0",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_effect", "executor_intent", "executor_result"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "98334bba8b5029b9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_cancel"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "a348370f97e3755e",
-      "count": 1,
-      "access": "read",
-      "reads": ["command", "executor_approval", "executor_run"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/execution/authority.ts",
+      "file": "src/execution/runs.repository.ts",
       "fingerprint": "a62b8b23024843ca",
       "count": 1,
       "access": "write",
@@ -5401,56 +4977,8 @@
       "constants": ["outbox"]
     },
     {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "b0fab43226bd4fd8",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_source"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "bc6d40aa42424faf",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_run"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "cae44b4f47e233e2",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "d14cdc32a0041d1c",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "d15223931f08f409",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "f483609ad34c7d0a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_operation"]
-    },
-    {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "fa18283123e53410",
+      "file": "src/execution/sources.repository.ts",
+      "fingerprint": "4a682146151e65a6",
       "count": 1,
       "access": "lock",
       "reads": ["target"],
@@ -5458,105 +4986,7 @@
       "constants": ["targets"]
     },
     {
-      "file": "src/execution/authority.ts",
-      "fingerprint": "fbc77cce200a706f",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "target"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/execution/cancellation.ts",
-      "fingerprint": "6991ba5bc37ee156",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_cancel"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-bind.ts",
-      "fingerprint": "47b178e839b93479",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_target_claim"]
-    },
-    {
-      "file": "src/execution/cutover-bind.ts",
-      "fingerprint": "857e50b3a7a03d68",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "executor_approval",
-        "executor_attachment_intent",
-        "executor_attachment_result",
-        "executor_intent",
-        "executor_result",
-        "executor_run",
-        "executor_supported_intent",
-        "executor_supported_result"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-bind.ts",
-      "fingerprint": "9b861f3b228dcd51",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "0d74ec0a01846923",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_effects_cutover", "executor_effects_switch"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "22408a2ef585f2e0",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "2c46709b90f7ea30",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "executor_effects_cutover", "executor_effects_switch"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "47b178e839b93479",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_target_claim"]
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "71ad29238f7a2ce0",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_retained_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "a793119fca52ccf8",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_target_claim"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
+      "file": "src/execution/sources.repository.ts",
       "fingerprint": "bb35b12d84f22230",
       "count": 1,
       "access": "lock",
@@ -5565,482 +4995,7 @@
       "constants": ["targets"]
     },
     {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "bf241a52d09686f2",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "executor_retained_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "daf7db13bfcb222b",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover-policy.ts",
-      "fingerprint": "fdc194cb1b9246ed",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_effects_cutover"]
-    },
-    {
-      "file": "src/execution/cutover.ts",
-      "fingerprint": "10362f79836b76f8",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_effects_cutover"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover.ts",
-      "fingerprint": "21d5fcbd19491119",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_effects_switch"]
-    },
-    {
-      "file": "src/execution/cutover.ts",
-      "fingerprint": "2425b58e9b134135",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_run_retirement"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover.ts",
-      "fingerprint": "45de3313b315a471",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_run_retirement"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover.ts",
-      "fingerprint": "60ab9a4c04ddf7df",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_deployment", "executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/cutover.ts",
-      "fingerprint": "a40c0efa524f9613",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_run_retirement"]
-    },
-    {
-      "file": "src/execution/delivery.ts",
-      "fingerprint": "8a5122ecd3651011",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/designation.ts",
-      "fingerprint": "3c7055839337bb3d",
-      "count": 1,
-      "access": "read",
-      "reads": ["deployment_designation", "executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-apply.ts",
-      "fingerprint": "4614dc278dc6764f",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-apply.ts",
-      "fingerprint": "4fce64b91a1104db",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/effects/effects-apply.ts",
-      "fingerprint": "de95431c3a471754",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "05beac7084b92cbb",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_record_identity"]
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "082cb9b948ccaf63",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_record_identity"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "21e8c8b26e86f6eb",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_record_identity"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "5eea80ce04568047",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_part_identity"]
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "71a8935caee4d011",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_operation"]
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "79fa6c09be245fe4",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_part_identity", "executor_supported_effect", "executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "7afebcb3ddfabf68",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "a4944d8a0931c8c5",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_assessment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "cbbd4eb6ae0907d7",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_part_identity"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "df270aec0434bc2a",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_operation"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-index.ts",
-      "fingerprint": "ffa3b0a52a7705eb",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "23075782a613cad8",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_conflict"]
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "385d61737d60cd5a",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_effect", "executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "3bbba5e305a1b1ef",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_assessment"]
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "4c605bd57277ecd0",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_effect"]
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "4caaa034ead4b8b8",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_result"]
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "5aa748f430bf14a9",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "d5b85120478eeadd",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_guard"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-journal.ts",
-      "fingerprint": "db482a8e71026cc6",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_intent"]
-    },
-    {
-      "file": "src/execution/effects/effects-recovery.ts",
-      "fingerprint": "66bd2053aa52c5df",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/effects/effects-recovery.ts",
-      "fingerprint": "78fa2e639fcc4c39",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-recovery.ts",
-      "fingerprint": "90efaebe3bb7e92d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_supported_recovery"]
-    },
-    {
-      "file": "src/execution/effects/effects-recovery.ts",
-      "fingerprint": "bd545e206996efe6",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-sent-body.ts",
-      "fingerprint": "3025b5897436028a",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-source.ts",
-      "fingerprint": "adf465ed02bd944d",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "target"],
-      "writes": [],
-      "joined": true,
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/execution/effects/effects-state.ts",
-      "fingerprint": "0b81f3f1be524eaa",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_assessment"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-state.ts",
-      "fingerprint": "0be1c106b59bc8ce",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_intent", "executor_supported_result"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-state.ts",
-      "fingerprint": "be49b7b4dd07e206",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "executor_supported_conflict",
-        "executor_supported_intent",
-        "executor_supported_result"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/effects-state.ts",
-      "fingerprint": "ed4797fd89f285f1",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "executor_supported_effect",
-        "executor_supported_intent",
-        "executor_supported_result"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/link-facts.ts",
-      "fingerprint": "0d347203b6c63a63",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "executor_supported_effect",
-        "executor_supported_intent",
-        "executor_supported_recovery",
-        "executor_supported_result"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/link-facts.ts",
-      "fingerprint": "37efabd14dd6e09f",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_assessment", "executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/stock-attribution.ts",
-      "fingerprint": "8434a4a62eeca58a",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_effect", "executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/effects/stock-attribution.ts",
-      "fingerprint": "9148365779d6b318",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_intent", "executor_supported_result"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/media-source.ts",
-      "fingerprint": "adf465ed02bd944d",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "target"],
-      "writes": [],
-      "joined": true,
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/execution/ownership.ts",
-      "fingerprint": "025e24a822ea3307",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_run", "executor_supported_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/ownership.ts",
-      "fingerprint": "b684adae13047e77",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_intent", "executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/ownership.ts",
-      "fingerprint": "d2962db6aa9d0b17",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_attachment_intent", "executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/source.ts",
-      "fingerprint": "00a91d3a1400bf61",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_guard"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/source.ts",
-      "fingerprint": "535fbe80b6b239f5",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_guard"]
-    },
-    {
-      "file": "src/execution/source.ts",
-      "fingerprint": "61a989e2d03f0f73",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_source"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/source.ts",
-      "fingerprint": "71446da8adc59c25",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_run"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/source.ts",
-      "fingerprint": "8333a08c446771c3",
-      "count": 1,
-      "access": "lock",
-      "reads": ["executor_guard"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/source.ts",
-      "fingerprint": "adf465ed02bd944d",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "target"],
-      "writes": [],
-      "joined": true,
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/execution/source.ts",
+      "file": "src/execution/sources.repository.ts",
       "fingerprint": "c02c82bc4f540fd6",
       "count": 1,
       "access": "lock",
@@ -6049,68 +5004,13 @@
       "constants": ["targets"]
     },
     {
-      "file": "src/execution/source.ts",
-      "fingerprint": "c6f2181364cd3edb",
+      "file": "src/execution/sources.repository.ts",
+      "fingerprint": "fa18283123e53410",
       "count": 1,
-      "access": "read",
-      "reads": ["executor_operation"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/verification-entry.ts",
-      "fingerprint": "b472ff5bc90228dc",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_attachment_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/verification-entry.ts",
-      "fingerprint": "ec482bb7229ec24e",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_supported_recovery"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/verification.ts",
-      "fingerprint": "2d0bfefe9a13cfe2",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_intent"]
-    },
-    {
-      "file": "src/execution/verification.ts",
-      "fingerprint": "6ccb5f32e06bc75c",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/verification.ts",
-      "fingerprint": "6e1e24fe2ea63b0a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_verification"]
-    },
-    {
-      "file": "src/execution/verification.ts",
-      "fingerprint": "72b3992deb625ed7",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_effect", "executor_intent", "executor_result"],
-      "writes": []
-    },
-    {
-      "file": "src/execution/verification.ts",
-      "fingerprint": "84d9fed1a54bc665",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_result"]
+      "access": "lock",
+      "reads": ["target"],
+      "writes": [],
+      "constants": ["targets"]
     },
     {
       "file": "src/header/active-sessions.ts",
@@ -7203,24 +6103,7 @@
       "writes": ["media_preview_rendition"]
     },
     {
-      "file": "src/operations/apply-target.ts",
-      "fingerprint": "d42e833d27a3c3dc",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": [],
-      "constants": ["executorDeployments"]
-    },
-    {
-      "file": "src/operations/archive.ts",
-      "fingerprint": "96541da644986ff3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["history_identity"]
-    },
-    {
-      "file": "src/operations/archive.ts",
+      "file": "src/operations/archived-blobs.repository.ts",
       "fingerprint": "e15bf6d945e440eb",
       "count": 1,
       "access": "read",
@@ -7228,81 +6111,7 @@
       "writes": []
     },
     {
-      "file": "src/operations/compatibility.ts",
-      "fingerprint": "a3f04ce0e1e003c0",
-      "count": 1,
-      "access": "read",
-      "reads": ["schema_migration"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "0a4dd3941f1eb1e5",
-      "count": 1,
-      "access": "read",
-      "reads": ["deployment_designation", "executor_deployment", "target"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "0fb6ed52702ae248",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["deployment_designation"]
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "41c3e6175ea0333d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_target_claim"]
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "48e393c6de69ae14",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["target"]
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "7f1f41e7b20a378d",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "878cce551b1785cd",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["executor_deployment"]
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "9a40ad7e337b5196",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment", "executor_origin_target", "executor_target_claim"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/designate.ts",
-      "fingerprint": "d0378013f3f0bff1",
-      "count": 1,
-      "access": "lock",
-      "reads": ["deployment_designation", "executor_deployment", "target"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/operations/effects-activation.ts",
+      "file": "src/operations/targets.repository.ts",
       "fingerprint": "1ce5812245174421",
       "count": 1,
       "access": "read",
@@ -7310,75 +6119,19 @@
       "writes": []
     },
     {
-      "file": "src/operations/effects-activation.ts",
-      "fingerprint": "528fe267ae9ce66d",
+      "file": "src/operations/targets.repository.ts",
+      "fingerprint": "48e393c6de69ae14",
       "count": 1,
       "access": "write",
       "reads": [],
-      "writes": ["executor_deployment"]
+      "writes": ["target"]
     },
     {
-      "file": "src/operations/effects-activation.ts",
-      "fingerprint": "7627918b15624cce",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_target_claim"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/effects-activation.ts",
-      "fingerprint": "ac1a84d84a353ed1",
-      "count": 2,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/history-identity.ts",
-      "fingerprint": "11081119820a1a0d",
-      "count": 1,
-      "access": "read",
-      "reads": ["history_identity"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/migrate.ts",
-      "fingerprint": "3bd4579edecd4f69",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["schema_migration"]
-    },
-    {
-      "file": "src/operations/migrate.ts",
-      "fingerprint": "ba7a0ee10a8cc22e",
-      "count": 1,
-      "access": "read",
-      "reads": ["schema_migration"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/migrate.ts",
-      "fingerprint": "cee1585afb924c18",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["schema_migration"]
-    },
-    {
-      "file": "src/operations/readiness.ts",
+      "file": "src/operations/targets.repository.ts",
       "fingerprint": "f691778a0387cd12",
       "count": 1,
       "access": "read",
       "reads": ["target"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/retained-apply.ts",
-      "fingerprint": "71ad29238f7a2ce0",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_retained_deployment"],
       "writes": []
     },
     {
@@ -10243,14 +8996,6 @@
     },
     {
       "file": "src/review/cutover.ts",
-      "fingerprint": "725c191ac609c172",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_deployment"],
-      "writes": []
-    },
-    {
-      "file": "src/review/cutover.ts",
       "fingerprint": "73633b92fecd8cc7",
       "count": 1,
       "access": "lock",
@@ -10267,24 +9012,6 @@
       "writes": [],
       "joined": true,
       "constants": ["executorRuns"]
-    },
-    {
-      "file": "src/review/effects-plan.ts",
-      "fingerprint": "62f68cdd74536749",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_part_identity"],
-      "writes": [],
-      "constants": ["partIdentities"]
-    },
-    {
-      "file": "src/review/effects-plan.ts",
-      "fingerprint": "bf20f7079b11ebee",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_record_identity"],
-      "writes": [],
-      "constants": ["recordIdentities"]
     },
     {
       "file": "src/review/events.ts",
@@ -10596,15 +9323,6 @@
       "access": "read",
       "reads": ["manual_dispatch"],
       "writes": []
-    },
-    {
-      "file": "src/review/run-access.ts",
-      "fingerprint": "c4c13918c34764b7",
-      "count": 1,
-      "access": "read",
-      "reads": ["executor_approval", "executor_run"],
-      "writes": [],
-      "constants": ["executorApprovals", "executorRuns"]
     },
     {
       "file": "src/review/runner.ts",

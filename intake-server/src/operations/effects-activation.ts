@@ -5,8 +5,19 @@ import { access, link, lstat, readFile, realpath, rename, unlink } from 'node:fs
 import { dirname, join, sep } from 'node:path'
 import { Client, type Pool, type PoolClient } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { requireGateWitnesses } from '#/execution/cutover-bind.ts'
-import { boundClaimRoot, fenceEffectsCutover, targetCutover } from '#/execution/cutover-policy.ts'
+import { requireGateWitnesses } from '#/execution/cutover-bind.service.ts'
+import { selectClaimRoots } from '#/execution/cutover.service.ts'
+import {
+  insertStageDeployment,
+  selectEarlierDeployment,
+  selectRecordedDeployment,
+  type DeploymentRow,
+} from '#/execution/deployments.service.ts'
+import {
+  boundClaimRoot,
+  fenceEffectsCutover,
+  targetCutover,
+} from '#/execution/cutover-policy.service.ts'
 import {
   EFFECTS_CAPABILITY,
   RECORD_EFFECTS_CAPABILITY,
@@ -18,9 +29,16 @@ import {
   ExternalGate,
   publishExclusive,
   requireGateRoot,
-} from '#/execution/ownership.ts'
+} from '#/execution/ownership.service.ts'
 import { RUNTIME_ROLE, requiredPrivileges } from '#/db/grant-plan.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
+import {
+  lockActivationIdentity,
+  probeActivationIdentity,
+  tryLockActivation,
+  unlockActivation,
+} from './activation-lock.repository.ts'
+import { readTargetContext } from './targets.repository.ts'
 import { manualGrantPlan } from '#/review/grants.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
@@ -69,17 +87,6 @@ export interface EffectsActivationOptions {
   afterPredecessorAside?: () => Promise<void>
   /** For tests: replaces the file operations publication uses, to inject faults. */
   publicationFiles?: Partial<PublicationFiles>
-}
-
-interface DeploymentRow {
-  id: string
-  epoch: string
-  target_id: string
-  context_id: string
-  origin: string
-  continuity: string
-  build: string
-  capability: string
 }
 
 interface StageDeployment {
@@ -209,12 +216,10 @@ async function targetActivationLock(pool: Pool, targetId: string) {
   const key = `bench-effects-activation:${targetId}`
   const identityKey = `bench-effects-activation-identity:${randomUUID()}`
   const client: PoolClient = await pool.connect()
-  const held = await client
-    .query<{ held: boolean }>('SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS held', [key])
-    .catch((error: unknown) => {
-      client.release(true)
-      throw error
-    })
+  const held = await tryLockActivation(client, key).catch((error: unknown) => {
+    client.release(true)
+    throw error
+  })
   if (!held.rows[0].held) {
     client.release()
     throw new Error('effects_activation_in_progress')
@@ -222,7 +227,7 @@ async function targetActivationLock(pool: Pool, targetId: string) {
 
   async function release() {
     try {
-      await client.query('SELECT pg_advisory_unlock_all()')
+      await unlockActivation(client)
       client.release()
     } catch {
       // Ending the session releases its advisory locks.
@@ -230,12 +235,10 @@ async function targetActivationLock(pool: Pool, targetId: string) {
     }
   }
 
-  await client
-    .query('SELECT pg_advisory_lock(hashtextextended($1,0))', [identityKey])
-    .catch(async (error: unknown) => {
-      await release()
-      throw error
-    })
+  await lockActivationIdentity(client, identityKey).catch(async (error: unknown) => {
+    await release()
+    throw error
+  })
   return { identityKey, release }
 }
 
@@ -261,10 +264,7 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
     ]
     try {
       await client.connect()
-      const probe = await client.query<{ free: boolean }>(
-        'SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS free',
-        [key],
-      )
+      const probe = await probeActivationIdentity(client, key)
       if (probe.rows[0].free) {
         throw new Error('effects_runner_database_mismatch')
       }
@@ -392,9 +392,7 @@ async function requireConfigDirectory(pool: Pool, input: EffectsActivationInput,
   // A case-insensitive or normalising volume can make two spellings one directory.
   const spelling = (path: string) => path.normalize('NFC').toLowerCase()
 
-  const claims = await pool.query<{ claim_root: string }>(
-    'SELECT claim_root FROM executor_target_claim',
-  )
+  const claims = await selectClaimRoots(pool)
   const gates = [gate, ...claims.rows.map((row) => row.claim_root)].map(spelling)
 
   const inside = (root: string) => spelling(dir) === root || spelling(dir).startsWith(root + sep)
@@ -421,9 +419,7 @@ async function requireConfigDirectory(pool: Pool, input: EffectsActivationInput,
 
 /** The runner's own deployment row, which its configuration must describe exactly. */
 async function earlierDeployment(pool: Pool, earlier: ManualRunnerConfig) {
-  const result = await pool.query<DeploymentRow>('SELECT * FROM executor_deployment WHERE id=$1', [
-    earlier.deploymentId,
-  ])
+  const result = await selectEarlierDeployment(pool, earlier)
   const deployment = result.rows[0]
   const describes =
     deployment &&
@@ -434,10 +430,7 @@ async function earlierDeployment(pool: Pool, earlier: ManualRunnerConfig) {
   if (!describes) {
     throw new Error('earlier_runner_configuration_mismatch')
   }
-  const target = await pool.query<{ current_context_id: string | null }>(
-    'SELECT current_context_id FROM target WHERE id=$1',
-    [deployment.target_id],
-  )
+  const target = await readTargetContext(pool, deployment)
   if (target.rows[0]?.current_context_id !== deployment.context_id) {
     throw new Error('effects_target_context_changed')
   }
@@ -461,10 +454,7 @@ async function stageDeployment(
       switched: false,
     }
   }
-  const recorded = await pool.query<DeploymentRow>(
-    'SELECT * FROM executor_deployment WHERE id=$1',
-    [cutover.deploymentId],
-  )
+  const recorded = await selectRecordedDeployment(pool, cutover)
   const row = recorded.rows[0]
   if (input.origin !== undefined && input.origin !== row.origin) {
     throw new Error('cutover_conflict')
@@ -692,20 +682,7 @@ async function fence(
   actorId: string,
 ) {
   await executorTransaction(pool, async (client) => {
-    await client.query(
-      `INSERT INTO executor_deployment(id,epoch,target_id,context_id,origin,continuity,build,capability)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [
-        stage.id,
-        stage.epoch,
-        deployment.target_id,
-        deployment.context_id,
-        stage.origin,
-        deployment.continuity,
-        STAGE_EFFECTS_BUILD,
-        STAGE_EFFECTS_CAPABILITY,
-      ],
-    )
+    await insertStageDeployment(client, deployment, stage)
     await fenceEffectsCutover(client, {
       cutoverId: stage.cutoverId,
       targetId: deployment.target_id,

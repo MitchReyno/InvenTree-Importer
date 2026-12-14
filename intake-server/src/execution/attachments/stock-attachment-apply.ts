@@ -1,17 +1,17 @@
 import type { inventoryTransport } from '#/inventory/transport.ts'
-import type { ApplyDependencies } from '#/execution/apply.ts'
+import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import type {
   SupportedJournalContext,
   SupportedRecovery,
-} from '#/execution/effects/effects-journal.ts'
+} from '#/execution/effects/effects-journal.service.ts'
 import type { EffectOperation } from '#/execution/effects/effects-plan.ts'
 import { performSupportedRequest } from '#/execution/effects/effects-request.ts'
 import {
   dependencyMet,
   supportedStates,
   type SupportedState,
-} from '#/execution/effects/effects-state.ts'
+} from '#/execution/effects/effects-state.service.ts'
 import { stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import {
@@ -20,7 +20,7 @@ import {
   settleMissingParent,
   verifyPartAttachment,
   type AttachmentParent,
-} from './part-attachment-apply.ts'
+} from './part-attachment-apply.service.ts'
 import { partAttachmentMultipart } from './part-attachment-wire.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>

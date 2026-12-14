@@ -1,6 +1,6 @@
 // One-shot packaging entry point. Only this container receives both database secrets.
 import { database } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'

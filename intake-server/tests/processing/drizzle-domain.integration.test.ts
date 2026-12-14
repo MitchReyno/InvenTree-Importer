@@ -9,7 +9,7 @@ import { transaction } from '#/db/database.ts'
 import { claimProcessingCommand } from '#/processing/runner.ts'
 import { releaseProcessingLane } from '#/processing/state.ts'
 import { lockLane } from '#/processing/scope.ts'
-import { retainOriginalSource } from '#/execution/authority.ts'
+import { retainOriginalSource } from '#/execution/authority.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { describe } from 'node:test'
 

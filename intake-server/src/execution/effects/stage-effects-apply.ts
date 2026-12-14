@@ -1,14 +1,14 @@
 import { canonical } from '@invimport/contracts/json'
 import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
-import type { ApplyDependencies } from '#/execution/apply.ts'
+import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { partImageMultipart } from '#/execution/company-wire.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
   recordPartAttachmentAssessment,
   verifyPartAttachment,
-} from '#/execution/attachments/part-attachment-apply.ts'
+} from '#/execution/attachments/part-attachment-apply.service.ts'
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
 import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
@@ -27,10 +27,10 @@ import {
   recordSupportedConflict,
   type SupportedJournalContext,
   type SupportedRecovery,
-} from './effects-journal.ts'
+} from './effects-journal.service.ts'
 import type { EffectOperation, EffectsPlan } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.ts'
-import { supportedStates, type SupportedState } from './effects-state.ts'
+import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import {
   DATASHEET_COMMENT,
   STAGE_EFFECT_KINDS,

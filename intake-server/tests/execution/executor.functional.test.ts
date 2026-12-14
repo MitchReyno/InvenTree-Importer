@@ -12,11 +12,11 @@ import {
   snapshot,
   loadRun,
   retainOriginalSource,
-} from '#/execution/authority.ts'
+} from '#/execution/authority.service.ts'
 import { encodePlan, contributionBarcode } from '#/execution/plan.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { grantExecutor } from '#/execution/grants.ts'
-import { verifyKnownStock } from '#/execution/verification.ts'
+import { verifyKnownStock } from '#/execution/verification.service.ts'
 import { describe } from 'node:test'
 
 describe('executor', () => {

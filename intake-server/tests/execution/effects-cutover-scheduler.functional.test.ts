@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { until } from '@invimport/test-kit/io'
-import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
+import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
 import { manualProcess } from '#test/support/manual-process.ts'
 import {
